@@ -1,0 +1,525 @@
+//! The native host core: SolidCraft's UI drawn into a `CAMetalLayer` the platform view owns, fed
+//! by the platform's own input (UIKit touches, Apple Pencil, hardware keyboard).
+//!
+//! Unlike the eframe window (src/desktop.rs), nothing here owns a window or an event loop: the
+//! UIKit view calls in through src/ffi.rs on the main thread. That is what lets the iPad app read
+//! Apple Pencil directly (coalesced samples, hover, double tap and squeeze), pace frames with
+//! `CADisplayLink` at 120 Hz and keep native chrome around the canvas.
+//!
+//! The frame path follows egui-wgpu's winit painter (egui, MIT OR Apache-2.0; see ATTRIBUTION.md):
+//! textures and buffers uploaded, one render pass into the MSAA target resolved to the drawable,
+//! with the depth/stencil SolidCraft's viewport callbacks draw into.
+
+use egui_wgpu::wgpu;
+use solidcraft_engine::Session;
+use solidcraft_ui_egui::{Services, SolveApp};
+
+/// SolidCraft's desktop values: 24-bit depth, the stencil the section cap uses, 4x MSAA.
+const DEPTH_BITS: u8 = 24;
+const STENCIL_BITS: u8 = 8;
+const MSAA: u32 = 4;
+
+/// Who produced a pointer sample. Values are the C API's (`trigon.h`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Source {
+    Finger,
+    Pencil,
+    /// A trackpad or mouse pointer (iPadOS pointer, or a Mac).
+    Indirect,
+}
+
+impl Source {
+    pub fn from_raw(v: u32) -> Option<Self> {
+        match v {
+            0 => Some(Self::Finger),
+            1 => Some(Self::Pencil),
+            2 => Some(Self::Indirect),
+            _ => None,
+        }
+    }
+}
+
+/// What a pointer sample is. Values are the C API's (`trigon.h`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    /// Moving without contact: Apple Pencil hover (M2 iPad Pro and later) or a trackpad pointer.
+    Hover,
+    Down,
+    Move,
+    Up,
+    /// The system took the touch (a gesture, a palm): release without a click.
+    Cancel,
+    /// The hovering pencil or pointer left the view.
+    Leave,
+}
+
+impl Phase {
+    pub fn from_raw(v: u32) -> Option<Self> {
+        match v {
+            0 => Some(Self::Hover),
+            1 => Some(Self::Down),
+            2 => Some(Self::Move),
+            3 => Some(Self::Up),
+            4 => Some(Self::Cancel),
+            5 => Some(Self::Leave),
+            _ => None,
+        }
+    }
+}
+
+/// Apple Pencil's own gestures (double tap, squeeze), as the user's system setting names them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PencilAction {
+    /// "Switch to the last used tool" / undo-style: Trigon repeats SolidCraft's Esc (finish or
+    /// cancel the current tool), the closest CAD equivalent of switching back.
+    SwitchPrevious,
+    /// Show the command palette at the pencil.
+    ShowPalette,
+}
+
+/// Bits of [`Core::frame`]'s result for the host.
+pub mod flags {
+    /// SolidCraft is editing text: show the software keyboard if no hardware one is attached.
+    pub const WANTS_KEYBOARD: u32 = 1;
+}
+
+/// One SolidCraft instance drawing into one layer.
+pub struct Core {
+    ctx: egui::Context,
+    app: SolveApp,
+    rs: egui_wgpu::RenderState,
+    surface: wgpu::Surface<'static>,
+    config: wgpu::SurfaceConfiguration,
+    depth_format: Option<wgpu::TextureFormat>,
+    depth: Option<wgpu::TextureView>,
+    msaa: Option<wgpu::TextureView>,
+    /// Points per pixel inverse: UIKit's `contentScaleFactor`.
+    scale: f32,
+    insets: egui::epaint::MarginF32,
+    /// Input for the coming frames, one batch per frame. A tap is split over frames (hover,
+    /// press, release) because SolidCraft picks what the pointer hovered on the frame before a
+    /// press, as a mouse always does; a finger or pencil lands without hovering first.
+    queue: std::collections::VecDeque<Vec<egui::Event>>,
+    modifiers: egui::Modifiers,
+    start: std::time::Instant,
+    /// When SolidCraft asked to be drawn again (`None`: only on input).
+    repaint_at: Option<std::time::Instant>,
+    /// Repaints asked for between frames, from any thread (a save or a rebuild finishing on a
+    /// worker): the earliest time asked for.
+    woken: std::sync::Arc<std::sync::Mutex<Option<std::time::Instant>>>,
+    /// The button a finger's single-touch drag is pressing, if one is down.
+    finger_button: Option<egui::PointerButton>,
+    /// Fingers navigate and only the pencil draws and picks (UIPencilInteraction's
+    /// `prefersPencilOnlyDrawing`, or Trigon's own toggle).
+    pencil_only: bool,
+    clipboard_out: Option<String>,
+    wants_keyboard: bool,
+    /// Where the last pointer sample was, for things opened "at the pencil".
+    last_pos: Option<egui::Pos2>,
+}
+
+impl Core {
+    /// Start SolidCraft on `surface` (made from the view's layer) at `width`×`height` pixels.
+    pub fn new(instance: wgpu::Instance, surface: wgpu::Surface<'static>, width: u32, height: u32, scale: f32) -> Result<Self, String> {
+        let depth_format = egui_wgpu::depth_format_from_bits(DEPTH_BITS, STENCIL_BITS);
+        let options = egui_wgpu::RendererOptions { msaa_samples: MSAA, depth_stencil_format: depth_format, ..Default::default() };
+        let mut config = egui_wgpu::WgpuConfiguration::default();
+        if let egui_wgpu::WgpuSetup::CreateNew(setup) = &mut config.wgpu_setup {
+            // Ask for the limits this GPU has, not WebGPU's defaults: the iOS Simulator's Metal
+            // device is below them (15 inter-stage variables, not 16) and every iPad is above.
+            let base = setup.device_descriptor.clone();
+            setup.device_descriptor =
+                std::sync::Arc::new(move |adapter| wgpu::DeviceDescriptor { required_limits: adapter.limits(), ..base(adapter) });
+        }
+        let rs = pollster::block_on(egui_wgpu::RenderState::create(&config, &instance, Some(&surface), options)).map_err(|e| e.to_string())?;
+        let defaults = surface.get_default_config(&rs.adapter, width.max(1), height.max(1)).ok_or("the layer offers no surface configuration")?;
+        let surface_config = wgpu::SurfaceConfiguration {
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            format: rs.target_format,
+            // CADisplayLink paces the frames; Fifo presents on the next vsync without tearing.
+            present_mode: wgpu::PresentMode::Fifo,
+            alpha_mode: wgpu::CompositeAlphaMode::Auto,
+            view_formats: Vec::new(),
+            // Two drawables in flight, not three: one frame less between the pencil and the line.
+            desired_maximum_frame_latency: 2,
+            ..defaults
+        };
+        surface.configure(&rs.device, &surface_config);
+
+        let ctx = egui::Context::default();
+        let woken = std::sync::Arc::new(std::sync::Mutex::new(None::<std::time::Instant>));
+        let wake = woken.clone();
+        ctx.set_request_repaint_callback(move |info| {
+            let at = std::time::Instant::now().checked_add(info.delay);
+            if let (Some(at), Ok(mut w)) = (at, wake.lock()) {
+                *w = Some(w.map_or(at, |t| t.min(at)));
+            }
+        });
+        solidcraft_ui_egui::fonts::setup_bundled_fonts(&ctx);
+        let mut app = SolveApp::new(Session::default(), services());
+        app.set_wgpu(&rs, DEPTH_BITS, STENCIL_BITS, rs.msaa_samples);
+        solidcraft_ui_egui::gpu::install_picture_renderer(&rs);
+        log::info!("Trigon graphics: {:?} {}, MSAA {}x", rs.adapter.get_info().backend, rs.adapter.get_info().name, rs.msaa_samples);
+
+        let mut core = Self {
+            ctx,
+            app,
+            rs,
+            surface,
+            config: surface_config,
+            depth_format,
+            depth: None,
+            msaa: None,
+            scale: sane_scale(scale),
+            insets: egui::epaint::MarginF32::ZERO,
+            queue: std::collections::VecDeque::from([Vec::new()]),
+            modifiers: egui::Modifiers::NONE,
+            start: std::time::Instant::now(),
+            repaint_at: Some(std::time::Instant::now()),
+            woken,
+            finger_button: None,
+            pencil_only: false,
+            clipboard_out: None,
+            wants_keyboard: false,
+            last_pos: None,
+        };
+        core.make_targets();
+        Ok(core)
+    }
+
+    /// The view changed size or moved to a screen of another scale.
+    pub fn resize(&mut self, width: u32, height: u32, scale: f32) {
+        let (width, height) = (width.max(1), height.max(1));
+        self.scale = sane_scale(scale);
+        if (width, height) != (self.config.width, self.config.height) {
+            self.config.width = width;
+            self.config.height = height;
+            self.surface.configure(&self.rs.device, &self.config);
+            self.make_targets();
+        }
+        self.request_frame();
+    }
+
+    /// The safe area (status bar, home indicator, Stage Manager chrome), in points.
+    pub fn set_safe_area(&mut self, top: f32, left: f32, bottom: f32, right: f32) {
+        let m = |v: f32| if v.is_finite() { v.max(0.0) } else { 0.0 };
+        self.insets = egui::epaint::MarginF32 { left: m(left), right: m(right), top: m(top), bottom: m(bottom) };
+        self.request_frame();
+    }
+
+    pub fn set_pencil_only(&mut self, on: bool) {
+        self.pencil_only = on;
+    }
+
+    /// One pointer sample, in points from the view's top-left. The host sends every coalesced
+    /// pencil sample (240 Hz) so a sketch stroke keeps all of them, not one per frame.
+    pub fn pointer(&mut self, source: Source, phase: Phase, x: f32, y: f32) {
+        if !(x.is_finite() && y.is_finite()) {
+            return;
+        }
+        let pos = egui::pos2(x, y);
+        self.last_pos = Some(pos);
+        let button = match source {
+            // A finger orbits when the pencil owns drawing; otherwise it picks like the pencil.
+            Source::Finger if self.pencil_only => egui::PointerButton::Middle,
+            _ => egui::PointerButton::Primary,
+        };
+        let modifiers = self.modifiers;
+        match phase {
+            Phase::Hover | Phase::Move => self.push(egui::Event::PointerMoved(pos)),
+            Phase::Down => {
+                self.push(egui::Event::PointerMoved(pos));
+                self.frame_break();
+                self.push(egui::Event::PointerButton { pos, button, pressed: true, modifiers });
+                self.frame_break();
+                if source == Source::Finger {
+                    self.finger_button = Some(button);
+                }
+            }
+            Phase::Up | Phase::Cancel => {
+                let button = if source == Source::Finger { self.finger_button.take().unwrap_or(button) } else { button };
+                self.push(egui::Event::PointerMoved(pos));
+                self.frame_break();
+                self.push(egui::Event::PointerButton { pos, button, pressed: false, modifiers });
+                // Fingers don't hover: once lifted, nothing is under them.
+                // The next frame: the release's frame still needs the position to click there.
+                if source == Source::Finger || phase == Phase::Cancel {
+                    self.frame_break();
+                    self.push(egui::Event::PointerGone);
+                }
+            }
+            Phase::Leave => self.push(egui::Event::PointerGone),
+        }
+        self.request_frame();
+    }
+
+    /// A two-finger pan (points, content-moving direction), bracketed like a trackpad so
+    /// SolidCraft's navigation pans rather than zooms: phase 0 start, 1 move, 2 end.
+    pub fn pan(&mut self, dx: f32, dy: f32, phase: u32) {
+        let phase = match phase {
+            0 => egui::TouchPhase::Start,
+            2 => egui::TouchPhase::End,
+            3 => egui::TouchPhase::Cancel,
+            _ => egui::TouchPhase::Move,
+        };
+        let delta = if dx.is_finite() && dy.is_finite() { egui::vec2(dx, dy) } else { egui::Vec2::ZERO };
+        self.push(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta, phase, modifiers: self.modifiers });
+        self.request_frame();
+    }
+
+    /// A pinch: the factor since the last call (>1 zooms in).
+    pub fn zoom(&mut self, factor: f32) {
+        if factor.is_finite() && factor > 0.0 {
+            self.push(egui::Event::Zoom(factor));
+            self.request_frame();
+        }
+    }
+
+    /// Text typed on the software or hardware keyboard.
+    pub fn text(&mut self, text: &str) {
+        if !text.is_empty() {
+            self.push(egui::Event::Text(text.to_owned()));
+            self.request_frame();
+        }
+    }
+
+    /// A hardware key by egui's name for it (`Escape`, `Enter`, `A`, `ArrowLeft`…).
+    pub fn key(&mut self, name: &str, pressed: bool, modifiers: egui::Modifiers) {
+        self.set_modifiers(modifiers);
+        if let Some(key) = egui::Key::from_name(name) {
+            self.push(egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers });
+            // egui turns Cmd+C/X/V into its clipboard events only through the integration.
+            if pressed && modifiers.command {
+                match key {
+                    egui::Key::C => self.push(egui::Event::Copy),
+                    egui::Key::X => self.push(egui::Event::Cut),
+                    _ => {}
+                }
+            }
+            self.request_frame();
+        }
+    }
+
+    pub fn paste(&mut self, text: &str) {
+        self.push(egui::Event::Paste(text.to_owned()));
+        self.request_frame();
+    }
+
+    pub fn set_modifiers(&mut self, modifiers: egui::Modifiers) {
+        if modifiers != self.modifiers {
+            self.modifiers = modifiers;
+            self.push(egui::Event::ModifiersChanged(modifiers));
+            self.request_frame();
+        }
+    }
+
+    pub fn pencil_action(&mut self, action: PencilAction) {
+        match action {
+            PencilAction::SwitchPrevious => {
+                for pressed in [true, false] {
+                    self.push(egui::Event::Key {
+                        key: egui::Key::Escape,
+                        physical_key: None,
+                        pressed,
+                        repeat: false,
+                        modifiers: egui::Modifiers::NONE,
+                    });
+                }
+            }
+            PencilAction::ShowPalette => solidcraft_ui_egui::shortcut_box::open(&mut self.app, self.last_pos),
+        }
+        self.request_frame();
+    }
+
+    /// Text SolidCraft copied since the last call, for the system pasteboard.
+    pub fn take_clipboard(&mut self) -> Option<String> {
+        self.clipboard_out.take()
+    }
+
+    /// Put back text the host had no room for, unless something newer was copied.
+    pub fn keep_clipboard(&mut self, text: String) {
+        self.clipboard_out.get_or_insert(text);
+    }
+
+    /// Whether a frame is due now: input arrived or SolidCraft asked to be drawn again.
+    pub fn needs_frame(&self) -> bool {
+        let now = std::time::Instant::now();
+        let woken = self.woken.lock().ok().and_then(|w| *w);
+        self.queue.iter().any(|b| !b.is_empty()) || self.repaint_at.is_some_and(|t| t <= now) || woken.is_some_and(|t| t <= now)
+    }
+
+    fn push(&mut self, event: egui::Event) {
+        match self.queue.back_mut() {
+            Some(batch) => batch.push(event),
+            None => self.queue.push_back(vec![event]),
+        }
+    }
+
+    /// What is pushed next goes to the frame after the current batch's.
+    fn frame_break(&mut self) {
+        if self.queue.back().is_some_and(|b| !b.is_empty()) {
+            self.queue.push_back(Vec::new());
+        }
+    }
+
+    fn next_batch(&mut self) -> Vec<egui::Event> {
+        let batch = self.queue.pop_front().unwrap_or_default();
+        if self.queue.is_empty() {
+            self.queue.push_back(Vec::new());
+        }
+        batch
+    }
+
+    fn request_frame(&mut self) {
+        self.repaint_at = Some(std::time::Instant::now());
+    }
+
+    /// Run SolidCraft for one frame and present it. Returns [`flags`].
+    pub fn frame(&mut self) -> u32 {
+        if let Ok(mut w) = self.woken.lock() {
+            *w = None;
+        }
+        let size = egui::vec2(self.config.width as f32, self.config.height as f32) / self.scale;
+        let mut viewports = egui::ViewportIdMap::default();
+        viewports.insert(
+            egui::ViewportId::ROOT,
+            egui::ViewportInfo {
+                native_pixels_per_point: Some(self.scale),
+                inner_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                focused: Some(true),
+                ..Default::default()
+            },
+        );
+        let mut raw = egui::RawInput {
+            viewport_id: egui::ViewportId::ROOT,
+            viewports,
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+            safe_area_insets: Some(egui::SafeAreaInsets(self.insets)),
+            max_texture_side: Some(self.rs.device.limits().max_texture_dimension_2d as usize),
+            time: Some(self.start.elapsed().as_secs_f64()),
+            predicted_dt: 1.0 / 120.0,
+            events: self.next_batch(),
+            focused: true,
+            ..Default::default()
+        };
+        self.app.raw_input_hook(&mut raw);
+        let app = &mut self.app;
+        let output = self.ctx.run_ui(raw, |ui| {
+            app.logic(ui.ctx());
+            app.ui(ui);
+        });
+
+        for command in &output.platform_output.commands {
+            if let egui::OutputCommand::CopyText(text) = command {
+                self.clipboard_out = Some(text.clone());
+            }
+        }
+        self.wants_keyboard = output.platform_output.ime.is_some();
+        let delay = output.viewport_output.get(&egui::ViewportId::ROOT).map_or(std::time::Duration::MAX, |v| v.repaint_delay);
+        self.repaint_at = std::time::Instant::now().checked_add(delay);
+
+        let ppp = output.pixels_per_point;
+        let primitives = self.ctx.tessellate(output.shapes, ppp);
+        self.present(&primitives, output.textures_delta, ppp);
+        if self.wants_keyboard { flags::WANTS_KEYBOARD } else { 0 }
+    }
+
+    fn present(&mut self, primitives: &[egui::ClippedPrimitive], mut textures: egui::TexturesDelta, ppp: f32) {
+        let rs = &self.rs;
+        let frame = match self.surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(f) | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
+            other => {
+                // Outdated or lost (the layer resized, the app came back from the background):
+                // configure again and draw on the next tick. Textures are uploaded anyway so the
+                // atlas stays in step with egui.
+                log::warn!("Trigon: no drawable this frame ({other:?}); reconfiguring");
+                self.surface.configure(&rs.device, &self.config);
+                let mut renderer = rs.renderer.write();
+                for (id, deltas) in textures.set.drain() {
+                    for delta in &deltas {
+                        renderer.update_texture(&rs.device, &rs.queue, id, delta);
+                    }
+                }
+                self.repaint_at = Some(std::time::Instant::now());
+                return;
+            }
+        };
+        let screen = egui_wgpu::ScreenDescriptor { size_in_pixels: [self.config.width, self.config.height], pixels_per_point: ppp };
+        let mut encoder = rs.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("trigon") });
+        let user_buffers = {
+            let mut renderer = rs.renderer.write();
+            for (id, deltas) in textures.set.drain() {
+                for delta in &deltas {
+                    renderer.update_texture(&rs.device, &rs.queue, id, delta);
+                }
+            }
+            renderer.update_buffers(&rs.device, &rs.queue, &mut encoder, primitives, &screen)
+        };
+        {
+            let renderer = rs.renderer.read();
+            let target = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
+            let (view, resolve_target) = match &self.msaa {
+                Some(msaa) => (msaa, Some(&target)),
+                None => (&target, None),
+            };
+            let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("trigon_egui"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view,
+                    resolve_target,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                    depth_slice: None,
+                })],
+                depth_stencil_attachment: self.depth.as_ref().map(|view| wgpu::RenderPassDepthStencilAttachment {
+                    view,
+                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Discard }),
+                    stencil_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0), store: wgpu::StoreOp::Discard }),
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            renderer.render(&mut pass.forget_lifetime(), primitives, &screen);
+        }
+        rs.queue.submit(user_buffers.into_iter().chain(std::iter::once(encoder.finish())));
+        rs.queue.present(frame);
+        let mut renderer = rs.renderer.write();
+        for id in &textures.free {
+            renderer.free_texture(id);
+        }
+    }
+
+    /// The MSAA colour target and the depth/stencil SolidCraft's viewport draws into, at the
+    /// drawable's size.
+    fn make_targets(&mut self) {
+        let samples = self.rs.msaa_samples;
+        let size = wgpu::Extent3d { width: self.config.width, height: self.config.height, depth_or_array_layers: 1 };
+        let make = |format: wgpu::TextureFormat, label: &str| {
+            self.rs
+                .device
+                .create_texture(&wgpu::TextureDescriptor {
+                    label: Some(label),
+                    size,
+                    mip_level_count: 1,
+                    sample_count: samples,
+                    dimension: wgpu::TextureDimension::D2,
+                    format,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                    view_formats: &[],
+                })
+                .create_view(&wgpu::TextureViewDescriptor::default())
+        };
+        self.msaa = (samples > 1).then(|| make(self.config.format, "trigon_msaa"));
+        self.depth = self.depth_format.map(|f| make(f, "trigon_depth"));
+    }
+}
+
+fn sane_scale(scale: f32) -> f32 {
+    if scale.is_finite() && scale >= 0.5 { scale.min(8.0) } else { 2.0 }
+}
+
+/// The host services the iPad build has so far. File pickers (UIDocumentPicker), sharing and the
+/// keychain come next; until then SolidCraft hides what needs them.
+fn services() -> Services {
+    Services::default()
+}

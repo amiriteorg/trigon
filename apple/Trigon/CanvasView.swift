@@ -1,0 +1,378 @@
+import QuartzCore
+import UIKit
+
+/// The view SolidCraft draws into. It owns the CAMetalLayer and reads input the native way:
+///
+/// - Apple Pencil: every coalesced sample (240 Hz) of a stroke, hover before contact (M2 iPad Pro
+///   and later) so SolidCraft highlights and snaps under the tip, and double tap / squeeze.
+/// - Fingers: with the system's "Only Draw with Apple Pencil" on, fingers navigate (one orbits,
+///   two pan, pinch zooms) and only the pencil picks and sketches; off, a finger picks too.
+/// - Trackpad and mouse: the iPadOS pointer, with hover and two-finger scroll.
+/// - Hardware keyboard: SolidCraft's shortcuts; the software keyboard only while a field is edited.
+///
+/// Frames come from a CADisplayLink asking for 120 Hz, and only when input arrived or SolidCraft
+/// asked to redraw.
+final class CanvasView: UIView, UIGestureRecognizerDelegate, UIPencilInteractionDelegate, UIKeyInput {
+    override class var layerClass: AnyClass { CAMetalLayer.self }
+
+    private var core: OpaquePointer?
+    private var link: CADisplayLink?
+    /// The finger driving the pointer, if one is; a second finger hands over to the gestures.
+    private var pointerTouch: UITouch?
+    private var lastPinch: CGFloat = 1
+    private var lastPan: CGPoint = .zero
+    private var lastScroll: CGPoint = .zero
+    private var wantsKeyboard = false
+    private var returnHeld = false
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isMultipleTouchEnabled = true
+        backgroundColor = .black
+        let metal = layer as! CAMetalLayer
+        metal.isOpaque = true
+        metal.pixelFormat = .bgra8Unorm
+
+        let pencil = UIPencilInteraction()
+        pencil.delegate = self
+        addInteraction(pencil)
+
+        let hover = UIHoverGestureRecognizer(target: self, action: #selector(hovered(_:)))
+        addGestureRecognizer(hover)
+
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(panned(_:)))
+        pan.minimumNumberOfTouches = 2
+        pan.maximumNumberOfTouches = 2
+        pan.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
+        pan.delegate = self
+        addGestureRecognizer(pan)
+
+        let pinch = UIPinchGestureRecognizer(target: self, action: #selector(pinched(_:)))
+        pinch.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
+        pinch.delegate = self
+        addGestureRecognizer(pinch)
+
+        // Trackpad and mouse-wheel scrolling (no touches), routed like a two-finger pan.
+        let scroll = UIPanGestureRecognizer(target: self, action: #selector(scrolled(_:)))
+        scroll.allowedScrollTypesMask = .all
+        scroll.allowedTouchTypes = []
+        scroll.delegate = self
+        addGestureRecognizer(scroll)
+
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(pause), name: UIApplication.didEnterBackgroundNotification, object: nil)
+        center.addObserver(self, selector: #selector(resume), name: UIApplication.willEnterForegroundNotification, object: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("CanvasView is made in code") }
+
+    deinit {
+        link?.invalidate()
+        if let core { trigon_free(core) }
+    }
+
+    // MARK: Lifecycle
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard let window else {
+            link?.isPaused = true
+            return
+        }
+        contentScaleFactor = window.screen.scale
+        start()
+        _ = becomeFirstResponder()
+    }
+
+    private func start() {
+        if link == nil {
+            let link = CADisplayLink(target: self, selector: #selector(tick))
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+            link.add(to: .main, forMode: .common)
+            self.link = link
+        }
+        link?.isPaused = false
+    }
+
+    private var pixelSize: (UInt32, UInt32) {
+        let s = contentScaleFactor
+        return (UInt32(max(1, (bounds.width * s).rounded())), UInt32(max(1, (bounds.height * s).rounded())))
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard bounds.width > 0, bounds.height > 0 else { return }
+        let (w, h) = pixelSize
+        if let core {
+            trigon_resize(core, w, h, Float(contentScaleFactor))
+        } else {
+            // The surface needs a sized layer, so the core starts at the first real layout.
+            core = trigon_new(Unmanaged.passUnretained(layer).toOpaque(), w, h, Float(contentScaleFactor))
+            if core == nil { NSLog("Trigon: the GPU did not start") }
+            safeAreaInsetsDidChange()
+            updatePencilOnly()
+        }
+    }
+
+    override func safeAreaInsetsDidChange() {
+        super.safeAreaInsetsDidChange()
+        guard let core else { return }
+        let i = safeAreaInsets
+        trigon_set_safe_area(core, Float(i.top), Float(i.left), Float(i.bottom), Float(i.right))
+    }
+
+    @objc private func pause() { link?.isPaused = true }
+    @objc private func resume() { if window != nil { link?.isPaused = false } }
+
+    @objc private func tick() {
+        guard let core, trigon_needs_frame(core) else { return }
+        let flags = trigon_frame(core)
+        setWantsKeyboard(flags & UInt32(TRIGON_WANTS_KEYBOARD) != 0)
+        takeClipboard(core)
+    }
+
+    private func takeClipboard(_ core: OpaquePointer) {
+        var buf = [CChar](repeating: 0, count: 4096)
+        var n = trigon_take_clipboard(core, &buf, buf.count)
+        if n >= buf.count {
+            buf = [CChar](repeating: 0, count: n + 1)
+            n = trigon_take_clipboard(core, &buf, buf.count)
+        }
+        if n > 0 && n < buf.count { UIPasteboard.general.string = String(cString: buf) }
+    }
+
+    // MARK: Pencil, fingers, pointer
+
+    private func updatePencilOnly() {
+        guard let core else { return }
+        trigon_set_pencil_only(core, UIPencilInteraction.prefersPencilOnlyDrawing)
+    }
+
+    private func source(_ touch: UITouch) -> UInt32 {
+        switch touch.type {
+        case .pencil: return UInt32(TRIGON_PENCIL)
+        case .indirectPointer: return UInt32(TRIGON_INDIRECT)
+        default: return UInt32(TRIGON_FINGER)
+        }
+    }
+
+    private func send(_ touch: UITouch, _ phase: Int, at p: CGPoint) {
+        guard let core else { return }
+        trigon_pointer(core, source(touch), UInt32(phase), Float(p.x), Float(p.y))
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for touch in touches {
+            if touch.type == .pencil { updatePencilOnly() }
+            if touch.type == .direct {
+                // A second finger is a gesture, not a click: let go of the first one's press.
+                if let first = pointerTouch {
+                    send(first, TRIGON_CANCEL, at: first.location(in: self))
+                    pointerTouch = nil
+                    continue
+                }
+                if (event?.allTouches?.filter { $0.type == .direct }.count ?? 0) > 1 { continue }
+                pointerTouch = touch
+            }
+            send(touch, TRIGON_DOWN, at: touch.location(in: self))
+        }
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for touch in touches where touch.type != .direct || touch === pointerTouch {
+            // Every sample since the last event: a pencil reports at 240 Hz, the screen at 120.
+            let samples = event?.coalescedTouches(for: touch) ?? [touch]
+            for s in samples { send(touch, TRIGON_MOVE, at: s.preciseLocation(in: self)) }
+        }
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        finish(touches, TRIGON_UP)
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        finish(touches, TRIGON_CANCEL)
+    }
+
+    private func finish(_ touches: Set<UITouch>, _ phase: Int) {
+        for touch in touches where touch.type != .direct || touch === pointerTouch {
+            send(touch, phase, at: touch.preciseLocation(in: self))
+            if touch === pointerTouch { pointerTouch = nil }
+        }
+    }
+
+    @objc private func hovered(_ g: UIHoverGestureRecognizer) {
+        guard let core else { return }
+        // A pencil hovers above the glass (zOffset > 0); the trackpad pointer doesn't.
+        let src = g.zOffset > 0 ? UInt32(TRIGON_PENCIL) : UInt32(TRIGON_INDIRECT)
+        let p = g.location(in: self)
+        switch g.state {
+        case .began, .changed: trigon_pointer(core, src, UInt32(TRIGON_HOVER), Float(p.x), Float(p.y))
+        case .ended, .cancelled: trigon_pointer(core, src, UInt32(TRIGON_LEAVE), Float(p.x), Float(p.y))
+        default: break
+        }
+    }
+
+    private func gesturePhase(_ state: UIGestureRecognizer.State) -> UInt32 {
+        switch state {
+        case .began: return UInt32(TRIGON_GESTURE_START)
+        case .ended: return UInt32(TRIGON_GESTURE_END)
+        case .cancelled, .failed: return UInt32(TRIGON_GESTURE_CANCEL)
+        default: return UInt32(TRIGON_GESTURE_MOVE)
+        }
+    }
+
+    @objc private func panned(_ g: UIPanGestureRecognizer) {
+        guard let core else { return }
+        let t = g.translation(in: self)
+        if g.state == .began { lastPan = .zero }
+        trigon_pan(core, Float(t.x - lastPan.x), Float(t.y - lastPan.y), gesturePhase(g.state))
+        lastPan = t
+    }
+
+    @objc private func scrolled(_ g: UIPanGestureRecognizer) {
+        guard let core else { return }
+        let t = g.translation(in: self)
+        if g.state == .began { lastScroll = .zero }
+        trigon_pan(core, Float(t.x - lastScroll.x), Float(t.y - lastScroll.y), gesturePhase(g.state))
+        lastScroll = t
+    }
+
+    @objc private func pinched(_ g: UIPinchGestureRecognizer) {
+        guard let core else { return }
+        if g.state == .began { lastPinch = 1 }
+        if g.scale > 0 && lastPinch > 0 { trigon_zoom(core, Float(g.scale / lastPinch)) }
+        lastPinch = g.scale
+    }
+
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+        true
+    }
+
+    // MARK: Apple Pencil double tap and squeeze
+
+    private func pencilAction(_ preferred: UIPencilPreferredAction) {
+        guard let core else { return }
+        switch preferred {
+        case .ignore: return
+        case .switchPrevious, .switchEraser: trigon_pencil_action(core, UInt32(TRIGON_PENCIL_SWITCH_PREVIOUS))
+        default: trigon_pencil_action(core, UInt32(TRIGON_PENCIL_SHOW_PALETTE))
+        }
+    }
+
+    func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveTap tap: UIPencilInteraction.Tap) {
+        pencilAction(UIPencilInteraction.preferredTapAction)
+    }
+
+    func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveSqueeze squeeze: UIPencilInteraction.Squeeze) {
+        if squeeze.phase == .ended { pencilAction(UIPencilInteraction.preferredSqueezeAction) }
+    }
+
+    // MARK: Keyboard
+
+    override var canBecomeFirstResponder: Bool { true }
+
+    /// No software keyboard unless SolidCraft is editing text; hardware keys arrive either way.
+    private let noKeyboard = UIView(frame: .zero)
+    override var inputView: UIView? { wantsKeyboard ? nil : noKeyboard }
+
+    private func setWantsKeyboard(_ on: Bool) {
+        guard on != wantsKeyboard else { return }
+        wantsKeyboard = on
+        reloadInputViews()
+    }
+
+    var hasText: Bool { true }
+
+    func insertText(_ text: String) {
+        guard let core else { return }
+        if text == "\n" {
+            // A hardware Return already went as a key; the software keyboard's goes here.
+            if !returnHeld { pressKey("Enter", mods: 0) }
+            return
+        }
+        trigon_text(core, text)
+    }
+
+    func deleteBackward() {
+        pressKey("Backspace", mods: 0)
+    }
+
+    private func pressKey(_ name: String, mods: UInt32) {
+        guard let core else { return }
+        trigon_key(core, name, true, mods)
+        trigon_key(core, name, false, mods)
+    }
+
+    override func paste(_ sender: Any?) {
+        guard let core, let text = UIPasteboard.general.string else { return }
+        trigon_paste(core, text)
+    }
+
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        action == #selector(paste(_:)) ? UIPasteboard.general.hasStrings : super.canPerformAction(action, withSender: sender)
+    }
+
+    private func modifierBits(_ flags: UIKeyModifierFlags) -> UInt32 {
+        var bits: UInt32 = 0
+        if flags.contains(.shift) { bits |= UInt32(TRIGON_SHIFT) }
+        if flags.contains(.control) { bits |= UInt32(TRIGON_CONTROL) }
+        if flags.contains(.alternate) { bits |= UInt32(TRIGON_OPTION) }
+        if flags.contains(.command) { bits |= UInt32(TRIGON_COMMAND) }
+        return bits
+    }
+
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        if !handle(presses, pressed: true) { super.pressesBegan(presses, with: event) }
+    }
+
+    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        if !handle(presses, pressed: false) { super.pressesEnded(presses, with: event) }
+    }
+
+    override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        if !handle(presses, pressed: false) { super.pressesCancelled(presses, with: event) }
+    }
+
+    /// Hardware keys to SolidCraft as egui key names. Backspace goes through deleteBackward and
+    /// text through insertText (both also fire for hardware keys); Cmd+V through paste(_:).
+    private func handle(_ presses: Set<UIPress>, pressed: Bool) -> Bool {
+        guard let core else { return false }
+        var handled = false
+        for press in presses {
+            guard let key = press.key else { continue }
+            let mods = modifierBits(key.modifierFlags)
+            trigon_modifiers(core, mods)
+            if key.keyCode == .keyboardReturnOrEnter { returnHeld = pressed }
+            if key.keyCode == .keyboardV && key.modifierFlags.contains(.command) { continue }
+            guard let name = Self.keyName(key) else { continue }
+            trigon_key(core, name, pressed, mods)
+            handled = true
+        }
+        return handled
+    }
+
+    private static func keyName(_ key: UIKey) -> String? {
+        switch key.keyCode {
+        case .keyboardEscape: return "Escape"
+        case .keyboardReturnOrEnter, .keypadEnter: return "Enter"
+        case .keyboardTab: return "Tab"
+        case .keyboardSpacebar: return "Space"
+        case .keyboardDeleteForward: return "Delete"
+        case .keyboardLeftArrow: return "ArrowLeft"
+        case .keyboardRightArrow: return "ArrowRight"
+        case .keyboardUpArrow: return "ArrowUp"
+        case .keyboardDownArrow: return "ArrowDown"
+        case .keyboardHome: return "Home"
+        case .keyboardEnd: return "End"
+        case .keyboardPageUp: return "PageUp"
+        case .keyboardPageDown: return "PageDown"
+        case .keyboardDeleteOrBackspace: return nil
+        default: break
+        }
+        let c = key.charactersIgnoringModifiers.uppercased()
+        guard c.count == 1, let ch = c.first, ch.isLetter || ch.isNumber else { return nil }
+        return String(ch)
+    }
+}

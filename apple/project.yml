@@ -1,0 +1,63 @@
+# XcodeGen spec: `xcodegen --spec apple/project.yml` writes apple/Trigon.xcodeproj (not committed).
+name: Trigon
+options:
+  bundleIdPrefix: ai.wckd
+  deploymentTarget:
+    # 17.5: Apple Pencil Pro squeeze (UIPencilInteraction didReceiveSqueeze).
+    iOS: "17.5"
+  createIntermediateGroups: true
+configs:
+  Debug: debug
+  Release: release
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+targets:
+  Trigon:
+    type: application
+    platform: iOS
+    sources:
+      - path: Trigon
+    info:
+      path: Trigon/Info.plist
+      properties:
+        CFBundleDisplayName: Trigon
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        UILaunchScreen: {}
+        UIRequiresFullScreen: false
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: true
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        # Let CADisplayLink ask for 120 Hz on ProMotion displays.
+        CADisableMinimumFrameDurationOnPhone: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ai.wckd.trigon
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "2"
+        SWIFT_OBJC_BRIDGING_HEADER: Trigon/Trigon-Bridging-Header.h
+        OTHER_LDFLAGS: ["-ltrigon"]
+        # The Rust core is built for Apple silicon simulators only.
+        EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64
+        LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]: $(SRCROOT)/../target/aarch64-apple-ios-sim/$(TRIGON_PROFILE)
+        LIBRARY_SEARCH_PATHS[sdk=iphoneos*]: $(SRCROOT)/../target/aarch64-apple-ios/$(TRIGON_PROFILE)
+        # Runs on Apple silicon Macs as an iPad app too.
+        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: YES
+      configs:
+        Debug:
+          TRIGON_PROFILE: debug
+        Release:
+          TRIGON_PROFILE: release
+    preBuildScripts:
+      - name: Build Rust core
+        script: '"$SRCROOT/../scripts/build-rust.sh"'
+        basedOnDependencyAnalysis: false
+    dependencies:
+      - sdk: Metal.framework
+      - sdk: QuartzCore.framework

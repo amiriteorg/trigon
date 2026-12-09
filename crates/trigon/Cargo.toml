@@ -1,0 +1,45 @@
+[package]
+name = "trigon"
+description = "Trigon: SolidCraft on iPadOS and macOS"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+# The workspace lints, except unsafe_code: denied, not forbidden, so that the one exported C entry
+# point the iPad app's main() calls (src/ios.rs) can allow `#[unsafe(no_mangle)]`.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+unreachable = "deny"
+dbg_macro = "warn"
+
+[lib]
+# staticlib: linked into the iPad app (apple/). lib: used by the macOS binary.
+crate-type = ["staticlib", "lib"]
+
+[[bin]]
+name = "trigon"
+path = "src/main.rs"
+required-features = ["desktop"]
+
+[features]
+default = ["desktop"]
+# The eframe window (macOS, and any desktop eframe runs on). The iPad build turns it off: the
+# UIKit host in apple/ owns the window and calls the C API in src/ffi.rs.
+desktop = ["dep:eframe"]
+
+[dependencies]
+solidcraft-engine = { workspace = true }
+solidcraft-ui-egui = { workspace = true }
+eframe = { workspace = true, optional = true }
+egui-wgpu = { workspace = true }
+pollster = { workspace = true }
+egui = { workspace = true }
+log = { workspace = true }

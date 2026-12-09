@@ -1,0 +1,14 @@
+//! Trigon: SolidCraft's parametric CAD on iPadOS and macOS.
+//!
+//! The application itself (sketches, constraint solver, timeline, B-rep kernel, UI) is SolidCraft,
+//! pinned in the workspace manifest. This crate hosts it two ways:
+//!
+//! - [`host`] + [`ffi`]: the native host. The iPad app's UIKit view owns the `CAMetalLayer`, reads
+//!   Apple Pencil and touches itself and calls the C API; SolidCraft draws into the layer.
+//! - `desktop` (feature `desktop`): an eframe window, for macOS today.
+
+pub mod ffi;
+pub mod host;
+
+#[cfg(feature = "desktop")]
+pub mod desktop;
