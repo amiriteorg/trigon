@@ -74,7 +74,8 @@ app also runs on Apple silicon Macs as a "Designed for iPad" app.
   resize grips in egui's own widgets, and the smallest text 1.5 points larger. The ribbon keeps its
   sizes (its buttons are already large). Toggle it in Preferences › Interface › Scale.
 - **Icon:** `assets/icon.png` (app icon, opaque) and `assets/logo-128.png` (app bar, transparent),
-  placed by the trefoil's optical centre rather than its bounding box.
+  the glass trefoil, placed by its optical centre rather than its bounding box. The source's faint
+  alpha speckle is cut away: only the trefoil's own region is kept.
 
 ## Build
 

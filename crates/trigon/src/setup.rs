@@ -14,7 +14,7 @@ use solidcraft_ui_egui::brand::{Brand, Features, Logo, ReleaseFeed, Urls};
 /// (a SolidCraft theme file, `solidcraft-theme/1`).
 const THEME_JSON: &str = include_str!("../../../assets/trigon-theme.json");
 
-/// The logo on the application bar: the tetrahedron, 128 px with transparency.
+/// The logo on the application bar: the glass trefoil, 128 px with transparency.
 const LOGO_PNG: &[u8] = include_bytes!("../../../assets/logo-128.png");
 
 /// Trigon's brand. No update feed or issue tracker yet, so those features are off (SolidCraft's
