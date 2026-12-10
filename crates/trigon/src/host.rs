@@ -123,6 +123,10 @@ pub struct Core {
     last_tap: Option<(std::time::Instant, egui::Pos2)>,
     /// Where the last pointer sample was, for things opened "at the pencil".
     last_pos: Option<egui::Pos2>,
+    /// Whether each primary press queued (in order) came from a fingertip: SolidCraft learns it
+    /// as the frame with that press runs (`SolveApp::finger_pointer`), so a finger's drag from
+    /// empty space orbits while the pencil's and the trackpad's draw a selection box.
+    press_fingers: std::collections::VecDeque<bool>,
     /// Open and Save asks waiting for the view's document picker.
     pickers: crate::pickers::Shared,
     prefs: crate::prefs_file::PrefsFile,
@@ -203,6 +207,7 @@ impl Core {
             editing: false,
             last_tap: None,
             last_pos: None,
+            press_fingers: std::collections::VecDeque::new(),
             pickers,
             prefs,
         };
@@ -261,6 +266,7 @@ impl Core {
                 self.push(egui::Event::PointerMoved(pos));
                 self.frame_break();
                 self.push(egui::Event::PointerButton { pos, button, pressed: true, modifiers });
+                self.press_fingers.push_back(source == Source::Finger);
                 self.frame_break();
                 if source == Source::Finger {
                     self.finger_button = Some(button);
@@ -450,6 +456,15 @@ impl Core {
         let batch = self.queue.pop_front().unwrap_or_default();
         if self.queue.is_empty() {
             self.queue.push_back(Vec::new());
+        }
+        // The pointer of this frame's press, if it has one (the pointer's own presses only: a
+        // right click from a held touch keeps the last).
+        for event in &batch {
+            if let egui::Event::PointerButton { pressed: true, button: egui::PointerButton::Primary | egui::PointerButton::Middle, .. } = event
+                && let Some(finger) = self.press_fingers.pop_front()
+            {
+                self.app.finger_pointer = finger;
+            }
         }
         batch
     }
