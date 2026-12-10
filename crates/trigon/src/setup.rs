@@ -33,6 +33,8 @@ pub fn brand() -> Brand {
         },
         features: Features { update_check: false, one_click_updates: false, report_bug: false },
         version: Some(env!("CARGO_PKG_VERSION").into()),
+        // Trigon's own theme file (assets/trigon-theme.json): built in, not "imported".
+        host_themes: vec!["trigon".into()],
     }
 }
 
@@ -195,5 +197,7 @@ mod tests {
         assert!(!b.features.update_check && !b.features.report_bug, "SolidCraft's feed and tracker are not Trigon's");
         assert!(b.urls.releases.latest_api.is_empty() && b.urls.releases.prefixes.is_empty(), "no SolidCraft release feed");
         assert_eq!(b.shown_version(), env!("CARGO_PKG_VERSION"), "the app bar shows Trigon's version");
+        let theme = solidcraft_ui_egui::theme_files::parse(super::THEME_JSON).map(|t| t.id);
+        assert_eq!(theme.ok().map(|id| b.host_themes.contains(&id)), Some(true), "Trigon's theme counts as built in");
     }
 }
