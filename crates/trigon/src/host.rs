@@ -96,6 +96,8 @@ pub struct Core {
     /// Points per pixel inverse: UIKit's `contentScaleFactor`.
     scale: f32,
     insets: egui::epaint::MarginF32,
+    /// The software keyboard's height over the view's bottom, in points.
+    keyboard: f32,
     /// Input for the coming frames, one batch per frame. A tap is split over frames (hover,
     /// press, release) because SolidCraft picks what the pointer hovered on the frame before a
     /// press, as a mouse always does; a finger or pencil lands without hovering first.
@@ -188,6 +190,7 @@ impl Core {
             msaa: None,
             scale: sane_scale(scale),
             insets: egui::epaint::MarginF32::ZERO,
+            keyboard: 0.0,
             queue: std::collections::VecDeque::from([Vec::new()]),
             modifiers: egui::Modifiers::NONE,
             start: std::time::Instant::now(),
@@ -224,6 +227,13 @@ impl Core {
     pub fn set_safe_area(&mut self, top: f32, left: f32, bottom: f32, right: f32) {
         let m = |v: f32| if v.is_finite() { v.max(0.0) } else { 0.0 };
         self.insets = egui::epaint::MarginF32 { left: m(left), right: m(right), top: m(top), bottom: m(bottom) };
+        self.request_frame();
+    }
+
+    /// The software keyboard covers `height` points of the view's bottom: SolidCraft lays out in
+    /// the part above it (its layout doesn't read egui's safe-area insets).
+    pub fn set_keyboard(&mut self, height: f32) {
+        self.keyboard = if height.is_finite() { height.max(0.0) } else { 0.0 };
         self.request_frame();
     }
 
@@ -457,7 +467,8 @@ impl Core {
         // integration: UIKit's points are divided by it, or a scaled interface overflows the
         // screen and taps land beside what they aim at.
         let zoom = zoom_of(self.ctx.zoom_factor());
-        let size = egui::vec2(self.config.width as f32, self.config.height as f32) / self.scale / zoom;
+        let full = egui::vec2(self.config.width as f32, self.config.height as f32) / self.scale;
+        let size = laid_out(full, self.keyboard) / zoom;
         let mut viewports = egui::ViewportIdMap::default();
         viewports.insert(
             egui::ViewportId::ROOT,
@@ -619,6 +630,12 @@ fn cancel_events(button: egui::PointerButton, modifiers: egui::Modifiers) -> [eg
     [egui::Event::PointerGone, egui::Event::PointerButton { pos: CANCEL_AT, button, pressed: false, modifiers }]
 }
 
+/// The part of the view SolidCraft lays out in (points): all of it, less what the keyboard covers
+/// (keeping at least a strip, should a keyboard report more than the view).
+fn laid_out(full: egui::Vec2, keyboard: f32) -> egui::Vec2 {
+    egui::vec2(full.x, (full.y - keyboard).max(full.y.min(120.0)))
+}
+
 /// A usable zoom factor (egui's `zoom_factor`: SolidCraft's interface scale).
 fn zoom_of(zoom: f32) -> f32 {
     if zoom.is_finite() && zoom > 0.0 { zoom } else { 1.0 }
@@ -680,6 +697,14 @@ mod tests {
         };
         assert_eq!(run(false), (true, vec2(0.0, 0.0)), "a release where it was pressed is a click");
         assert_eq!(run(true), (false, vec2(0.0, 0.0)), "a cancelled press is neither");
+    }
+
+    #[test]
+    fn the_interface_lays_out_above_the_keyboard() {
+        let full = egui::vec2(1032.0, 1376.0);
+        assert_eq!(super::laid_out(full, 0.0), full);
+        assert_eq!(super::laid_out(full, 370.0), egui::vec2(1032.0, 1006.0));
+        assert_eq!(super::laid_out(full, 5000.0), egui::vec2(1032.0, 120.0), "never nothing");
     }
 
     #[test]

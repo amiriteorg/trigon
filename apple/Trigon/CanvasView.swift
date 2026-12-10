@@ -24,6 +24,8 @@ final class CanvasView: UIView, UIGestureRecognizerDelegate, UIPencilInteraction
     private var lastScroll: CGPoint = .zero
     private var wantsKeyboard = false
     private var returnHeld = false
+    /// How far the software keyboard reaches into the view: the interface keeps out of it.
+    private var keyboardOverlap: CGFloat = 0
     private let pickers = DocumentPickers()
 
     override init(frame: CGRect) {
@@ -82,6 +84,8 @@ final class CanvasView: UIView, UIGestureRecognizerDelegate, UIPencilInteraction
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(pause), name: UIApplication.didEnterBackgroundNotification, object: nil)
         center.addObserver(self, selector: #selector(resume), name: UIApplication.willEnterForegroundNotification, object: nil)
+        center.addObserver(self, selector: #selector(keyboardMoved(_:)), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
+        center.addObserver(self, selector: #selector(keyboardMoved(_:)), name: UIResponder.keyboardWillHideNotification, object: nil)
     }
 
     @available(*, unavailable)
@@ -140,6 +144,23 @@ final class CanvasView: UIView, UIGestureRecognizerDelegate, UIPencilInteraction
         guard let core else { return }
         let i = safeAreaInsets
         trigon_set_safe_area(core, Float(i.top), Float(i.left), Float(i.bottom), Float(i.right))
+    }
+
+    @objc private func keyboardMoved(_ note: Notification) {
+        var overlap: CGFloat = 0
+        if note.name != UIResponder.keyboardWillHideNotification,
+           let end = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue,
+           let screen = window?.screen
+        {
+            // Screen coordinates; a floating or undocked keyboard covers little or nothing.
+            let frame = convert(end, from: screen.coordinateSpace)
+            overlap = max(0, bounds.maxY - frame.minY)
+        }
+        guard overlap != keyboardOverlap, let core else { return }
+        keyboardOverlap = overlap
+        // The interface lays out above the keyboard: a field at the bottom (the assistant's
+        // message box) moves up instead of being typed into blind.
+        trigon_set_keyboard(core, Float(overlap))
     }
 
     @objc private func pause() {

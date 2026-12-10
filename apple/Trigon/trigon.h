@@ -26,6 +26,9 @@ Trigon *trigon_new(void *layer, uint32_t width_px, uint32_t height_px, float sca
 void trigon_free(Trigon *t);
 void trigon_resize(Trigon *t, uint32_t width_px, uint32_t height_px, float scale);
 void trigon_set_safe_area(Trigon *t, float top, float left, float bottom, float right);
+// How far the software keyboard covers the view from the bottom, in points (0: hidden). The
+// interface lays out above it.
+void trigon_set_keyboard(Trigon *t, float height);
 // Fingers navigate (orbit) and only the pencil draws and picks.
 void trigon_set_pencil_only(Trigon *t, bool on);
 void trigon_pointer(Trigon *t, uint32_t source, uint32_t phase, float x, float y);

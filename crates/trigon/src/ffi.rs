@@ -122,6 +122,15 @@ pub extern "C" fn trigon_set_safe_area(t: *mut Trigon, top: f32, left: f32, bott
     });
 }
 
+/// How far the software keyboard covers the view from the bottom, in points (0: hidden).
+#[unsafe(no_mangle)]
+pub extern "C" fn trigon_set_keyboard(t: *mut Trigon, height: f32) {
+    with(t, |c| {
+        c.set_keyboard(height);
+        0
+    });
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn trigon_set_pencil_only(t: *mut Trigon, on: bool) {
     with(t, |c| {
