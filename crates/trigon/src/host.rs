@@ -172,6 +172,7 @@ impl Core {
         // Saved choices over Trigon's defaults (a touch layout turned off stays off).
         let mut prefs = crate::prefs_file::PrefsFile::for_app();
         prefs.load(&mut app);
+        crate::setup::after_prefs(&mut app);
         app.set_wgpu(&rs, DEPTH_BITS, STENCIL_BITS, rs.msaa_samples);
         solidcraft_ui_egui::gpu::install_picture_renderer(&rs);
         log::info!("Trigon graphics: {:?} {}, MSAA {}x", rs.adapter.get_info().backend, rs.adapter.get_info().name, rs.msaa_samples);

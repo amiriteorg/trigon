@@ -70,8 +70,7 @@ pub fn configure(app: &mut SolveApp) {
 
 /// Trigon's theme, chosen unless the user picked another, and the touch layout on touch devices.
 fn look(app: &mut SolveApp) {
-    use solidcraft_ui_egui::theme_files;
-    match theme_files::parse(THEME_JSON).and_then(|t| theme_files::add(&mut app.preferences.custom_themes, t)) {
+    match add_theme(app) {
         // "dark" is SolidCraft's default: nothing chosen yet.
         Ok(id) if app.preferences.theme == "dark" => app.preferences.theme = id,
         Ok(_) => {}
@@ -79,6 +78,20 @@ fn look(app: &mut SolveApp) {
     }
     if cfg!(target_os = "ios") {
         app.preferences.touch_layout = true;
+    }
+}
+
+/// Trigon's theme file as this build ships it, replacing any copy with its id.
+fn add_theme(app: &mut SolveApp) -> Result<String, String> {
+    use solidcraft_ui_egui::theme_files;
+    theme_files::parse(THEME_JSON).and_then(|t| theme_files::add(&mut app.preferences.custom_themes, t))
+}
+
+/// After saved preferences are loaded: they carry the theme file as an earlier version shipped
+/// it, so put this version's back (the choice of theme stays the user's).
+pub fn after_prefs(app: &mut SolveApp) {
+    if let Err(e) = add_theme(app) {
+        log::error!("Trigon theme: {e}");
     }
 }
 
@@ -155,6 +168,23 @@ mod tests {
         let mut app = solidcraft_ui_egui::SolveApp::new(Default::default(), Default::default());
         super::configure(&mut app);
         assert_eq!(app.preferences.theme, "trigon");
+    }
+
+    #[test]
+    fn saved_preferences_get_this_versions_theme_file_and_keep_the_users_choice() {
+        let mut app = solidcraft_ui_egui::SolveApp::new(Default::default(), Default::default());
+        super::configure(&mut app);
+        let mut saved: serde_json::Value = serde_json::from_str(&app.prefs()).unwrap_or_default();
+        saved["preferences"]["theme"] = "light".into();
+        saved["preferences"]["custom_themes"][0]["name"] = "Trigon (an older release)".into();
+        let mut next = solidcraft_ui_egui::SolveApp::new(Default::default(), Default::default());
+        super::configure(&mut next);
+        next.load_prefs(&saved.to_string());
+        assert_eq!(next.preferences.custom_themes.first().map(|t| t.name.as_str()), Some("Trigon (an older release)"));
+        super::after_prefs(&mut next);
+        let names: Vec<&str> = next.preferences.custom_themes.iter().map(|t| t.name.as_str()).collect();
+        assert_eq!(names, ["Trigon"]);
+        assert_eq!(next.preferences.theme, "light");
     }
 
     #[test]
