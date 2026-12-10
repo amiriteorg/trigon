@@ -236,16 +236,50 @@ pub extern "C" fn trigon_frame(t: *mut Trigon) -> u32 {
 pub extern "C" fn trigon_take_clipboard(t: *mut Trigon, buf: *mut c_char, len: usize) -> usize {
     with(t, |c| {
         let Some(text) = c.take_clipboard() else { return 0 };
-        let bytes = text.as_bytes();
-        let n = bytes.len();
-        if buf.is_null() || len <= n {
+        let n = text.len();
+        if !copy_out(&text, buf, len) {
             c.keep_clipboard(text);
-            return u32::try_from(n).unwrap_or(u32::MAX);
         }
-        // SAFETY: the host gives `buf` with room for `len` bytes, and n + 1 <= len.
-        let out = unsafe { std::slice::from_raw_parts_mut(buf.cast::<u8>(), n + 1) };
-        out[..n].copy_from_slice(bytes);
-        out[n] = 0;
         u32::try_from(n).unwrap_or(u32::MAX)
     }) as usize
+}
+
+/// The next document picker to present, as JSON (`{"id","kind","name","extensions"}`), copied
+/// like `trigon_take_clipboard`: 0 if none; if the length is >= `len` the request stays queued.
+#[unsafe(no_mangle)]
+pub extern "C" fn trigon_take_picker(t: *mut Trigon, buf: *mut c_char, len: usize) -> usize {
+    with(t, |c| {
+        let Some(json) = c.peek_picker() else { return 0 };
+        if copy_out(&json, buf, len) {
+            c.pop_picker();
+        }
+        u32::try_from(json.len()).unwrap_or(u32::MAX)
+    }) as usize
+}
+
+/// The user answered picker `id` with `path` (a file path), or cancelled (`path` NULL).
+#[unsafe(no_mangle)]
+pub extern "C" fn trigon_picker_done(t: *mut Trigon, id: u64, path: *const c_char) {
+    let path = (!path.is_null()).then(|| {
+        // SAFETY: a non-NULL `path` is a NUL-terminated string the host keeps for this call.
+        unsafe { std::ffi::CStr::from_ptr(path) }.to_string_lossy().into_owned()
+    });
+    with(t, |c| {
+        c.picker_done(id, path);
+        0
+    });
+}
+
+/// Write `text` and a NUL into `buf` if they fit in `len` bytes.
+fn copy_out(text: &str, buf: *mut c_char, len: usize) -> bool {
+    let bytes = text.as_bytes();
+    let n = bytes.len();
+    if buf.is_null() || len <= n {
+        return false;
+    }
+    // SAFETY: the host gives `buf` with room for `len` bytes, and n + 1 <= len.
+    let out = unsafe { std::slice::from_raw_parts_mut(buf.cast::<u8>(), n + 1) };
+    out[..n].copy_from_slice(bytes);
+    out[n] = 0;
+    true
 }

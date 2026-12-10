@@ -121,6 +121,8 @@ pub struct Core {
     last_tap: Option<(std::time::Instant, egui::Pos2)>,
     /// Where the last pointer sample was, for things opened "at the pencil".
     last_pos: Option<egui::Pos2>,
+    /// Open and Save asks waiting for the view's document picker.
+    pickers: crate::pickers::Shared,
 }
 
 impl Core {
@@ -161,7 +163,10 @@ impl Core {
             }
         });
         solidcraft_ui_egui::fonts::setup_bundled_fonts(&ctx);
-        let mut app = SolveApp::new(Session::default(), crate::setup::services());
+        let pickers = crate::pickers::Shared::default();
+        let mut services = crate::setup::services();
+        crate::pickers::install(&mut services, &pickers);
+        let mut app = SolveApp::new(Session::default(), services);
         crate::setup::configure(&mut app);
         app.set_wgpu(&rs, DEPTH_BITS, STENCIL_BITS, rs.msaa_samples);
         solidcraft_ui_egui::gpu::install_picture_renderer(&rs);
@@ -190,6 +195,7 @@ impl Core {
             editing: false,
             last_tap: None,
             last_pos: None,
+            pickers,
         };
         core.make_targets();
         Ok(core)
@@ -343,6 +349,23 @@ impl Core {
     }
 
     /// Text SolidCraft copied since the last call, for the system pasteboard.
+    /// The document picker the view should present next, as JSON (left queued: see `pop_picker`).
+    pub fn peek_picker(&self) -> Option<String> {
+        self.pickers.borrow().peek().and_then(|r| serde_json::to_string(r).ok())
+    }
+
+    pub fn pop_picker(&mut self) {
+        self.pickers.borrow_mut().pop();
+    }
+
+    /// The picker `id` answered `path` (`None`: cancelled); SolidCraft continues next frame.
+    pub fn picker_done(&mut self, id: u64, path: Option<String>) {
+        if !self.pickers.borrow_mut().answer(id, path) {
+            log::warn!("Trigon: no picker {id} is waiting");
+        }
+        self.repaint_at = Some(std::time::Instant::now());
+    }
+
     pub fn take_clipboard(&mut self) -> Option<String> {
         self.clipboard_out.take()
     }

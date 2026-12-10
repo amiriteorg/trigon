@@ -34,6 +34,10 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
+        # Trigon's Documents folder in Files (On My iPad › Trigon), where pickers start, with
+        # its files opened and saved in place.
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
         # Let CADisplayLink ask for 120 Hz on ProMotion displays.
         CADisableMinimumFrameDurationOnPhone: true
     settings:

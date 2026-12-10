@@ -24,6 +24,7 @@ final class CanvasView: UIView, UIGestureRecognizerDelegate, UIPencilInteraction
     private var lastScroll: CGPoint = .zero
     private var wantsKeyboard = false
     private var returnHeld = false
+    private let pickers = DocumentPickers()
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -130,6 +131,7 @@ final class CanvasView: UIView, UIGestureRecognizerDelegate, UIPencilInteraction
         let flags = trigon_frame(core)
         setWantsKeyboard(flags & UInt32(TRIGON_WANTS_KEYBOARD) != 0)
         takeClipboard(core)
+        pickers.present(core, from: self)
     }
 
     private func takeClipboard(_ core: OpaquePointer) {

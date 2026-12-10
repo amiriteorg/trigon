@@ -42,3 +42,8 @@ uint32_t trigon_frame(Trigon *t);
 // Copied text into `buf` (at most `len` bytes with the NUL). Returns its length, 0 if none; if
 // that is >= len nothing was written and the text waits for a call with a larger buffer.
 size_t trigon_take_clipboard(Trigon *t, char *buf, size_t len);
+// The next document picker to show, as JSON {"id":1,"kind":"open"|"save","name":"…","extensions":["png"]},
+// copied like trigon_take_clipboard. "save" asks for a folder to write `name` into.
+size_t trigon_take_picker(Trigon *t, char *buf, size_t len);
+// Answer picker `id` with a file path, or NULL if the user cancelled.
+void trigon_picker_done(Trigon *t, uint64_t id, const char *path);

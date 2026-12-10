@@ -15,6 +15,7 @@ apple/   SwiftUI app + CanvasView (UIKit): owns the CAMetalLayer, reads Pencil, 
    ▼
 crates/trigon/src/ffi.rs    the only unsafe code: exported symbols, the layer → wgpu surface
 crates/trigon/src/host.rs   egui + wgpu on Metal; turns platform input into SolidCraft's input
+crates/trigon/src/pickers.rs  SolidCraft's Open/Save asks, answered by the view's document picker
    │
    ▼
 SolidCraft (solidcraft-engine, solidcraft-ui-egui, solidcraft-pathtrace), pinned by commit in
@@ -88,9 +89,10 @@ Checks: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --
 
 ## Not done yet
 
-- Files: no document picker or Files-app integration yet, so SolidCraft's Open, Save and Export
-  dialogs (Export PNG of a render included) don't work on iPad. Next: `UIDocumentPickerViewController` / a SwiftUI `DocumentGroup`
-  behind SolidCraft's `Services`.
+- Files: Open, Save and Export use the iPadOS document picker, starting in Files › On My iPad ›
+  Trigon. Save picks a folder (SolidCraft saves atomically, which needs the folder) and writes
+  the suggested name, numbered if taken; the picker's button reads "Open" there. A file opened
+  from outside Trigon's folder can't be saved back in place (no folder access): use Save As.
 - Preferences aren't saved between launches on iPad (the desktop eframe window saves them).
 - An "iPad" navigation preset in SolidCraft, so one-finger orbit doesn't depend on the chosen
   preset's middle-button mapping.
