@@ -43,3 +43,11 @@ egui-wgpu = { workspace = true }
 pollster = { workspace = true }
 egui = { workspace = true }
 log = { workspace = true }
+solidcraft-pathtrace = { workspace = true }
+# The brand's logo PNG.
+image = { version = "0.25", default-features = false, features = ["png"] }
+# Agent keys and remote-agent tokens in the Keychain (iPadOS and macOS).
+keyring = { version = "3.6", default-features = false, features = ["apple-native"] }
+# HTTPS for API agents, as SolidCraft's desktop host does it.
+ureq = { version = "3.4", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }

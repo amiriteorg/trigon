@@ -9,6 +9,7 @@
 
 pub mod ffi;
 pub mod host;
+pub mod setup;
 
 #[cfg(feature = "desktop")]
 pub mod desktop;

@@ -17,8 +17,29 @@ crates/trigon/src/ffi.rs    the only unsafe code: exported symbols, the layer �
 crates/trigon/src/host.rs   egui + wgpu on Metal; turns platform input into SolidCraft's input
    │
    ▼
-SolidCraft (solidcraft-engine, solidcraft-ui-egui), pinned by commit in Cargo.toml
+SolidCraft (solidcraft-engine, solidcraft-ui-egui, solidcraft-pathtrace), pinned by commit in
+Cargo.toml to the trigon/integration branch of wckdboy/solidcraft
 ```
+
+`crates/trigon/src/setup.rs` is what both hosts do to SolidCraft: the brand, the services, the
+renderers.
+
+## Trigon on SolidCraft
+
+Trigon tracks SolidCraft through three branches, merged in `trigon/integration`:
+
+- **Brand hook** (`trigon/brand-hook`): SolidCraft's `Brand` (name, logo, colours, links, and
+  features a host can switch off). Trigon sets its name and logo, and turns off the update check and
+  Report a bug, since SolidCraft's release feed and tracker aren't Trigon's. Storage folders, file
+  formats and the `.solidcraft` extension stay SolidCraft's.
+- **Agents** (`trigon/invincible-agent`): Invincible (`invincible-agent acp`) as a built-in agent on
+  the Mac, and **Remote agents**: ACP over `ws://`/`wss://`, which is how the iPad talks to an agent
+  running on a Mac or a server (iPadOS can't start programs). Tokens are kept in the Keychain. Remote
+  agents can chat but can't drive the CAD tools yet (see SolidCraft's docs/agent-chat.md).
+- **GPU path tracer** (`trigon/pathtracer`): `solidcraft-pathtrace`, a progressive, physically based
+  path tracer in Rust and WGSL (principled BSDF, environment importance sampling with MIS). Trigon
+  installs it for final renders. The Render workspace can't select it yet; render jobs and agents
+  can (`render.start` with mode `final`).
 
 On the Mac, `cargo run -p trigon` opens SolidCraft in an eframe window (`src/desktop.rs`). The iPad
 app also runs on Apple silicon Macs as a "Designed for iPad" app.
@@ -61,3 +82,5 @@ Checks: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --
   touches aren't used: a CAD stroke must not commit guessed points.
 - Idle frames: the display link keeps ticking while nothing changes (the core skips the work).
 - Only tested in the iOS Simulator so far, not on an iPad with a Pencil.
+- The version on the app bar is still SolidCraft's, and the empty agent panel still talks about an
+  agent "installed on this computer".

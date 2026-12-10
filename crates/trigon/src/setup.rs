@@ -1,0 +1,140 @@
+//! What every Trigon host (the iPad's native host and the desktop window) does to a fresh
+//! SolidCraft: the Trigon brand, the host services the platform has, and the renderers.
+
+use std::sync::Arc;
+
+use solidcraft_engine::render::job::{CpuHost, ImageExecutor};
+use solidcraft_pathtrace::executor::PathTraceExecutor;
+use solidcraft_ui_egui::Services;
+use solidcraft_ui_egui::SolveApp;
+use solidcraft_ui_egui::agent_chat::backend::{HttpRequest, Secrets};
+use solidcraft_ui_egui::brand::{Brand, Features, Logo, ReleaseFeed, Urls};
+
+/// The logo on the application bar: the tetrahedron, 128 px with transparency.
+const LOGO_PNG: &[u8] = include_bytes!("../../../assets/logo-128.png");
+
+/// Trigon's brand. No update feed or issue tracker yet, so those features are off (SolidCraft's
+/// feed and tracker are not Trigon's to offer).
+pub fn brand() -> Brand {
+    Brand {
+        name: "Trigon".into(),
+        short_name: "Trigon".into(),
+        logo: logo().map_or(Logo::None, |img| Logo::Image(Arc::new(img))),
+        mark_colors: None,
+        urls: Urls {
+            website: String::new(),
+            docs: String::new(),
+            report_bug: String::new(),
+            releases: ReleaseFeed { latest_api: String::new(), page: String::new(), prefixes: Vec::new() },
+        },
+        features: Features { update_check: false, one_click_updates: false, report_bug: false },
+    }
+}
+
+fn logo() -> Option<egui::ColorImage> {
+    let img = image::load_from_memory_with_format(LOGO_PNG, image::ImageFormat::Png).map_err(|e| log::warn!("Trigon logo: {e}")).ok()?.to_rgba8();
+    let size = [img.width() as usize, img.height() as usize];
+    Some(egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw()))
+}
+
+/// The services Trigon's hosts share: the keychain for agent keys and tokens, and HTTPS for API
+/// and remote agents. File pickers come from each host.
+pub fn services() -> Services {
+    let http: solidcraft_ui_egui::agent_chat::backend::HttpFn = Arc::new(agent_http);
+    Services { agent_http: Some(http), secrets: Some(Arc::new(Keychain)), ..Default::default() }
+}
+
+/// Brand the app and give its render jobs the GPU path tracer beside SolidCraft's CPU preview.
+pub fn configure(app: &mut SolveApp) {
+    app.set_brand(brand());
+    // Its own device (a second queue on the same GPU), so a final render doesn't share the
+    // UI's queue; without a GPU it is listed as unavailable and final renders fail clearly.
+    let extra: Vec<Arc<dyn ImageExecutor>> = vec![Arc::new(PathTraceExecutor::headless())];
+    match CpuHost::for_platform_with(extra) {
+        Ok(host) => {
+            if let Err(e) = app.session.set_render_job_host(Some(host.clone())) {
+                log::error!("Trigon render host: {e}");
+            } else {
+                app.render_workspace.image_host = Some(host);
+            }
+        }
+        Err(e) => log::error!("Trigon render host: {e}"),
+    }
+}
+
+/// Agent keys and remote-agent tokens in the system keychain (Keychain on iPadOS and macOS),
+/// never in Trigon's settings.
+struct Keychain;
+
+impl Keychain {
+    fn entry(id: &str) -> Result<keyring::Entry, String> {
+        keyring::Entry::new("Trigon agent chat", id).map_err(|e| e.to_string())
+    }
+}
+
+impl Secrets for Keychain {
+    fn get(&self, id: &str) -> Result<Option<String>, String> {
+        match Self::entry(id)?.get_password() {
+            Ok(p) => Ok(Some(p)),
+            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+    fn set(&self, id: &str, secret: &str) -> Result<(), String> {
+        Self::entry(id)?.set_password(secret).map_err(|e| e.to_string())
+    }
+    fn delete(&self, id: &str) -> Result<(), String> {
+        match Self::entry(id)?.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+}
+
+/// HTTPS for API agents, certificates checked by the operating system. Follows SolidCraft's
+/// desktop host (apps/solidcraft/src/main.rs, MIT OR Apache-2.0).
+fn agent_http(r: &HttpRequest) -> Result<(u16, Vec<u8>), String> {
+    use std::time::Duration;
+    let tls = ureq::tls::TlsConfig::builder()
+        .root_certs(ureq::tls::RootCerts::PlatformVerifier)
+        .unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::ring::default_provider()))
+        .build();
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .tls_config(tls)
+        .http_status_as_error(false)
+        .timeout_global(Some(Duration::from_secs(r.timeout_s.clamp(1, 900))))
+        .timeout_connect(Some(Duration::from_secs(10)))
+        .user_agent("Trigon")
+        .max_redirects(0)
+        .build()
+        .into();
+    let mut response = if r.method == "POST" {
+        let mut req = agent.post(&r.url);
+        for (k, v) in &r.headers {
+            req = req.header(k, v);
+        }
+        req.send(r.body.as_deref().unwrap_or_default())
+    } else {
+        let mut req = agent.get(&r.url);
+        for (k, v) in &r.headers {
+            req = req.header(k, v);
+        }
+        req.call()
+    }
+    .map_err(|e| e.to_string())?;
+    let status = response.status().as_u16();
+    let body = response.body_mut().with_config().limit(16 << 20).read_to_vec().map_err(|e| e.to_string())?;
+    Ok((status, body))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_brand_is_trigon_with_its_logo_and_no_borrowed_links() {
+        let b = super::brand();
+        assert_eq!(b.name, "Trigon");
+        assert!(matches!(b.logo, solidcraft_ui_egui::brand::Logo::Image(_)), "the logo PNG decodes");
+        assert!(!b.features.update_check && !b.features.report_bug, "SolidCraft's feed and tracker are not Trigon's");
+        assert!(b.urls.releases.latest_api.is_empty() && b.urls.releases.prefixes.is_empty(), "no SolidCraft release feed");
+    }
+}

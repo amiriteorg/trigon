@@ -12,7 +12,7 @@
 
 use egui_wgpu::wgpu;
 use solidcraft_engine::Session;
-use solidcraft_ui_egui::{Services, SolveApp};
+use solidcraft_ui_egui::SolveApp;
 
 /// SolidCraft's desktop values: 24-bit depth, the stencil the section cap uses, 4x MSAA.
 const DEPTH_BITS: u8 = 24;
@@ -156,7 +156,8 @@ impl Core {
             }
         });
         solidcraft_ui_egui::fonts::setup_bundled_fonts(&ctx);
-        let mut app = SolveApp::new(Session::default(), services());
+        let mut app = SolveApp::new(Session::default(), crate::setup::services());
+        crate::setup::configure(&mut app);
         app.set_wgpu(&rs, DEPTH_BITS, STENCIL_BITS, rs.msaa_samples);
         solidcraft_ui_egui::gpu::install_picture_renderer(&rs);
         log::info!("Trigon graphics: {:?} {}, MSAA {}x", rs.adapter.get_info().backend, rs.adapter.get_info().name, rs.msaa_samples);
@@ -516,10 +517,4 @@ impl Core {
 
 fn sane_scale(scale: f32) -> f32 {
     if scale.is_finite() && scale >= 0.5 { scale.min(8.0) } else { 2.0 }
-}
-
-/// The host services the iPad build has so far. File pickers (UIDocumentPicker), sharing and the
-/// keychain come next; until then SolidCraft hides what needs them.
-fn services() -> Services {
-    Services::default()
 }

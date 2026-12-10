@@ -2,7 +2,7 @@
 //! The iPad app uses the native host instead (src/host.rs, src/ffi.rs).
 
 use solidcraft_engine::Session;
-use solidcraft_ui_egui::{Services, SolveApp};
+use solidcraft_ui_egui::SolveApp;
 
 const DEPTH_BITS: u8 = 24;
 const STENCIL_BITS: u8 = 8;
@@ -49,7 +49,8 @@ pub fn run() -> eframe::Result {
         options,
         Box::new(|cc| {
             solidcraft_ui_egui::fonts::setup_bundled_fonts(&cc.egui_ctx);
-            let mut app = SolveApp::new(Session::default(), Services::default());
+            let mut app = SolveApp::new(Session::default(), crate::setup::services());
+            crate::setup::configure(&mut app);
             app.integrated_titlebar = cfg!(target_os = "macos");
             if let Some(p) = cc.storage.and_then(|s| solidcraft_ui_egui::prefs::stored(|k| s.get_string(k))) {
                 app.load_prefs(&p);
