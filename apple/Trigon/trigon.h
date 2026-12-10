@@ -47,3 +47,5 @@ size_t trigon_take_clipboard(Trigon *t, char *buf, size_t len);
 size_t trigon_take_picker(Trigon *t, char *buf, size_t len);
 // Answer picker `id` with a file path, or NULL if the user cancelled.
 void trigon_picker_done(Trigon *t, uint64_t id, const char *path);
+// Save changed preferences now (the app is moving to the background).
+void trigon_save_prefs(Trigon *t);

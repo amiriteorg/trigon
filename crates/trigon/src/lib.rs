@@ -10,6 +10,7 @@
 pub mod ffi;
 pub mod host;
 pub mod pickers;
+pub mod prefs_file;
 pub mod setup;
 
 #[cfg(feature = "desktop")]

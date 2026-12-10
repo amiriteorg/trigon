@@ -30,7 +30,8 @@ renderers.
 Trigon tracks SolidCraft through these branches, merged in `trigon/integration`:
 
 - **Brand hook** (`trigon/brand-hook`): SolidCraft's `Brand` (name, logo, colours, links, and
-  features a host can switch off). Trigon sets its name and logo, and turns off the update check and
+  features a host can switch off, and the version on the application bar). Trigon sets its name,
+  logo and version, and turns off the update check and
   Report a bug, since SolidCraft's release feed and tracker aren't Trigon's. Storage folders, file
   formats and the `.solidcraft` extension stay SolidCraft's.
 - **Agents** (`trigon/invincible-agent`): Invincible (`invincible-agent acp`) as a built-in agent on
@@ -93,7 +94,6 @@ Checks: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --
   Trigon. Save picks a folder (SolidCraft saves atomically, which needs the folder) and writes
   the suggested name, numbered if taken; the picker's button reads "Open" there. A file opened
   from outside Trigon's folder can't be saved back in place (no folder access): use Save As.
-- Preferences aren't saved between launches on iPad (the desktop eframe window saves them).
 - An "iPad" navigation preset in SolidCraft, so one-finger orbit doesn't depend on the chosen
   preset's middle-button mapping.
 - Pencil pressure and tilt are not passed on yet (SolidCraft has no use for them). Predicted

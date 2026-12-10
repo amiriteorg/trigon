@@ -32,6 +32,7 @@ pub fn brand() -> Brand {
             releases: ReleaseFeed { latest_api: String::new(), page: String::new(), prefixes: Vec::new() },
         },
         features: Features { update_check: false, one_click_updates: false, report_bug: false },
+        version: Some(env!("CARGO_PKG_VERSION").into()),
     }
 }
 
@@ -163,5 +164,6 @@ mod tests {
         assert!(matches!(b.logo, solidcraft_ui_egui::brand::Logo::Image(_)), "the logo PNG decodes");
         assert!(!b.features.update_check && !b.features.report_bug, "SolidCraft's feed and tracker are not Trigon's");
         assert!(b.urls.releases.latest_api.is_empty() && b.urls.releases.prefixes.is_empty(), "no SolidCraft release feed");
+        assert_eq!(b.shown_version(), env!("CARGO_PKG_VERSION"), "the app bar shows Trigon's version");
     }
 }

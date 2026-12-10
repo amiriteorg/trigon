@@ -123,7 +123,11 @@ final class CanvasView: UIView, UIGestureRecognizerDelegate, UIPencilInteraction
         trigon_set_safe_area(core, Float(i.top), Float(i.left), Float(i.bottom), Float(i.right))
     }
 
-    @objc private func pause() { link?.isPaused = true }
+    @objc private func pause() {
+        link?.isPaused = true
+        // iPadOS may end a backgrounded app without another call.
+        if let core { trigon_save_prefs(core) }
+    }
     @objc private func resume() { if window != nil { link?.isPaused = false } }
 
     @objc private func tick() {

@@ -270,6 +270,15 @@ pub extern "C" fn trigon_picker_done(t: *mut Trigon, id: u64, path: *const c_cha
     });
 }
 
+/// Save changed preferences now: call when the app moves to the background.
+#[unsafe(no_mangle)]
+pub extern "C" fn trigon_save_prefs(t: *mut Trigon) {
+    with(t, |c| {
+        c.save_prefs();
+        0
+    });
+}
+
 /// Write `text` and a NUL into `buf` if they fit in `len` bytes.
 fn copy_out(text: &str, buf: *mut c_char, len: usize) -> bool {
     let bytes = text.as_bytes();

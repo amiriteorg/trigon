@@ -123,6 +123,7 @@ pub struct Core {
     last_pos: Option<egui::Pos2>,
     /// Open and Save asks waiting for the view's document picker.
     pickers: crate::pickers::Shared,
+    prefs: crate::prefs_file::PrefsFile,
 }
 
 impl Core {
@@ -168,6 +169,9 @@ impl Core {
         crate::pickers::install(&mut services, &pickers);
         let mut app = SolveApp::new(Session::default(), services);
         crate::setup::configure(&mut app);
+        // Saved choices over Trigon's defaults (a touch layout turned off stays off).
+        let mut prefs = crate::prefs_file::PrefsFile::for_app();
+        prefs.load(&mut app);
         app.set_wgpu(&rs, DEPTH_BITS, STENCIL_BITS, rs.msaa_samples);
         solidcraft_ui_egui::gpu::install_picture_renderer(&rs);
         log::info!("Trigon graphics: {:?} {}, MSAA {}x", rs.adapter.get_info().backend, rs.adapter.get_info().name, rs.msaa_samples);
@@ -196,6 +200,7 @@ impl Core {
             last_tap: None,
             last_pos: None,
             pickers,
+            prefs,
         };
         core.make_targets();
         Ok(core)
@@ -366,6 +371,11 @@ impl Core {
         self.repaint_at = Some(std::time::Instant::now());
     }
 
+    /// Write changed preferences now (the app is going to the background).
+    pub fn save_prefs(&mut self) {
+        let _ = self.prefs.save_if_changed(&self.app, true);
+    }
+
     pub fn take_clipboard(&mut self) -> Option<String> {
         self.clipboard_out.take()
     }
@@ -462,6 +472,10 @@ impl Core {
         self.editing = editing;
         let delay = output.viewport_output.get(&egui::ViewportId::ROOT).map_or(std::time::Duration::MAX, |v| v.repaint_delay);
         self.repaint_at = std::time::Instant::now().checked_add(delay);
+        // A deferred preferences check needs a frame of its own once it is due.
+        if let Some(at) = self.prefs.save_if_changed(&self.app, false) {
+            self.repaint_at = Some(self.repaint_at.map_or(at, |t| t.min(at)));
+        }
 
         let ppp = output.pixels_per_point;
         let primitives = self.ctx.tessellate(output.shapes, ppp);
