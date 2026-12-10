@@ -26,7 +26,7 @@ renderers.
 
 ## Trigon on SolidCraft
 
-Trigon tracks SolidCraft through three branches, merged in `trigon/integration`:
+Trigon tracks SolidCraft through these branches, merged in `trigon/integration`:
 
 - **Brand hook** (`trigon/brand-hook`): SolidCraft's `Brand` (name, logo, colours, links, and
   features a host can switch off). Trigon sets its name and logo, and turns off the update check and
@@ -38,8 +38,10 @@ Trigon tracks SolidCraft through three branches, merged in `trigon/integration`:
   agents can chat but can't drive the CAD tools yet (see SolidCraft's docs/agent-chat.md).
 - **GPU path tracer** (`trigon/pathtracer`): `solidcraft-pathtrace`, a progressive, physically based
   path tracer in Rust and WGSL (principled BSDF, environment importance sampling with MIS). Trigon
-  installs it for final renders. The Render workspace can't select it yet; render jobs and agents
-  can (`render.start` with mode `final`).
+  installs it for final renders; Render › Render Image offers **Path traced (GPU)** with samples
+  per pixel (`trigon/render-pathtrace`), and render jobs and agents can ask for it too
+  (`render.start` with mode `final`).
+- **Touch layout** (`trigon/touch-layout`): see Look.
 
 On the Mac, `cargo run -p trigon` opens SolidCraft in an eframe window (`src/desktop.rs`). The iPad
 app also runs on Apple silicon Macs as a "Designed for iPad" app.
@@ -55,8 +57,22 @@ app also runs on Apple silicon Macs as a "Designed for iPad" app.
   pinch zooms) and only the Pencil picks and sketches. Off: a finger picks as well.
 - Trackpad and mouse: iPadOS pointer with hover and scrolling. Hardware keyboard: SolidCraft's
   shortcuts; the software keyboard shows only while a text field is being edited.
+- **The software keyboard** comes up when you tap a text field, not when a dialog focuses one by
+  itself (Extrude's distance, for example); a hardware keyboard types into it either way.
 - A tap is split across frames (hover, press, release) because SolidCraft picks what was hovered
   the frame before, the way a mouse always hovers first.
+
+## Look
+
+- **Theme:** `assets/trigon-theme.json`, a SolidCraft theme file after the icon: graphite chrome,
+  silver for what you touch, a studio-dark viewport, selection kept blue. Trigon picks it unless
+  you chose another theme (Preferences › Interface).
+- **Touch layout** (SolidCraft's `trigon/touch-layout`, on by default on iPad): controls at least
+  40 points tall, larger dialog headers and footers, bigger checkboxes, sliders, scroll bars and
+  resize grips in egui's own widgets, and the smallest text 1.5 points larger. The ribbon keeps its
+  sizes (its buttons are already large). Toggle it in Preferences › Interface › Scale.
+- **Icon:** `assets/icon.png` (app icon, opaque) and `assets/logo-128.png` (app bar, transparent),
+  placed by the trefoil's optical centre rather than its bounding box.
 
 ## Build
 
@@ -73,7 +89,7 @@ Checks: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --
 ## Not done yet
 
 - Files: no document picker or Files-app integration yet, so SolidCraft's Open, Save and Export
-  dialogs don't work on iPad. Next: `UIDocumentPickerViewController` / a SwiftUI `DocumentGroup`
+  dialogs (Export PNG of a render included) don't work on iPad. Next: `UIDocumentPickerViewController` / a SwiftUI `DocumentGroup`
   behind SolidCraft's `Services`.
 - Preferences aren't saved between launches on iPad (the desktop eframe window saves them).
 - An "iPad" navigation preset in SolidCraft, so one-finger orbit doesn't depend on the chosen
@@ -84,3 +100,4 @@ Checks: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --
 - Only tested in the iOS Simulator so far, not on an iPad with a Pencil.
 - The version on the app bar is still SolidCraft's, and the empty agent panel still talks about an
   agent "installed on this computer".
+- SolidCraft's form checkboxes are drawn by its own widget and stay small in the touch layout.

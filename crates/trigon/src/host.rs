@@ -114,6 +114,11 @@ pub struct Core {
     pencil_only: bool,
     clipboard_out: Option<String>,
     wants_keyboard: bool,
+    /// Whether a text field had focus last frame.
+    editing: bool,
+    /// Where a finger or the pencil last lifted after touching, and when. The software keyboard
+    /// comes up for a text field tapped there, not for one a dialog focused on its own.
+    last_tap: Option<(std::time::Instant, egui::Pos2)>,
     /// Where the last pointer sample was, for things opened "at the pencil".
     last_pos: Option<egui::Pos2>,
 }
@@ -182,6 +187,8 @@ impl Core {
             pencil_only: false,
             clipboard_out: None,
             wants_keyboard: false,
+            editing: false,
+            last_tap: None,
             last_pos: None,
         };
         core.make_targets();
@@ -238,6 +245,9 @@ impl Core {
                 }
             }
             Phase::Up | Phase::Cancel => {
+                if phase == Phase::Up && source != Source::Indirect {
+                    self.last_tap = Some((std::time::Instant::now(), pos));
+                }
                 let button = if source == Source::Finger { self.finger_button.take().unwrap_or(button) } else { button };
                 self.push(egui::Event::PointerMoved(pos));
                 self.frame_break();
@@ -415,7 +425,18 @@ impl Core {
                 self.clipboard_out = Some(text.clone());
             }
         }
-        self.wants_keyboard = output.platform_output.ime.is_some();
+        // The software keyboard covers half the screen: show it for a field the user tapped
+        // (now, or again later to bring it back), not for one a dialog focused by itself.
+        let ime = output.platform_output.ime.as_ref();
+        let editing = ime.is_some();
+        let tapped_field = ime
+            .zip(self.last_tap)
+            .is_some_and(|(ime, (at, pos))| at.elapsed() < std::time::Duration::from_secs(1) && field_area(ime.rect).contains(pos));
+        if tapped_field {
+            self.last_tap = None;
+        }
+        self.wants_keyboard = editing && (tapped_field || (self.editing && self.wants_keyboard));
+        self.editing = editing;
         let delay = output.viewport_output.get(&egui::ViewportId::ROOT).map_or(std::time::Duration::MAX, |v| v.repaint_delay);
         self.repaint_at = std::time::Instant::now().checked_add(delay);
 
@@ -515,6 +536,31 @@ impl Core {
     }
 }
 
+/// Where a tap counts as a tap on the focused text field. egui reports only the text's own
+/// extent (`IMEOutput::rect`, as wide as "10 mm"), while the field's box runs further right: take
+/// the text's row, from just left of the text to 320 points past it (a field's width in
+/// SolidCraft's forms). The label column, to the left, doesn't count.
+fn field_area(text: egui::Rect) -> egui::Rect {
+    let half = (text.height() / 2.0).max(22.0);
+    let y = text.center().y;
+    egui::Rect::from_min_max(egui::pos2(text.min.x - 24.0, y - half), egui::pos2(text.max.x + 320.0, y + half))
+}
+
 fn sane_scale(scale: f32) -> f32 {
     if scale.is_finite() && scale >= 0.5 { scale.min(8.0) } else { 2.0 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::field_area;
+
+    #[test]
+    fn a_tap_anywhere_on_the_fields_box_counts_but_not_on_its_label() {
+        // Measured on an iPad: "10 mm" laid out at x 863..900, the tap at the box's right part.
+        let text = egui::Rect::from_min_max(egui::pos2(863.0, 501.8), egui::pos2(900.5, 518.2));
+        assert!(field_area(text).contains(egui::pos2(931.0, 510.0)), "right of the text, in the box");
+        assert!(field_area(text).contains(egui::pos2(870.0, 528.0)), "below the text, still the row");
+        assert!(!field_area(text).contains(egui::pos2(780.0, 510.0)), "the label column");
+        assert!(!field_area(text).contains(egui::pos2(931.0, 570.0)), "the next row");
+    }
 }

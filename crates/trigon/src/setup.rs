@@ -10,6 +10,10 @@ use solidcraft_ui_egui::SolveApp;
 use solidcraft_ui_egui::agent_chat::backend::{HttpRequest, Secrets};
 use solidcraft_ui_egui::brand::{Brand, Features, Logo, ReleaseFeed, Urls};
 
+/// Trigon's colours: graphite chrome and silver accents after the icon, selection kept blue
+/// (a SolidCraft theme file, `solidcraft-theme/1`).
+const THEME_JSON: &str = include_str!("../../../assets/trigon-theme.json");
+
 /// The logo on the application bar: the tetrahedron, 128 px with transparency.
 const LOGO_PNG: &[u8] = include_bytes!("../../../assets/logo-128.png");
 
@@ -47,6 +51,7 @@ pub fn services() -> Services {
 /// Brand the app and give its render jobs the GPU path tracer beside SolidCraft's CPU preview.
 pub fn configure(app: &mut SolveApp) {
     app.set_brand(brand());
+    look(app);
     // Its own device (a second queue on the same GPU), so a final render doesn't share the
     // UI's queue; without a GPU it is listed as unavailable and final renders fail clearly.
     let extra: Vec<Arc<dyn ImageExecutor>> = vec![Arc::new(PathTraceExecutor::headless())];
@@ -59,6 +64,20 @@ pub fn configure(app: &mut SolveApp) {
             }
         }
         Err(e) => log::error!("Trigon render host: {e}"),
+    }
+}
+
+/// Trigon's theme, chosen unless the user picked another, and the touch layout on touch devices.
+fn look(app: &mut SolveApp) {
+    use solidcraft_ui_egui::theme_files;
+    match theme_files::parse(THEME_JSON).and_then(|t| theme_files::add(&mut app.preferences.custom_themes, t)) {
+        // "dark" is SolidCraft's default: nothing chosen yet.
+        Ok(id) if app.preferences.theme == "dark" => app.preferences.theme = id,
+        Ok(_) => {}
+        Err(e) => log::error!("Trigon theme: {e}"),
+    }
+    if cfg!(target_os = "ios") {
+        app.preferences.touch_layout = true;
     }
 }
 
@@ -129,6 +148,14 @@ fn agent_http(r: &HttpRequest) -> Result<(u16, Vec<u8>), String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_theme_file_is_valid_and_chosen_by_default() {
+        assert_eq!(solidcraft_ui_egui::theme_files::parse(super::THEME_JSON).map(|t| t.id), Ok("trigon".to_string()), "Trigon's theme parses");
+        let mut app = solidcraft_ui_egui::SolveApp::new(Default::default(), Default::default());
+        super::configure(&mut app);
+        assert_eq!(app.preferences.theme, "trigon");
+    }
+
     #[test]
     fn the_brand_is_trigon_with_its_logo_and_no_borrowed_links() {
         let b = super::brand();
