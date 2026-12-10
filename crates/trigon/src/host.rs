@@ -237,7 +237,7 @@ impl Core {
         if !(x.is_finite() && y.is_finite()) {
             return;
         }
-        let pos = egui::pos2(x, y);
+        let pos = to_ui(egui::pos2(x, y), self.ctx.zoom_factor());
         self.last_pos = Some(pos);
         let button = match source {
             // A finger orbits when the pencil owns drawing; otherwise it picks like the pencil.
@@ -256,8 +256,18 @@ impl Core {
                     self.finger_button = Some(button);
                 }
             }
-            Phase::Up | Phase::Cancel => {
-                if phase == Phase::Up && source != Source::Indirect {
+            Phase::Cancel => {
+                // Not a release where the press was: egui would take that for a click (a second
+                // finger starting a pinch would press the button under the first). The pointer
+                // leaves first, and the button comes up far off the next frame.
+                let button = if source == Source::Finger { self.finger_button.take().unwrap_or(button) } else { button };
+                let [gone, release] = cancel_events(button, modifiers);
+                self.push(gone);
+                self.frame_break();
+                self.push(release);
+            }
+            Phase::Up => {
+                if source != Source::Indirect {
                     self.last_tap = Some((std::time::Instant::now(), pos));
                 }
                 let button = if source == Source::Finger { self.finger_button.take().unwrap_or(button) } else { button };
@@ -266,13 +276,32 @@ impl Core {
                 self.push(egui::Event::PointerButton { pos, button, pressed: false, modifiers });
                 // Fingers don't hover: once lifted, nothing is under them.
                 // The next frame: the release's frame still needs the position to click there.
-                if source == Source::Finger || phase == Phase::Cancel {
+                if source == Source::Finger {
                     self.frame_break();
                     self.push(egui::Event::PointerGone);
                 }
             }
             Phase::Leave => self.push(egui::Event::PointerGone),
         }
+        self.request_frame();
+    }
+
+    /// A touch held in place: a right click there (context menus), as iPadOS does. The view
+    /// cancels the touch's own press first.
+    pub fn secondary_click(&mut self, x: f32, y: f32) {
+        if !(x.is_finite() && y.is_finite()) {
+            return;
+        }
+        let pos = to_ui(egui::pos2(x, y), self.ctx.zoom_factor());
+        let (button, modifiers) = (egui::PointerButton::Secondary, self.modifiers);
+        self.frame_break();
+        self.push(egui::Event::PointerMoved(pos));
+        self.frame_break();
+        self.push(egui::Event::PointerButton { pos, button, pressed: true, modifiers });
+        self.frame_break();
+        self.push(egui::Event::PointerButton { pos, button, pressed: false, modifiers });
+        self.frame_break();
+        self.push(egui::Event::PointerGone);
         self.request_frame();
     }
 
@@ -285,7 +314,7 @@ impl Core {
             3 => egui::TouchPhase::Cancel,
             _ => egui::TouchPhase::Move,
         };
-        let delta = if dx.is_finite() && dy.is_finite() { egui::vec2(dx, dy) } else { egui::Vec2::ZERO };
+        let delta = if dx.is_finite() && dy.is_finite() { egui::vec2(dx, dy) / zoom_of(self.ctx.zoom_factor()) } else { egui::Vec2::ZERO };
         self.push(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta, phase, modifiers: self.modifiers });
         self.request_frame();
     }
@@ -424,7 +453,11 @@ impl Core {
         if let Ok(mut w) = self.woken.lock() {
             *w = None;
         }
-        let size = egui::vec2(self.config.width as f32, self.config.height as f32) / self.scale;
+        // egui's points include SolidCraft's interface scale (zoom), as in egui's own window
+        // integration: UIKit's points are divided by it, or a scaled interface overflows the
+        // screen and taps land beside what they aim at.
+        let zoom = zoom_of(self.ctx.zoom_factor());
+        let size = egui::vec2(self.config.width as f32, self.config.height as f32) / self.scale / zoom;
         let mut viewports = egui::ViewportIdMap::default();
         viewports.insert(
             egui::ViewportId::ROOT,
@@ -439,7 +472,7 @@ impl Core {
             viewport_id: egui::ViewportId::ROOT,
             viewports,
             screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
-            safe_area_insets: Some(egui::SafeAreaInsets(self.insets)),
+            safe_area_insets: Some(egui::SafeAreaInsets(self.insets / zoom)),
             max_texture_side: Some(self.rs.device.limits().max_texture_dimension_2d as usize),
             time: Some(self.start.elapsed().as_secs_f64()),
             predicted_dt: 1.0 / 120.0,
@@ -577,6 +610,25 @@ impl Core {
 /// Where a tap counts as a tap on the focused text field. egui reports only the text's own
 /// extent (`IMEOutput::rect`, as wide as "10 mm"), while the field's box runs further right: take
 /// the text's row, from just left of the text to 320 points past it (a field's width in
+/// Where a cancelled press is let go: off every widget, so it is no click.
+const CANCEL_AT: egui::Pos2 = egui::pos2(-10_000.0, -10_000.0);
+
+/// A press let go without being a click or a drag: the pointer leaves, then (next frame) the
+/// button comes up off every widget.
+fn cancel_events(button: egui::PointerButton, modifiers: egui::Modifiers) -> [egui::Event; 2] {
+    [egui::Event::PointerGone, egui::Event::PointerButton { pos: CANCEL_AT, button, pressed: false, modifiers }]
+}
+
+/// A usable zoom factor (egui's `zoom_factor`: SolidCraft's interface scale).
+fn zoom_of(zoom: f32) -> f32 {
+    if zoom.is_finite() && zoom > 0.0 { zoom } else { 1.0 }
+}
+
+/// A UIKit position (points) in egui's points at this interface scale.
+fn to_ui(p: egui::Pos2, zoom: f32) -> egui::Pos2 {
+    (p.to_vec2() / zoom_of(zoom)).to_pos2()
+}
+
 /// SolidCraft's forms). The label column, to the left, doesn't count.
 fn field_area(text: egui::Rect) -> egui::Rect {
     let half = (text.height() / 2.0).max(22.0);
@@ -591,6 +643,52 @@ fn sane_scale(scale: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::field_area;
+
+    /// A cancelled press (a second finger, a touch held for the context menu) clicks nothing and
+    /// drags nothing; a plain release where it was pressed would click.
+    #[test]
+    fn a_cancelled_press_is_no_click_and_no_drag() {
+        use egui::{Event, PointerButton, Rect, pos2, vec2};
+        let run = |cancel: bool| {
+            let ctx = egui::Context::default();
+            let (mut clicked, mut dragged, mut t) = (false, vec2(0.0, 0.0), 0.0);
+            let at = pos2(50.0, 30.0);
+            let press = Event::PointerButton { pos: at, button: PointerButton::Primary, pressed: true, modifiers: Default::default() };
+            let release = Event::PointerButton { pos: at, button: PointerButton::Primary, pressed: false, modifiers: Default::default() };
+            let ending: Vec<Vec<Event>> = if cancel {
+                super::cancel_events(PointerButton::Primary, Default::default()).into_iter().map(|e| vec![e]).collect()
+            } else {
+                vec![vec![release]]
+            };
+            let frames = [vec![Event::PointerMoved(at)], vec![press], vec![]].into_iter().chain(ending).chain([vec![]]);
+            for events in frames {
+                t += 1.0 / 60.0;
+                let raw = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(800.0, 600.0))),
+                    time: Some(t),
+                    events,
+                    ..Default::default()
+                };
+                let mut out = ctx.run_ui(raw, |ui| {
+                    let r = ui.interact(Rect::from_min_size(pos2(10.0, 10.0), vec2(100.0, 40.0)), egui::Id::new("b"), egui::Sense::click_and_drag());
+                    clicked |= r.clicked();
+                    dragged += r.drag_delta();
+                });
+                out.textures_delta.clear();
+            }
+            (clicked, dragged)
+        };
+        assert_eq!(run(false), (true, vec2(0.0, 0.0)), "a release where it was pressed is a click");
+        assert_eq!(run(true), (false, vec2(0.0, 0.0)), "a cancelled press is neither");
+    }
+
+    #[test]
+    fn uikit_points_become_egui_points_at_the_interface_scale() {
+        assert_eq!(super::to_ui(egui::pos2(125.0, 250.0), 1.25), egui::pos2(100.0, 200.0));
+        assert_eq!(super::to_ui(egui::pos2(40.0, 30.0), 1.0), egui::pos2(40.0, 30.0));
+        assert_eq!(super::to_ui(egui::pos2(40.0, 30.0), 0.0), egui::pos2(40.0, 30.0), "a broken zoom leaves points as they are");
+        assert_eq!(super::zoom_of(f32::NAN), 1.0);
+    }
 
     #[test]
     fn a_tap_anywhere_on_the_fields_box_counts_but_not_on_its_label() {

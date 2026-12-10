@@ -130,6 +130,16 @@ pub extern "C" fn trigon_set_pencil_only(t: *mut Trigon, on: bool) {
     });
 }
 
+/// A touch held in place at (x, y) points: a right click there (a context menu). Cancel the
+/// touch's own press (`TRIGON_CANCEL`) first.
+#[unsafe(no_mangle)]
+pub extern "C" fn trigon_secondary_click(t: *mut Trigon, x: f32, y: f32) {
+    with(t, |c| {
+        c.secondary_click(x, y);
+        0
+    });
+}
+
 /// One pointer sample: `source` 0 finger, 1 pencil, 2 trackpad/mouse; `phase` 0 hover, 1 down,
 /// 2 move, 3 up, 4 cancel, 5 leave; position in points.
 #[unsafe(no_mangle)]

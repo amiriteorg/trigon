@@ -53,6 +53,25 @@ final class CanvasView: UIView, UIGestureRecognizerDelegate, UIPencilInteraction
         pinch.delegate = self
         addGestureRecognizer(pinch)
 
+        // Touch and hold: the context menu, as everywhere on iPadOS (a right click for SolidCraft).
+        let hold = UILongPressGestureRecognizer(target: self, action: #selector(held(_:)))
+        hold.minimumPressDuration = 0.45
+        hold.allowableMovement = 8
+        hold.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
+        hold.cancelsTouchesInView = false
+        hold.delegate = self
+        addGestureRecognizer(hold)
+
+        // Two fingers tap to undo, three to redo (Procreate, Shapr3D and other iPad apps do).
+        for (fingers, action) in [(2, #selector(undoTap(_:))), (3, #selector(redoTap(_:)))] {
+            let tap = UITapGestureRecognizer(target: self, action: action)
+            tap.numberOfTouchesRequired = fingers
+            tap.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
+            tap.cancelsTouchesInView = false
+            tap.delegate = self
+            addGestureRecognizer(tap)
+        }
+
         // Trackpad and mouse-wheel scrolling (no touches), routed like a two-finger pan.
         let scroll = UIPanGestureRecognizer(target: self, action: #selector(scrolled(_:)))
         scroll.allowedScrollTypesMask = .all
@@ -243,6 +262,30 @@ final class CanvasView: UIView, UIGestureRecognizerDelegate, UIPencilInteraction
         if g.state == .began { lastScroll = .zero }
         trigon_pan(core, Float(t.x - lastScroll.x), Float(t.y - lastScroll.y), gesturePhase(g.state))
         lastScroll = t
+    }
+
+    @objc private func held(_ g: UILongPressGestureRecognizer) {
+        guard let core, g.state == .began, g.numberOfTouches == 1 else { return }
+        // The finger's press stops being one (no click, no drag) and becomes a right click.
+        if let first = pointerTouch {
+            send(first, TRIGON_CANCEL, at: first.location(in: self))
+            pointerTouch = nil
+        }
+        let p = g.location(in: self)
+        trigon_secondary_click(core, Float(p.x), Float(p.y))
+    }
+
+    @objc private func undoTap(_ g: UITapGestureRecognizer) { if g.state == .ended { shortcut("Z") } }
+    @objc private func redoTap(_ g: UITapGestureRecognizer) { if g.state == .ended { shortcut("Y") } }
+
+    /// Command and a key, pressed and released: SolidCraft's Cmd+Z and Cmd+Y.
+    private func shortcut(_ key: String) {
+        guard let core else { return }
+        let command = UInt32(TRIGON_COMMAND)
+        key.withCString {
+            trigon_key(core, $0, true, command)
+            trigon_key(core, $0, false, command)
+        }
     }
 
     @objc private func pinched(_ g: UIPinchGestureRecognizer) {

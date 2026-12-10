@@ -70,6 +70,10 @@ pub fn configure(app: &mut SolveApp) {
     }
 }
 
+/// The iPad's default interface scale. (On a portrait 13" iPad the ribbon then shortens a few
+/// labels, "Cham…"; the icons stay.)
+const IPAD_UI_SCALE: f32 = 1.2;
+
 /// Trigon's theme, chosen unless the user picked another, and the touch layout on touch devices.
 fn look(app: &mut SolveApp) {
     match add_theme(app) {
@@ -80,6 +84,10 @@ fn look(app: &mut SolveApp) {
     }
     if cfg!(target_os = "ios") {
         app.preferences.touch_layout = true;
+        // Held at arm's length and aimed at with a fingertip, the interface reads and hits better
+        // larger, as touch CAD apps size theirs. A scale the user chose (saved preferences,
+        // loaded after this) wins.
+        app.preferences.ui_scale = IPAD_UI_SCALE;
     }
 }
 

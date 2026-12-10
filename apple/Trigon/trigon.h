@@ -30,6 +30,9 @@ void trigon_set_safe_area(Trigon *t, float top, float left, float bottom, float 
 void trigon_set_pencil_only(Trigon *t, bool on);
 void trigon_pointer(Trigon *t, uint32_t source, uint32_t phase, float x, float y);
 void trigon_pan(Trigon *t, float dx, float dy, uint32_t phase);
+// A touch held in place: a right click at (x, y) for context menus. Send TRIGON_CANCEL for the
+// touch's own press first.
+void trigon_secondary_click(Trigon *t, float x, float y);
 void trigon_zoom(Trigon *t, float factor);
 void trigon_text(Trigon *t, const char *text);
 void trigon_paste(Trigon *t, const char *text);
