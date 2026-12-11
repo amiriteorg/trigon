@@ -87,6 +87,10 @@ fn look(app: &mut SolveApp) {
     }
 }
 
+/// Which of the iPad's defaults saved preferences have seen; one more each time a default is
+/// added to `touch_defaults` that older files would otherwise override (`upgrade_touch_defaults`).
+pub const TOUCH_DEFAULTS: u32 = 1;
+
 /// The iPad's defaults; what the user chose (saved preferences, loaded after this) wins.
 fn touch_defaults(app: &mut SolveApp) {
     app.preferences.touch_layout = true;
@@ -108,10 +112,27 @@ fn add_theme(app: &mut SolveApp) -> Result<String, String> {
 }
 
 /// After saved preferences are loaded: they carry the theme file as an earlier version shipped
-/// it, so put this version's back (the choice of theme stays the user's).
-pub fn after_prefs(app: &mut SolveApp) {
+/// it, so put this version's back (the choice of theme stays the user's). On the iPad, a file
+/// saved before a touch default existed gets it (`saved`: the file's stamp, `None` with no file).
+pub fn after_prefs(app: &mut SolveApp, saved: Option<u32>) {
     if let Err(e) = add_theme(app) {
         log::error!("Trigon theme: {e}");
+    }
+    if cfg!(target_os = "ios") {
+        upgrade_touch_defaults(app, saved);
+    }
+}
+
+/// Saved preferences hold every setting, chosen or not, so a file from before a touch default
+/// holds SolidCraft's value for it and would hide the new default for good. Put in, once, the
+/// defaults added since the file's stamp; later the file carries the stamp and the user's choice.
+fn upgrade_touch_defaults(app: &mut SolveApp, saved: Option<u32>) {
+    let Some(seen) = saved else { return };
+    if seen < 1 {
+        // Free orbit and turning about what a finger touched.
+        app.preferences.orbit_around = solidcraft_ui_egui::prefs::OrbitAround::Cursor;
+        app.preferences.free_orbit = true;
+        log::info!("Trigon: saved preferences get the touch defaults (free orbit, orbit about the model)");
     }
 }
 
@@ -203,6 +224,46 @@ mod tests {
         assert!(!app.preferences.free_orbit, "and a saved upright view");
     }
 
+    /// Preferences saved by a build older than a touch default hold SolidCraft's value for it
+    /// (the file keeps every preference, chosen or not): the new default is put in once, and what
+    /// the user sets after that stays.
+    #[test]
+    fn an_older_builds_preferences_get_the_new_touch_defaults_once() {
+        use crate::prefs_file::PrefsFile;
+        use solidcraft_ui_egui::SolveApp;
+        use solidcraft_ui_egui::prefs::OrbitAround;
+        let dir = std::env::temp_dir().join(format!("trigon-touch-defaults-{}", std::process::id()));
+        let path = dir.join("prefs.json");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(std::fs::create_dir_all(&dir).is_ok());
+        // As the build before free orbit wrote it: no stamp, SolidCraft's upright view.
+        assert!(std::fs::write(&path, SolveApp::new(Default::default(), Default::default()).prefs()).is_ok());
+
+        let launch = || {
+            let mut app = SolveApp::new(Default::default(), Default::default());
+            super::touch_defaults(&mut app);
+            let mut file = PrefsFile::at(Some(path.clone()));
+            let saved = file.load(&mut app, super::TOUCH_DEFAULTS);
+            super::upgrade_touch_defaults(&mut app, saved);
+            (app, file)
+        };
+        let (mut app, mut file) = launch();
+        assert!(app.preferences.free_orbit, "the older file's upright view gives way to free orbit");
+        assert_eq!(app.preferences.orbit_around, OrbitAround::Cursor);
+        file.save_if_changed(&app, true);
+
+        app.preferences.free_orbit = false;
+        file.save_if_changed(&app, true);
+        let (app, _) = launch();
+        assert!(!app.preferences.free_orbit, "a choice made after the upgrade stays");
+        assert_eq!(app.preferences.orbit_around, OrbitAround::Cursor);
+
+        let fresh = dir.join("none.json");
+        let mut app = SolveApp::new(Default::default(), Default::default());
+        assert_eq!(PrefsFile::at(Some(fresh)).load(&mut app, super::TOUCH_DEFAULTS), None, "a first launch has nothing to upgrade");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn the_theme_file_is_valid_and_chosen_by_default() {
         assert_eq!(solidcraft_ui_egui::theme_files::parse(super::THEME_JSON).map(|t| t.id), Ok("trigon".to_string()), "Trigon's theme parses");
@@ -222,7 +283,7 @@ mod tests {
         super::configure(&mut next);
         next.load_prefs(&saved.to_string());
         assert_eq!(next.preferences.custom_themes.first().map(|t| t.name.as_str()), Some("Trigon (an older release)"));
-        super::after_prefs(&mut next);
+        super::after_prefs(&mut next, None);
         let names: Vec<&str> = next.preferences.custom_themes.iter().map(|t| t.name.as_str()).collect();
         assert_eq!(names, ["Trigon"]);
         assert_eq!(next.preferences.theme, "light");
