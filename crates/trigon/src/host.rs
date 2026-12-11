@@ -123,6 +123,14 @@ pub struct Core {
     last_tap: Option<std::time::Instant>,
     /// The widget the last tap clicked, and when (`field_tapped`).
     tapped: Option<(std::time::Instant, egui::Id)>,
+    /// Trigon's number pad, beside a text field a finger or the pencil tapped (`keypad`).
+    keypad: crate::keypad::Keypad,
+    /// The number pad is up for the field being edited.
+    keypad_open: bool,
+    /// ABC asked for the system keyboard for the field being edited.
+    full_keyboard: bool,
+    /// Where the field being edited is, in egui points.
+    field_rect: Option<egui::Rect>,
     /// Where the last pointer sample was, for things opened "at the pencil".
     last_pos: Option<egui::Pos2>,
     /// Whether each primary press queued (in order) came from a fingertip: SolidCraft learns it
@@ -209,6 +217,10 @@ impl Core {
             editing: false,
             last_tap: None,
             tapped: None,
+            keypad: Default::default(),
+            keypad_open: false,
+            full_keyboard: false,
+            field_rect: None,
             last_pos: None,
             press_fingers: std::collections::VecDeque::new(),
             pickers,
@@ -259,6 +271,28 @@ impl Core {
             return;
         }
         let pos = to_ui(egui::pos2(x, y), self.ctx.zoom_factor());
+        // A touch on the number pad is the pad's: SolidCraft never sees it (a tap outside the
+        // field would take its focus).
+        let pad_phase = match phase {
+            Phase::Down => Some(crate::keypad::Phase::Down),
+            Phase::Move => Some(crate::keypad::Phase::Move),
+            Phase::Up => Some(crate::keypad::Phase::Up),
+            Phase::Cancel => Some(crate::keypad::Phase::Cancel),
+            Phase::Hover | Phase::Leave => None,
+        };
+        if let Some(pad_phase) = pad_phase {
+            match self.keypad.touch(pad_phase, pos) {
+                crate::keypad::Touch::Pass => {}
+                crate::keypad::Touch::Swallow => {
+                    self.request_frame();
+                    return;
+                }
+                crate::keypad::Touch::Typed(key) => {
+                    self.type_key(key);
+                    return;
+                }
+            }
+        }
         self.last_pos = Some(pos);
         // A finger presses like the pencil, whatever the system's pencil-only setting: a middle
         // button (as it once was) taps no button. Dragging from empty space orbits for a finger
@@ -337,6 +371,26 @@ impl Core {
         };
         let delta = if dx.is_finite() && dy.is_finite() { egui::vec2(dx, dy) / zoom_of(self.ctx.zoom_factor()) } else { egui::Vec2::ZERO };
         self.push(egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta, phase, modifiers: self.modifiers });
+        self.request_frame();
+    }
+
+    /// A key of the number pad, typed into the field being edited.
+    fn type_key(&mut self, key: crate::keypad::Key) {
+        use crate::keypad::Key;
+        let modifiers = self.modifiers;
+        let press = |key: egui::Key, pressed: bool| egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers };
+        match key {
+            Key::Text(text) => self.push(egui::Event::Text(text.to_owned())),
+            Key::Backspace => {
+                self.push(press(egui::Key::Backspace, true));
+                self.push(press(egui::Key::Backspace, false));
+            }
+            Key::Enter => {
+                self.push(press(egui::Key::Enter, true));
+                self.push(press(egui::Key::Enter, false));
+            }
+            Key::Abc => self.full_keyboard = true,
+        }
         self.request_frame();
     }
 
@@ -520,26 +574,46 @@ impl Core {
             ..Default::default()
         };
         self.app.raw_input_hook(&mut raw);
+        // The number pad beside the field, where it was last frame.
+        let pad =
+            self.field_rect.filter(|_| self.keypad_open).map(|field| crate::keypad::place(field, egui::Rect::from_min_size(egui::Pos2::ZERO, size)));
+        let held = self.keypad.held();
         let app = &mut self.app;
         let output = self.ctx.run_ui(raw, |ui| {
             app.logic(ui.ctx());
             app.ui(ui);
+            if let Some(pad) = pad {
+                crate::keypad::paint(ui.ctx(), pad, held);
+            }
         });
+        self.keypad.shown = pad;
 
         for command in &output.platform_output.commands {
             if let egui::OutputCommand::CopyText(text) = command {
                 self.clipboard_out = Some(text.clone());
             }
         }
-        // The software keyboard covers half the screen: show it for a field the user tapped
-        // (now, or again later to bring it back), not for one a dialog focused by itself.
+        // A field the user tapped (now, or again later to bring it back) gets the number pad, not
+        // one a dialog or tool focused by itself; the system keyboard, which covers half the
+        // screen, only after ABC. Both go when the field does.
         let ime = output.platform_output.ime.as_ref();
         let editing = ime.is_some();
         let tapped_field = field_tapped(&self.ctx, self.last_tap, &mut self.tapped) && editing;
-        self.wants_keyboard = editing && (tapped_field || (self.editing && self.wants_keyboard));
+        if !editing {
+            self.full_keyboard = false;
+        }
+        let was_open = self.keypad_open;
+        self.keypad_open = editing && !self.full_keyboard && (tapped_field || (self.editing && self.keypad_open));
+        self.wants_keyboard = editing && self.full_keyboard;
+        self.field_rect = ime.map(|ime| ime.rect);
         self.editing = editing;
+        // The pad appears or goes in the next frame.
+        let pad_changed = self.keypad_open != was_open || (self.keypad_open && self.keypad.shown.is_none());
         let delay = output.viewport_output.get(&egui::ViewportId::ROOT).map_or(std::time::Duration::MAX, |v| v.repaint_delay);
         self.repaint_at = std::time::Instant::now().checked_add(delay);
+        if pad_changed {
+            self.request_frame();
+        }
         // A deferred preferences check needs a frame of its own once it is due.
         if let Some(at) = self.prefs.save_if_changed(&self.app, false) {
             self.repaint_at = Some(self.repaint_at.map_or(at, |t| t.min(at)));
