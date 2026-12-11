@@ -127,6 +127,8 @@ pub struct Core {
     keypad: crate::keypad::Keypad,
     /// The number pad is up for the field being edited.
     keypad_open: bool,
+    /// The open document's Trigon looks, edited in the Render workspace's Looks panel.
+    looks: trigon_render::executor::Looks,
     /// ABC asked for the system keyboard for the field being edited.
     full_keyboard: bool,
     /// Where the field being edited is, in egui points.
@@ -184,7 +186,7 @@ impl Core {
         let mut services = crate::setup::services();
         crate::pickers::install(&mut services, &pickers);
         let mut app = SolveApp::new(Session::default(), services);
-        crate::setup::configure(&mut app);
+        let looks = crate::setup::configure(&mut app);
         // Saved choices over Trigon's defaults (a touch layout turned off stays off).
         let mut prefs = crate::prefs_file::PrefsFile::for_app();
         let saved = prefs.load(&mut app, crate::setup::TOUCH_DEFAULTS);
@@ -196,6 +198,7 @@ impl Core {
         let mut core = Self {
             ctx,
             app,
+            looks,
             rs,
             surface,
             config: surface_config,
@@ -578,10 +581,12 @@ impl Core {
         let pad =
             self.field_rect.filter(|_| self.keypad_open).map(|field| crate::keypad::place(field, egui::Rect::from_min_size(egui::Pos2::ZERO, size)));
         let held = self.keypad.held();
+        let looks = &self.looks;
         let app = &mut self.app;
         let output = self.ctx.run_ui(raw, |ui| {
             app.logic(ui.ctx());
             app.ui(ui);
+            crate::looks_panel::show(ui.ctx(), app, looks);
             if let Some(pad) = pad {
                 crate::keypad::paint(ui.ctx(), pad, held);
             }

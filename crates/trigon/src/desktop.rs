@@ -13,6 +13,7 @@ const APP_ID: &str = "Trigon";
 
 struct App {
     solve: SolveApp,
+    looks: trigon_render::executor::Looks,
 }
 
 impl eframe::App for App {
@@ -24,6 +25,7 @@ impl eframe::App for App {
     }
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.solve.ui(ui);
+        crate::looks_panel::show(ui.ctx(), &mut self.solve, &self.looks);
     }
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         storage.set_string(solidcraft_ui_egui::prefs::STORAGE_KEY, self.solve.prefs());
@@ -50,7 +52,7 @@ pub fn run() -> eframe::Result {
         Box::new(|cc| {
             solidcraft_ui_egui::fonts::setup_bundled_fonts(&cc.egui_ctx);
             let mut app = SolveApp::new(Session::default(), crate::setup::services());
-            crate::setup::configure(&mut app);
+            let looks = crate::setup::configure(&mut app);
             app.integrated_titlebar = cfg!(target_os = "macos");
             if let Some(p) = cc.storage.and_then(|s| solidcraft_ui_egui::prefs::stored(|k| s.get_string(k))) {
                 app.load_prefs(&p);
@@ -60,7 +62,7 @@ pub fn run() -> eframe::Result {
                 app.set_wgpu(rs, DEPTH_BITS, STENCIL_BITS, rs.msaa_samples);
                 solidcraft_ui_egui::gpu::install_picture_renderer(rs);
             }
-            Ok(Box::new(App { solve: app }))
+            Ok(Box::new(App { solve: app, looks }))
         }),
     )
 }

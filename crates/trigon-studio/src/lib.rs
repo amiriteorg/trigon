@@ -128,10 +128,46 @@ impl Studio {
         self.assignments.push(Assignment { target, material: material.to_owned() });
     }
 
-    /// The scene shown and rendered.
+    /// Take a part back to the design's own look: a body loses its material and its faces'
+    /// materials; a face loses its own.
+    pub fn unassign(&mut self, target: &Target) {
+        self.assignments.retain(|a| match (target, &a.target) {
+            (Target::Body { body }, Target::Body { body: b } | Target::Face { body: b, .. }) => b != body,
+            _ => a.target != *target,
+        });
+    }
+
+    /// Make `material` one of the document's (by id; one already there is kept as it is), and
+    /// return its id.
+    pub fn adopt(&mut self, material: &Material) -> String {
+        if !self.materials.iter().any(|m| m.id == material.id) {
+            self.materials.push(material.clone());
+        }
+        material.id.clone()
+    }
+
+    /// The scene shown and rendered (the first when the active one is unset or gone), made (the
+    /// default studio scene) if there is none.
+    pub fn scene_mut(&mut self) -> &mut Scene {
+        let named = self.active_scene.as_ref().and_then(|name| self.scenes.iter().position(|s| &s.name == name));
+        let at = match named {
+            Some(i) => i,
+            // No active scene, or one that is gone: the first, as `scene` shows.
+            None => {
+                self.active_scene = None;
+                if self.scenes.is_empty() {
+                    self.scenes.push(Scene::default());
+                }
+                0
+            }
+        };
+        &mut self.scenes[at]
+    }
+
+    /// The scene shown and rendered (the first when the active one is unset or gone).
     pub fn scene(&self) -> Option<&Scene> {
         match &self.active_scene {
-            Some(name) => self.scenes.iter().find(|s| &s.name == name),
+            Some(name) => self.scenes.iter().find(|s| &s.name == name).or(self.scenes.first()),
             None => self.scenes.first(),
         }
     }
@@ -226,6 +262,46 @@ impl Document {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Clearing a body clears its faces too; clearing a face leaves its body's material.
+    #[test]
+    fn unassign_takes_a_part_back_to_the_designs_look() {
+        let lib = material::library();
+        let mut s = Studio::default();
+        let gold = s.adopt(&lib[9]);
+        let red = s.adopt(&lib[11]);
+        assert_eq!(s.adopt(&lib[9]), gold);
+        assert_eq!(s.materials.len(), 2, "adopting twice keeps one");
+        let face = Target::Face { body: "A".into(), face: 3 };
+        s.assign(Target::Body { body: "A".into() }, &gold);
+        s.assign(face.clone(), &red);
+        s.assign(Target::Body { body: "B".into() }, &red);
+        s.unassign(&face);
+        assert_eq!(s.material_for("A", 3).map(|m| m.id.as_str()), Some(gold.as_str()));
+        s.assign(face, &red);
+        s.unassign(&Target::Body { body: "A".into() });
+        assert_eq!(s.material_for("A", 3), None, "the body and its faces are clear");
+        assert_eq!(s.material_for("B", 0).map(|m| m.id.as_str()), Some(red.as_str()), "other bodies keep theirs");
+    }
+
+    /// Changing the lighting of a document with no scene makes the default one; a named
+    /// active scene is the one changed.
+    #[test]
+    fn scene_mut_makes_or_finds_the_active_scene() {
+        let mut s = Studio::default();
+        s.scene_mut().lighting.preset = "sunset".into();
+        assert_eq!(s.scenes.len(), 1);
+        assert_eq!(s.scene().map(|x| x.lighting.preset.as_str()), Some("sunset"));
+        s.scenes.push(Scene { name: "Night".into(), ..Scene::default() });
+        s.active_scene = Some("Night".into());
+        s.scene_mut().lighting.preset = "dark".into();
+        assert_eq!(s.scenes[0].lighting.preset, "sunset");
+        assert_eq!(s.scene().map(|x| x.lighting.preset.as_str()), Some("dark"));
+        s.active_scene = Some("Gone".into());
+        assert_eq!(s.scene().map(|x| x.name.as_str()), Some("Studio"), "a scene that is gone shows the first");
+        s.scene_mut();
+        assert_eq!(s.check(), Ok(()), "a missing active scene falls back without a clash");
+    }
 
     fn studio() -> Studio {
         let mut s = Studio {

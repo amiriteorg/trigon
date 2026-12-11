@@ -11,6 +11,7 @@ pub mod document;
 pub mod ffi;
 pub mod host;
 pub mod keypad;
+pub mod looks_panel;
 pub mod pickers;
 pub mod prefs_file;
 pub mod setup;
