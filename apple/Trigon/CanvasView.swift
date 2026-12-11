@@ -5,8 +5,8 @@ import UIKit
 ///
 /// - Apple Pencil: every coalesced sample (240 Hz) of a stroke, hover before contact (M2 iPad Pro
 ///   and later) so SolidCraft highlights and snaps under the tip, and double tap / squeeze.
-/// - Fingers: with the system's "Only Draw with Apple Pencil" on, fingers navigate (one orbits,
-///   two pan, pinch zooms) and only the pencil picks and sketches; off, a finger picks too.
+/// - Fingers: a tap presses and picks, a drag from empty space orbits, two pan, pinch zooms, and
+///   the same with the system's "Only Draw with Apple Pencil" on (or nothing could be tapped).
 /// - Trackpad and mouse: the iPadOS pointer, with hover and two-finger scroll.
 /// - Hardware keyboard: SolidCraft's shortcuts; the software keyboard only while a field is edited.
 ///
@@ -64,13 +64,16 @@ final class CanvasView: UIView, UIGestureRecognizerDelegate, UIPencilInteraction
         hold.delegate = self
         addGestureRecognizer(hold)
 
-        // Two fingers tap to undo, three to redo (Procreate, Shapr3D and other iPad apps do).
+        // Two fingers tap to undo, three to redo (Procreate, Shapr3D and other iPad apps do); not
+        // when the fingers pinched or panned instead.
         for (fingers, action) in [(2, #selector(undoTap(_:))), (3, #selector(redoTap(_:)))] {
             let tap = UITapGestureRecognizer(target: self, action: action)
             tap.numberOfTouchesRequired = fingers
             tap.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
             tap.cancelsTouchesInView = false
             tap.delegate = self
+            tap.require(toFail: pinch)
+            tap.require(toFail: pan)
             addGestureRecognizer(tap)
         }
 
@@ -269,8 +272,22 @@ final class CanvasView: UIView, UIGestureRecognizerDelegate, UIPencilInteraction
         }
     }
 
+    /// SolidCraft pans and zooms the model only under its pointer, and the first finger's
+    /// cancelled press took the pointer away: the gesture puts it between the fingers, and takes
+    /// it away again when they lift.
+    private func pointGesture(_ g: UIGestureRecognizer) {
+        guard let core else { return }
+        let p = g.location(in: self)
+        switch g.state {
+        case .began, .changed: trigon_pointer(core, UInt32(TRIGON_FINGER), UInt32(TRIGON_HOVER), Float(p.x), Float(p.y))
+        case .ended, .cancelled, .failed: trigon_pointer(core, UInt32(TRIGON_FINGER), UInt32(TRIGON_LEAVE), Float(p.x), Float(p.y))
+        default: break
+        }
+    }
+
     @objc private func panned(_ g: UIPanGestureRecognizer) {
         guard let core else { return }
+        pointGesture(g)
         let t = g.translation(in: self)
         if g.state == .began { lastPan = .zero }
         trigon_pan(core, Float(t.x - lastPan.x), Float(t.y - lastPan.y), gesturePhase(g.state))
@@ -311,6 +328,7 @@ final class CanvasView: UIView, UIGestureRecognizerDelegate, UIPencilInteraction
 
     @objc private func pinched(_ g: UIPinchGestureRecognizer) {
         guard let core else { return }
+        pointGesture(g)
         if g.state == .began { lastPinch = 1 }
         if g.scale > 0 && lastPinch > 0 { trigon_zoom(core, Float(g.scale / lastPinch)) }
         lastPinch = g.scale

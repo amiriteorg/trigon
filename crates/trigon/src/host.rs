@@ -111,8 +111,8 @@ pub struct Core {
     woken: std::sync::Arc<std::sync::Mutex<Option<std::time::Instant>>>,
     /// The button a finger's single-touch drag is pressing, if one is down.
     finger_button: Option<egui::PointerButton>,
-    /// Fingers navigate and only the pencil draws and picks (UIPencilInteraction's
-    /// `prefersPencilOnlyDrawing`, or Trigon's own toggle).
+    /// The system's "Only Draw with Apple Pencil" (`prefersPencilOnlyDrawing`), kept for the log:
+    /// fingers press buttons and pick either way, or with it on nothing could be tapped.
     pencil_only: bool,
     clipboard_out: Option<String>,
     wants_keyboard: bool,
@@ -243,6 +243,9 @@ impl Core {
     }
 
     pub fn set_pencil_only(&mut self, on: bool) {
+        if on != self.pencil_only {
+            log::info!("Trigon: Only Draw with Apple Pencil is {}", if on { "on" } else { "off" });
+        }
         self.pencil_only = on;
     }
 
@@ -254,11 +257,10 @@ impl Core {
         }
         let pos = to_ui(egui::pos2(x, y), self.ctx.zoom_factor());
         self.last_pos = Some(pos);
-        let button = match source {
-            // A finger orbits when the pencil owns drawing; otherwise it picks like the pencil.
-            Source::Finger if self.pencil_only => egui::PointerButton::Middle,
-            _ => egui::PointerButton::Primary,
-        };
+        // A finger presses like the pencil, whatever the system's pencil-only setting: a middle
+        // button (as it once was) taps no button. Dragging from empty space orbits for a finger
+        // (`SolveApp::finger_pointer`).
+        let button = egui::PointerButton::Primary;
         let modifiers = self.modifiers;
         match phase {
             Phase::Hover | Phase::Move => self.push(egui::Event::PointerMoved(pos)),

@@ -55,8 +55,9 @@ app also runs on Apple silicon Macs as a "Designed for iPad" app.
   so you get pre-selection highlights and snap previews before you touch down.
 - **Double tap / squeeze** follow the system setting: "switch to previous" sends Esc (finish or
   cancel the current tool), the palette actions open SolidCraft's command palette at the tip.
-- **Only Draw with Apple Pencil** (system setting) on: fingers navigate (one finger orbits, two pan,
-  pinch zooms) and only the Pencil picks and sketches. Off: a finger picks as well.
+- **Fingers**: a tap presses buttons and picks, a drag from empty space orbits, two fingers pan,
+  pinch zooms (at the fingers), touch and hold opens the context menu, a two-finger tap undoes and
+  a three-finger tap redoes. The same with "Only Draw with Apple Pencil" on.
 - Trackpad and mouse: iPadOS pointer with hover and scrolling. Hardware keyboard: SolidCraft's
   shortcuts; the software keyboard shows only while a text field is being edited.
 - **The software keyboard** comes up when you tap a text field, not when a dialog focuses one by
