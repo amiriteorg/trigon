@@ -60,10 +60,7 @@ pub fn configure(app: &mut SolveApp) {
     if let Err(e) = solidcraft_ui_egui::icon_svg::install_host_icons(ICONS) {
         log::error!("Trigon icons: {e}");
     }
-    // Its own device (a second queue on the same GPU), so a final render doesn't share the
-    // UI's queue; without a GPU it is listed as unavailable and final renders fail clearly.
-    let extra: Vec<Arc<dyn ImageExecutor>> = vec![Arc::new(PathTraceExecutor::headless())];
-    match CpuHost::for_platform_with(extra) {
+    match render_host() {
         Ok(host) => {
             if let Err(e) = app.session.set_render_job_host(Some(host.clone())) {
                 log::error!("Trigon render host: {e}");
@@ -73,6 +70,14 @@ pub fn configure(app: &mut SolveApp) {
         }
         Err(e) => log::error!("Trigon render host: {e}"),
     }
+}
+
+/// Trigon's render jobs: SolidCraft's CPU preview and the GPU path tracer for final images. The
+/// tracer has its own device (a second queue on the same GPU), so a final render doesn't share
+/// the UI's queue; without a GPU it is listed as unavailable and final renders fail clearly.
+pub fn render_host() -> Result<CpuHost, String> {
+    let extra: Vec<Arc<dyn ImageExecutor>> = vec![Arc::new(PathTraceExecutor::headless())];
+    CpuHost::for_platform_with(extra).map_err(|e| e.to_string())
 }
 
 /// The iPad's default interface scale. (On a portrait 13" iPad the ribbon then shortens a few

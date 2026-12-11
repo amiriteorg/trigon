@@ -15,4 +15,6 @@ pub mod prefs_file;
 pub mod setup;
 
 #[cfg(feature = "desktop")]
+pub mod cli;
+#[cfg(feature = "desktop")]
 pub mod desktop;

@@ -85,6 +85,20 @@ app also runs on Apple silicon Macs as a "Designed for iPad" app.
   navigation bar and the Model and Sketch tabs' main tools. They use SolidCraft's icon format and
   paint roles (`assets/icons/ui/STYLE_GUIDE.md` there); a new file is picked up by the next build.
 
+## Command line and agents
+
+`trigon-cli` (desktop builds) and its MCP shortcut `trigon-mcp`:
+
+```sh
+trigon-mcp [--in design.solidcraft|script.json] [--allow-path DIR]...   # design tools for agents, MCP on stdio
+trigon-cli render design.solidcraft --out image.png [--samples 32]     # GPU path tracer, denoised
+```
+
+`trigon-mcp` serves SolidCraft's design tools (build, inspect, measure, screenshot, save,
+export) under Trigon's name; files are limited to its scratch folder, the open design's folder
+and `--allow-path` folders. `trigon-cli render` renders a design or script with Trigon's path
+tracer (or `--preview` with the CPU renderer).
+
 ## Build
 
 Needs Rust (`rustup target add aarch64-apple-ios aarch64-apple-ios-sim`), Xcode and XcodeGen.

@@ -29,16 +29,31 @@ name = "trigon"
 path = "src/main.rs"
 required-features = ["desktop"]
 
+# Trigon's command line: `trigon-cli mcp` (the design tools for agents) and `trigon-cli render`.
+[[bin]]
+name = "trigon-cli"
+path = "src/bin/trigon-cli.rs"
+required-features = ["desktop"]
+
+# The design tools for agents (MCP on stdio): `trigon-cli mcp` under its own name.
+[[bin]]
+name = "trigon-mcp"
+path = "src/bin/trigon-mcp.rs"
+required-features = ["desktop"]
+
 [features]
 default = ["desktop"]
 # The eframe window (macOS, and any desktop eframe runs on). The iPad build turns it off: the
 # UIKit host in apple/ owns the window and calls the C API in src/ffi.rs.
-desktop = ["dep:eframe"]
+desktop = ["dep:eframe", "dep:solidcraft-mcp", "dep:solidcraft-gpu"]
 
 [dependencies]
 solidcraft-engine = { workspace = true }
 solidcraft-ui-egui = { workspace = true }
 eframe = { workspace = true, optional = true }
+# trigon-cli and trigon-mcp (desktop only): the MCP server and offscreen screenshots.
+solidcraft-mcp = { workspace = true, optional = true }
+solidcraft-gpu = { workspace = true, optional = true }
 egui-wgpu = { workspace = true }
 pollster = { workspace = true }
 egui = { workspace = true }
