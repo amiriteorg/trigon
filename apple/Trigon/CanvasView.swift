@@ -77,6 +77,17 @@ final class CanvasView: UIView, UIGestureRecognizerDelegate, UIPencilInteraction
             addGestureRecognizer(tap)
         }
 
+        // Three fingers swipe left to undo and right to redo, as across iPadOS (Shapr3D too).
+        for (direction, action) in [(UISwipeGestureRecognizer.Direction.left, #selector(undoSwipe(_:))), (.right, #selector(redoSwipe(_:)))] {
+            let swipe = UISwipeGestureRecognizer(target: self, action: action)
+            swipe.direction = direction
+            swipe.numberOfTouchesRequired = 3
+            swipe.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
+            swipe.cancelsTouchesInView = false
+            swipe.delegate = self
+            addGestureRecognizer(swipe)
+        }
+
         // Trackpad and mouse-wheel scrolling (no touches), routed like a two-finger pan.
         let scroll = UIPanGestureRecognizer(target: self, action: #selector(scrolled(_:)))
         scroll.allowedScrollTypesMask = .all
@@ -314,6 +325,8 @@ final class CanvasView: UIView, UIGestureRecognizerDelegate, UIPencilInteraction
     }
 
     @objc private func undoTap(_ g: UITapGestureRecognizer) { if g.state == .ended { shortcut("Z") } }
+    @objc private func undoSwipe(_ g: UISwipeGestureRecognizer) { if g.state == .ended { shortcut("Z") } }
+    @objc private func redoSwipe(_ g: UISwipeGestureRecognizer) { if g.state == .ended { shortcut("Y") } }
     @objc private func redoTap(_ g: UITapGestureRecognizer) { if g.state == .ended { shortcut("Y") } }
 
     /// Command and a key, pressed and released: SolidCraft's Cmd+Z and Cmd+Y.
@@ -360,6 +373,10 @@ final class CanvasView: UIView, UIGestureRecognizerDelegate, UIPencilInteraction
     // MARK: Keyboard
 
     override var canBecomeFirstResponder: Bool { true }
+
+    /// The three-finger swipes are Trigon's (undo and redo in SolidCraft's history), not the
+    /// system's text-editing ones, which would find no undo manager here.
+    override var editingInteractionConfiguration: UIEditingInteractionConfiguration { .none }
 
     /// No software keyboard unless SolidCraft is editing text; hardware keys arrive either way.
     private let noKeyboard = UIView(frame: .zero)

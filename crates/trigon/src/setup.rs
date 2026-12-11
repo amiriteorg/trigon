@@ -83,12 +83,19 @@ fn look(app: &mut SolveApp) {
         Err(e) => log::error!("Trigon theme: {e}"),
     }
     if cfg!(target_os = "ios") {
-        app.preferences.touch_layout = true;
-        // Held at arm's length and aimed at with a fingertip, the interface reads and hits better
-        // larger, as touch CAD apps size theirs. A scale the user chose (saved preferences,
-        // loaded after this) wins.
-        app.preferences.ui_scale = IPAD_UI_SCALE;
+        touch_defaults(app);
     }
+}
+
+/// The iPad's defaults; what the user chose (saved preferences, loaded after this) wins.
+fn touch_defaults(app: &mut SolveApp) {
+    app.preferences.touch_layout = true;
+    // Held at arm's length and aimed at with a fingertip, the interface reads and hits better
+    // larger, as touch CAD apps size theirs.
+    app.preferences.ui_scale = IPAD_UI_SCALE;
+    // A finger turns the model about what it touched, else the model's middle (as Shapr3D does),
+    // not about the middle of the screen, which after a pan can be far off the model.
+    app.preferences.orbit_around = solidcraft_ui_egui::prefs::OrbitAround::Cursor;
 }
 
 /// Trigon's theme file as this build ships it, replacing any copy with its id.
@@ -172,6 +179,23 @@ fn agent_http(r: &HttpRequest) -> Result<(u16, Vec<u8>), String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn on_the_ipad_a_finger_orbits_about_the_model_unless_the_user_chose_otherwise() {
+        use solidcraft_ui_egui::SolveApp;
+        use solidcraft_ui_egui::prefs::OrbitAround;
+        let mut app = SolveApp::new(Default::default(), Default::default());
+        assert_eq!(app.preferences.orbit_around, OrbitAround::ViewCentre, "SolidCraft's own default");
+        super::touch_defaults(&mut app);
+        assert_eq!(app.preferences.orbit_around, OrbitAround::Cursor);
+        assert!(app.preferences.touch_layout);
+
+        let mut saved = SolveApp::new(Default::default(), Default::default());
+        saved.preferences.orbit_around = OrbitAround::Origin;
+        let text = saved.prefs();
+        app.load_prefs(&text);
+        assert_eq!(app.preferences.orbit_around, OrbitAround::Origin, "a saved choice wins");
+    }
+
     #[test]
     fn the_theme_file_is_valid_and_chosen_by_default() {
         assert_eq!(solidcraft_ui_egui::theme_files::parse(super::THEME_JSON).map(|t| t.id), Ok("trigon".to_string()), "Trigon's theme parses");
