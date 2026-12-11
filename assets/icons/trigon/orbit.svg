@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Orbit</title>
+  <path d="M12.81 44.5A21 21 0 1 1 49.64 43.68" fill="none" stroke="currentColor" stroke-width="5.6" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M43.05 51.2L44.07 35.7L57.65 45.92Z" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+  <circle cx="31" cy="34" r="5.5" fill="currentColor"/>
+</svg>

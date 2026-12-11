@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Fit</title>
+  <path d="M9 21L9 12Q9 9 12 9L21 9M43 9L52 9Q55 9 55 12L55 21M55 43L55 52Q55 55 52 55L43 55M21 55L12 55Q9 55 9 52L9 43" fill="none" stroke="currentColor" stroke-width="5.6" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M26 23L38 23A3 3 0 0 1 41 26L41 38A3 3 0 0 1 38 41L26 41A3 3 0 0 1 23 38L23 26A3 3 0 0 1 26 23Z" fill="currentColor"/>
+</svg>

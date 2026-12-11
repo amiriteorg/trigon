@@ -16,6 +16,8 @@ const THEME_JSON: &str = include_str!("../../../assets/trigon-theme.json");
 
 /// The logo on the application bar: the glass trefoil, 128 px with transparency.
 const LOGO_PNG: &[u8] = include_bytes!("../../../assets/logo-128.png");
+/// Trigon's own icons, drawn instead of SolidCraft's of the same ids (`build.rs` lists them).
+const ICONS: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/icons.rs"));
 
 /// Trigon's brand. No update feed or issue tracker yet, so those features are off (SolidCraft's
 /// feed and tracker are not Trigon's to offer).
@@ -55,6 +57,9 @@ pub fn services() -> Services {
 pub fn configure(app: &mut SolveApp) {
     app.set_brand(brand());
     look(app);
+    if let Err(e) = solidcraft_ui_egui::icon_svg::install_host_icons(ICONS) {
+        log::error!("Trigon icons: {e}");
+    }
     // Its own device (a second queue on the same GPU), so a final render doesn't share the
     // UI's queue; without a GPU it is listed as unavailable and final renders fail clearly.
     let extra: Vec<Arc<dyn ImageExecutor>> = vec![Arc::new(PathTraceExecutor::headless())];
@@ -262,6 +267,39 @@ mod tests {
         let mut app = SolveApp::new(Default::default(), Default::default());
         assert_eq!(PrefsFile::at(Some(fresh)).load(&mut app, super::TOUCH_DEFAULTS), None, "a first launch has nothing to upgrade");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Every Trigon icon parses (one that didn't would keep SolidCraft's whole set), and the
+    /// navigation bar's and the main tools' icons are Trigon's.
+    #[test]
+    fn trigons_icons_parse_and_replace_the_navigation_bar_and_main_tools() {
+        use solidcraft_ui_egui::icon_svg;
+        assert!(icon_svg::install_host_icons(super::ICONS).is_ok(), "every drawing parses");
+        let ids: Vec<&str> = super::ICONS.iter().map(|(id, _)| *id).collect();
+        for id in [
+            "orbit",
+            "spin",
+            "pan",
+            "zoom",
+            "fit",
+            "lookat",
+            "home",
+            "perspective",
+            "style",
+            "settings",
+            "sketch",
+            "extrude",
+            "fillet",
+            "line",
+            "rect",
+            "circle",
+        ] {
+            assert!(ids.contains(&id), "{id} is Trigon's");
+            assert!(!icon_svg::resolve(id).placeholder, "{id} resolves");
+        }
+        for (id, svg) in super::ICONS {
+            assert!(icon_svg::Doc::parse(svg).is_ok(), "{id} parses");
+        }
     }
 
     #[test]

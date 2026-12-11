@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Visual style</title>
+  <path d="M32 6.8L53.82 19.4L32 32L10.18 19.4Z" fill="currentColor"/>
+  <path d="M32 6.8L53.82 19.4L53.82 44.6L32 57.2L10.18 44.6L10.18 19.4Z" fill="none" stroke="currentColor" stroke-width="5.6" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M10.18 19.4L32 32L53.82 19.4M32 32L32 57.2" fill="none" stroke="currentColor" stroke-width="5.6" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

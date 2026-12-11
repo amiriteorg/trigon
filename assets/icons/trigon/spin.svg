@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Spin</title>
+  <defs>
+    <mask id="spin-front" maskUnits="userSpaceOnUse" x="-32" y="-32" width="128" height="128">
+      <path d="M-32 -32L96 -32L96 96L-32 96Z" fill="white"/>
+      <path d="M53.61 40.08A23 9 0 0 1 10.39 40.08" fill="none" stroke="black" stroke-width="10.1" stroke-linejoin="round" stroke-linecap="round"/>
+    </mask>
+    <mask id="spin-back" maskUnits="userSpaceOnUse" x="-32" y="-32" width="128" height="128">
+      <path d="M-32 -32L96 -32L96 96L-32 96Z" fill="white"/>
+      <path d="M32 7L32 57" fill="none" stroke="black" stroke-width="10.1" stroke-linejoin="round" stroke-linecap="round"/>
+    </mask>
+  </defs>
+  <path d="M32 7L32 57" fill="none" stroke="currentColor" stroke-width="5.6" stroke-linejoin="round" stroke-linecap="round" mask="url(#spin-front)"/>
+  <path d="M10.39 33.92A23 9 0 0 1 53.61 33.92" fill="none" stroke="currentColor" stroke-width="5.6" stroke-linejoin="round" stroke-linecap="round" mask="url(#spin-back)"/>
+  <path d="M9.78 39.33A23 9 0 0 0 47.51 43.65" fill="none" stroke="currentColor" stroke-width="5.6" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M55 37L49.38 51.48L39.48 37.66Z" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

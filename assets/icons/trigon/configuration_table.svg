@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Configuration table</title>
+  <path d="M8 24L8 15Q8 11 12 11L52 11Q56 11 56 15L56 24Z" fill="#b9ddf8"/>
+  <path d="M8 24L56 24" fill="none" stroke="#236ead" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M12 11L52 11A4 4 0 0 1 56 15L56 49A4 4 0 0 1 52 53L12 53A4 4 0 0 1 8 49L8 15A4 4 0 0 1 12 11Z" fill="none" stroke="currentColor" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M24 24L24 53M8 38L56 38" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

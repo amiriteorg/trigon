@@ -11,9 +11,9 @@ rust-version = "1.95"
 # SolidCraft, pinned to trigon/integration (brand hook, remote agents, GPU path tracer).
 # Bump all of these together, to the same commit.
 [workspace.dependencies]
-solidcraft-engine = { git = "https://github.com/wckdboy/solidcraft", rev = "66d8faacb1086de5437fcb61ba94bd1ad6ea2d46" }
-solidcraft-ui-egui = { git = "https://github.com/wckdboy/solidcraft", rev = "66d8faacb1086de5437fcb61ba94bd1ad6ea2d46" }
-solidcraft-pathtrace = { git = "https://github.com/wckdboy/solidcraft", rev = "66d8faacb1086de5437fcb61ba94bd1ad6ea2d46" }
+solidcraft-engine = { git = "https://github.com/wckdboy/solidcraft", rev = "649abbcb0d59e64ec640146356ccd9bef0825acd" }
+solidcraft-ui-egui = { git = "https://github.com/wckdboy/solidcraft", rev = "649abbcb0d59e64ec640146356ccd9bef0825acd" }
+solidcraft-pathtrace = { git = "https://github.com/wckdboy/solidcraft", rev = "649abbcb0d59e64ec640146356ccd9bef0825acd" }
 eframe = { version = "0.36", default-features = false, features = ["persistence", "default_fonts", "wgpu", "accesskit"] }
 egui = "0.36"
 egui-wgpu = "0.36"
@@ -47,9 +47,9 @@ debug = "line-tables-only"
 # SolidCraft's own patches: [patch] only applies at the root workspace, so they are repeated here,
 # from the same commit as the dependencies above.
 [patch.crates-io]
-truck-geometry = { git = "https://github.com/wckdboy/solidcraft", rev = "66d8faacb1086de5437fcb61ba94bd1ad6ea2d46" }
-truck-shapeops = { git = "https://github.com/wckdboy/solidcraft", rev = "66d8faacb1086de5437fcb61ba94bd1ad6ea2d46" }
-truck-stepio = { git = "https://github.com/wckdboy/solidcraft", rev = "66d8faacb1086de5437fcb61ba94bd1ad6ea2d46" }
-truck-meshalgo = { git = "https://github.com/wckdboy/solidcraft", rev = "66d8faacb1086de5437fcb61ba94bd1ad6ea2d46" }
-matext4cgmath = { git = "https://github.com/wckdboy/solidcraft", rev = "66d8faacb1086de5437fcb61ba94bd1ad6ea2d46" }
-egui-wgpu = { git = "https://github.com/wckdboy/solidcraft", rev = "66d8faacb1086de5437fcb61ba94bd1ad6ea2d46" }
+truck-geometry = { git = "https://github.com/wckdboy/solidcraft", rev = "649abbcb0d59e64ec640146356ccd9bef0825acd" }
+truck-shapeops = { git = "https://github.com/wckdboy/solidcraft", rev = "649abbcb0d59e64ec640146356ccd9bef0825acd" }
+truck-stepio = { git = "https://github.com/wckdboy/solidcraft", rev = "649abbcb0d59e64ec640146356ccd9bef0825acd" }
+truck-meshalgo = { git = "https://github.com/wckdboy/solidcraft", rev = "649abbcb0d59e64ec640146356ccd9bef0825acd" }
+matext4cgmath = { git = "https://github.com/wckdboy/solidcraft", rev = "649abbcb0d59e64ec640146356ccd9bef0825acd" }
+egui-wgpu = { git = "https://github.com/wckdboy/solidcraft", rev = "649abbcb0d59e64ec640146356ccd9bef0825acd" }

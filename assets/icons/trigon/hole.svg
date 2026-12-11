@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Hole</title>
+  <path d="M32 12.84L57.63 27.64L57.63 38L32 52.8L6.37 38L6.37 27.64Z" fill="none" stroke="currentColor" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M6.37 27.64L32 42.44L57.63 27.64M32 42.44L32 52.8" fill="none" stroke="currentColor" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M38.41 31.34C34.87 33.38 29.13 33.38 25.59 31.34C22.05 29.3 22.05 25.98 25.59 23.94C29.13 21.9 34.87 21.9 38.41 23.94C41.95 25.98 41.95 29.3 38.41 31.34Z" fill="#b9ddf8" stroke="#236ead" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Revolve</title>
+  <defs>
+    <mask id="rev-front" maskUnits="userSpaceOnUse" x="-32" y="-32" width="128" height="128">
+      <path d="M-32 -32L96 -32L96 96L-32 96Z" fill="white"/>
+      <path d="M47.85 49.57A19 7.5 0 0 1 12.15 49.57" fill="none" stroke="black" stroke-width="8.75" stroke-linejoin="round" stroke-linecap="round"/>
+    </mask>
+    <mask id="rev-axis" maskUnits="userSpaceOnUse" x="-32" y="-32" width="128" height="128">
+      <path d="M-32 -32L96 -32L96 96L-32 96Z" fill="white"/>
+      <path d="M30 6L30 58" fill="none" stroke="black" stroke-width="8.75" stroke-linejoin="round" stroke-linecap="round"/>
+    </mask>
+  </defs>
+  <path d="M30 6L30 58" fill="none" stroke="currentColor" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round" mask="url(#rev-front)"/>
+  <path d="M38.5 11L49.5 11A2.5 2.5 0 0 1 52 13.5L52 32.5A2.5 2.5 0 0 1 49.5 35L38.5 35A2.5 2.5 0 0 1 36 32.5L36 13.5A2.5 2.5 0 0 1 38.5 11Z" fill="#b9ddf8" stroke="#236ead" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M12.15 44.43A19 7.5 0 0 1 47.85 44.43" fill="none" stroke="#236ead" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round" mask="url(#rev-axis)"/>
+  <path d="M11.65 48.94A19 7.5 0 0 0 43.11 52.43" fill="none" stroke="#236ead" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M49 47L44.08 59.08L35.98 47.66Z" fill="#236ead" stroke="#236ead" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

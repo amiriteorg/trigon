@@ -78,6 +78,10 @@ app also runs on Apple silicon Macs as a "Designed for iPad" app.
 - **Icon:** `assets/icon.png` (app icon, opaque) and `assets/logo-128.png` (app bar, transparent),
   the glass trefoil, placed by its optical centre rather than its bounding box. The source's faint
   alpha speckle is cut away: only the trefoil's own region is kept.
+- **Interface icons:** `assets/icons/trigon/<id>.svg` are drawn instead of SolidCraft's icon of that
+  id (and its aliases): bold line art with one blue accent, for reading at arm's length. So far the
+  navigation bar and the Model and Sketch tabs' main tools. They use SolidCraft's icon format and
+  paint roles (`assets/icons/ui/STYLE_GUIDE.md` there); a new file is picked up by the next build.
 
 ## Build
 

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Press pull</title>
+  <path d="M32 17.18L57.01 31.62L32 46.06L6.99 31.62Z" fill="#b9ddf8"/>
+  <path d="M32 17.18L57.01 31.62L57.01 41.5L32 55.94L6.99 41.5L6.99 31.62Z" fill="none" stroke="currentColor" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M6.99 31.62L32 46.06M32 46.06L32 55.94" fill="none" stroke="currentColor" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 17.18L57.01 31.62L32 46.06L6.99 31.62Z" fill="none" stroke="#236ead" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 30.1L32 15.3" fill="none" stroke="#236ead" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 7.3L39 18.3L25 18.3Z" fill="#236ead" stroke="#236ead" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

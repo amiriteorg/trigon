@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Shell</title>
+  <path d="M32 12.84L57.63 27.64L57.63 38L32 52.8L6.37 38L6.37 27.64Z" fill="none" stroke="currentColor" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M6.37 27.64L32 42.44L57.63 27.64M32 42.44L32 52.8" fill="none" stroke="currentColor" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M32 17.65L49.3 27.64L32 37.63L14.7 27.64Z" fill="#b9ddf8" stroke="#236ead" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

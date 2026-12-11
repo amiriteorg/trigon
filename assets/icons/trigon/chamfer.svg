@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Chamfer</title>
+  <path d="M47.93 16.6L56.94 32.2L32 46.6L22.99 31Z" fill="#b9ddf8"/>
+  <path d="M32 7.4L47.93 16.6L56.94 32.2L56.94 41L32 55.4L7.06 41L7.06 21.8Z" fill="none" stroke="currentColor" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M7.06 21.8L22.99 31M32 46.6L32 55.4" fill="none" stroke="currentColor" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M47.93 16.6L56.94 32.2L32 46.6L22.99 31Z" fill="none" stroke="#236ead" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

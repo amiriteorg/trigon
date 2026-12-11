@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Plane</title>
+  <defs>
+    <mask id="plane-hi" maskUnits="userSpaceOnUse" x="-32" y="-32" width="128" height="128">
+      <path d="M-32 -32L96 -32L96 96L-32 96Z" fill="white"/>
+      <path d="M32 11.12L58.19 26.24L32 41.36L5.81 26.24Z" fill="black" stroke="black" stroke-width="8.25" stroke-linejoin="round" stroke-linecap="round"/>
+    </mask>
+  </defs>
+  <path d="M32 22.64L58.19 37.76L32 52.88L5.81 37.76Z" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="0.1 6.2" mask="url(#plane-hi)"/>
+  <path d="M32 11.12L58.19 26.24L32 41.36L5.81 26.24Z" fill="#b9ddf8" stroke="#236ead" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

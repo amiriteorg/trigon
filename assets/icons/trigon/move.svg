@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Move</title>
+  <path d="M20 24L34.72 32.5L34.72 49.5L20 58L5.28 49.5L5.28 32.5Z" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="0.1 6"/>
+  <path d="M44 9L58.72 17.5L44 26L29.28 17.5Z" fill="#b9ddf8"/>
+  <path d="M44 9L58.72 17.5L58.72 34.5L44 43L29.28 34.5L29.28 17.5Z" fill="none" stroke="#236ead" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M29.28 17.5L44 26L58.72 17.5M44 26L44 43" fill="none" stroke="#236ead" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M10 15L20 15" fill="none" stroke="#236ead" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M28 15L17 22L17 8Z" fill="#236ead" stroke="#236ead" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

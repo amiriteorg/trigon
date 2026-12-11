@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Settings</title>
+  <path d="M27.52 14.05L28.17 7.8L35.83 7.8L36.48 14.05L41.53 16.14L46.4 12.18L51.82 17.6L47.86 22.47L49.95 27.52L56.2 28.17L56.2 35.83L49.95 36.48L47.86 41.53L51.82 46.4L46.4 51.82L41.53 47.86L36.48 49.95L35.83 56.2L28.17 56.2L27.52 49.95L22.47 47.86L17.6 51.82L12.18 46.4L16.14 41.53L14.05 36.48L7.8 35.83L7.8 28.17L14.05 27.52L16.14 22.47L12.18 17.6L17.6 12.18L22.47 16.14Z" fill="none" stroke="currentColor" stroke-width="4.8" stroke-linejoin="round" stroke-linecap="round"/>
+  <circle cx="32" cy="32" r="7.5" fill="none" stroke="currentColor" stroke-width="4.8" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>
