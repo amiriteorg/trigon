@@ -3754,20 +3754,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "solidcraft-pathtrace"
-version = "0.20.0"
-source = "git+https://github.com/wckdboy/solidcraft?rev=065f90c943e7e5878afc38782fb8cd147f76c151#065f90c943e7e5878afc38782fb8cd147f76c151"
-dependencies = [
- "log",
- "png",
- "pollster 0.4.0",
- "solidcraft-geom",
- "solidcraft-render",
- "thiserror 2.0.21",
- "wgpu",
-]
-
-[[package]]
 name = "solidcraft-render"
 version = "0.20.0"
 source = "git+https://github.com/wckdboy/solidcraft?rev=065f90c943e7e5878afc38782fb8cd147f76c151#065f90c943e7e5878afc38782fb8cd147f76c151"
@@ -4111,9 +4097,23 @@ dependencies = [
  "solidcraft-engine",
  "solidcraft-gpu",
  "solidcraft-mcp",
- "solidcraft-pathtrace",
  "solidcraft-ui-egui",
+ "trigon-render",
  "ureq",
+]
+
+[[package]]
+name = "trigon-render"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "log",
+ "png",
+ "pollster 0.4.0",
+ "solidcraft-geom",
+ "solidcraft-render",
+ "thiserror 2.0.21",
+ "wgpu",
 ]
 
 [[package]]

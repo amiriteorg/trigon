@@ -4,11 +4,11 @@
 use std::sync::Arc;
 
 use solidcraft_engine::render::job::{CpuHost, ImageExecutor};
-use solidcraft_pathtrace::executor::PathTraceExecutor;
 use solidcraft_ui_egui::Services;
 use solidcraft_ui_egui::SolveApp;
 use solidcraft_ui_egui::agent_chat::backend::{HttpRequest, Secrets};
 use solidcraft_ui_egui::brand::{Brand, Features, Logo, ReleaseFeed, Urls};
+use trigon_render::executor::PathTraceExecutor;
 
 /// Trigon's colours: graphite chrome and silver accents after the icon, selection kept blue
 /// (a SolidCraft theme file, `solidcraft-theme/1`).

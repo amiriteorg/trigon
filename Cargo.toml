@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/trigon", "crates/trigon-studio"]
+members = ["crates/trigon", "crates/trigon-render", "crates/trigon-studio"]
 
 [workspace.package]
 version = "0.1.0"
@@ -13,9 +13,12 @@ rust-version = "1.95"
 [workspace.dependencies]
 solidcraft-engine = { git = "https://github.com/wckdboy/solidcraft", rev = "065f90c943e7e5878afc38782fb8cd147f76c151" }
 solidcraft-ui-egui = { git = "https://github.com/wckdboy/solidcraft", rev = "065f90c943e7e5878afc38782fb8cd147f76c151" }
-solidcraft-pathtrace = { git = "https://github.com/wckdboy/solidcraft", rev = "065f90c943e7e5878afc38782fb8cd147f76c151" }
 solidcraft-mcp = { git = "https://github.com/wckdboy/solidcraft", rev = "065f90c943e7e5878afc38782fb8cd147f76c151" }
 solidcraft-gpu = { git = "https://github.com/wckdboy/solidcraft", rev = "065f90c943e7e5878afc38782fb8cd147f76c151" }
+solidcraft-geom = { git = "https://github.com/wckdboy/solidcraft", rev = "065f90c943e7e5878afc38782fb8cd147f76c151" }
+solidcraft-render = { git = "https://github.com/wckdboy/solidcraft", rev = "065f90c943e7e5878afc38782fb8cd147f76c151" }
+# The same wgpu as egui-wgpu (SolidCraft's).
+wgpu = { version = "30", default-features = false, features = ["std", "wgsl"] }
 eframe = { version = "0.36", default-features = false, features = ["persistence", "default_fonts", "wgpu", "accesskit"] }
 egui = "0.36"
 egui-wgpu = "0.36"
