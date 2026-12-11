@@ -96,6 +96,9 @@ fn touch_defaults(app: &mut SolveApp) {
     // A finger turns the model about what it touched, else the model's middle (as Shapr3D does),
     // not about the middle of the screen, which after a pan can be far off the model.
     app.preferences.orbit_around = solidcraft_ui_egui::prefs::OrbitAround::Cursor;
+    // The model turns any way a finger drags it, past straight up or down, and two fingers twist
+    // it, as on Shapr3D: a finger has no axis to keep upright, as a mouse's turntable does.
+    app.preferences.free_orbit = true;
 }
 
 /// Trigon's theme file as this build ships it, replacing any copy with its id.
@@ -188,12 +191,16 @@ mod tests {
         super::touch_defaults(&mut app);
         assert_eq!(app.preferences.orbit_around, OrbitAround::Cursor);
         assert!(app.preferences.touch_layout);
+        assert!(!SolveApp::new(Default::default(), Default::default()).preferences.free_orbit, "SolidCraft keeps the view upright");
+        assert!(app.preferences.free_orbit, "a finger turns the model freely");
 
         let mut saved = SolveApp::new(Default::default(), Default::default());
         saved.preferences.orbit_around = OrbitAround::Origin;
+        saved.preferences.free_orbit = false;
         let text = saved.prefs();
         app.load_prefs(&text);
         assert_eq!(app.preferences.orbit_around, OrbitAround::Origin, "a saved choice wins");
+        assert!(!app.preferences.free_orbit, "and a saved upright view");
     }
 
     #[test]

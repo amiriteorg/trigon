@@ -37,6 +37,8 @@ void trigon_pan(Trigon *t, float dx, float dy, uint32_t phase);
 // touch's own press first.
 void trigon_secondary_click(Trigon *t, float x, float y);
 void trigon_zoom(Trigon *t, float factor);
+// Two fingers' twist: radians since the last call, clockwise on screen.
+void trigon_rotate(Trigon *t, float radians);
 void trigon_text(Trigon *t, const char *text);
 void trigon_paste(Trigon *t, const char *text);
 // `name` is egui's key name: "Escape", "Enter", "Tab", "ArrowLeft", "A", "1"…

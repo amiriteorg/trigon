@@ -179,6 +179,14 @@ pub extern "C" fn trigon_zoom(t: *mut Trigon, factor: f32) {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn trigon_rotate(t: *mut Trigon, radians: f32) {
+    with(t, |c| {
+        c.rotate(radians);
+        0
+    });
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn trigon_text(t: *mut Trigon, text: *const c_char) {
     with(t, |c| {
         if let Some(s) = str_arg(text) {

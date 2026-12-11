@@ -20,6 +20,8 @@ final class CanvasView: UIView, UIGestureRecognizerDelegate, UIPencilInteraction
     /// The finger driving the pointer, if one is; a second finger hands over to the gestures.
     private var pointerTouch: UITouch?
     private var lastPinch: CGFloat = 1
+    /// The twist so far in this rotation gesture, and how much of it has been sent.
+    private var twistSent: CGFloat = 0
     private var lastPan: CGPoint = .zero
     private var lastScroll: CGPoint = .zero
     private var wantsKeyboard = false
@@ -55,6 +57,12 @@ final class CanvasView: UIView, UIGestureRecognizerDelegate, UIPencilInteraction
         pinch.delegate = self
         addGestureRecognizer(pinch)
 
+        // Two fingers twisting turn the model with them (with Free orbit, SolidCraft's choice).
+        let twist = UIRotationGestureRecognizer(target: self, action: #selector(twisted(_:)))
+        twist.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
+        twist.delegate = self
+        addGestureRecognizer(twist)
+
         // Touch and hold: the context menu, as everywhere on iPadOS (a right click for SolidCraft).
         let hold = UILongPressGestureRecognizer(target: self, action: #selector(held(_:)))
         hold.minimumPressDuration = 0.45
@@ -74,6 +82,7 @@ final class CanvasView: UIView, UIGestureRecognizerDelegate, UIPencilInteraction
             tap.delegate = self
             tap.require(toFail: pinch)
             tap.require(toFail: pan)
+            tap.require(toFail: twist)
             addGestureRecognizer(tap)
         }
 
@@ -345,6 +354,22 @@ final class CanvasView: UIView, UIGestureRecognizerDelegate, UIPencilInteraction
         if g.state == .began { lastPinch = 1 }
         if g.scale > 0 && lastPinch > 0 { trigon_zoom(core, Float(g.scale / lastPinch)) }
         lastPinch = g.scale
+    }
+
+    /// Below this twist (radians, about 9°) a pinch or pan isn't a turn: fingers that spread or
+    /// slide never keep a perfect angle, and the view shouldn't wobble with them.
+    private static let twistDeadZone: CGFloat = 0.16
+
+    @objc private func twisted(_ g: UIRotationGestureRecognizer) {
+        guard let core else { return }
+        pointGesture(g)
+        if g.state == .began { twistSent = 0 }
+        guard g.state == .began || g.state == .changed else { return }
+        // Past the dead zone the model follows the fingers from where they are, with no jump.
+        let r = g.rotation
+        let wanted = abs(r) <= Self.twistDeadZone ? 0 : r - (r > 0 ? Self.twistDeadZone : -Self.twistDeadZone)
+        if wanted != twistSent { trigon_rotate(core, Float(wanted - twistSent)) }
+        twistSent = wanted
     }
 
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {

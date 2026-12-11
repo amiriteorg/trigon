@@ -345,6 +345,14 @@ impl Core {
         }
     }
 
+    /// Two fingers' twist: radians since the last call, clockwise on screen.
+    pub fn rotate(&mut self, radians: f32) {
+        if radians.is_finite() && radians != 0.0 {
+            self.push(egui::Event::Rotate(radians));
+            self.request_frame();
+        }
+    }
+
     /// Text typed on the software or hardware keyboard.
     pub fn text(&mut self, text: &str) {
         if !text.is_empty() {
