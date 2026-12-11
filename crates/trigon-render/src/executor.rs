@@ -54,12 +54,23 @@ fn job_error(e: Error) -> JobError {
 pub struct PathTraceExecutor {
     gpu: std::result::Result<Arc<Gpu>, String>,
     environment: Arc<Environment>,
+    looks: Looks,
 }
+
+/// Trigon's materials for the design being rendered, shared with the app that edits them; a
+/// job takes the looks as they are when it starts (`None`: SolidCraft's own looks only).
+pub type Looks = Arc<std::sync::RwLock<Option<trigon_studio::Studio>>>;
 
 impl PathTraceExecutor {
     /// On an existing device (an application's), lit by the studio environment.
     pub fn new(gpu: Arc<Gpu>) -> Self {
-        PathTraceExecutor { gpu: Ok(gpu), environment: Arc::new(Environment::studio()) }
+        PathTraceExecutor { gpu: Ok(gpu), environment: Arc::new(Environment::studio()), looks: Looks::default() }
+    }
+
+    /// Renders with the materials in `looks` over SolidCraft's (see [`scene::flatten_with`]).
+    pub fn with_looks(mut self, looks: Looks) -> Self {
+        self.looks = looks;
+        self
     }
 
     /// On a device of its own; without one it stays installed but reports itself unavailable
@@ -72,7 +83,7 @@ impl PathTraceExecutor {
     }
 
     pub fn unavailable(reason: impl Into<String>) -> Self {
-        PathTraceExecutor { gpu: Err(reason.into()), environment: Arc::new(Environment::studio()) }
+        PathTraceExecutor { gpu: Err(reason.into()), environment: Arc::new(Environment::studio()), looks: Looks::default() }
     }
 
     /// Lights renders with `environment` instead of the studio.
@@ -199,7 +210,18 @@ impl ImageExecutor for PathTraceExecutor {
         let samples = request.samples.unwrap_or(DEFAULT_SAMPLES);
         let pixels = u64::from(request.width) * u64::from(request.height);
         let per_step = (PIXEL_SAMPLES_PER_STEP / pixels.max(1)).clamp(1, u64::from(MAX_SAMPLES)) as u32;
-        Ok(Box::new(Work { gpu, environment: self.environment.clone(), request, cancel, samples, per_step, stage: Stage::Prepare(Box::new(scene)) }))
+        // The looks as they are now: editing them later doesn't change this job.
+        let looks = self.looks.read().map(|l| l.clone()).unwrap_or_default();
+        Ok(Box::new(Work {
+            gpu,
+            environment: self.environment.clone(),
+            looks,
+            request,
+            cancel,
+            samples,
+            per_step,
+            stage: Stage::Prepare(Box::new(scene)),
+        }))
     }
 }
 
@@ -214,6 +236,8 @@ enum Stage {
 struct Work {
     gpu: Arc<Gpu>,
     environment: Arc<Environment>,
+    /// Trigon's materials as they were when the job started.
+    looks: Option<trigon_studio::Studio>,
     request: ImageRequest,
     cancel: CancelToken,
     samples: u32,
@@ -249,7 +273,7 @@ impl ImageWork for Work {
             Stage::Prepare(scene) => {
                 let cancel = self.cancel.clone();
                 let cancelled = move || cancel.is_cancelled();
-                let flat = scene::flatten(&scene, &cancelled).map_err(job_error)?;
+                let flat = scene::flatten_with(&scene, self.looks.as_ref(), &cancelled).map_err(job_error)?;
                 drop(scene);
                 let bvh = bvh::build(&flat.triangles, &cancelled).map_err(job_error)?;
                 self.cancel.check()?;

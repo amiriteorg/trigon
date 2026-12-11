@@ -193,6 +193,12 @@ fn f32x3(v: Vec3) -> [f32; 3] {
 /// Flattens `scene`. `cancelled` is polled once per body. Degenerate (zero-area) triangles are
 /// dropped; non-finite positions, bad indices and invalid looks are errors, never panics.
 pub fn flatten(scene: &ProductScene, cancelled: &dyn Fn() -> bool) -> Result<FlatScene> {
+    flatten_with(scene, None, cancelled)
+}
+
+/// [`flatten`], with Trigon's materials over SolidCraft's looks: a face's Trigon material, else
+/// its body's, else SolidCraft's face look, else SolidCraft's body look.
+pub fn flatten_with(scene: &ProductScene, studio: Option<&trigon_studio::Studio>, cancelled: &dyn Fn() -> bool) -> Result<FlatScene> {
     let count = count_triangles(scene)?;
     // Bounds of the referenced geometry (the scene's own bounds may be empty in a fixture).
     let (mut lo, mut hi) =
@@ -277,7 +283,12 @@ pub fn flatten(scene: &ProductScene, cancelled: &dyn Fn() -> bool) -> Result<Fla
                 let idx = tri.get(k).copied().unwrap_or(u32::MAX) as usize;
                 mesh.normals.get(idx).filter(|n| finite(**n)).and_then(|n| n.normalized()).unwrap_or(geometric)
             };
-            let id = mesh.tri_face.get(i).and_then(|f| faces.get(f)).copied().unwrap_or(body_id);
+            let face = mesh.tri_face.get(i).copied();
+            let trigon = studio.and_then(|s| s.material_for(&body.name, face.unwrap_or(u32::MAX)));
+            let id = match trigon {
+                Some(m) => material(Material::from(m), &mut flat.materials)?,
+                None => face.and_then(|f| faces.get(&f)).copied().unwrap_or(body_id),
+            };
             flat.triangles.push(Triangle {
                 v: [f32x3(a), f32x3(b), f32x3(c)],
                 n: [f32x3(normal(0)), f32x3(normal(1)), f32x3(normal(2))],
@@ -391,6 +402,31 @@ mod tests {
             let t = Material::from(m);
             assert!(t.roughness >= if m.transmission > 0.0 { 0.0 } else { 0.045 } && t.roughness <= 1.0, "{}", m.id);
         }
+        Ok(())
+    }
+
+    /// Trigon's materials override SolidCraft's looks: a body's Trigon material covers all its
+    /// faces (SolidCraft's face colours included) except the faces Trigon gives their own;
+    /// a body Trigon says nothing about keeps SolidCraft's looks.
+    #[test]
+    fn trigons_materials_override_solidcrafts_looks() -> std::result::Result<(), String> {
+        use trigon_studio::{Studio, Target};
+        let lib = trigon_studio::material::library();
+        let pick = |id: &str| lib.iter().find(|m| m.id == id).cloned().ok_or(format!("{id} is in the library"));
+        let mut studio = Studio { materials: vec![pick("chrome")?, pick("glass-clear")?], ..Default::default() };
+        studio.assign(Target::Body { body: "b".into() }, "chrome");
+        studio.assign(Target::Face { body: "b".into(), face: 1 }, "glass-clear");
+        let green = vec![FaceAppearance { face: 0, color: [0, 255, 0], opacity: 1.0, surface: None }];
+        let mut other = body(quad(Vec3::new(5.0, 0.0, 0.0)), Vec::new());
+        other.name = "c".into();
+        let scene = ProductScene { meshes: vec![body(quad(Vec3::ZERO), green), other], bounds: Aabb3::EMPTY };
+        let flat = flatten_with(&scene, Some(&studio), &|| false).got()?;
+        let m = |t: usize| flat.materials[flat.triangles[t].material as usize];
+        assert_eq!(m(0).metallic, 1.0, "the body's chrome covers SolidCraft's green face");
+        assert_eq!(m(1).transmission, 1.0, "Trigon's face glass wins over the body's chrome");
+        assert_eq!((m(2).metallic, m(2).transmission), (0.0, 0.0), "an unassigned body keeps SolidCraft's look");
+        assert_eq!(m(2).base_color, Material::scalar([255, 0, 0], 1.0).got()?.base_color);
+        assert_eq!(flatten_with(&scene, None, &|| false).got()?.triangles, flatten(&scene, &|| false).got()?.triangles, "no studio: as before");
         Ok(())
     }
 }

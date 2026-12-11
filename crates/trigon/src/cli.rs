@@ -16,9 +16,14 @@ trigon-cli mcp [--in DESIGN|SCRIPT] [--allow-path DIR]... [--allow-any-path]
     The design tools for agents, as an MCP server on stdio (trigon-mcp is this). Files the
     tools reach are limited to the scratch folder, the open design's folder and --allow-path
     folders, unless --allow-any-path.
-trigon-cli render DESIGN|SCRIPT --out FILE.png [--samples N] [--width W] [--height H]
+trigon-cli render DOCUMENT|DESIGN|SCRIPT --out FILE.png [--samples N] [--width W] [--height H]
                   [--preview] [--transparent] [--overwrite] [--timeout SECONDS]
     A final image with Trigon's GPU path tracer (denoised), or --preview with the CPU renderer.
+    A .trigon document renders with its materials.
+trigon-cli look DESIGN|DOCUMENT --out FILE.trigon [--body BODY=MATERIAL]... [--face BODY:FACE=MATERIAL]...
+    A Trigon document: the design with materials from Trigon's library on bodies and faces.
+trigon-cli materials
+    Trigon's material library (id and name).
 trigon-cli --version";
 
 /// Run `trigon-cli` with its arguments (the program name left out).
@@ -26,6 +31,13 @@ pub fn main(args: &[String]) -> ExitCode {
     let result = match args.first().map(String::as_str) {
         Some("mcp") => mcp(&args[1..]),
         Some("render") => render(&args[1..]),
+        Some("look") => look(&args[1..]),
+        Some("materials") => {
+            for m in trigon_studio::material::library() {
+                println!("{:<26} {}", m.id, m.name);
+            }
+            Ok(())
+        }
         Some("--version" | "-V") => {
             println!("trigon-cli {}", env!("CARGO_PKG_VERSION"));
             Ok(())
@@ -75,6 +87,53 @@ pub fn load(path: &str) -> Result<Session, String> {
     Ok(session)
 }
 
+/// A Trigon document (its design and looks) or anything [`load`] opens (no looks).
+pub fn load_document(path: &str) -> Result<(Session, Option<trigon_studio::Studio>), String> {
+    let bytes = solidcraft_engine::io::vfs::read(path, solidcraft_engine::io::MAX_DESIGN_BYTES).map_err(|e| format!("{path}: {e}"))?;
+    if !trigon_studio::Document::is_trigon(&bytes) {
+        return load(path).map(|s| (s, None));
+    }
+    let doc = trigon_studio::Document::from_bytes(&bytes).map_err(|e| format!("{path}: {e}"))?;
+    let design = solidcraft_engine::io::read_design(&doc.design).map_err(|e| format!("{path}: its design: {e}"))?;
+    let mut session = Session::new(design);
+    session.path = Some(path.to_owned());
+    Ok((session, Some(doc.studio)))
+}
+
+/// `trigon-cli look`: a Trigon document from a design (or document) and library materials.
+pub fn look(args: &[String]) -> Result<(), String> {
+    let input = args.first().filter(|p| !p.starts_with('-')).ok_or("look needs a design or document")?;
+    let out = flag(args, "--out").ok_or("look needs --out FILE.trigon")?;
+    let bytes = solidcraft_engine::io::vfs::read(input, solidcraft_engine::io::MAX_DESIGN_BYTES).map_err(|e| format!("{input}: {e}"))?;
+    let mut doc = trigon_studio::Document::open(&bytes).map_err(|e| format!("{input}: {e}"))?;
+    let library = trigon_studio::material::library();
+    let mut put = |target: trigon_studio::Target, id: &str| -> Result<(), String> {
+        let m = library.iter().find(|m| m.id == id).ok_or_else(|| format!("no material `{id}` (trigon-cli materials lists them)"))?;
+        if !doc.studio.materials.iter().any(|x| x.id == m.id) {
+            doc.studio.materials.push(m.clone());
+        }
+        doc.studio.assign(target, id);
+        Ok(())
+    };
+    for spec in flags(args, "--body") {
+        let (body, id) = spec.split_once('=').ok_or_else(|| format!("--body wants BODY=MATERIAL, not `{spec}`"))?;
+        put(trigon_studio::Target::Body { body: body.to_owned() }, id)?;
+    }
+    for spec in flags(args, "--face") {
+        let (at, id) = spec.split_once('=').ok_or_else(|| format!("--face wants BODY:FACE=MATERIAL, not `{spec}`"))?;
+        let (body, face) = at.rsplit_once(':').ok_or_else(|| format!("--face wants BODY:FACE=MATERIAL, not `{spec}`"))?;
+        let face = face.parse::<u32>().map_err(|_| format!("--face: `{face}` is not a face number"))?;
+        put(trigon_studio::Target::Face { body: body.to_owned(), face }, id)?;
+    }
+    if doc.studio.scenes.is_empty() {
+        doc.studio.scenes.push(trigon_studio::Scene::default());
+    }
+    let bytes = doc.to_bytes().map_err(|e| e.to_string())?;
+    std::fs::write(out, bytes).map_err(|e| format!("{out}: {e}"))?;
+    println!("{out}: {} materials on {} parts", doc.studio.materials.len(), doc.studio.assignments.len());
+    Ok(())
+}
+
 /// Screenshots (the `screenshot` tool) drawn offscreen on this machine's GPU.
 fn install_screenshots() {
     solidcraft_engine::capture::install(std::sync::Arc::new(|scene, cam, w, h| {
@@ -93,7 +152,7 @@ pub fn mcp(args: &[String]) -> Result<(), String> {
         eprintln!("trigon mcp: files limited to {} and the open design's folder (--allow-path DIR adds one)", roots.join(", "));
     }
     let session = match flag(args, "--in") {
-        Some(path) => load(path)?,
+        Some(path) => load_document(path)?.0,
         None => Session::default(),
     };
     let mut headless = solidcraft_mcp::Headless::new(session);
@@ -160,7 +219,7 @@ fn render_args(args: &[String]) -> Result<RenderArgs, String> {
 /// A render of a design to a PNG through the same engine commands as the Render workspace.
 pub fn render(args: &[String]) -> Result<(), String> {
     let a = render_args(args)?;
-    let mut session = load(&a.input)?;
+    let (mut session, studio) = load_document(&a.input)?;
     session.execute("render.scene", &json!({})).map_err(|e| e.to_string())?;
     let mut setup = RenderSetup::default();
     match session.camera {
@@ -170,7 +229,8 @@ pub fn render(args: &[String]) -> Result<(), String> {
     setup.width = a.width.unwrap_or(setup.width);
     setup.height = a.height.unwrap_or(setup.height);
     setup.mode = if a.preview { RenderMode::Preview } else { RenderMode::Final };
-    session.set_render_job_host(Some(crate::setup::render_host()?)).map_err(|e| e.to_string())?;
+    let looks: trigon_render::executor::Looks = std::sync::Arc::new(std::sync::RwLock::new(studio));
+    session.set_render_job_host(Some(crate::setup::render_host_with(looks)?)).map_err(|e| e.to_string())?;
     let mut params = json!({ "settings": setup, "transparent_background": a.transparent });
     if let Some(samples) = a.samples {
         params["samples"] = json!(samples);
@@ -235,6 +295,38 @@ mod tests {
         assert!(session.as_ref().is_ok_and(|s| s.world_state().bodies.len() == 1), "{:?}", session.err());
         let missing = load(&dir.join("none.json").display().to_string());
         assert!(missing.is_err_and(|e| e.contains("none.json")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// `trigon-cli look` makes a Trigon document of a design with library materials, and it opens
+    /// back as that design with those materials; a material not in the library is an error.
+    #[test]
+    fn look_makes_a_document_that_opens_with_its_materials() {
+        let dir = std::env::temp_dir().join(format!("trigon-look-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let script = dir.join("box.json");
+        let design = dir.join("box.solidcraft");
+        let doc = dir.join("box.trigon");
+        let path = |p: &std::path::Path| p.display().to_string();
+        let box_script = json!({"commands": [{"command": "solid.box", "params": {"length": 20, "width": 10, "height": 5}}]});
+        assert!(std::fs::write(&script, box_script.to_string()).is_ok());
+        let built = load(&path(&script));
+        assert!(built.is_ok(), "{:?}", built.as_ref().err());
+        let Ok(built) = built else { return };
+        assert!(std::fs::write(&design, solidcraft_engine::io::write_design(&built.doc)).is_ok());
+        let made = look(&args(&format!("{} --out {} --body Body1=chrome --face Body1:3=glass-clear", path(&design), path(&doc))));
+        assert!(made.is_ok(), "{made:?}");
+        let opened = load_document(&path(&doc));
+        assert!(opened.is_ok(), "{:?}", opened.as_ref().err());
+        let Ok((session, studio)) = opened else { return };
+        assert_eq!(session.world_state().bodies.len(), 1, "the design");
+        let studio = studio.unwrap_or_default();
+        assert_eq!(studio.material_for("Body1", 0).map(|m| m.id.as_str()), Some("chrome"));
+        assert_eq!(studio.material_for("Body1", 3).map(|m| m.id.as_str()), Some("glass-clear"));
+        assert_eq!(studio.scenes.len(), 1, "a default scene");
+        let unknown = look(&args(&format!("{} --out {} --body Body1=unobtainium", path(&design), path(&doc))));
+        assert!(unknown.is_err_and(|e| e.contains("unobtainium")));
+        assert!(look(&args(&format!("{} --out {} --face Body1=chrome", path(&design), path(&doc)))).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

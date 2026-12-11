@@ -4099,6 +4099,7 @@ dependencies = [
  "solidcraft-mcp",
  "solidcraft-ui-egui",
  "trigon-render",
+ "trigon-studio",
  "ureq",
 ]
 

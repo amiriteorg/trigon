@@ -448,3 +448,49 @@ fn direct_light_at_the_last_bounce_is_whole() -> Result<(), String> {
     }
     Ok(())
 }
+
+/// Runs a job to completion and returns its image.
+fn finish(host: &CpuHost, job: &solidcraft_render::job::JobHandle) -> Result<image::RgbaImage, String> {
+    for _ in 0..10_000 {
+        if !host.pump(4096).got()? {
+            break;
+        }
+    }
+    let frame = job.frame().got()?.got()?;
+    Ok(image::load_from_memory(frame.png()).got()?.to_rgba8())
+}
+
+/// A job renders the design with Trigon's materials over SolidCraft's: the gold ball becomes
+/// black plastic when Trigon says so. Looks are taken when the job starts: changing them later
+/// doesn't change the job.
+#[test]
+fn a_render_uses_trigons_materials_as_they_were_when_it_started() -> Result<(), String> {
+    let Some(gpu) = gpu()? else { return Ok(()) };
+    let looks = trigon_render::executor::Looks::default();
+    let host = CpuHost::cooperative_with(vec![Arc::new(PathTraceExecutor::new(gpu).with_looks(looks.clone()))]).got()?;
+    let id = |serial| JobId { session: 9, serial, generation: serial };
+    let gold = host.submit(id(1), 1, product()?, request(RenderMode::Final, Some(8))).got()?;
+    let gold_px = finish(&host, &gold)?.get_pixel(48, 26).0;
+    assert!(gold_px[0] > 40 && gold_px[0] > gold_px[2], "SolidCraft's gold: {gold_px:?}");
+
+    let lib = trigon_studio::material::library();
+    let black = lib.iter().find(|m| m.id == "plastic-black-matte").cloned().got()?;
+    let mut studio = trigon_studio::Studio { materials: vec![black], ..Default::default() };
+    studio.assign(trigon_studio::Target::Body { body: "Ball".into() }, "plastic-black-matte");
+    *looks.write().map_err(|e| e.to_string())? = Some(studio);
+    let black_job = host.submit(id(2), 1, product()?, request(RenderMode::Final, Some(8))).got()?;
+    // The host starts the job on a pump; once it has, changing the looks doesn't change it.
+    for _ in 0..100 {
+        if black_job.status().got()?.progress.phase != Phase::Queued {
+            break;
+        }
+        host.pump(1).got()?;
+    }
+    *looks.write().map_err(|e| e.to_string())? = None;
+    let black_px = finish(&host, &black_job)?.get_pixel(48, 26).0;
+    // Black plastic still reflects the bright studio a little (a dielectric's ~4 %): a neutral
+    // grey, far darker than the gold.
+    let neutral = black_px[0].abs_diff(black_px[2]) < 10 && black_px[0].abs_diff(black_px[1]) < 10;
+    assert!(neutral && u32::from(black_px[0]) * 2 < u32::from(gold_px[0]), "Trigon's black plastic: {black_px:?} vs gold {gold_px:?}");
+    Ok(())
+}

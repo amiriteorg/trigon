@@ -76,7 +76,13 @@ pub fn configure(app: &mut SolveApp) {
 /// tracer has its own device (a second queue on the same GPU), so a final render doesn't share
 /// the UI's queue; without a GPU it is listed as unavailable and final renders fail clearly.
 pub fn render_host() -> Result<CpuHost, String> {
-    let extra: Vec<Arc<dyn ImageExecutor>> = vec![Arc::new(PathTraceExecutor::headless())];
+    render_host_with(trigon_render::executor::Looks::default())
+}
+
+/// [`render_host`], rendering with the Trigon materials in `looks` (shared: whoever edits the
+/// document's looks updates them).
+pub fn render_host_with(looks: trigon_render::executor::Looks) -> Result<CpuHost, String> {
+    let extra: Vec<Arc<dyn ImageExecutor>> = vec![Arc::new(PathTraceExecutor::headless().with_looks(looks))];
     CpuHost::for_platform_with(extra).map_err(|e| e.to_string())
 }
 
