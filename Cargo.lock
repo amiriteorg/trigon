@@ -4117,6 +4117,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "trigon-studio"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "truck-base"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

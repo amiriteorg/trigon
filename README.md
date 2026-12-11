@@ -85,6 +85,16 @@ app also runs on Apple silicon Macs as a "Designed for iPad" app.
   navigation bar and the Model and Sketch tabs' main tools. They use SolidCraft's icon format and
   paint roles (`assets/icons/ui/STYLE_GUIDE.md` there); a new file is picked up by the next build.
 
+## Trigon documents and looks
+
+Trigon has its own materials and renderer system. A `.trigon` document (`crates/trigon-studio`)
+wraps the SolidCraft design, byte for byte, with Trigon's studio: materials (one physically
+based model: plastics, rubber, metals, car paint with clearcoat, glass with refraction, emission,
+and procedural textures that need no UVs), which body or face each is on, and scenes (lighting
+preset, exposure, background, camera). A plain `.solidcraft` design opens as a document with no
+looks yet. The built-in library starts with 14 materials. Rendering them, and opening and saving
+`.trigon` in the app, are next.
+
 ## Command line and agents
 
 `trigon-cli` (desktop builds) and its MCP shortcut `trigon-mcp`:
