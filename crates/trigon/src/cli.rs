@@ -21,7 +21,9 @@ trigon-cli render DOCUMENT|DESIGN|SCRIPT --out FILE.png [--samples N] [--width W
     A final image with Trigon's GPU path tracer (denoised), or --preview with the CPU renderer.
     A .trigon document renders with its materials.
 trigon-cli look DESIGN|DOCUMENT --out FILE.trigon [--body BODY=MATERIAL]... [--face BODY:FACE=MATERIAL]...
-    A Trigon document: the design with materials from Trigon's library on bodies and faces.
+                [--lighting studio|softbox|sunset|overcast|dark]
+    A Trigon document: the design with materials from Trigon's library on bodies and faces,
+    lit by a lighting preset.
 trigon-cli materials
     Trigon's material library (id and name).
 trigon-cli --version";
@@ -127,6 +129,14 @@ pub fn look(args: &[String]) -> Result<(), String> {
     }
     if doc.studio.scenes.is_empty() {
         doc.studio.scenes.push(trigon_studio::Scene::default());
+    }
+    if let Some(preset) = flag(args, "--lighting") {
+        if !trigon_render::env::Environment::PRESETS.contains(&preset) {
+            return Err(format!("--lighting: no preset `{preset}` ({})", trigon_render::env::Environment::PRESETS.join(", ")));
+        }
+        for scene in &mut doc.studio.scenes {
+            scene.lighting.preset = preset.to_owned();
+        }
     }
     let bytes = doc.to_bytes().map_err(|e| e.to_string())?;
     std::fs::write(out, bytes).map_err(|e| format!("{out}: {e}"))?;
@@ -327,6 +337,10 @@ mod tests {
         let unknown = look(&args(&format!("{} --out {} --body Body1=unobtainium", path(&design), path(&doc))));
         assert!(unknown.is_err_and(|e| e.contains("unobtainium")));
         assert!(look(&args(&format!("{} --out {} --face Body1=chrome", path(&design), path(&doc)))).is_err());
+        assert!(look(&args(&format!("{} --out {} --lighting neon", path(&design), path(&doc)))).is_err_and(|e| e.contains("softbox")));
+        assert!(look(&args(&format!("{} --out {} --lighting softbox", path(&design), path(&doc)))).is_ok());
+        let lit = load_document(&path(&doc)).map(|(_, s)| s.unwrap_or_default());
+        assert_eq!(lit.ok().and_then(|s| s.scene().map(|sc| sc.lighting.preset.clone())), Some("softbox".to_string()));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

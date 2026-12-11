@@ -94,7 +94,8 @@ and procedural textures that need no UVs), which body or face each is on, and sc
 preset, exposure, background, camera). A plain `.solidcraft` design opens as a document with no
 looks yet. The built-in library starts with 14 materials. `crates/trigon-render` traces them
 (glass with refraction, clearcoat, emission; procedural textures are next), a face's Trigon
-material over its body's over SolidCraft's own looks. Opening and saving `.trigon` in the app is
+material over its body's over SolidCraft's own looks, lit by the scene's preset: `studio`,
+`softbox` (dark room, bright boxes: metals), `sunset`, `overcast` or `dark`. Opening and saving `.trigon` in the app is
 next; `trigon-cli look` and `render` work with documents now.
 
 ## Command line and agents
@@ -105,7 +106,7 @@ next; `trigon-cli look` and `render` work with documents now.
 trigon-mcp [--in design.solidcraft|script.json] [--allow-path DIR]...   # design tools for agents, MCP on stdio
 trigon-cli render design.solidcraft --out image.png [--samples 32]     # GPU path tracer, denoised
 trigon-cli materials                                                    # Trigon's material library
-trigon-cli look design.solidcraft --out look.trigon --body Body1=paint-red-car [--face Body1:3=glass-clear]
+trigon-cli look design.solidcraft --out look.trigon --body Body1=paint-red-car [--face Body1:3=glass-clear] [--lighting softbox]
 trigon-cli render look.trigon --out image.png                           # with its materials
 ```
 

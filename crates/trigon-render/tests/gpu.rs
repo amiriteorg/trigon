@@ -494,3 +494,32 @@ fn a_render_uses_trigons_materials_as_they_were_when_it_started() -> Result<(), 
     assert!(neutral && u32::from(black_px[0]) * 2 < u32::from(gold_px[0]), "Trigon's black plastic: {black_px:?} vs gold {gold_px:?}");
     Ok(())
 }
+
+/// A Trigon scene lights the render with its preset and shows its background: the same ball is
+/// far brighter under overcast daylight than on the dark stage, and the corner is the scene's
+/// background colour.
+#[test]
+fn a_render_is_lit_and_backed_by_its_trigon_scene() -> Result<(), String> {
+    let Some(gpu) = gpu()? else { return Ok(()) };
+    let looks = trigon_render::executor::Looks::default();
+    let host = CpuHost::cooperative_with(vec![Arc::new(PathTraceExecutor::new(gpu).with_looks(looks.clone()))]).got()?;
+    let mut brightness = Vec::new();
+    for (serial, preset) in [(1u64, "dark"), (2, "overcast")] {
+        let scene = trigon_studio::Scene {
+            name: preset.into(),
+            lighting: trigon_studio::Lighting { preset: preset.into(), intensity: 1.0, rotation_deg: 0.0 },
+            background: trigon_studio::Background::Color { color: [0.2, 0.4, 0.6] },
+            ..Default::default()
+        };
+        *looks.write().map_err(|e| e.to_string())? = Some(trigon_studio::Studio { scenes: vec![scene], ..Default::default() });
+        let job = host.submit(JobId { session: 7, serial, generation: serial }, 1, product()?, request(RenderMode::Final, Some(8))).got()?;
+        let img = finish(&host, &job)?;
+        let ball = img.get_pixel(48, 26).0;
+        brightness.push(u32::from(ball[0]) + u32::from(ball[1]) + u32::from(ball[2]));
+        let corner = img.get_pixel(1, 1).0;
+        assert!(corner[0].abs_diff(124) <= 2 && corner[1].abs_diff(170) <= 2 && corner[2].abs_diff(203) <= 2, "{preset} background: {corner:?}");
+    }
+    eprintln!("ball brightness: dark {} vs overcast {}", brightness[0], brightness[1]);
+    assert!(brightness[1] > 3 * brightness[0].max(1), "overcast lights the ball far more than the dark stage: {brightness:?}");
+    Ok(())
+}

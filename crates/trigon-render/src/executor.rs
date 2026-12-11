@@ -212,16 +212,13 @@ impl ImageExecutor for PathTraceExecutor {
         let per_step = (PIXEL_SAMPLES_PER_STEP / pixels.max(1)).clamp(1, u64::from(MAX_SAMPLES)) as u32;
         // The looks as they are now: editing them later doesn't change this job.
         let looks = self.looks.read().map(|l| l.clone()).unwrap_or_default();
-        Ok(Box::new(Work {
-            gpu,
-            environment: self.environment.clone(),
-            looks,
-            request,
-            cancel,
-            samples,
-            per_step,
-            stage: Stage::Prepare(Box::new(scene)),
-        }))
+        // The scene's lighting preset, else this executor's environment.
+        let environment = looks
+            .as_ref()
+            .and_then(|l| l.scene())
+            .and_then(|s| Environment::preset(&s.lighting.preset))
+            .map_or_else(|| self.environment.clone(), Arc::new);
+        Ok(Box::new(Work { gpu, environment, looks, request, cancel, samples, per_step, stage: Stage::Prepare(Box::new(scene)) }))
     }
 }
 
@@ -247,17 +244,29 @@ struct Work {
 
 impl Work {
     fn settings(&self) -> Settings {
+        // A Trigon scene's lighting and exposure apply over the request's.
+        let scene = self.looks.as_ref().and_then(|l| l.scene());
+        let (intensity, rotation, exposure) = scene.map_or((1.0, 0.0, 0.0), |s| {
+            (f64::from(s.lighting.intensity), f64::from(s.lighting.rotation_deg).to_radians(), f64::from(s.exposure_ev))
+        });
+        let mut background = self.request.background;
+        let mut transparent = self.request.transparent_background;
+        match scene.map(|s| &s.background) {
+            Some(trigon_studio::Background::Color { color }) => background = color.map(linear_to_srgb8),
+            Some(trigon_studio::Background::Transparent) => transparent = true,
+            Some(trigon_studio::Background::Environment) | None => {}
+        }
         Settings {
             camera: self.request.camera,
             width: self.request.width,
             height: self.request.height,
             max_bounces: DEFAULT_BOUNCES,
             seed: 0,
-            exposure_ev: self.request.exposure_ev,
-            environment_rotation: self.request.environment_rotation,
-            environment_intensity: self.request.environment_intensity,
-            background: self.request.background,
-            transparent_background: self.request.transparent_background,
+            exposure_ev: self.request.exposure_ev + exposure,
+            environment_rotation: self.request.environment_rotation + rotation,
+            environment_intensity: self.request.environment_intensity * intensity,
+            background,
+            transparent_background: transparent,
             sample_clamp: 0.0,
             next_event: true,
             // A final render is developed denoised: far fewer samples look clean.
@@ -310,6 +319,13 @@ impl ImageWork for Work {
             Stage::Done => Err(JobError::new(ErrorCode::NotCompleted, "render result already consumed")),
         }
     }
+}
+
+/// A linear colour channel as an sRGB byte.
+fn linear_to_srgb8(c: f32) -> u8 {
+    let c = if c.is_finite() { c.clamp(0.0, 1.0) } else { 0.0 };
+    let s = if c <= 0.003_130_8 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 };
+    (s * 255.0).round().clamp(0.0, 255.0) as u8
 }
 
 /// Straight-alpha RGBA8 with an sRGB chunk, as the CPU executor writes.

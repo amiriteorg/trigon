@@ -105,6 +105,94 @@ impl Environment {
         Environment { width: W, height: H, pixels }
     }
 
+    /// The names of Trigon's built-in lighting environments ([`Self::preset`]).
+    pub const PRESETS: [&'static str; 5] = ["studio", "softbox", "sunset", "overcast", "dark"];
+
+    /// A built-in lighting environment by name, or `None` for an unknown name.
+    pub fn preset(name: &str) -> Option<Self> {
+        let d = |x: f64, y: f64, z: f64| Vec3::new(x, y, z).normalized().unwrap_or(Vec3::Z);
+        match name {
+            "studio" => Some(Self::studio()),
+            // Crisp reflections for metal: a dark room under a bright ceiling gradient, one big
+            // overhead box, two side boxes and a rim light behind.
+            "softbox" => Some(Self::procedural(
+                |dir| {
+                    // A dark floor, walls brightening to a light ceiling: chrome shows the gradient.
+                    let c = if dir.z < -0.02 { 0.015 } else { 0.03 + 0.55 * dir.z.max(0.0).powi(3) } as f32;
+                    [c, c, c]
+                },
+                &[
+                    (d(0.0, -0.2, 1.0), 4.0, 32.0, [1.0, 1.0, 1.0]),
+                    (d(1.0, -0.6, 0.35), 2.0, 14.0, [1.0, 1.0, 1.0]),
+                    (d(-1.0, -0.6, 0.35), 1.2, 14.0, [1.0, 1.0, 1.0]),
+                    (d(0.0, 1.0, 0.4), 1.5, 10.0, [1.0, 1.0, 1.0]),
+                ],
+            )),
+            // A warm low sun in an evening sky over dusky ground.
+            "sunset" => Some(Self::procedural(
+                |dir| {
+                    if dir.z < 0.0 {
+                        return [0.06, 0.05, 0.045];
+                    }
+                    let up = dir.z.clamp(0.0, 1.0);
+                    let horizon = [1.0, 0.55, 0.3];
+                    let zenith = [0.18, 0.28, 0.55];
+                    let t = up.powf(0.5);
+                    [0, 1, 2].map(|k| (horizon[k] * (1.0 - t) + zenith[k] * t) as f32 * 0.6)
+                },
+                &[(d(1.0, -0.4, 0.12), 3.0, 2.0, [1.0, 0.72, 0.45])],
+            )),
+            // Soft, nearly even daylight.
+            "overcast" => Some(Self::procedural(
+                |dir| {
+                    let c = if dir.z < 0.0 { 0.18 } else { 0.55 + 0.35 * dir.z };
+                    [c as f32, c as f32, (c * 1.03) as f32]
+                },
+                &[],
+            )),
+            // A near-black stage: a key light and a rim light.
+            "dark" => Some(Self::procedural(
+                |_| [0.004, 0.004, 0.005],
+                &[(d(1.0, -1.0, 0.8), 2.5, 12.0, [1.0, 0.97, 0.92]), (d(-0.6, 1.0, 0.3), 2.0, 6.0, [0.85, 0.9, 1.0])],
+            )),
+            _ => None,
+        }
+    }
+
+    /// An environment of a background `dome(direction)` plus round soft lights, each given as
+    /// (direction, irradiance it gives a surface facing it, angular radius in degrees, tint).
+    fn procedural(dome: impl Fn(Vec3) -> [f32; 3], lights: &[(Vec3, f64, f64, [f32; 3])]) -> Self {
+        const W: u32 = 512;
+        const H: u32 = 256;
+        let soft = 2f64.to_radians();
+        let lights: Vec<(Vec3, f64, f64, [f32; 3])> = lights
+            .iter()
+            .map(|(dir, irradiance, radius, tint)| {
+                let r = radius.to_radians().max(0.5f64.to_radians());
+                let solid_angle = 2.0 * PI * (1.0 - r.cos());
+                (*dir, irradiance / solid_angle, r, *tint)
+            })
+            .collect();
+        let mut pixels = Vec::with_capacity((W * H) as usize);
+        for y in 0..H {
+            let theta = PI * (f64::from(y) + 0.5) / f64::from(H);
+            for x in 0..W {
+                let phi = 2.0 * PI * (f64::from(x) + 0.5) / f64::from(W);
+                let dir = Vec3::new(theta.sin() * phi.cos(), theta.sin() * phi.sin(), theta.cos());
+                let mut c = dome(dir);
+                for (l, radiance, r, tint) in &lights {
+                    let angle = dir.dot(*l).clamp(-1.0, 1.0).acos();
+                    let edge = ((r + soft * 0.5 - angle) / soft).clamp(0.0, 1.0);
+                    for k in 0..3 {
+                        c[k] += (radiance * edge) as f32 * tint[k];
+                    }
+                }
+                pixels.push(c);
+            }
+        }
+        Environment { width: W, height: H, pixels }
+    }
+
     pub fn width(&self) -> u32 {
         self.width
     }
@@ -310,6 +398,36 @@ mod tests {
         assert_eq!(t.total, 0.0);
         assert!(black.sample(&t, 0.5, 0.5).is_none());
         assert_eq!(black.pdf(&t, Vec3::Z), 0.0);
+        Ok(())
+    }
+
+    /// Every preset builds, is finite and non-negative, is importance-sampleable, and the
+    /// presets differ as designed: the softbox's room is darker than the studio's and its
+    /// contrast (peak over median) far higher; the dark stage is darkest; overcast is even.
+    #[test]
+    fn the_lighting_presets_are_valid_and_differ_as_designed() -> std::result::Result<(), String> {
+        let stats = |e: &Environment| {
+            let lum: Vec<f32> = e.pixels.iter().map(|p| 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2]).collect();
+            let mut sorted = lum.clone();
+            sorted.sort_by(f32::total_cmp);
+            (sorted[sorted.len() / 2], sorted[sorted.len() - 1])
+        };
+        let mut median = std::collections::BTreeMap::new();
+        for name in Environment::PRESETS {
+            let e = Environment::preset(name).got()?;
+            assert!(e.pixels.iter().all(|p| p.iter().all(|c| c.is_finite() && *c >= 0.0)), "{name}");
+            assert!(e.tables().is_ok(), "{name} can be importance sampled");
+            median.insert(name, stats(&e));
+        }
+        assert!(Environment::preset("nope").is_none());
+        let (studio, softbox, dark, overcast) = (median["studio"], median["softbox"], median["dark"], median["overcast"]);
+        let contrast = |(median, peak): (f32, f32)| peak / median;
+        assert!(
+            softbox.0 < studio.0 && contrast(softbox) > 3.0 * contrast(studio),
+            "softbox: a darker room, much more contrast ({softbox:?} vs {studio:?})"
+        );
+        assert!(dark.0 < softbox.0, "the dark stage is darkest");
+        assert!(overcast.1 / overcast.0 < 3.0, "overcast is even: {overcast:?}");
         Ok(())
     }
 }
