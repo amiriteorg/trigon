@@ -9,7 +9,8 @@
 // `scene` packs three tables of vec4<u32> (floats are stored as their bits):
 //   nodes      2 per node:   (min.xyz, first or right child), (max.xyz, leaf triangle count)
 //   triangles  6 each:       (v0.xyz, material), (e1.xyz, 0), (e2.xyz, 0), (n0, 0), (n1, 0), (n2, 0)
-//   materials  2 each:       (base.rgb, opacity), (metallic, roughness, ior, lambertian)
+//   materials  4 each:       (base.rgb, opacity), (metallic, roughness, ior, lambertian),
+//                            (transmission, clearcoat, clearcoat roughness, 0), (emission.rgb, 0)
 // `env` holds W*H texels (rgb, conditional CDF) then H rows (marginal CDF, row weight, 0, 0).
 
 struct Params {
@@ -188,17 +189,104 @@ struct Mat {
     alpha: f32,
     f0: vec3<f32>,
     lambert: bool,
+    ior: f32,
+    transmission: f32,
+    coat: f32,
+    coat_alpha: f32,
+    emission: vec3<f32>,
 };
 
 fn material(id: u32) -> Mat {
-    let m0 = bitcast<vec4<f32>>(scene[P.counts.y + 2u * id]);
-    let m1 = scene[P.counts.y + 2u * id + 1u];
+    let at = P.counts.y + 4u * id;
+    let m0 = bitcast<vec4<f32>>(scene[at]);
+    let m1 = scene[at + 1u];
+    let m2 = bitcast<vec4<f32>>(scene[at + 2u]);
+    let m3 = bitcast<vec4<f32>>(scene[at + 3u]);
     let metallic = bitcast<f32>(m1.x);
     let rough = bitcast<f32>(m1.y);
     let ior = bitcast<f32>(m1.z);
     let r = (ior - 1.0) / (ior + 1.0);
     let f0 = mix(vec3<f32>(r * r), m0.xyz, metallic);
-    return Mat(m0.xyz, m0.w, metallic, rough * rough, f0, m1.w != 0u);
+    let coat_rough = max(m2.z, 0.03);
+    return Mat(m0.xyz, m0.w, metallic, rough * rough, f0, m1.w != 0u, ior, m2.x, m2.y, coat_rough * coat_rough, m3.xyz);
+}
+
+// ---- clearcoat: a clear dielectric layer (index 1.5) over the base ----
+
+// The coat alone: a smooth-to-rough dielectric reflection with no diffuse part.
+fn coat_mat(m: Mat) -> Mat {
+    return Mat(vec3<f32>(0.0), 1.0, 0.0, m.coat_alpha, vec3<f32>(0.04), false, 1.5, 0.0, 0.0, 0.0, vec3<f32>(0.0));
+}
+
+// How much of the light the coat takes at this angle: what is left reaches the base.
+fn coat_reflectance(m: Mat, nv: f32) -> f32 {
+    return m.coat * fresnel(vec3<f32>(0.04), nv).x;
+}
+
+// The chance of sampling the coat's lobe.
+fn coat_prob(m: Mat, nv: f32) -> f32 {
+    if (m.coat <= 0.0) {
+        return 0.0;
+    }
+    return clamp(0.5 * m.coat * (coat_reflectance(m, nv) / m.coat + 0.25), 0.02, 0.9);
+}
+
+fn layered_eval(m: Mat, wo: vec3<f32>, wi: vec3<f32>) -> vec3<f32> {
+    let f = bsdf_eval(m, wo, wi);
+    if (m.coat <= 0.0) {
+        return f;
+    }
+    return f * (1.0 - coat_reflectance(m, wo.z)) + bsdf_eval(coat_mat(m), wo, wi) * m.coat;
+}
+
+fn layered_pdf(m: Mat, wo: vec3<f32>, wi: vec3<f32>) -> f32 {
+    let pc = coat_prob(m, wo.z);
+    if (pc <= 0.0) {
+        return bsdf_pdf(m, wo, wi);
+    }
+    return pc * bsdf_pdf(coat_mat(m), wo, wi) + (1.0 - pc) * bsdf_pdf(m, wo, wi);
+}
+
+fn layered_sample(m: Mat, wo: vec3<f32>, u0: f32, u1: f32, u2: f32) -> BsdfSample {
+    let pc = coat_prob(m, wo.z);
+    if (pc <= 0.0) {
+        return bsdf_sample(m, wo, u0, u1, u2);
+    }
+    // Pick a lobe, sample it, then weigh by the whole layered response and mixture pdf.
+    var s: BsdfSample;
+    if (u0 < pc) {
+        s = bsdf_sample(coat_mat(m), wo, u0 / pc, u1, u2);
+    } else {
+        s = bsdf_sample(m, wo, (u0 - pc) / (1.0 - pc), u1, u2);
+    }
+    if (!s.ok) {
+        return s;
+    }
+    let pdf = layered_pdf(m, wo, s.wi);
+    if (!(pdf > 0.0) || pdf > 1e30) {
+        s.ok = false;
+        return s;
+    }
+    s.pdf = pdf;
+    s.weight = layered_eval(m, wo, s.wi) * (s.wi.z / pdf);
+    if (bad(s.weight)) {
+        s.ok = false;
+    }
+    return s;
+}
+
+// ---- glass: a dielectric interface (Walter et al. 2007 microfacet refraction) ----
+
+// Unpolarised Fresnel reflectance of a dielectric, `cosi` on the incident side, `eta` = n_i / n_t.
+fn fresnel_dielectric(cosi: f32, eta: f32) -> f32 {
+    let sin2t = eta * eta * max(0.0, 1.0 - cosi * cosi);
+    if (sin2t >= 1.0) {
+        return 1.0;
+    }
+    let cost = sqrt(1.0 - sin2t);
+    let rs = (eta * cosi - cost) / (eta * cosi + cost);
+    let rp = (cosi - eta * cost) / (cosi + eta * cost);
+    return 0.5 * (rs * rs + rp * rp);
 }
 
 fn avg3(v: vec3<f32>) -> f32 {
@@ -466,17 +554,23 @@ fn power(a: f32, b: f32) -> f32 {
 }
 
 // Shadow ray to the environment through stochastic coverage.
-fn visible(o_in: vec3<f32>, d: vec3<f32>, rng: ptr<function, u32>) -> bool {
+// How much of the environment's light along `d` reaches `o_in`: zero behind an opaque
+// surface, the tint of the glass it passes through (straight, an approximation: no caustics).
+fn transmittance(o_in: vec3<f32>, d: vec3<f32>, rng: ptr<function, u32>) -> vec3<f32> {
     var o = o_in;
+    var tint = vec3<f32>(1.0);
     for (var i = 0u; i < 8u; i++) {
         let hit = intersect(o, d, INF);
         if (hit.tri == NONE) {
-            return true;
+            return tint;
         }
         let base = P.counts.x + 6u * hit.tri;
         let m = material(scene[base].w);
-        if (m.opacity >= 1.0 || rng_next(rng) < m.opacity) {
-            return false;
+        let through_glass = m.transmission > 0.0 && rng_next(rng) < m.transmission;
+        if (through_glass) {
+            tint *= m.base;
+        } else if (m.opacity >= 1.0 || rng_next(rng) < m.opacity) {
+            return vec3<f32>(0.0);
         }
         var ng = normalize(cross(f3(scene[base + 1u]), f3(scene[base + 2u])));
         if (dot(ng, d) > 0.0) {
@@ -484,7 +578,7 @@ fn visible(o_in: vec3<f32>, d: vec3<f32>, rng: ptr<function, u32>) -> bool {
         }
         o = o + d * hit.t - ng * P.scalars.z;
     }
-    return false;
+    return vec3<f32>(0.0);
 }
 
 // ---- the path ----
@@ -558,6 +652,8 @@ fn trace_main(@builtin(global_invocation_id) gid: vec3<u32>) {
         if (bounce == 0u) {
             coverage = 1.0;
         }
+        // Light the surface gives off, seen along this path.
+        radiance += throughput * m.emission;
         let n0 = f3(scene[base + 3u]);
         let n1 = f3(scene[base + 4u]);
         let n2 = f3(scene[base + 5u]);
@@ -568,8 +664,62 @@ fn trace_main(@builtin(global_invocation_id) gid: vec3<u32>) {
         } else {
             ns = ng;
         }
+        // The interpolated normal as authored (outward), before it is turned to face the ray:
+        // which side of a glass surface the ray is on.
+        let outward = ns;
         if (dot(ns, ng) < 0.0) {
             ns = -ns;
+        }
+        if (m.transmission > 0.0 && rng_next(&rng) < m.transmission) {
+            if (bounce == 0u) {
+                first_albedo = vec4<f32>(m.base, 1.0);
+                first_normal = ns;
+            }
+            if (bounce >= P.frame.z) {
+                break;
+            }
+            // A dielectric interface: reflect or refract about a microfacet normal (a smooth
+            // surface's own normal when the glass is polished), by the exact Fresnel term.
+            let entering = dot(outward, d) < 0.0;
+            let eta = select(m.ior, 1.0 / m.ior, entering);
+            let wo_w = -d;
+            let fr = onb(ns);
+            var h = ns;
+            if (m.alpha > 1e-4) {
+                let lo = to_local(fr, wo_w);
+                if (lo.z > 0.0) {
+                    h = fr * sample_vndf(lo, m.alpha, rng_next(&rng), rng_next(&rng));
+                }
+            }
+            let cosi = dot(wo_w, h);
+            if (cosi <= 0.0) {
+                break;
+            }
+            let f = fresnel_dielectric(cosi, eta);
+            var next: vec3<f32>;
+            if (rng_next(&rng) < f) {
+                next = reflect(d, h);
+                o = p + ng * eps;
+                if (dot(next, ng) <= 0.0) {
+                    break;
+                }
+            } else {
+                next = refract(d, h, eta);
+                if (dot(next, next) < 0.5) {
+                    break;
+                }
+                o = p - ng * eps;
+                // What passes is tinted by the glass's colour.
+                throughput *= m.base;
+                if (dot(next, ng) >= 0.0) {
+                    break;
+                }
+            }
+            d = normalize(next);
+            // A delta-like choice: the environment seen next is counted whole (no MIS).
+            prev_pdf = 0.0;
+            bounce += 1u;
+            continue;
         }
         let wo_w = -d;
         if (dot(ns, wo_w) <= 1e-4) {
@@ -588,10 +738,18 @@ fn trace_main(@builtin(global_invocation_id) gid: vec3<u32>) {
                 let wi_w = env_world(s.xyz);
                 let wi = to_local(frame, wi_w);
                 if (dot(wi_w, ng) > 0.0 && wi.z > 0.0) {
-                    let f = bsdf_eval(m, wo, wi);
-                    if (any(f > vec3<f32>(0.0)) && visible(origin, wi_w, &rng)) {
-                        let wgt = power(s.w, bsdf_pdf(m, wo, wi));
-                        radiance += throughput * f * (wi.z * wgt / s.w) * env_radiance(s.xyz);
+                    let f = layered_eval(m, wo, wi);
+                    if (any(f > vec3<f32>(0.0))) {
+                        let seen = transmittance(origin, wi_w, &rng);
+                        if (any(seen > vec3<f32>(0.0))) {
+                            // At the last vertex no BSDF ray follows to find the environment,
+                            // so this light sample carries it whole (MIS needs both strategies).
+                            var wgt = 1.0;
+                            if (bounce < P.frame.z) {
+                                wgt = power(s.w, layered_pdf(m, wo, wi));
+                            }
+                            radiance += throughput * f * seen * (wi.z * wgt / s.w) * env_radiance(s.xyz);
+                        }
                     }
                 }
             }
@@ -602,7 +760,7 @@ fn trace_main(@builtin(global_invocation_id) gid: vec3<u32>) {
         let u0 = rng_next(&rng);
         let u1 = rng_next(&rng);
         let u2 = rng_next(&rng);
-        let bs = bsdf_sample(m, wo, u0, u1, u2);
+        let bs = layered_sample(m, wo, u0, u1, u2);
         if (!bs.ok) {
             break;
         }

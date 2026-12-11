@@ -40,12 +40,58 @@ pub struct Material {
     /// A pure Lambertian reflector of `base_color` (no Fresnel or specular lobe). Product looks
     /// never set it; it serves the white-furnace test and a future clay override.
     pub lambertian: bool,
+    /// Light passing through and refracting (glass): the chance a ray takes the dielectric
+    /// interface instead of the opaque response, 0..=1. `base_color` tints what passes.
+    pub transmission: f32,
+    /// A clear lacquer layer over the base (index 1.5), 0..=1, and its roughness.
+    pub clearcoat: f32,
+    pub clearcoat_roughness: f32,
+    /// Radiance the surface emits, linear RGB.
+    pub emission: [f32; 3],
+}
+
+impl From<&trigon_studio::Material> for Material {
+    /// A Trigon material as traced. Opaque roughness is kept at the BRDF's floor (perceptual
+    /// 0.045); glass may be perfectly smooth. Procedural textures are not traced yet.
+    fn from(m: &trigon_studio::Material) -> Self {
+        let roughness = if m.transmission > 0.0 { m.roughness.clamp(0.0, 1.0) } else { m.roughness.clamp(0.045, 1.0) };
+        Material {
+            base_color: m.base_color,
+            opacity: 1.0,
+            metallic: m.metallic,
+            roughness,
+            ior: m.ior,
+            lambertian: false,
+            transmission: m.transmission,
+            clearcoat: m.clearcoat,
+            clearcoat_roughness: m.clearcoat_roughness,
+            emission: m.emission,
+        }
+    }
+}
+
+impl Default for Material {
+    /// A mid-grey opaque dielectric, nothing else.
+    fn default() -> Self {
+        Material {
+            base_color: [0.5; 3],
+            opacity: 1.0,
+            metallic: 0.0,
+            roughness: 0.5,
+            ior: SCALAR_IOR,
+            lambertian: false,
+            transmission: 0.0,
+            clearcoat: 0.0,
+            clearcoat_roughness: 0.03,
+            emission: [0.0; 3],
+        }
+    }
 }
 
 impl Material {
     /// A pure Lambertian reflector with linear albedo `albedo`.
     pub fn lambertian(albedo: [f32; 3]) -> Self {
-        Material { base_color: albedo, opacity: 1.0, metallic: 0.0, roughness: 1.0, ior: 1.0, lambertian: true }
+        Material { base_color: albedo, opacity: 1.0, metallic: 0.0, roughness: 1.0, ior: 1.0, lambertian: true, ..Default::default() }
     }
 
     pub fn from_surface(s: OpaqueSurface) -> Self {
@@ -57,6 +103,7 @@ impl Material {
             roughness: s.roughness() as f32,
             ior: s.dielectric_ior() as f32,
             lambertian: false,
+            ..Default::default()
         }
     }
 
@@ -72,13 +119,17 @@ impl Material {
             roughness: SCALAR_ROUGHNESS,
             ior: SCALAR_IOR,
             lambertian: false,
+            ..Default::default()
         })
     }
 
-    fn key(&self) -> [u32; 8] {
+    fn key(&self) -> [u32; 14] {
         let [r, g, b] = self.base_color;
-        let [r, g, b, o, m, ro, i] = [r, g, b, self.opacity, self.metallic, self.roughness, self.ior].map(f32::to_bits);
-        [r, g, b, o, m, ro, i, u32::from(self.lambertian)]
+        let [er, eg, eb] = self.emission;
+        let f =
+            [r, g, b, self.opacity, self.metallic, self.roughness, self.ior, self.transmission, self.clearcoat, self.clearcoat_roughness, er, eg, eb]
+                .map(f32::to_bits);
+        [f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7], f[8], f[9], f[10], f[11], f[12], u32::from(self.lambertian)]
     }
 }
 
@@ -166,7 +217,7 @@ pub fn flatten(scene: &ProductScene, cancelled: &dyn Fn() -> bool) -> Result<Fla
     }
     flat.origin = origin;
     flat.extent = extent;
-    let mut ids: HashMap<[u32; 8], u32> = HashMap::new();
+    let mut ids: HashMap<[u32; 14], u32> = HashMap::new();
     let mut material = |m: Material, materials: &mut Vec<Material>| -> Result<u32> {
         if let Some(id) = ids.get(&m.key()) {
             return Ok(*id);
@@ -322,6 +373,24 @@ mod tests {
         assert!(flatten(&ProductScene { meshes: vec![opacity], bounds: Aabb3::EMPTY }, &|| false).is_err());
         let scene = ProductScene { meshes: vec![body(quad(Vec3::ZERO), Vec::new())], bounds: Aabb3::EMPTY };
         assert_eq!(flatten(&scene, &|| true).err(), Some(Error::Cancelled));
+        Ok(())
+    }
+
+    /// Trigon's library arrives as traced: its glass is glass, its car paint is coated, its
+    /// metals are metal, and no value leaves the traced material's range.
+    #[test]
+    fn trigons_materials_are_traced_as_they_are_described() -> std::result::Result<(), String> {
+        let lib = trigon_studio::material::library();
+        let get = |id: &str| lib.iter().find(|m| m.id == id).map(Material::from).ok_or(format!("{id} is in the library"));
+        let glass = get("glass-clear")?;
+        assert_eq!((glass.transmission, glass.ior, glass.roughness), (1.0, 1.52, 0.0));
+        let paint = get("paint-red-car")?;
+        assert!(paint.clearcoat == 1.0 && paint.transmission == 0.0);
+        assert_eq!(get("chrome")?.metallic, 1.0);
+        for m in &lib {
+            let t = Material::from(m);
+            assert!(t.roughness >= if m.transmission > 0.0 { 0.0 } else { 0.045 } && t.roughness <= 1.0, "{}", m.id);
+        }
         Ok(())
     }
 }

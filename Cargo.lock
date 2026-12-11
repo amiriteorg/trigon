@@ -4113,6 +4113,7 @@ dependencies = [
  "solidcraft-geom",
  "solidcraft-render",
  "thiserror 2.0.21",
+ "trigon-studio",
  "wgpu",
 ]
 

@@ -34,3 +34,13 @@ GPL code). The methods and their sources:
   "Edge-Avoiding À-Trous Wavelet Transform for fast Global Illumination Filtering", HPG 2010
   (B3-spline à-trous passes with normal and colour edge stopping), filtering the lighting with
   the first-hit albedo divided out, a common practice since; the tolerances are SolidCraft's.
+- Glass (`transmission`): a dielectric interface that reflects or refracts by the exact
+  unpolarised Fresnel equations (e.g. *Physically Based Rendering*, 3rd edition, §8.2.1), about
+  a GGX microfacet normal for rough glass after B. Walter, S. Marschner, H. Li and K. Torrance,
+  "Microfacet Models for Refraction through Rough Surfaces", EGSR 2007 (sampled with Heitz's
+  visible normals; the per-sample weight is simplified, which loses a few percent on rough
+  glass, measured by the furnace test). Shadows through glass are tinted straight lines (no
+  caustics).
+- Clearcoat: a clear layer (index 1.5) whose Schlick-Fresnel reflection is added to the base,
+  which is dimmed by what the layer reflects (a common energy-conserving simplification
+  without inner reflections).

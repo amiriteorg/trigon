@@ -196,7 +196,7 @@ mod tests {
     use solidcraft_render::surface::OpaqueSurface;
 
     fn material(base: f32, metallic: f32, roughness: f32, ior: f32) -> Material {
-        Material { base_color: [base, base * 0.7, base * 0.4], opacity: 1.0, metallic, roughness, ior, lambertian: false }
+        Material { base_color: [base, base * 0.7, base * 0.4], opacity: 1.0, metallic, roughness, ior, lambertian: false, ..Default::default() }
     }
 
     fn dir(theta: f64, phi: f64) -> Vec3 {

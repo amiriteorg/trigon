@@ -217,7 +217,7 @@ impl Gpu {
 
 /// GPU bytes a render needs: (scene table, environment table, accumulation, output).
 pub fn gpu_bytes(nodes: usize, triangles: usize, materials: usize, env_texels: usize, pixels: u64) -> Option<[u64; 4]> {
-    let scene = (2 * nodes as u64).checked_add(6 * triangles as u64)?.checked_add(2 * materials as u64)?.checked_mul(16)?.max(16);
+    let scene = (2 * nodes as u64).checked_add(6 * triangles as u64)?.checked_add(4 * materials as u64)?.checked_mul(16)?.max(16);
     let env = (env_texels as u64).checked_mul(16)?;
     Some([scene, env, pixels.checked_mul(16)?, pixels.checked_mul(4)?])
 }
@@ -228,7 +228,7 @@ fn bits(v: [f32; 3], w: u32) -> [u32; 4] {
 
 /// The scene table (see the shader's header): nodes, triangles in leaf order, materials.
 pub fn pack_scene(scene: &FlatScene, bvh: &Bvh) -> Result<(Vec<[u32; 4]>, u32, u32)> {
-    let mut out = reserve(2 * bvh.nodes.len() + 6 * scene.triangles.len() + 2 * scene.materials.len() + 1)?;
+    let mut out = reserve(2 * bvh.nodes.len() + 6 * scene.triangles.len() + 4 * scene.materials.len() + 1)?;
     for n in &bvh.nodes {
         out.push(bits(n.min, n.first));
         out.push(bits(n.max, n.count));
@@ -251,6 +251,9 @@ pub fn pack_scene(scene: &FlatScene, bvh: &Bvh) -> Result<(Vec<[u32; 4]>, u32, u
         let [r, g, b] = m.base_color;
         out.push([r.to_bits(), g.to_bits(), b.to_bits(), m.opacity.to_bits()]);
         out.push([m.metallic.to_bits(), m.roughness.to_bits(), m.ior.to_bits(), u32::from(m.lambertian)]);
+        out.push([m.transmission.to_bits(), m.clearcoat.to_bits(), m.clearcoat_roughness.to_bits(), 0]);
+        let [er, eg, eb] = m.emission;
+        out.push([er.to_bits(), eg.to_bits(), eb.to_bits(), 0]);
     }
     if out.is_empty() {
         out.push([0; 4]);

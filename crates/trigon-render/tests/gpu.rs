@@ -158,7 +158,7 @@ fn centre_of_a_sphere_shows_the_cpu_directional_albedo() -> Result<(), String> {
     let Some(gpu) = gpu()? else { return Ok(()) };
     let env = Environment::constant([1.0; 3]).got()?;
     for (base, metallic, roughness) in [(0.8f32, 0.0f32, 0.5f32), (0.9, 1.0, 0.3), (0.6, 0.5, 0.8)] {
-        let m = Material { base_color: [base; 3], opacity: 1.0, metallic, roughness, ior: 1.5, lambertian: false };
+        let m = Material { base_color: [base; 3], opacity: 1.0, metallic, roughness, ior: 1.5, lambertian: false, ..Default::default() };
         let scene = flat(&[sphere(Vec3::ZERO, 10.0, 64, 128)], m);
         let settings = Settings { camera: ortho(StandardView::Front, 30.0), width: 33, height: 33, max_bounces: 4, ..Default::default() };
         let px = render(&gpu, &scene, &env, settings, 2048)?;
@@ -378,4 +378,73 @@ impl<T> Got<T> for Option<T> {
     fn got(self) -> Result<T, String> {
         self.ok_or_else(|| "nothing there".to_string())
     }
+}
+
+/// Clear glass in a uniform white environment neither absorbs nor emits: every ray that
+/// reflects or refracts still sees the same white, so the sphere vanishes into the furnace
+/// (all covered pixels 1). Polished glass is exact; rough glass's microfacet refraction is held
+/// to a looser bound.
+#[test]
+fn clear_glass_vanishes_in_a_white_furnace() -> Result<(), String> {
+    let Some(gpu) = gpu()? else { return Ok(()) };
+    let env = Environment::constant([1.0; 3]).got()?;
+    for (roughness, tolerance) in [(0.0f32, 0.02), (0.3, 0.05)] {
+        let glass = Material { base_color: [1.0; 3], roughness, ior: 1.52, transmission: 1.0, ..Default::default() };
+        let scene = flat(&[sphere(Vec3::ZERO, 10.0, 48, 96)], glass);
+        let settings = Settings { camera: ortho(StandardView::Front, 30.0), width: 32, height: 32, max_bounces: 32, ..Default::default() };
+        let px = render(&gpu, &scene, &env, settings, 512)?;
+        let (mean, n) = covered_mean(&px);
+        eprintln!("glass r={roughness}: mean {mean:.4} over {n} pixels");
+        assert!(n > 100, "the sphere covers pixels");
+        assert!((mean - 1.0).abs() < tolerance, "roughness {roughness}: {mean}");
+    }
+    Ok(())
+}
+
+/// A clearcoat adds reflection without making light: a white base coated is no brighter than
+/// the furnace (1) and no darker than uncoated.
+#[test]
+fn clearcoat_keeps_energy_in_a_white_furnace() -> Result<(), String> {
+    let Some(gpu) = gpu()? else { return Ok(()) };
+    let env = Environment::constant([1.0; 3]).got()?;
+    let base = Material { base_color: [0.9; 3], roughness: 0.6, ..Default::default() };
+    let settings = Settings { camera: ortho(StandardView::Front, 30.0), width: 32, height: 32, max_bounces: 0, ..Default::default() };
+    let plain = covered_mean(&render(&gpu, &flat(&[sphere(Vec3::ZERO, 10.0, 48, 96)], base), &env, settings.clone(), 512)?).0;
+    let coated_m = Material { clearcoat: 1.0, clearcoat_roughness: 0.05, ..base };
+    let coated = covered_mean(&render(&gpu, &flat(&[sphere(Vec3::ZERO, 10.0, 48, 96)], coated_m), &env, settings, 512)?).0;
+    eprintln!("furnace: plain {plain:.4}, coated {coated:.4}");
+    assert!(coated <= 1.01, "no light made: {coated}");
+    assert!(coated >= plain - 0.01, "the coat adds its reflection: {plain} → {coated}");
+    Ok(())
+}
+
+/// A glowing surface shows its emission where nothing lights it.
+#[test]
+fn an_emissive_surface_shows_its_light_in_the_dark() -> Result<(), String> {
+    let Some(gpu) = gpu()? else { return Ok(()) };
+    let env = Environment::constant([0.0; 3]).got()?;
+    let lamp = Material { base_color: [0.5; 3], emission: [2.0, 1.0, 0.5], ..Default::default() };
+    let settings = Settings { camera: ortho(StandardView::Front, 30.0), width: 16, height: 16, max_bounces: 2, ..Default::default() };
+    let px = render(&gpu, &flat(&[sphere(Vec3::ZERO, 10.0, 32, 64)], lamp), &env, settings, 4)?;
+    let centre = px[8 * 16 + 8];
+    assert!((centre[0] - 2.0).abs() < 1e-3 && (centre[1] - 1.0).abs() < 1e-3 && (centre[2] - 0.5).abs() < 1e-3, "{centre:?}");
+    Ok(())
+}
+
+/// Direct lighting alone (no bounce after the first hit) is the whole direct lighting: a convex
+/// white Lambertian sphere in a white furnace sees nothing but the environment, so it is 1 with
+/// any bounce limit, 0 included. (The last vertex's light used to be split by MIS with a BSDF
+/// ray that was never traced.)
+#[test]
+fn direct_light_at_the_last_bounce_is_whole() -> Result<(), String> {
+    let Some(gpu) = gpu()? else { return Ok(()) };
+    let env = Environment::constant([1.0; 3]).got()?;
+    for max_bounces in [0u32, 1, 3] {
+        let settings = Settings { camera: ortho(StandardView::Front, 30.0), width: 32, height: 32, max_bounces, ..Default::default() };
+        let px = render(&gpu, &flat(&[sphere(Vec3::ZERO, 10.0, 48, 96)], Material::lambertian([1.0; 3])), &env, settings, 256)?;
+        let (mean, _) = covered_mean(&px);
+        eprintln!("convex furnace, {max_bounces} bounces: {mean:.4}");
+        assert!((mean - 1.0).abs() < 0.02, "{max_bounces} bounces: {mean}");
+    }
+    Ok(())
 }

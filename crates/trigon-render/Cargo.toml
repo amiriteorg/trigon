@@ -12,6 +12,8 @@ workspace = true
 [dependencies]
 solidcraft-geom = { workspace = true }
 solidcraft-render = { workspace = true }
+# Trigon's materials, which the renderer traces.
+trigon-studio = { path = "../trigon-studio" }
 wgpu = { workspace = true }
 log = { workspace = true }
 thiserror = "2"
