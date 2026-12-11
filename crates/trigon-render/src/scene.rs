@@ -48,11 +48,57 @@ pub struct Material {
     pub clearcoat_roughness: f32,
     /// Radiance the surface emits, linear RGB.
     pub emission: [f32; 3],
+    /// A procedural texture varying the surface by position (no UVs).
+    pub texture: Texture,
+}
+
+/// A procedural texture as traced, evaluated at the hit point (scene space, mm).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Texture {
+    #[default]
+    None,
+    /// Fine strokes along a unit `axis`: the shading normal tilts across them by up to
+    /// `strength` × 0.35 rad, spreading the highlight across the brushing, with faint streaks.
+    Brushed { axis: [f32; 3], strength: f32 },
+    /// Fractal noise of grain `scale` mm varying the colour by up to ±`color` and the
+    /// perceptual roughness by up to ±`roughness` × 0.5, about the material's own values.
+    Noise { scale: f32, color: f32, roughness: f32 },
+}
+
+impl Texture {
+    /// The shader's kind code and parameters.
+    pub fn gpu(&self) -> (u32, [f32; 4]) {
+        match *self {
+            Texture::None => (0, [0.0; 4]),
+            Texture::Brushed { axis, strength } => (1, [axis[0], axis[1], axis[2], strength]),
+            Texture::Noise { scale, color, roughness } => (2, [scale, color, roughness, 0.0]),
+        }
+    }
+}
+
+impl From<&trigon_studio::Procedural> for Texture {
+    /// A Trigon texture as traced; a brushing direction is made unit length (a zero or
+    /// non-finite one leaves the surface untextured).
+    fn from(p: &trigon_studio::Procedural) -> Self {
+        match *p {
+            trigon_studio::Procedural::Brushed { axis, strength } => {
+                let len = axis.iter().map(|a| a * a).sum::<f32>().sqrt();
+                if len.is_finite() && len > 1e-6 {
+                    Texture::Brushed { axis: axis.map(|a| a / len), strength: strength.clamp(0.0, 1.0) }
+                } else {
+                    Texture::None
+                }
+            }
+            trigon_studio::Procedural::Noise { scale, color, roughness } => {
+                Texture::Noise { scale: scale.clamp(1e-3, 1e4), color: color.clamp(0.0, 1.0), roughness: roughness.clamp(0.0, 1.0) }
+            }
+        }
+    }
 }
 
 impl From<&trigon_studio::Material> for Material {
     /// A Trigon material as traced. Opaque roughness is kept at the BRDF's floor (perceptual
-    /// 0.045); glass may be perfectly smooth. Procedural textures are not traced yet.
+    /// 0.045); glass may be perfectly smooth.
     fn from(m: &trigon_studio::Material) -> Self {
         let roughness = if m.transmission > 0.0 { m.roughness.clamp(0.0, 1.0) } else { m.roughness.clamp(0.045, 1.0) };
         Material {
@@ -66,6 +112,7 @@ impl From<&trigon_studio::Material> for Material {
             clearcoat: m.clearcoat,
             clearcoat_roughness: m.clearcoat_roughness,
             emission: m.emission,
+            texture: m.texture.as_ref().map(Texture::from).unwrap_or_default(),
         }
     }
 }
@@ -84,6 +131,7 @@ impl Default for Material {
             clearcoat: 0.0,
             clearcoat_roughness: 0.03,
             emission: [0.0; 3],
+            texture: Texture::None,
         }
     }
 }
@@ -123,13 +171,51 @@ impl Material {
         })
     }
 
-    fn key(&self) -> [u32; 14] {
+    fn key(&self) -> [u32; 19] {
         let [r, g, b] = self.base_color;
         let [er, eg, eb] = self.emission;
-        let f =
-            [r, g, b, self.opacity, self.metallic, self.roughness, self.ior, self.transmission, self.clearcoat, self.clearcoat_roughness, er, eg, eb]
-                .map(f32::to_bits);
-        [f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7], f[8], f[9], f[10], f[11], f[12], u32::from(self.lambertian)]
+        let (kind, [t0, t1, t2, t3]) = self.texture.gpu();
+        let f = [
+            r,
+            g,
+            b,
+            self.opacity,
+            self.metallic,
+            self.roughness,
+            self.ior,
+            self.transmission,
+            self.clearcoat,
+            self.clearcoat_roughness,
+            er,
+            eg,
+            eb,
+            t0,
+            t1,
+            t2,
+            t3,
+        ]
+        .map(f32::to_bits);
+        [
+            f[0],
+            f[1],
+            f[2],
+            f[3],
+            f[4],
+            f[5],
+            f[6],
+            f[7],
+            f[8],
+            f[9],
+            f[10],
+            f[11],
+            f[12],
+            f[13],
+            f[14],
+            f[15],
+            f[16],
+            u32::from(self.lambertian),
+            kind,
+        ]
     }
 }
 
@@ -223,7 +309,7 @@ pub fn flatten_with(scene: &ProductScene, studio: Option<&trigon_studio::Studio>
     }
     flat.origin = origin;
     flat.extent = extent;
-    let mut ids: HashMap<[u32; 14], u32> = HashMap::new();
+    let mut ids: HashMap<[u32; 19], u32> = HashMap::new();
     let mut material = |m: Material, materials: &mut Vec<Material>| -> Result<u32> {
         if let Some(id) = ids.get(&m.key()) {
             return Ok(*id);
@@ -384,6 +470,26 @@ mod tests {
         assert!(flatten(&ProductScene { meshes: vec![opacity], bounds: Aabb3::EMPTY }, &|| false).is_err());
         let scene = ProductScene { meshes: vec![body(quad(Vec3::ZERO), Vec::new())], bounds: Aabb3::EMPTY };
         assert_eq!(flatten(&scene, &|| true).err(), Some(Error::Cancelled));
+        Ok(())
+    }
+
+    /// Trigon's textures arrive as traced: a brushing direction is made unit length, a
+    /// direction of nothing leaves the surface plain, and materials that differ only in their
+    /// texture stay apart.
+    #[test]
+    fn textures_are_traced_as_described() -> std::result::Result<(), String> {
+        let lib = trigon_studio::material::library();
+        let brushed = lib.iter().find(|m| m.id == "aluminium-brushed").got()?;
+        let t = Material::from(brushed).texture;
+        assert_eq!(t, Texture::Brushed { axis: [1.0, 0.0, 0.0], strength: 0.6 });
+        let long = trigon_studio::Procedural::Brushed { axis: [0.0, 3.0, 4.0], strength: 2.0 };
+        assert_eq!(Texture::from(&long), Texture::Brushed { axis: [0.0, 0.6, 0.8], strength: 1.0 });
+        let none = trigon_studio::Procedural::Brushed { axis: [0.0; 3], strength: 0.5 };
+        assert_eq!(Texture::from(&none), Texture::None);
+        let noise = trigon_studio::Procedural::Noise { scale: 0.2, color: 0.1, roughness: 0.3 };
+        assert_eq!(Texture::from(&noise).gpu(), (2, [0.2, 0.1, 0.3, 0.0]));
+        let plain = Material::default();
+        assert_ne!(plain.key(), Material { texture: Texture::from(&noise), ..plain }.key());
         Ok(())
     }
 

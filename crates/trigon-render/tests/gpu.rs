@@ -13,7 +13,7 @@ use trigon_render::bsdf::Bsdf;
 use trigon_render::env::Environment;
 use trigon_render::executor::PathTraceExecutor;
 use trigon_render::gpu::{Gpu, Settings, Tracer};
-use trigon_render::scene::{FlatScene, Material, Triangle};
+use trigon_render::scene::{FlatScene, Material, Texture, Triangle};
 use trigon_render::{bvh, scene};
 
 /// The GPU, or none (the test skips); with TRIGON_REQUIRE_GPU set, no GPU fails the test.
@@ -521,5 +521,70 @@ fn a_render_is_lit_and_backed_by_its_trigon_scene() -> Result<(), String> {
     }
     eprintln!("ball brightness: dark {} vs overcast {}", brightness[0], brightness[1]);
     assert!(brightness[1] > 3 * brightness[0].max(1), "overcast lights the ball far more than the dark stage: {brightness:?}");
+    Ok(())
+}
+
+/// The mean of the pixels in the centre `half`-pixel square of a `w`-wide render, and their
+/// spread (standard deviation), by the red channel.
+fn centre_stats(px: &[[f32; 4]], w: usize, half: usize) -> (f64, f64) {
+    let c = w / 2;
+    let vals: Vec<f64> =
+        (c - half..c + half).flat_map(|y| (c - half..c + half).map(move |x| (y, x))).map(|(y, x)| f64::from(px[y * w + x][0])).collect();
+    let mean = vals.iter().sum::<f64>() / vals.len() as f64;
+    let var = vals.iter().map(|v| (v - mean) * (v - mean)).sum::<f64>() / vals.len() as f64;
+    (mean, var.sqrt())
+}
+
+/// Noise varies a plate's colour from place to place about the material's own colour: under a
+/// uniform environment a white-furnace Lambertian plate shows its albedo, so the picture is the
+/// texture itself.
+#[test]
+fn noise_varies_the_colour_about_its_mean() -> Result<(), String> {
+    let Some(gpu) = gpu()? else { return Ok(()) };
+    let env = Environment::constant([1.0; 3]).got()?;
+    let plate = cuboid(Vec3::new(-20.0, 0.0, -20.0), Vec3::new(20.0, 1.0, 20.0));
+    let settings = Settings { camera: ortho(StandardView::Front, 30.0), width: 64, height: 64, max_bounces: 2, ..Default::default() };
+    let plain = Material::lambertian([0.5; 3]);
+    let noisy = Material { texture: Texture::Noise { scale: 1.0, color: 0.8, roughness: 0.0 }, ..plain };
+    let (pm, ps) = centre_stats(&render(&gpu, &flat(std::slice::from_ref(&plate), plain), &env, settings.clone(), 64)?, 64, 20);
+    let (nm, ns) = centre_stats(&render(&gpu, &flat(&[plate], noisy), &env, settings, 64)?, 64, 20);
+    eprintln!("plain {pm:.4} ± {ps:.4}, noise {nm:.4} ± {ns:.4}");
+    // The plain plate's spread is the sampling noise alone.
+    assert!((pm - 0.5).abs() < 0.01 && ps < 0.03, "the plain plate is its albedo");
+    assert!(ns > 0.04 && ns > 4.0 * ps, "noise varies the colour ({ns}) well beyond the sampling noise ({ps})");
+    assert!((nm - 0.5).abs() < 0.05, "about the material's own colour ({nm})");
+    Ok(())
+}
+
+/// Brushing spreads a mirror's reflection across the strokes only. A mirror plate faces the
+/// camera, reflecting the horizon; the sky is lit only above 6° of elevation. Plain, the plate
+/// shows the dark horizon. Brushed along X (horizontal strokes), its reflection spreads up and
+/// down and catches the sky. Brushed along Z, it spreads sideways and stays dark.
+#[test]
+fn brushing_spreads_the_reflection_across_the_strokes() -> Result<(), String> {
+    let Some(gpu) = gpu()? else { return Ok(()) };
+    let (w, h) = (64u32, 32u32);
+    let sky: Vec<[f32; 3]> = (0..h)
+        .flat_map(|y| {
+            let theta = PI * (f64::from(y) + 0.5) / f64::from(h);
+            let lit = if theta.cos() > 0.1 { 1.0 } else { 0.0 };
+            (0..w).map(move |_| [lit; 3])
+        })
+        .collect();
+    let env = Environment::from_pixels(w, h, sky).got()?;
+    let plate = cuboid(Vec3::new(-20.0, 0.0, -20.0), Vec3::new(20.0, 1.0, 20.0));
+    let settings = Settings { camera: ortho(StandardView::Front, 30.0), width: 48, height: 48, max_bounces: 2, ..Default::default() };
+    let mirror = Material { base_color: [0.9; 3], metallic: 1.0, roughness: 0.045, ..Default::default() };
+    let mut seen = Vec::new();
+    for texture in
+        [Texture::None, Texture::Brushed { axis: [1.0, 0.0, 0.0], strength: 1.0 }, Texture::Brushed { axis: [0.0, 0.0, 1.0], strength: 1.0 }]
+    {
+        let px = render(&gpu, &flat(std::slice::from_ref(&plate), Material { texture, ..mirror }), &env, settings.clone(), 128)?;
+        seen.push(centre_stats(&px, 48, 12).0);
+    }
+    eprintln!("plain {:.4}, strokes along X {:.4}, along Z {:.4}", seen[0], seen[1], seen[2]);
+    assert!(seen[0] < 0.05, "the plain mirror shows the dark horizon ({})", seen[0]);
+    assert!(seen[1] > 0.15, "horizontal strokes spread the reflection up into the sky ({})", seen[1]);
+    assert!(seen[2] < 0.05, "vertical strokes spread it sideways, along the dark horizon ({})", seen[2]);
     Ok(())
 }

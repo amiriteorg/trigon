@@ -9,8 +9,10 @@
 // `scene` packs three tables of vec4<u32> (floats are stored as their bits):
 //   nodes      2 per node:   (min.xyz, first or right child), (max.xyz, leaf triangle count)
 //   triangles  6 each:       (v0.xyz, material), (e1.xyz, 0), (e2.xyz, 0), (n0, 0), (n1, 0), (n2, 0)
-//   materials  4 each:       (base.rgb, opacity), (metallic, roughness, ior, lambertian),
-//                            (transmission, clearcoat, clearcoat roughness, 0), (emission.rgb, 0)
+//   materials  5 each:       (base.rgb, opacity), (metallic, roughness, ior, lambertian),
+//                            (transmission, clearcoat, clearcoat roughness, texture kind),
+//                            (emission.rgb, 0), (texture parameters)
+//   texture kinds: 0 none; 1 brushed (axis.xyz, strength); 2 noise (scale, colour, roughness, 0)
 // `env` holds W*H texels (rgb, conditional CDF) then H rows (marginal CDF, row weight, 0, 0).
 
 struct Params {
@@ -194,28 +196,104 @@ struct Mat {
     coat: f32,
     coat_alpha: f32,
     emission: vec3<f32>,
+    tex_kind: u32,
+    tex: vec4<f32>,
 };
 
+fn dielectric_f0(ior: f32) -> f32 {
+    let r = (ior - 1.0) / (ior + 1.0);
+    return r * r;
+}
+
 fn material(id: u32) -> Mat {
-    let at = P.counts.y + 4u * id;
+    let at = P.counts.y + 5u * id;
     let m0 = bitcast<vec4<f32>>(scene[at]);
     let m1 = scene[at + 1u];
     let m2 = bitcast<vec4<f32>>(scene[at + 2u]);
     let m3 = bitcast<vec4<f32>>(scene[at + 3u]);
+    let m4 = bitcast<vec4<f32>>(scene[at + 4u]);
     let metallic = bitcast<f32>(m1.x);
     let rough = bitcast<f32>(m1.y);
     let ior = bitcast<f32>(m1.z);
-    let r = (ior - 1.0) / (ior + 1.0);
-    let f0 = mix(vec3<f32>(r * r), m0.xyz, metallic);
+    let f0 = mix(vec3<f32>(dielectric_f0(ior)), m0.xyz, metallic);
     let coat_rough = max(m2.z, 0.03);
-    return Mat(m0.xyz, m0.w, metallic, rough * rough, f0, m1.w != 0u, ior, m2.x, m2.y, coat_rough * coat_rough, m3.xyz);
+    return Mat(m0.xyz, m0.w, metallic, rough * rough, f0, m1.w != 0u, ior, m2.x, m2.y, coat_rough * coat_rough, m3.xyz,
+        bitcast<u32>(m2.w), m4);
+}
+
+// ---- procedural textures: computed from the hit point, so CAD parts need no UVs ----
+
+fn hash3(c: vec3<i32>) -> f32 {
+    let u = bitcast<vec3<u32>>(c);
+    return f32(pcg_hash(u.x ^ pcg_hash(u.y ^ pcg_hash(u.z)))) * (1.0 / 4294967296.0);
+}
+
+// Value noise in [0, 1], smoothly interpolated between lattice points.
+fn value_noise(q: vec3<f32>) -> f32 {
+    let i = floor(q);
+    let f = q - i;
+    let s = f * f * (3.0 - 2.0 * f);
+    let c = vec3<i32>(i);
+    let x00 = mix(hash3(c), hash3(c + vec3<i32>(1, 0, 0)), s.x);
+    let x10 = mix(hash3(c + vec3<i32>(0, 1, 0)), hash3(c + vec3<i32>(1, 1, 0)), s.x);
+    let x01 = mix(hash3(c + vec3<i32>(0, 0, 1)), hash3(c + vec3<i32>(1, 0, 1)), s.x);
+    let x11 = mix(hash3(c + vec3<i32>(0, 1, 1)), hash3(c + vec3<i32>(1, 1, 1)), s.x);
+    return mix(mix(x00, x10, s.y), mix(x01, x11, s.y), s.z);
+}
+
+// Four octaves of value noise, centred: mean about 0, within [-1, 1].
+fn fbm(q: vec3<f32>) -> f32 {
+    var sum = 0.0;
+    var amp = 0.5;
+    var x = q;
+    for (var i = 0u; i < 4u; i++) {
+        sum += amp * (value_noise(x) * 2.0 - 1.0);
+        x = x * 2.03 + vec3<f32>(17.1, 5.3, 11.7);
+        amp *= 0.5;
+    }
+    return sum / 0.9375;
+}
+
+// Changes the material and shading normal at `p` by the material's texture. `n` faces the ray.
+fn apply_texture(m: ptr<function, Mat>, n: ptr<function, vec3<f32>>, p: vec3<f32>) {
+    let t = (*m).tex;
+    var rough = sqrt((*m).alpha);
+    if ((*m).tex_kind == 1u) {
+        // Brushed: strokes are lines along the axis, so a stroke is named by the point with its
+        // axis component removed. Fine strokes (~10 µm, below a pixel) tilt the normal across
+        // the brushing; averaged over a pixel's samples they stretch the highlight across it.
+        let a = t.xyz;
+        let q = p - a * dot(p, a);
+        let across = cross(a, *n);
+        let len = length(across);
+        if (len > 1e-3) {
+            let tilt = t.w * 0.35 * (hash3(vec3<i32>(floor(q * 100.0))) * 2.0 - 1.0);
+            *n = normalize(*n + (across / len) * tan(tilt));
+        }
+        // Faint visible streaks (~0.3 mm), much longer along the axis than across it.
+        let streak = fbm(q * 3.0 + a * (dot(p, a) * 0.05));
+        rough = clamp(rough * (1.0 + 0.3 * t.w * streak), 0.045, 1.0);
+        (*m).base = clamp((*m).base * (1.0 + 0.04 * t.w * streak), vec3<f32>(0.0), vec3<f32>(1.0));
+    } else if ((*m).tex_kind == 2u) {
+        let v = fbm(p / t.x);
+        let w = fbm(p / t.x + vec3<f32>(31.4, 47.2, 12.9));
+        (*m).base = clamp((*m).base * (1.0 + t.y * v), vec3<f32>(0.0), vec3<f32>(1.0));
+        rough = clamp(rough + 0.5 * t.z * w, 0.045, 1.0);
+    } else {
+        return;
+    }
+    if ((*m).transmission > 0.0 && (*m).alpha < 1e-8) {
+        rough = 0.0;
+    }
+    (*m).alpha = rough * rough;
+    (*m).f0 = mix(vec3<f32>(dielectric_f0((*m).ior)), (*m).base, (*m).metallic);
 }
 
 // ---- clearcoat: a clear dielectric layer (index 1.5) over the base ----
 
 // The coat alone: a smooth-to-rough dielectric reflection with no diffuse part.
 fn coat_mat(m: Mat) -> Mat {
-    return Mat(vec3<f32>(0.0), 1.0, 0.0, m.coat_alpha, vec3<f32>(0.04), false, 1.5, 0.0, 0.0, 0.0, vec3<f32>(0.0));
+    return Mat(vec3<f32>(0.0), 1.0, 0.0, m.coat_alpha, vec3<f32>(0.04), false, 1.5, 0.0, 0.0, 0.0, vec3<f32>(0.0), 0u, vec4<f32>(0.0));
 }
 
 // How much of the light the coat takes at this angle: what is left reaches the base.
@@ -635,7 +713,7 @@ fn trace_main(@builtin(global_invocation_id) gid: vec3<u32>) {
             break;
         }
         let base = P.counts.x + 6u * hit.tri;
-        let m = material(scene[base].w);
+        var m = material(scene[base].w);
         let p = o + d * hit.t;
         var ng = normalize(cross(f3(scene[base + 1u]), f3(scene[base + 2u])));
         if (dot(ng, d) > 0.0) {
@@ -669,6 +747,9 @@ fn trace_main(@builtin(global_invocation_id) gid: vec3<u32>) {
         let outward = ns;
         if (dot(ns, ng) < 0.0) {
             ns = -ns;
+        }
+        if (m.tex_kind != 0u) {
+            apply_texture(&m, &ns, p);
         }
         if (m.transmission > 0.0 && rng_next(&rng) < m.transmission) {
             if (bounce == 0u) {
