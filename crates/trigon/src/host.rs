@@ -118,9 +118,11 @@ pub struct Core {
     wants_keyboard: bool,
     /// Whether a text field had focus last frame.
     editing: bool,
-    /// Where a finger or the pencil last lifted after touching, and when. The software keyboard
-    /// comes up for a text field tapped there, not for one a dialog focused on its own.
-    last_tap: Option<(std::time::Instant, egui::Pos2)>,
+    /// When a finger or the pencil last lifted after touching. The software keyboard comes up
+    /// for a text field it tapped, not for one a dialog or tool focused on its own.
+    last_tap: Option<std::time::Instant>,
+    /// The widget the last tap clicked, and when (`field_tapped`).
+    tapped: Option<(std::time::Instant, egui::Id)>,
     /// Where the last pointer sample was, for things opened "at the pencil".
     last_pos: Option<egui::Pos2>,
     /// Whether each primary press queued (in order) came from a fingertip: SolidCraft learns it
@@ -206,6 +208,7 @@ impl Core {
             wants_keyboard: false,
             editing: false,
             last_tap: None,
+            tapped: None,
             last_pos: None,
             press_fingers: std::collections::VecDeque::new(),
             pickers,
@@ -286,7 +289,7 @@ impl Core {
             }
             Phase::Up => {
                 if source != Source::Indirect {
-                    self.last_tap = Some((std::time::Instant::now(), pos));
+                    self.last_tap = Some(std::time::Instant::now());
                 }
                 let button = if source == Source::Finger { self.finger_button.take().unwrap_or(button) } else { button };
                 self.push(egui::Event::PointerMoved(pos));
@@ -532,12 +535,7 @@ impl Core {
         // (now, or again later to bring it back), not for one a dialog focused by itself.
         let ime = output.platform_output.ime.as_ref();
         let editing = ime.is_some();
-        let tapped_field = ime
-            .zip(self.last_tap)
-            .is_some_and(|(ime, (at, pos))| at.elapsed() < std::time::Duration::from_secs(1) && field_area(ime.rect).contains(pos));
-        if tapped_field {
-            self.last_tap = None;
-        }
+        let tapped_field = field_tapped(&self.ctx, self.last_tap, &mut self.tapped) && editing;
         self.wants_keyboard = editing && (tapped_field || (self.editing && self.wants_keyboard));
         self.editing = editing;
         let delay = output.viewport_output.get(&egui::ViewportId::ROOT).map_or(std::time::Duration::MAX, |v| v.repaint_delay);
@@ -672,10 +670,22 @@ fn to_ui(p: egui::Pos2, zoom: f32) -> egui::Pos2 {
 }
 
 /// SolidCraft's forms). The label column, to the left, doesn't count.
-fn field_area(text: egui::Rect) -> egui::Rect {
-    let half = (text.height() / 2.0).max(22.0);
-    let y = text.center().y;
-    egui::Rect::from_min_max(egui::pos2(text.min.x - 24.0, y - half), egui::pos2(text.max.x + 320.0, y + half))
+/// After a frame: whether the text field that has focus is one a finger or the pencil tapped
+/// (`lifted`: when it last lifted). egui says which widget each tap clicked; a field that took
+/// focus by itself, even right under the finger (a tool's value typed after a tap on the model),
+/// was not tapped. `tapped` keeps the last tapped widget between frames, as focus can follow a
+/// frame later.
+fn field_tapped(ctx: &egui::Context, lifted: Option<std::time::Instant>, tapped: &mut Option<(std::time::Instant, egui::Id)>) -> bool {
+    let recent = |at: std::time::Instant| at.elapsed() < std::time::Duration::from_secs(1);
+    if let (Some(id), Some(at)) = (ctx.interaction_snapshot(|s| s.clicked), lifted.filter(|at| recent(*at))) {
+        *tapped = Some((at, id));
+    }
+    let focused = ctx.memory(|m| m.focused());
+    let hit = tapped.is_some_and(|(at, id)| recent(at) && Some(id) == focused);
+    if hit {
+        *tapped = None;
+    }
+    hit
 }
 
 fn sane_scale(scale: f32) -> f32 {
@@ -684,7 +694,6 @@ fn sane_scale(scale: f32) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::field_area;
 
     /// A cancelled press (a second finger, a touch held for the context menu) clicks nothing and
     /// drags nothing; a plain release where it was pressed would click.
@@ -740,13 +749,60 @@ mod tests {
         assert_eq!(super::zoom_of(f32::NAN), 1.0);
     }
 
+    /// The software keyboard comes up for a text field the finger tapped, anywhere on its box,
+    /// not for one a tool focused under the finger by itself (a circle's diameter, typed after
+    /// its centre is tapped), nor for a tap on the field's label.
     #[test]
-    fn a_tap_anywhere_on_the_fields_box_counts_but_not_on_its_label() {
-        // Measured on an iPad: "10 mm" laid out at x 863..900, the tap at the box's right part.
-        let text = egui::Rect::from_min_max(egui::pos2(863.0, 501.8), egui::pos2(900.5, 518.2));
-        assert!(field_area(text).contains(egui::pos2(931.0, 510.0)), "right of the text, in the box");
-        assert!(field_area(text).contains(egui::pos2(870.0, 528.0)), "below the text, still the row");
-        assert!(!field_area(text).contains(egui::pos2(780.0, 510.0)), "the label column");
-        assert!(!field_area(text).contains(egui::pos2(931.0, 570.0)), "the next row");
+    fn the_keyboard_is_for_a_tapped_field_not_one_that_appears_under_the_finger() {
+        use egui::{Event, PointerButton, pos2};
+        let tap = |at: egui::Pos2| {
+            let ctx = egui::Context::default();
+            let (mut value, mut diameter, mut tapped) = (String::from("10 mm"), String::from("0"), None);
+            let mut shown = false;
+            let mut keyboard = false;
+            let press = |pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Default::default() };
+            let frames = vec![
+                vec![],
+                vec![Event::PointerMoved(at)],
+                vec![press(true)],
+                vec![Event::PointerMoved(at), press(false)],
+                vec![Event::PointerGone],
+                vec![],
+                vec![],
+            ];
+            let mut lifted = None;
+            for (i, events) in frames.into_iter().enumerate() {
+                if i == 3 {
+                    lifted = Some(std::time::Instant::now());
+                }
+                let raw = egui::RawInput {
+                    events,
+                    screen_rect: Some(egui::Rect::from_min_size(pos2(0.0, 0.0), egui::vec2(800.0, 600.0))),
+                    ..Default::default()
+                };
+                let mut out = ctx.run_ui(raw, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.add_sized(egui::vec2(100.0, 24.0), egui::Label::new("Distance"));
+                        ui.add_sized(egui::vec2(160.0, 24.0), egui::TextEdit::singleline(&mut value).id(egui::Id::new("distance")));
+                    });
+                    // A canvas: a tap on it puts a diameter field just where the finger is.
+                    let canvas = ui.allocate_response(egui::vec2(800.0, 400.0), egui::Sense::click());
+                    if canvas.clicked() {
+                        shown = true;
+                    }
+                    if shown {
+                        let field = egui::Rect::from_center_size(at, egui::vec2(120.0, 24.0));
+                        let r = ui.put(field, egui::TextEdit::singleline(&mut diameter).id(egui::Id::new("diameter")));
+                        r.request_focus();
+                    }
+                });
+                out.textures_delta.clear();
+                keyboard |= super::field_tapped(&ctx, lifted, &mut tapped);
+            }
+            keyboard
+        };
+        assert!(tap(pos2(240.0, 12.0)), "the field's box, right of its text");
+        assert!(!tap(pos2(40.0, 12.0)), "the field's label");
+        assert!(!tap(pos2(400.0, 300.0)), "the canvas, where a field then appears");
     }
 }
