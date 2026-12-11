@@ -297,6 +297,13 @@ impl Core {
             }
         }
         self.last_pos = Some(pos);
+        // A finger is also a touch to egui: then it knows it is on a touch screen, so lists
+        // and panels scroll under a dragging finger and labels don't select text instead.
+        if source == Source::Finger
+            && let Some(touch) = finger_touch(phase, pos)
+        {
+            self.push(touch);
+        }
         // A finger presses like the pencil, whatever the system's pencil-only setting: a middle
         // button (as it once was) taps no button. Dragging from empty space orbits for a finger
         // (`SolveApp::finger_pointer`).
@@ -728,6 +735,19 @@ const CANCEL_AT: egui::Pos2 = egui::pos2(-10_000.0, -10_000.0);
 
 /// A press let go without being a click or a drag: the pointer leaves, then (next frame) the
 /// button comes up off every widget.
+/// The one-finger touch egui is told about with a finger's pointer events (`pointer`). Always
+/// the same touch: two fingers are Trigon's own gestures, never egui's.
+fn finger_touch(phase: Phase, pos: egui::Pos2) -> Option<egui::Event> {
+    let phase = match phase {
+        Phase::Down => egui::TouchPhase::Start,
+        Phase::Move => egui::TouchPhase::Move,
+        Phase::Up => egui::TouchPhase::End,
+        Phase::Cancel => egui::TouchPhase::Cancel,
+        Phase::Hover | Phase::Leave => return None,
+    };
+    Some(egui::Event::Touch { device_id: egui::TouchDeviceId(0), id: egui::TouchId(0), phase, pos, force: None })
+}
+
 fn cancel_events(button: egui::PointerButton, modifiers: egui::Modifiers) -> [egui::Event; 2] {
     [egui::Event::PointerGone, egui::Event::PointerButton { pos: CANCEL_AT, button, pressed: false, modifiers }]
 }
@@ -773,6 +793,28 @@ fn sane_scale(scale: f32) -> f32 {
 
 #[cfg(test)]
 mod tests {
+    /// A finger's touch tells egui it is on a touch screen: then its panels scroll under a
+    /// dragging finger and its labels don't select text instead (egui's `DragScroll::OnTouch`
+    /// and label rules). Hover is no touch.
+    #[test]
+    fn a_finger_makes_egui_a_touch_screen() {
+        use super::{Phase, finger_touch};
+        let ctx = egui::Context::default();
+        let run = |events: Vec<egui::Event>| {
+            let raw = egui::RawInput { events, ..Default::default() };
+            let mut out = ctx.run_ui(raw, |_| {});
+            out.textures_delta.clear();
+        };
+        run(Vec::new());
+        assert!(!egui::scroll_area::DragScroll::OnTouch.enabled(&ctx));
+        let pos = egui::pos2(10.0, 10.0);
+        run(finger_touch(Phase::Down, pos).into_iter().collect());
+        run(finger_touch(Phase::Up, pos).into_iter().collect());
+        assert!(ctx.input(|i| i.has_touch_screen()));
+        assert!(egui::scroll_area::DragScroll::OnTouch.enabled(&ctx), "panels scroll by finger");
+        assert_eq!(finger_touch(Phase::Hover, pos), None);
+        assert_eq!(finger_touch(Phase::Leave, pos), None);
+    }
 
     /// A cancelled press (a second finger, a touch held for the context menu) clicks nothing and
     /// drags nothing; a plain release where it was pressed would click.
