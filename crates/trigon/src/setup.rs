@@ -53,14 +53,16 @@ pub fn services() -> Services {
     Services { agent_http: Some(http), secrets: Some(Arc::new(Keychain)), ..Default::default() }
 }
 
-/// Brand the app and give its render jobs the GPU path tracer beside SolidCraft's CPU preview.
-pub fn configure(app: &mut SolveApp) {
+/// Brand the app, give its render jobs the GPU path tracer beside SolidCraft's CPU preview, and
+/// open and save Trigon documents. Returns the open document's looks (shared with the renderer).
+pub fn configure(app: &mut SolveApp) -> trigon_render::executor::Looks {
+    let looks = crate::document::register();
     app.set_brand(brand());
     look(app);
     if let Err(e) = solidcraft_ui_egui::icon_svg::install_host_icons(ICONS) {
         log::error!("Trigon icons: {e}");
     }
-    match render_host() {
+    match render_host_with(looks.clone()) {
         Ok(host) => {
             if let Err(e) = app.session.set_render_job_host(Some(host.clone())) {
                 log::error!("Trigon render host: {e}");
@@ -70,6 +72,7 @@ pub fn configure(app: &mut SolveApp) {
         }
         Err(e) => log::error!("Trigon render host: {e}"),
     }
+    looks
 }
 
 /// Trigon's render jobs: SolidCraft's CPU preview and the GPU path tracer for final images. The

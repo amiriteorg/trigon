@@ -7,6 +7,7 @@
 //!   Apple Pencil and touches itself and calls the C API; SolidCraft draws into the layer.
 //! - `desktop` (feature `desktop`): an eframe window, for macOS today.
 
+pub mod document;
 pub mod ffi;
 pub mod host;
 pub mod keypad;

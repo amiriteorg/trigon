@@ -161,12 +161,20 @@ pub fn mcp(args: &[String]) -> Result<(), String> {
         let roots: Vec<String> = s.roots().iter().map(|r| r.display().to_string()).collect();
         eprintln!("trigon mcp: files limited to {} and the open design's folder (--allow-path DIR adds one)", roots.join(", "));
     }
+    // Agents open and save .trigon documents too, rendering with their looks.
+    let looks = crate::document::register();
     let session = match flag(args, "--in") {
-        Some(path) => load_document(path)?.0,
+        Some(path) => {
+            let (session, studio) = load_document(path)?;
+            if let Ok(mut l) = looks.write() {
+                *l = studio;
+            }
+            session
+        }
         None => Session::default(),
     };
     let mut headless = solidcraft_mcp::Headless::new(session);
-    match crate::setup::render_host() {
+    match crate::setup::render_host_with(looks) {
         Ok(host) => {
             if let Err(e) = headless.session.set_render_job_host(Some(host)) {
                 eprintln!("trigon mcp: no render jobs: {e}");
