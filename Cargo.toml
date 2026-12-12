@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/trigon", "crates/trigon-drawing", "crates/trigon-render", "crates/trigon-sim", "crates/trigon-studio"]
+members = ["crates/trigon", "crates/trigon-drawing", "crates/trigon-flow", "crates/trigon-render", "crates/trigon-sim", "crates/trigon-studio"]
 
 [workspace.package]
 version = "0.1.0"

@@ -4114,6 +4114,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "trigon-flow"
+version = "0.1.0"
+dependencies = [
+ "rayon",
+ "serde",
+]
+
+[[package]]
 name = "trigon-render"
 version = "0.1.0"
 dependencies = [
