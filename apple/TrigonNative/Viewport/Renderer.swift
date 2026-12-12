@@ -16,6 +16,8 @@ struct Uniforms {
     var hoverBody: UInt32 = 0
     var hoverIndex: UInt32 = 0
     var color = SIMD3<Float>()
+    var metallic: Float = 0
+    var roughness: Float = 0.5
 }
 
 /// Draws the design with Metal. Built for Apple silicon: reverse-Z depth, 4× MSAA resolved in
@@ -39,6 +41,8 @@ final class Renderer: NSObject, MTKViewDelegate {
         let edgeIDs: MTLBuffer?
         let segments: Int
         let color: SIMD3<Float>
+        let metallic: Float
+        let roughness: Float
     }
     private var bodies: [GPUBody] = []
 
@@ -56,7 +60,9 @@ final class Renderer: NSObject, MTKViewDelegate {
         self.device = device
         self.queue = queue
         view.device = device
-        view.colorPixelFormat = .bgra8Unorm_srgb
+        // Display-referred: the shader's numbers are what the screen shows (materials arrive
+        // linear and are converted in the shader).
+        view.colorPixelFormat = .bgra8Unorm
         view.depthStencilPixelFormat = .depth32Float
         view.sampleCount = 4
         view.clearDepth = 0 // reverse Z
@@ -120,7 +126,7 @@ final class Renderer: NSObject, MTKViewDelegate {
             let e = b.edgeIDs.isEmpty ? nil : device.makeBuffer(bytes: b.edgePoints, length: b.edgePoints.count * 4, options: .storageModeShared)
             let ei = b.edgeIDs.isEmpty ? nil : device.makeBuffer(bytes: b.edgeIDs, length: b.edgeIDs.count * 4, options: .storageModeShared)
             return GPUBody(vertices: v, indices: ix, indexCount: b.indices.count, triFace: tf, edges: e, edgeIDs: ei,
-                           segments: b.edgeIDs.count, color: b.color)
+                           segments: b.edgeIDs.count, color: b.color, metallic: b.metallic, roughness: b.roughness)
         }
     }
 
@@ -146,6 +152,8 @@ final class Renderer: NSObject, MTKViewDelegate {
             var u = base
             u.body = UInt32(i)
             u.color = b.color
+            u.metallic = b.metallic
+            u.roughness = b.roughness
             enc.setRenderPipelineState(pick ? meshPickPipeline : meshPipeline)
             enc.setVertexBuffer(b.vertices, offset: 0, index: 0)
             enc.setVertexBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 1)

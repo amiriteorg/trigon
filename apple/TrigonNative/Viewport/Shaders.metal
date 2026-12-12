@@ -16,6 +16,8 @@ struct Uniforms {
     uint hoverBody;
     uint hoverIndex;
     float3 color;
+    float metallic;
+    float roughness;
 };
 
 // Pick ids: kind in the top two bits, body in the next ten, index in the last twenty.
@@ -44,20 +46,32 @@ vertex VOut mesh_vertex(VIn in [[stage_in]], constant Uniforms &u [[buffer(1)]])
     return o;
 }
 
-// A studio look in grey: a soft sky over a darker ground, a key light from over the viewer's
-// shoulder, and a rim at grazing angles that keeps silhouettes legible on a dark background.
+// A studio look lit from the camera, as product renders are: a soft key light from the upper
+// left, a dimmer fill from the right, sky above and ground below on screen, a tight highlight
+// and a rim at grazing angles that keeps silhouettes legible on the dark background. Lit from
+// the viewer, the design looks the same however it is turned.
 fragment float4 mesh_fragment(VOut in [[stage_in]], uint prim [[primitive_id]], bool front [[front_facing]],
                               constant Uniforms &u [[buffer(1)]], device const uint *triFace [[buffer(2)]]) {
-    float3 n = normalize(front ? in.normal : -in.normal);
-    float3 v = normalize(u.eye - in.world);
-    float3 sky = float3(0.92, 0.94, 0.98), ground = float3(0.30, 0.31, 0.33);
-    float3 ambient = mix(ground, sky, n.z * 0.5 + 0.5) * 0.55;
-    float3 key = normalize(v + float3(-0.35, 0.25, 0.65));
-    float diffuse = max(dot(n, key), 0.0);
+    float3 base = pow(max(u.color, float3(0)), float3(1.0 / 2.2)); // linear material → display
+    float3 nw = normalize(front ? in.normal : -in.normal);
+    float3 n = normalize((u.view * float4(nw, 0)).xyz);
+    float3 v = float3(0, 0, 1);
+    float3 key = normalize(float3(-0.45, 0.60, 0.66));
+    float3 fill = normalize(float3(0.70, 0.05, 0.45));
+    float wrapKey = saturate((dot(n, key) + 0.15) / 1.15);
+    float diffuse = wrapKey * 0.82 + saturate(dot(n, fill)) * 0.26;
+    float hemi = mix(0.14, 0.34, n.y * 0.5 + 0.5);
     float3 h = normalize(key + v);
-    float spec = pow(max(dot(n, h), 0.0), 48.0) * 0.35;
-    float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0) * 0.25;
-    float3 c = u.color * (ambient + diffuse * 0.62) + spec + rim;
+    // Rougher, broader highlight; a metal's is its own colour, and it mirrors a studio (a
+    // bright sky above, a dark floor below, a soft horizon) instead of scattering light.
+    float power = mix(220.0, 10.0, u.roughness);
+    float3 specColor = mix(float3(0.30), base * 1.4, u.metallic);
+    float3 spec = pow(saturate(dot(n, h)), power) * specColor * mix(1.0, 0.35, u.roughness);
+    float3 r = reflect(-v, n);
+    float3 studio = mix(float3(0.06), float3(0.95), smoothstep(-0.25, 0.55, r.y)) + exp(-abs(r.y) * 14.0) * 0.35;
+    float3 mirror = studio * base * u.metallic * (1.0 - u.roughness * 0.7);
+    float rim = pow(1.0 - saturate(n.z), 4.0) * 0.16;
+    float3 c = base * (hemi + diffuse) * (1.0 - u.metallic * 0.85) + mirror + spec + rim;
     uint face = triFace[prim];
     if (u.selectedKind == 1 && u.selectedBody == u.body && u.selectedIndex == face) {
         c = mix(c, float3(0.20, 0.55, 1.00), 0.55);

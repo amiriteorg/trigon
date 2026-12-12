@@ -38,7 +38,7 @@ struct Camera: Equatable {
         let centre = (lo + hi) / 2
         let radius = max(simd_length(hi - lo) / 2, 1)
         let halfFov = min(fov, fov * max(aspect, 1e-3)) / 2
-        let distance = radius / sin(halfFov) * 1.05
+        let distance = radius / sin(halfFov) * 1.25
         focus = centre
         eye = centre + back * distance
     }

@@ -26,6 +26,8 @@ pub struct TcBody {
     pub edge_ids: *const u32,
     pub segment_count: u32,
     pub color: [f32; 3],
+    pub metallic: f32,
+    pub roughness: f32,
 }
 
 /// A scene and the C strings of its body names.
@@ -172,6 +174,8 @@ pub extern "C" fn tc_scene_body(scene: *const TcScene, index: u32, body: *mut Tc
         edge_ids: b.edge_ids.as_ptr(),
         segment_count: count(b.edge_ids.len()),
         color: b.color,
+        metallic: b.metallic,
+        roughness: b.roughness,
     };
     // SAFETY: checked non-null above.
     unsafe { body.write(view) };

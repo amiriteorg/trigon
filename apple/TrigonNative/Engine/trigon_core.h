@@ -20,6 +20,8 @@ typedef struct {
     const uint32_t *edge_ids; // B-rep edge per segment
     uint32_t segment_count;
     float color[3];           // linear RGB
+    float metallic;           // 0 plastic, 1 metal
+    float roughness;          // 0 mirror, 1 matte
 } TcBody;
 
 TcCore *tc_new(void);

@@ -12,6 +12,8 @@ struct SceneBody: Identifiable, Sendable {
     let edgePoints: [Float]
     let edgeIDs: [UInt32]
     let color: SIMD3<Float>
+    let metallic: Float
+    let roughness: Float
 }
 
 /// The design as drawn now. `revision` changes whenever the design does.
@@ -91,7 +93,9 @@ actor Engine {
                 triFace: copy(b.tri_face, n / 3),
                 edgePoints: copy(b.edge_points, s * 6),
                 edgeIDs: copy(b.edge_ids, s),
-                color: SIMD3(b.color.0, b.color.1, b.color.2)))
+                color: SIMD3(b.color.0, b.color.1, b.color.2),
+                metallic: b.metallic,
+                roughness: b.roughness))
         }
         return snapshot
     }

@@ -33,8 +33,11 @@ pub struct SceneBody {
     pub edge_points: Vec<f32>,
     /// The B-rep edge index of each segment.
     pub edge_ids: Vec<u32>,
-    /// Display colour, linear RGB.
+    /// Display colour, linear RGB: the body's material's, else its own colour, else grey.
     pub color: [f32; 3],
+    /// The material's metalness (0 plastic, 1 metal) and roughness (0 mirror, 1 matte).
+    pub metallic: f32,
+    pub roughness: f32,
 }
 
 /// The design as it is drawn now.
@@ -100,7 +103,7 @@ impl Core {
         let mut scene = Scene { revision: self.revision(), bodies: Vec::new(), min: [f32::INFINITY; 3], max: [f32::NEG_INFINITY; 3] };
         for body in world.bodies.iter().filter(|b| self.session.body_visible(&b.name)) {
             let mesh = body.mesh();
-            let mut out = SceneBody { name: body.name.clone(), color: [0.69, 0.73, 0.78], ..Default::default() };
+            let mut out = SceneBody { name: body.name.clone(), color: [0.69, 0.73, 0.78], roughness: 0.5, ..Default::default() };
             out.positions.reserve(mesh.positions.len() * 3);
             for p in &mesh.positions {
                 let p = [p.x as f32, p.y as f32, p.z as f32];
@@ -113,11 +116,14 @@ impl Core {
             out.normals.extend(mesh.normals.iter().flat_map(|n| [n.x as f32, n.y as f32, n.z as f32]));
             out.indices.extend(mesh.triangles.iter().flatten());
             out.tri_face.extend(&mesh.tri_face);
+            let normals = FaceNormals::of(&mesh);
             for (id, line) in mesh.edges.iter().enumerate() {
                 // Seams join pieces of one smooth surface, and tangent joins (a fillet meeting
                 // its faces) are no crease: neither is drawn, as a CAD view draws only creases.
                 let sharp = mesh.sharp_edges.get(id).copied().unwrap_or(false);
-                if mesh.seams.get(id).copied().unwrap_or(false) || (mesh.smooth_edges.get(id).copied().unwrap_or(false) && !sharp) {
+                let smooth =
+                    mesh.smooth_edges.get(id).copied().unwrap_or(false) || mesh.edge_faces.get(id).is_some_and(|faces| normals.tangent(faces, line));
+                if mesh.seams.get(id).copied().unwrap_or(false) || (smooth && !sharp) {
                     continue;
                 }
                 for w in line.windows(2) {
@@ -130,9 +136,63 @@ impl Core {
             if let Some(c) = self.session.doc.body_color(body) {
                 out.color = c;
             }
+            if let Some(m) = self.studio.as_ref().and_then(|s| s.material_for(&body.name, 0)) {
+                out.color = m.base_color;
+                out.metallic = m.metallic;
+                out.roughness = m.roughness;
+            }
             scene.bodies.push(out);
         }
         scene
+    }
+}
+
+/// Each B-rep face's vertex normals by position, to tell a crease from a tangent join.
+struct FaceNormals {
+    by_face: std::collections::HashMap<u32, std::collections::HashMap<[i64; 3], [f64; 3]>>,
+    cell: f64,
+}
+
+impl FaceNormals {
+    /// Two faces meeting within this angle along an edge meet smoothly (a fillet, a blend).
+    const TANGENT_DEG: f64 = 12.0;
+
+    fn of(mesh: &solidcraft_engine::geom::Mesh) -> Self {
+        let size = mesh.positions.iter().fold(0.0f64, |m, p| m.max(p.x.abs()).max(p.y.abs()).max(p.z.abs()));
+        let cell = (size * 1e-6).max(1e-9);
+        let mut by_face: std::collections::HashMap<u32, std::collections::HashMap<[i64; 3], [f64; 3]>> = Default::default();
+        for (t, face) in mesh.triangles.iter().zip(&mesh.tri_face) {
+            let normals = by_face.entry(*face).or_default();
+            for &i in t {
+                let (Some(p), Some(n)) = (mesh.positions.get(i as usize), mesh.normals.get(i as usize)) else { continue };
+                normals.entry(Self::key(cell, [p.x, p.y, p.z])).or_insert([n.x, n.y, n.z]);
+            }
+        }
+        FaceNormals { by_face, cell }
+    }
+
+    fn key(cell: f64, p: [f64; 3]) -> [i64; 3] {
+        p.map(|v| (v / cell).round() as i64)
+    }
+
+    /// Whether the edge's two faces have (nearly) the same normal wherever both have one along
+    /// it: then the edge is a tangent join, not a crease.
+    fn tangent(&self, faces: &[u32], line: &[solidcraft_engine::geom::Vec3]) -> bool {
+        let [a, b] = faces else { return false };
+        let (Some(fa), Some(fb)) = (self.by_face.get(a), self.by_face.get(b)) else { return false };
+        let cos = Self::TANGENT_DEG.to_radians().cos();
+        let mut compared = 0;
+        for p in line {
+            let k = Self::key(self.cell, [p.x, p.y, p.z]);
+            if let (Some(na), Some(nb)) = (fa.get(&k), fb.get(&k)) {
+                let dot = na[0] * nb[0] + na[1] * nb[1] + na[2] * nb[2];
+                if dot < cos {
+                    return false;
+                }
+                compared += 1;
+            }
+        }
+        compared > 0
     }
 }
 
@@ -187,6 +247,22 @@ mod tests {
             Some((_, why)) => Err(why),
             None => Ok(()),
         }
+    }
+
+    /// A filleted edge's two tangent lines (where the round meets its faces) are not drawn;
+    /// every crease still is.
+    #[test]
+    fn tangent_joins_are_not_drawn() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 20, "width": 10, "height": 5 }))?;
+        core.execute("solid.fillet", &json!({ "edges": [[10, 0, 5]], "radius": 2 }))?;
+        let scene = core.scene();
+        let body = scene.bodies.first().ok_or("no body")?;
+        let drawn: std::collections::BTreeSet<u32> = body.edge_ids.iter().copied().collect();
+        let world = core.session.world_state();
+        let mesh = world.bodies.first().ok_or("no body")?.mesh();
+        let all = (0..mesh.edges.len()).filter(|&i| !mesh.seams.get(i).copied().unwrap_or(false)).count();
+        if drawn.len() + 2 == all { Ok(()) } else { Err(format!("{} of {all} edges drawn, want all but the 2 tangent lines", drawn.len())) }
     }
 
     /// Saved and opened again, a design is the same; a Trigon document too.
