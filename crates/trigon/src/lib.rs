@@ -17,6 +17,7 @@ pub mod looks_panel;
 pub mod pickers;
 pub mod prefs_file;
 pub mod setup;
+pub mod workspaces;
 
 #[cfg(feature = "desktop")]
 pub mod cli;

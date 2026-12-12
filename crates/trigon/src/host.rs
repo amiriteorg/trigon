@@ -129,6 +129,8 @@ pub struct Core {
     keypad_open: bool,
     /// The open document's Trigon looks, edited in the Render workspace's Looks panel.
     looks: trigon_render::executor::Looks,
+    /// Trigon's Simulation and Drawing workspaces.
+    workspaces: crate::workspaces::Workspaces,
     /// ABC asked for the system keyboard for the field being edited.
     full_keyboard: bool,
     /// Where the field being edited is, in egui points.
@@ -199,6 +201,7 @@ impl Core {
             ctx,
             app,
             looks,
+            workspaces: Default::default(),
             rs,
             surface,
             config: surface_config,
@@ -589,11 +592,13 @@ impl Core {
             self.field_rect.filter(|_| self.keypad_open).map(|field| crate::keypad::place(field, egui::Rect::from_min_size(egui::Pos2::ZERO, size)));
         let held = self.keypad.held();
         let looks = &self.looks;
+        let workspaces = &mut self.workspaces;
         let app = &mut self.app;
         let output = self.ctx.run_ui(raw, |ui| {
             app.logic(ui.ctx());
             app.ui(ui);
             crate::looks_panel::show(ui.ctx(), app, looks);
+            workspaces.show(ui.ctx(), app);
             if let Some(pad) = pad {
                 crate::keypad::paint(ui.ctx(), pad, held);
             }

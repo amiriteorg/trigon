@@ -1155,7 +1155,7 @@ dependencies = [
 [[package]]
 name = "egui-wgpu"
 version = "0.36.2"
-source = "git+https://github.com/wckdboy/solidcraft?rev=0be5b5aab03b6e1ba0342ad5e5decde315b64008#0be5b5aab03b6e1ba0342ad5e5decde315b64008"
+source = "git+https://github.com/wckdboy/solidcraft?rev=635fdc687aefdf6a0f73d786534a62e6c2b2cd6b#635fdc687aefdf6a0f73d786534a62e6c2b2cd6b"
 dependencies = [
  "ahash",
  "bytemuck",
@@ -2047,7 +2047,7 @@ checksum = "f9f8bd3e56ce4dfc153cf470fffbfa98c7620958b312ca5c3a4b8d5181fd13c6"
 [[package]]
 name = "matext4cgmath"
 version = "0.1.0"
-source = "git+https://github.com/wckdboy/solidcraft?rev=0be5b5aab03b6e1ba0342ad5e5decde315b64008#0be5b5aab03b6e1ba0342ad5e5decde315b64008"
+source = "git+https://github.com/wckdboy/solidcraft?rev=635fdc687aefdf6a0f73d786534a62e6c2b2cd6b#635fdc687aefdf6a0f73d786534a62e6c2b2cd6b"
 dependencies = [
  "cgmath",
  "katexit",
@@ -3632,7 +3632,7 @@ dependencies = [
 [[package]]
 name = "solidcraft-derive"
 version = "0.20.0"
-source = "git+https://github.com/wckdboy/solidcraft?rev=0be5b5aab03b6e1ba0342ad5e5decde315b64008#0be5b5aab03b6e1ba0342ad5e5decde315b64008"
+source = "git+https://github.com/wckdboy/solidcraft?rev=635fdc687aefdf6a0f73d786534a62e6c2b2cd6b#635fdc687aefdf6a0f73d786534a62e6c2b2cd6b"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3642,7 +3642,7 @@ dependencies = [
 [[package]]
 name = "solidcraft-doc"
 version = "0.20.0"
-source = "git+https://github.com/wckdboy/solidcraft?rev=0be5b5aab03b6e1ba0342ad5e5decde315b64008#0be5b5aab03b6e1ba0342ad5e5decde315b64008"
+source = "git+https://github.com/wckdboy/solidcraft?rev=635fdc687aefdf6a0f73d786534a62e6c2b2cd6b#635fdc687aefdf6a0f73d786534a62e6c2b2cd6b"
 dependencies = [
  "log",
  "serde",
@@ -3660,7 +3660,7 @@ dependencies = [
 [[package]]
 name = "solidcraft-engine"
 version = "0.20.0"
-source = "git+https://github.com/wckdboy/solidcraft?rev=0be5b5aab03b6e1ba0342ad5e5decde315b64008#0be5b5aab03b6e1ba0342ad5e5decde315b64008"
+source = "git+https://github.com/wckdboy/solidcraft?rev=635fdc687aefdf6a0f73d786534a62e6c2b2cd6b#635fdc687aefdf6a0f73d786534a62e6c2b2cd6b"
 dependencies = [
  "log",
  "schemars",
@@ -3680,7 +3680,7 @@ dependencies = [
 [[package]]
 name = "solidcraft-geom"
 version = "0.20.0"
-source = "git+https://github.com/wckdboy/solidcraft?rev=0be5b5aab03b6e1ba0342ad5e5decde315b64008#0be5b5aab03b6e1ba0342ad5e5decde315b64008"
+source = "git+https://github.com/wckdboy/solidcraft?rev=635fdc687aefdf6a0f73d786534a62e6c2b2cd6b#635fdc687aefdf6a0f73d786534a62e6c2b2cd6b"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -3689,7 +3689,7 @@ dependencies = [
 [[package]]
 name = "solidcraft-gpu"
 version = "0.20.0"
-source = "git+https://github.com/wckdboy/solidcraft?rev=0be5b5aab03b6e1ba0342ad5e5decde315b64008#0be5b5aab03b6e1ba0342ad5e5decde315b64008"
+source = "git+https://github.com/wckdboy/solidcraft?rev=635fdc687aefdf6a0f73d786534a62e6c2b2cd6b#635fdc687aefdf6a0f73d786534a62e6c2b2cd6b"
 dependencies = [
  "log",
  "pollster 0.4.0",
@@ -3703,7 +3703,7 @@ dependencies = [
 [[package]]
 name = "solidcraft-io"
 version = "0.20.0"
-source = "git+https://github.com/wckdboy/solidcraft?rev=0be5b5aab03b6e1ba0342ad5e5decde315b64008#0be5b5aab03b6e1ba0342ad5e5decde315b64008"
+source = "git+https://github.com/wckdboy/solidcraft?rev=635fdc687aefdf6a0f73d786534a62e6c2b2cd6b#635fdc687aefdf6a0f73d786534a62e6c2b2cd6b"
 dependencies = [
  "cadmpeg-core",
  "cadmpeg-ir",
@@ -3727,7 +3727,7 @@ dependencies = [
 [[package]]
 name = "solidcraft-kernel"
 version = "0.20.0"
-source = "git+https://github.com/wckdboy/solidcraft?rev=0be5b5aab03b6e1ba0342ad5e5decde315b64008#0be5b5aab03b6e1ba0342ad5e5decde315b64008"
+source = "git+https://github.com/wckdboy/solidcraft?rev=635fdc687aefdf6a0f73d786534a62e6c2b2cd6b#635fdc687aefdf6a0f73d786534a62e6c2b2cd6b"
 dependencies = [
  "log",
  "rayon",
@@ -3747,7 +3747,7 @@ dependencies = [
 [[package]]
 name = "solidcraft-mcp"
 version = "0.20.0"
-source = "git+https://github.com/wckdboy/solidcraft?rev=0be5b5aab03b6e1ba0342ad5e5decde315b64008#0be5b5aab03b6e1ba0342ad5e5decde315b64008"
+source = "git+https://github.com/wckdboy/solidcraft?rev=635fdc687aefdf6a0f73d786534a62e6c2b2cd6b#635fdc687aefdf6a0f73d786534a62e6c2b2cd6b"
 dependencies = [
  "serde_json",
  "solidcraft-engine",
@@ -3756,7 +3756,7 @@ dependencies = [
 [[package]]
 name = "solidcraft-render"
 version = "0.20.0"
-source = "git+https://github.com/wckdboy/solidcraft?rev=0be5b5aab03b6e1ba0342ad5e5decde315b64008#0be5b5aab03b6e1ba0342ad5e5decde315b64008"
+source = "git+https://github.com/wckdboy/solidcraft?rev=635fdc687aefdf6a0f73d786534a62e6c2b2cd6b#635fdc687aefdf6a0f73d786534a62e6c2b2cd6b"
 dependencies = [
  "image",
  "moxcms",
@@ -3770,7 +3770,7 @@ dependencies = [
 [[package]]
 name = "solidcraft-sketch"
 version = "0.20.0"
-source = "git+https://github.com/wckdboy/solidcraft?rev=0be5b5aab03b6e1ba0342ad5e5decde315b64008#0be5b5aab03b6e1ba0342ad5e5decde315b64008"
+source = "git+https://github.com/wckdboy/solidcraft?rev=635fdc687aefdf6a0f73d786534a62e6c2b2cd6b#635fdc687aefdf6a0f73d786534a62e6c2b2cd6b"
 dependencies = [
  "serde",
  "solidcraft-geom",
@@ -3781,7 +3781,7 @@ dependencies = [
 [[package]]
 name = "solidcraft-space-mouse"
 version = "0.20.0"
-source = "git+https://github.com/wckdboy/solidcraft?rev=0be5b5aab03b6e1ba0342ad5e5decde315b64008#0be5b5aab03b6e1ba0342ad5e5decde315b64008"
+source = "git+https://github.com/wckdboy/solidcraft?rev=635fdc687aefdf6a0f73d786534a62e6c2b2cd6b#635fdc687aefdf6a0f73d786534a62e6c2b2cd6b"
 dependencies = [
  "serde",
 ]
@@ -3789,7 +3789,7 @@ dependencies = [
 [[package]]
 name = "solidcraft-ui-egui"
 version = "0.20.0"
-source = "git+https://github.com/wckdboy/solidcraft?rev=0be5b5aab03b6e1ba0342ad5e5decde315b64008#0be5b5aab03b6e1ba0342ad5e5decde315b64008"
+source = "git+https://github.com/wckdboy/solidcraft?rev=635fdc687aefdf6a0f73d786534a62e6c2b2cd6b#635fdc687aefdf6a0f73d786534a62e6c2b2cd6b"
 dependencies = [
  "arboard",
  "egui",
@@ -4171,7 +4171,7 @@ dependencies = [
 [[package]]
 name = "truck-geometry"
 version = "0.5.0"
-source = "git+https://github.com/wckdboy/solidcraft?rev=0be5b5aab03b6e1ba0342ad5e5decde315b64008#0be5b5aab03b6e1ba0342ad5e5decde315b64008"
+source = "git+https://github.com/wckdboy/solidcraft?rev=635fdc687aefdf6a0f73d786534a62e6c2b2cd6b#635fdc687aefdf6a0f73d786534a62e6c2b2cd6b"
 dependencies = [
  "serde",
  "thiserror 1.0.69",
@@ -4195,7 +4195,7 @@ dependencies = [
 [[package]]
 name = "truck-meshalgo"
 version = "0.4.0"
-source = "git+https://github.com/wckdboy/solidcraft?rev=0be5b5aab03b6e1ba0342ad5e5decde315b64008#0be5b5aab03b6e1ba0342ad5e5decde315b64008"
+source = "git+https://github.com/wckdboy/solidcraft?rev=635fdc687aefdf6a0f73d786534a62e6c2b2cd6b#635fdc687aefdf6a0f73d786534a62e6c2b2cd6b"
 dependencies = [
  "array-macro",
  "derive_more",
@@ -4246,7 +4246,7 @@ dependencies = [
 [[package]]
 name = "truck-shapeops"
 version = "0.4.0"
-source = "git+https://github.com/wckdboy/solidcraft?rev=0be5b5aab03b6e1ba0342ad5e5decde315b64008#0be5b5aab03b6e1ba0342ad5e5decde315b64008"
+source = "git+https://github.com/wckdboy/solidcraft?rev=635fdc687aefdf6a0f73d786534a62e6c2b2cd6b#635fdc687aefdf6a0f73d786534a62e6c2b2cd6b"
 dependencies = [
  "derive_more",
  "itertools 0.13.0",
@@ -4261,7 +4261,7 @@ dependencies = [
 [[package]]
 name = "truck-stepio"
 version = "0.3.0"
-source = "git+https://github.com/wckdboy/solidcraft?rev=0be5b5aab03b6e1ba0342ad5e5decde315b64008#0be5b5aab03b6e1ba0342ad5e5decde315b64008"
+source = "git+https://github.com/wckdboy/solidcraft?rev=635fdc687aefdf6a0f73d786534a62e6c2b2cd6b#635fdc687aefdf6a0f73d786534a62e6c2b2cd6b"
 dependencies = [
  "chrono",
  "truck-geometry",

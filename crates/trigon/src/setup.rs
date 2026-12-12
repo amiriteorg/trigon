@@ -73,6 +73,7 @@ pub fn configure(app: &mut SolveApp) -> trigon_render::executor::Looks {
         Err(e) => log::error!("Trigon render host: {e}"),
     }
     crate::looks_panel::install_preview(app, &looks);
+    crate::workspaces::register(app);
     looks
 }
 
