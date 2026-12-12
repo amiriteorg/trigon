@@ -57,3 +57,8 @@ size_t trigon_take_picker(Trigon *t, char *buf, size_t len);
 void trigon_picker_done(Trigon *t, uint64_t id, const char *path);
 // Save changed preferences now (the app is moving to the background).
 void trigon_save_prefs(Trigon *t);
+
+// Render the document at `input` to the PNG `output` with Trigon's path tracer, without a window
+// (the app launched with --render). 0 for width, height or samples takes the defaults. A JSON
+// report (times, or the error) goes to `output` + ".json". Blocks: call it off the main thread.
+bool trigon_render_file(const char *input, const char *output, uint32_t width, uint32_t height, uint32_t samples);

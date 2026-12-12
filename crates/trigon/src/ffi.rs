@@ -320,3 +320,33 @@ fn copy_out(text: &str, buf: *mut c_char, len: usize) -> bool {
     out[n] = 0;
     true
 }
+
+/// Render the document at `input` to the PNG `output` with Trigon's path tracer, without a
+/// window (the app launched with `--render`). `width`, `height` or `samples` 0 take the render
+/// settings' defaults. A report goes beside the image (`output` + `.json`): what was written and
+/// how long opening and rendering took, or why it failed. Blocks: call it off the main thread.
+#[unsafe(no_mangle)]
+pub extern "C" fn trigon_render_file(input: *const c_char, output: *const c_char, width: u32, height: u32, samples: u32) -> bool {
+    if log::set_logger(&LOGGER).is_ok() {
+        log::set_max_level(log::LevelFilter::Info);
+    }
+    crate::crash_log::install();
+    let (Some(input), Some(output)) = (str_arg(input), str_arg(output)) else { return false };
+    let some = |v: u32| (v > 0).then_some(v);
+    let request = crate::batch::Render {
+        width: some(width),
+        height: some(height),
+        samples: some(samples),
+        overwrite: true,
+        timeout_s: 3600,
+        ..Default::default()
+    };
+    let result = catch_unwind(AssertUnwindSafe(|| crate::batch::render(input, output, &request)))
+        .unwrap_or_else(|_| Err("a panic while rendering (Library/Logs/Trigon/panic.log)".into()));
+    let report = match &result {
+        Ok(v) => v.clone(),
+        Err(e) => serde_json::json!({ "error": e }),
+    };
+    let _ = std::fs::write(format!("{output}.json"), serde_json::to_string_pretty(&report).unwrap_or_default());
+    result.is_ok()
+}
