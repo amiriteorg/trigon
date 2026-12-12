@@ -248,6 +248,20 @@ fn scale_is_the_largest_standard_ratio_that_fits() -> Result<(), String> {
     Ok(())
 }
 
+/// The isometric view takes whichever free cell lets the drawing be largest: a 100×70×58 part
+/// fits A3 at 1:1 with it beside the top view, but not with it in a row of its own above.
+#[test]
+fn the_isometric_view_goes_where_the_scale_is_largest() -> Result<(), String> {
+    let part = cuboid([0.0; 3], [100.0, 70.0, 58.0]);
+    for projection in [Projection::FirstAngle, Projection::ThirdAngle] {
+        let opts = DrawingOptions { sheet: SheetSize::A3, projection, date: Some("2026-12-12".into()), ..DrawingOptions::default() };
+        let d = make_drawing(std::slice::from_ref(&part), &opts).got()?;
+        check_layout(&d)?;
+        check(d.scale == Scale { num: 1, den: 1 }, || format!("{projection:?}: drawn at {}", d.scale))?;
+    }
+    Ok(())
+}
+
 #[test]
 fn views_are_aligned_in_projection_order() -> Result<(), String> {
     let part = [block_with_hole(40.0, 25.0, 10.0, 4.0, 32)];

@@ -320,7 +320,7 @@ pub fn make_drawing(bodies: &[Mesh], opts: &DrawingOptions) -> Result<Drawing, D
     }
     let projections: Vec<ViewProjection> = views.iter().map(|&v| project(&model, v)).collect();
     let dims = assign_dimensions(&views);
-    let cells = grid_cells(&views, opts.projection);
+    let arrangements = grid_cells(&views, opts.projection);
 
     let (width, height) = opts.sheet.size_mm(opts.orientation);
     let frame = Rect::new([FRAME_LEFT, FRAME_OTHER], [width - FRAME_OTHER, height - FRAME_OTHER]);
@@ -340,7 +340,7 @@ pub fn make_drawing(bodies: &[Mesh], opts: &DrawingOptions) -> Result<Drawing, D
         let k = scale.factor();
         let blocks: Vec<Block> =
             projections.iter().enumerate().map(|(i, p)| view_block(p, k, dims.get(i).map(Vec::as_slice).unwrap_or(&[]), opts)).collect();
-        let Some(origins) = layout(&blocks, &cells, &area) else { continue };
+        let Some(origins) = arrangements.iter().find_map(|cells| layout(&blocks, cells, &area)) else { continue };
         let mut entities = Vec::new();
         entities.extend(frame_lines(&frame));
         let date = opts.date.clone().unwrap_or_else(today);
@@ -403,10 +403,12 @@ fn assign_dimensions(views: &[ViewKind]) -> Vec<Vec<DimDir>> {
     out
 }
 
-/// Grid cell (column, row) of each view; row +1 is above the front view.
-fn grid_cells(views: &[ViewKind], projection: Projection) -> Vec<(i32, i32)> {
+/// Grid cell (column, row) of each view; row +1 is above the front view. The isometric view
+/// may take any free cell, so there is one arrangement per free cell, the usual one (top right)
+/// first; the drawing uses the first that fits at the largest scale.
+fn grid_cells(views: &[ViewKind], projection: Projection) -> Vec<Vec<(i32, i32)>> {
     let third = projection == Projection::ThirdAngle;
-    let mut cells: Vec<(i32, i32)> = views
+    let cells: Vec<(i32, i32)> = views
         .iter()
         .map(|v| match v {
             ViewKind::Front => (0, 0),
@@ -419,13 +421,13 @@ fn grid_cells(views: &[ViewKind], projection: Projection) -> Vec<(i32, i32)> {
         })
         .collect();
     let taken: Vec<(i32, i32)> = cells.iter().copied().filter(|c| c.0 != i32::MAX).collect();
-    let free = [(1, 1), (1, -1), (-1, 1), (-1, -1), (2, 1), (3, 0)].into_iter().find(|c| !taken.contains(c)).unwrap_or((3, 0));
-    for c in cells.iter_mut() {
-        if c.0 == i32::MAX {
-            *c = free;
-        }
+    let free: Vec<(i32, i32)> =
+        [(1, 1), (1, -1), (-1, 1), (-1, -1), (1, 0), (-1, 0), (2, 1), (3, 0)].into_iter().filter(|c| !taken.contains(c)).collect();
+    if !cells.iter().any(|c| c.0 == i32::MAX) || free.is_empty() {
+        let fallback = cells.iter().map(|&c| if c.0 == i32::MAX { (3, 0) } else { c }).collect();
+        return vec![fallback];
     }
-    cells
+    free.into_iter().map(|cell| cells.iter().map(|&c| if c.0 == i32::MAX { cell } else { c }).collect()).collect()
 }
 
 /// One view drawn at a scale, in coordinates relative to its model origin.
