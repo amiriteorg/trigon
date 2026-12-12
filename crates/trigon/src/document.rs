@@ -62,6 +62,10 @@ pub fn register() -> Looks {
         .clone()
 }
 
+/// Tests that change the process's looks take turns.
+#[cfg(test)]
+pub(crate) static LOOKS_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// The looks being edited, starting from none: an editor's first change makes an empty studio.
 pub fn edit<R>(looks: &Looks, f: impl FnOnce(&mut Studio) -> R) -> Option<R> {
     let mut l = looks.write().ok()?;
@@ -88,6 +92,7 @@ mod tests {
     /// and opening a plain design clears them.
     #[test]
     fn a_trigon_document_saves_and_opens_with_its_looks() -> Result<(), String> {
+        let _turn = LOOKS_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let looks = register();
         assert!(Arc::ptr_eq(&looks, &register()), "one set of looks per process");
         edit(&looks, |s| {

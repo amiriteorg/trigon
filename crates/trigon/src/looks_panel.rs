@@ -64,9 +64,66 @@ fn name_of(t: &Target) -> String {
     }
 }
 
+/// The preview's stand-in for a Trigon material: SolidCraft's preview draws opaque PBR (base
+/// colour, metal, roughness, index) and blended colours, so glass is a see-through colour;
+/// clearcoat, emission and textures wait for the path tracer.
+pub fn preview_look(m: &Material) -> Option<(Option<solidcraft_engine::render::surface::OpaqueSurface>, [u8; 3], f64)> {
+    use solidcraft_engine::render::surface::{MIN_ROUGHNESS, OpaqueSurface};
+    let [r, g, b] = m.base_color.map(|c| f64::from(c).clamp(0.0, 1.0));
+    let surface = OpaqueSurface::new(
+        solidcraft_engine::geom::Vec3::new(r, g, b),
+        f64::from(m.metallic).clamp(0.0, 1.0),
+        f64::from(m.roughness).clamp(MIN_ROUGHNESS, 1.0),
+        f64::from(m.ior).clamp(1.0, 3.0),
+    )
+    .ok()?;
+    let srgb = |c: f64| (if c <= 0.003_130_8 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 } * 255.0).round().clamp(0.0, 255.0) as u8;
+    let opacity = 1.0 - 0.75 * f64::from(m.transmission).clamp(0.0, 1.0);
+    // The preview's PBR is opaque only: glass is a see-through colour.
+    let surface = (opacity >= 1.0).then_some(surface);
+    Some((surface, [srgb(r), srgb(g), srgb(b)], opacity))
+}
+
+/// Put the document's looks over the design's in the preview's scene: a body's material on the
+/// body, a face's own on the face.
+pub fn preview(studio: &Studio, scene: &mut solidcraft_engine::render::ProductScene) {
+    for mesh in &mut scene.meshes {
+        let body = mesh.name.clone();
+        if let Some((surface, color, opacity)) = studio.material_for(&body, u32::MAX).and_then(preview_look) {
+            mesh.surface = surface;
+            mesh.color = color;
+            mesh.opacity = opacity;
+            // The body's material covers faces that had the design's own looks.
+            mesh.faces.clear();
+        }
+        for a in &studio.assignments {
+            let Target::Face { body: b, face } = &a.target else { continue };
+            let Some((surface, color, opacity)) = studio.materials.iter().find(|m| m.id == a.material).filter(|_| *b == body).and_then(preview_look)
+            else {
+                continue;
+            };
+            mesh.faces.retain(|f| f.face != *face);
+            mesh.faces.push(solidcraft_engine::render::FaceAppearance { face: *face, color, opacity, surface });
+        }
+    }
+}
+
+/// Show the open document's looks in the Render workspace's preview.
+pub fn install_preview(app: &mut SolveApp, looks: &Looks) {
+    let looks = looks.clone();
+    app.services.product_looks = Some(Box::new(move |scene| {
+        if let Ok(l) = looks.read()
+            && let Some(studio) = l.as_ref()
+        {
+            preview(studio, scene);
+        }
+    }));
+}
+
 /// The looks changed: the design has unsaved changes and the picture renders again.
-fn changed(app: &mut SolveApp, status: String) {
+fn changed(ctx: &egui::Context, app: &mut SolveApp, status: String) {
     app.session.mark_unsaved();
+    ctx.request_repaint();
     solidcraft_ui_egui::render_workspace::invalidate_scene(app);
     app.set_status(status, false);
 }
@@ -145,12 +202,12 @@ pub fn show(ctx: &egui::Context, app: &mut SolveApp, looks: &Looks) {
     {
         let what = m.as_ref().map_or("The design's own look".to_string(), |m| m.name.clone());
         let on = if targets.len() == 1 { name_of(&targets[0]) } else { format!("{} parts", targets.len()) };
-        changed(app, format!("{what} on {on}"));
+        changed(ctx, app, format!("{what} on {on}"));
     }
     if let Some(preset) = light
         && crate::document::edit(looks, |s| s.scene_mut().lighting.preset = preset.to_string()).is_some()
     {
-        changed(app, format!("{} lighting", title(preset)));
+        changed(ctx, app, format!("{} lighting", title(preset)));
     }
 }
 
@@ -272,6 +329,36 @@ mod tests {
         apply(&mut s, &[f], None);
         assert!(s.materials.is_empty() && s.assignments.is_empty());
         assert_eq!(s.check(), Ok(()));
+    }
+
+    /// The preview shows a body's material and a face's own over it; other bodies keep the
+    /// design's look; glass is see-through.
+    #[test]
+    fn the_preview_shows_the_looks() {
+        use solidcraft_engine::render::{ProductMesh, ProductScene};
+        let lib = material::library();
+        let get = |id: &str| lib.iter().find(|m| m.id == id);
+        let mut s = Studio::default();
+        apply(&mut s, &[Target::Body { body: "A".into() }], get("gold"));
+        apply(&mut s, &[Target::Face { body: "A".into(), face: 1 }], get("glass-clear"));
+        let mesh = |name: &str| ProductMesh {
+            name: name.into(),
+            mesh: Default::default(),
+            color: [9, 9, 9],
+            opacity: 1.0,
+            surface: None,
+            faces: Vec::new(),
+        };
+        let mut scene = ProductScene { meshes: vec![mesh("A"), mesh("B")], bounds: solidcraft_engine::geom::Aabb3::EMPTY };
+        preview(&s, &mut scene);
+        let a = &scene.meshes[0];
+        assert_eq!(a.surface.map(|x| x.metallic()), Some(1.0));
+        assert!(a.color[0] > a.color[2], "gold is warm: {:?}", a.color);
+        assert_eq!(a.faces.len(), 1);
+        assert_eq!(a.faces[0].face, 1);
+        assert!(a.faces[0].opacity < 0.5 && a.faces[0].surface.is_none(), "glass is see-through, not opaque PBR");
+        let b = &scene.meshes[1];
+        assert!(b.surface.is_none() && b.color == [9, 9, 9], "B keeps the design's look");
     }
 
     /// Every library material draws a sphere with finite, lit colours (nothing all black).

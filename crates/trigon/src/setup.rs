@@ -72,6 +72,7 @@ pub fn configure(app: &mut SolveApp) -> trigon_render::executor::Looks {
         }
         Err(e) => log::error!("Trigon render host: {e}"),
     }
+    crate::looks_panel::install_preview(app, &looks);
     looks
 }
 
@@ -314,6 +315,33 @@ mod tests {
         for (id, svg) in super::ICONS {
             assert!(icon_svg::Doc::parse(svg).is_ok(), "{id} parses");
         }
+    }
+
+    /// An app configured as the hosts do draws the document's looks in its Render preview.
+    #[test]
+    fn the_render_preview_shows_the_documents_looks() -> Result<(), String> {
+        let _turn = crate::document::LOOKS_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut app = solidcraft_ui_egui::SolveApp::new(Default::default(), Default::default());
+        let looks = super::configure(&mut app);
+        app.run("solid.box", serde_json::json!({"length": 10, "width": 10, "height": 10, "body_name": "Shiny"}))?;
+        let gold = trigon_studio::material::library().into_iter().find(|m| m.id == "gold");
+        crate::document::edit(&looks, |s| crate::looks_panel::apply(s, &[trigon_studio::Target::Body { body: "Shiny".into() }], gold.as_ref()))
+            .ok_or("looks")?;
+        let scene = solidcraft_ui_egui::render_workspace::preview_scene(&app)?;
+        let mesh = scene.meshes.iter().find(|m| m.name == "Shiny").ok_or("the box is in the scene")?;
+        assert_eq!(mesh.surface.map(|s| s.metallic()), Some(1.0), "gold in the preview");
+        let gold_key = solidcraft_ui_egui::render_workspace::gpu_scene(&scene)?.0;
+        // Glass, which the preview's opaque PBR can't draw, is a see-through colour it can.
+        let glass = trigon_studio::material::library().into_iter().find(|m| m.id == "glass-clear");
+        crate::document::edit(&looks, |s| crate::looks_panel::apply(s, &[trigon_studio::Target::Body { body: "Shiny".into() }], glass.as_ref()))
+            .ok_or("looks")?;
+        let scene = solidcraft_ui_egui::render_workspace::preview_scene(&app)?;
+        if let Ok(mut l) = looks.write() {
+            *l = None;
+        }
+        let glass_key = solidcraft_ui_egui::render_workspace::gpu_scene(&scene)?.0;
+        assert_ne!(gold_key, glass_key);
+        Ok(())
     }
 
     #[test]
