@@ -53,4 +53,20 @@ final class SketchingTests: XCTestCase {
         d.anchor = nil
         XCTAssertTrue(d.preview(on: s).isEmpty, "nothing before the first point")
     }
+
+    /// A tap picks a profile when it lands inside it and not in one of its holes.
+    func testAProfileContainsWhatIsInsideItButNotItsHoles() throws {
+        let json: [String: Any] = [
+            "outline": [[0, 0, 0], [10, 0, 0], [10, 10, 0], [0, 10, 0]],
+            "holes": [[[3, 3, 0], [7, 3, 0], [7, 7, 0], [3, 7, 0]]],
+            "point": [1, 1], "area": 84,
+        ]
+        let p = try XCTUnwrap(SketchProfile(json: json))
+        let flat = { (q: SIMD3<Double>) -> SIMD2<Double>? in SIMD2(q.x, q.y) }
+        XCTAssertTrue(p.contains(SIMD2(1, 1), project: flat), "in the square")
+        XCTAssertFalse(p.contains(SIMD2(5, 5), project: flat), "in the hole")
+        XCTAssertFalse(p.contains(SIMD2(12, 5), project: flat), "outside")
+        XCTAssertFalse(p.contains(SIMD2(1, 1), project: { _ in nil }), "behind the camera")
+        XCTAssertNil(SketchProfile(json: ["outline": [[0, 0, 0]], "point": [0, 0]]), "not a profile")
+    }
 }

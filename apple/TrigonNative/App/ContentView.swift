@@ -65,6 +65,14 @@ struct ContentView: View {
         .task { await document.load() }
         .onChange(of: document.scene.revision) { viewport.show(document.scene) }
         .onChange(of: document.sketch) { viewport.show(sketch: document.sketch) }
+        .task(id: offeredSketch.map { "\($0)-\(document.scene.revision)" } ?? "none") {
+            // A finished sketch at the end of the history offers its profiles for Extrude.
+            if let name = offeredSketch {
+                viewport.show(profiles: await document.engine.profiles(of: name))
+            } else {
+                viewport.show(profiles: [])
+            }
+        }
         .onAppear {
             viewport.onCommand = { command, params in run(command, params) }
             viewport.show(document.scene)
@@ -74,6 +82,12 @@ struct ContentView: View {
 
     private func run(_ command: String, _ params: [String: Any] = [:]) {
         Task { await document.run(command, params, undo: undo) }
+    }
+
+    /// The finished sketch at the end of the history, when nothing is being sketched.
+    private var offeredSketch: String? {
+        guard document.sketch == nil, let last = document.timeline.last, last.kind == "Sketch", !last.rolledBack else { return nil }
+        return last.name
     }
 
     /// Starts a sketch on the face picked, else on the ground plane.
@@ -145,8 +159,16 @@ struct ContentView: View {
                 }
             } else if let last = document.timeline.last, last.kind == "Sketch", !last.rolledBack {
                 Section("Extrude \(last.name)") {
+                    let picked = viewport.pickedProfiles.sorted().compactMap { viewport.profiles.indices.contains($0) ? viewport.profiles[$0] : nil }
+                    Text(viewport.profiles.count > 1 && picked.isEmpty ? "Tap the profiles to extrude, or extrude them all."
+                         : "\(picked.isEmpty ? viewport.profiles.count : picked.count) of \(viewport.profiles.count) profiles")
+                        .foregroundStyle(.secondary)
                     Stepper(value: $distance, in: -500...500, step: 1) { Text("Distance \(distance, specifier: "%.0f") mm") }
-                    Button("Extrude") { run("solid.extrude", ["sketch": last.name, "distance": distance]) }
+                    Button("Extrude") {
+                        var params: [String: Any] = ["sketch": last.name, "distance": distance]
+                        if !picked.isEmpty { params["profiles"] = picked.map { ["point": [$0.point.x, $0.point.y]] } }
+                        run("solid.extrude", params)
+                    }
                 }
             } else {
                 Section { Text("Tap a face or an edge.").foregroundStyle(.secondary) }

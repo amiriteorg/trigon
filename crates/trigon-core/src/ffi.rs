@@ -111,6 +111,12 @@ pub extern "C" fn tc_sketch(core: *mut Core) -> *mut c_char {
     with(core, |c| Ok(c.sketch()))
 }
 
+/// A sketch's closed profiles as JSON (`{"ok": [{outline, holes, point, area}, ...]}`).
+#[unsafe(no_mangle)]
+pub extern "C" fn tc_profiles(core: *mut Core, sketch: *const c_char) -> *mut c_char {
+    with(core, |c| Ok(c.profiles(arg(sketch).ok_or("no sketch")?)))
+}
+
 /// Changes whenever the design does; 0 without a core.
 #[unsafe(no_mangle)]
 pub extern "C" fn tc_revision(core: *const Core) -> u64 {

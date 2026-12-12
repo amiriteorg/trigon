@@ -112,3 +112,43 @@ struct SketchDrawing {
         }
     }
 }
+
+/// One closed profile of a finished sketch: its outline and holes in the world, and a point
+/// inside it in the sketch's coordinates (what Extrude is told to take).
+struct SketchProfile: Equatable, Sendable {
+    var outline: [SIMD3<Double>]
+    var holes: [[SIMD3<Double>]]
+    var point: SIMD2<Double>
+    var area: Double
+
+    init?(json: [String: Any]) {
+        func v3(_ any: Any?) -> SIMD3<Double>? {
+            guard let a = any as? [NSNumber], a.count == 3 else { return nil }
+            return SIMD3(a[0].doubleValue, a[1].doubleValue, a[2].doubleValue)
+        }
+        guard let p = json["point"] as? [NSNumber], p.count == 2 else { return nil }
+        outline = (json["outline"] as? [Any] ?? []).compactMap(v3)
+        holes = (json["holes"] as? [[Any]] ?? []).map { $0.compactMap(v3) }
+        point = SIMD2(p[0].doubleValue, p[1].doubleValue)
+        area = (json["area"] as? NSNumber)?.doubleValue ?? 0
+        guard outline.count >= 3 else { return nil }
+    }
+
+    /// Whether screen point `s` is inside the profile as `project` puts it on screen (inside
+    /// the outline and in none of the holes, even-odd).
+    func contains(_ s: SIMD2<Double>, project: (SIMD3<Double>) -> SIMD2<Double>?) -> Bool {
+        func inside(_ ring: [SIMD3<Double>]) -> Bool {
+            let pts = ring.compactMap(project)
+            guard pts.count == ring.count, pts.count >= 3 else { return false }
+            var odd = false
+            var j = pts.count - 1
+            for i in 0..<pts.count {
+                let (a, b) = (pts[i], pts[j])
+                if (a.y > s.y) != (b.y > s.y), s.x < (b.x - a.x) * (s.y - a.y) / (b.y - a.y) + a.x { odd.toggle() }
+                j = i
+            }
+            return odd
+        }
+        return inside(outline) && !holes.contains(where: inside)
+    }
+}

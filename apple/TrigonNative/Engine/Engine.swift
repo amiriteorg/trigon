@@ -86,6 +86,12 @@ actor Engine {
         return SketchInfo(json: value)
     }
 
+    /// A sketch's closed profiles.
+    func profiles(of sketch: String) -> [SketchProfile] {
+        guard let list = try? result(tc_profiles(core, sketch)) as? [[String: Any]] else { return [] }
+        return list.compactMap(SketchProfile.init(json:))
+    }
+
     /// The history, in order.
     func timeline() -> [Feature] {
         guard let value = try? result(tc_timeline(core)) as? [String: Any], let list = value["features"] as? [[String: Any]] else { return [] }

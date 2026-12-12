@@ -161,6 +161,37 @@ impl Core {
         })
     }
 
+    /// A sketch's closed profiles (finished or being edited), to pick what to extrude: each
+    /// one's outline and holes in the world, a point inside it in the sketch's own coordinates
+    /// (what `solid.extrude`'s `profiles: [{point}]` takes) and its area.
+    pub fn profiles(&self, sketch: &str) -> Value {
+        let world = self.session.world_state();
+        let Some(ss) = world.sketches.iter().find(|s| s.name == sketch) else { return json!([]) };
+        let ring = |l: &solidcraft_engine::geom::Loop2| {
+            l.polyline(1e-3)
+                .into_iter()
+                .map(|p| {
+                    let q = ss.plane.to_world(p);
+                    [q.x, q.y, q.z]
+                })
+                .collect::<Vec<_>>()
+        };
+        let list: Vec<Value> = ss
+            .profiles
+            .iter()
+            .map(|pr| {
+                let inside = pr.region.interior_point();
+                json!({
+                    "outline": ring(&pr.region.outer),
+                    "holes": pr.region.holes.iter().map(ring).collect::<Vec<_>>(),
+                    "point": [inside.x, inside.y],
+                    "area": pr.area,
+                })
+            })
+            .collect();
+        json!(list)
+    }
+
     /// The visible bodies as flat arrays for the GPU.
     pub fn scene(&self) -> Scene {
         let world = self.session.world_state();
@@ -403,6 +434,29 @@ mod tests {
             return Err(format!("{profiles} profiles, {} bodies, {:?}..{:?}", scene.bodies.len(), scene.min, scene.max));
         }
         Ok(())
+    }
+
+    /// A finished sketch on a face lists its two profiles with a point inside each: extruding
+    /// only the rectangle's point raises only the rectangle.
+    #[test]
+    fn a_profile_picked_by_its_point_extrudes_alone() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 40, "width": 40, "height": 5, "center": [0, 0, 2.5] }))?;
+        core.execute("sketch.create", &json!({ "plane": { "face": [0, 0, 5] } }))?;
+        core.execute("sketch.rectangle.two_point", &json!({ "p0": [-5, -5], "p1": [5, 5] }))?;
+        let name = core.sketch()["name"].as_str().ok_or("no sketch")?.to_owned();
+        core.execute("sketch.finish", &json!({}))?;
+        let list = core.profiles(&name);
+        let profiles = list.as_array().ok_or("no profiles")?;
+        let small =
+            profiles.iter().find(|p| p["area"].as_f64().is_some_and(|a| (a - 100.0).abs() < 1e-6)).ok_or(format!("no 10 x 10 profile in {list}"))?;
+        if profiles.len() != 2 || small["outline"].as_array().is_none_or(|o| o.len() < 4) {
+            return Err(format!("{list}"));
+        }
+        core.execute("solid.extrude", &json!({ "sketch": name, "distance": 10, "profiles": [{ "point": small["point"] }], "operation": "join" }))?;
+        // The plate (8000 mm³) and the raised square (1000), not the ring around it too (16000).
+        let volume = core.execute("inspect.measure", &json!({}))?["total"]["volume_mm3"].as_f64().ok_or("no volume")?;
+        if (volume - 9000.0).abs() > 1.0 { Err(format!("{volume} mm³")) } else { Ok(()) }
     }
 
     /// Saved and opened again, a design is the same; a Trigon document too.

@@ -11,6 +11,9 @@ final class ViewportModel: ObservableObject {
     /// The sketch being edited (nil outside one), and the tool drawing on it.
     @Published private(set) var sketch: SketchInfo?
     @Published var drawing = SketchDrawing()
+    /// The last sketch's profiles, offered for Extrude, and which of them are picked.
+    @Published private(set) var profiles: [SketchProfile] = []
+    @Published var pickedProfiles: Set<Int> = []
     /// Where finished sketch shapes go: the document runs them in the engine.
     var onCommand: ((String, [String: Any]) -> Void)?
     private var shapeStartedThisTouch = false
@@ -138,11 +141,20 @@ final class ViewportModel: ObservableObject {
 
     private func updateOverlays() {
         guard let renderer else { return }
-        guard let s = sketch else { renderer.overlays = []; return }
         func segments(_ lines: [[SIMD3<Double>]]) -> [Float] {
             lines.flatMap { line in
                 zip(line, line.dropFirst()).flatMap { a, b in [Float(a.x), Float(a.y), Float(a.z), Float(b.x), Float(b.y), Float(b.z)] }
             }
+        }
+        guard let s = sketch else {
+            // Outside a sketch: the profiles offered for Extrude, picked ones bright.
+            let closed = { (r: [SIMD3<Double>]) in r + r.prefix(1) }
+            let rings = { (p: SketchProfile) in [closed(p.outline)] + p.holes.map(closed) }
+            renderer.overlays = [
+                (segments(profiles.indices.filter { !pickedProfiles.contains($0) }.flatMap { rings(profiles[$0]) }), SIMD4(0.75, 0.78, 0.82, 0.8), 1.25),
+                (segments(pickedProfiles.sorted().flatMap { rings(profiles[$0]) }), SIMD4(0.25, 0.62, 1.0, 1), 3),
+            ]
+            return
         }
         renderer.overlays = [
             (segments(s.curves.filter(\.reference).map(\.points)), SIMD4(0.55, 0.58, 0.62, 0.7), 1),
@@ -174,8 +186,31 @@ final class ViewportModel: ObservableObject {
         renderer?.pick(at: CGPoint(x: p.x, y: p.y), viewSize: CGSize(width: size.x, height: size.y))
     }
 
+    /// Offers a finished sketch's profiles (none: nothing offered).
+    func show(profiles next: [SketchProfile]) {
+        if next != profiles { pickedProfiles = [] }
+        profiles = next
+        updateOverlays()
+        redraw()
+    }
+
+    /// The smallest offered profile under screen point `p`.
+    private func profile(at p: SIMD2<Double>) -> Int? {
+        guard let renderer, !isSketching else { return nil }
+        let cam = renderer.camera, size = self.size
+        return profiles.indices
+            .filter { profiles[$0].contains(p, project: { cam.project($0, size: size) }) }
+            .min { profiles[$0].area < profiles[$1].area }
+    }
+
     func tap(_ p: SIMD2<Double>) {
         navigation.stop()
+        if let i = profile(at: p) {
+            if pickedProfiles.contains(i) { pickedProfiles.remove(i) } else { pickedProfiles.insert(i) }
+            updateOverlays()
+            redraw()
+            return
+        }
         let hit = pick(p)
         selection = hit
         renderer?.selection = hit
