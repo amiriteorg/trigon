@@ -99,6 +99,12 @@ pub extern "C" fn tc_execute(core: *mut Core, command: *const c_char, params: *c
     })
 }
 
+/// The history as JSON (`{"ok": {"features": [...], "marker": n}}`).
+#[unsafe(no_mangle)]
+pub extern "C" fn tc_timeline(core: *mut Core) -> *mut c_char {
+    with(core, |c| Ok(c.timeline()))
+}
+
 /// Changes whenever the design does; 0 without a core.
 #[unsafe(no_mangle)]
 pub extern "C" fn tc_revision(core: *const Core) -> u64 {

@@ -97,6 +97,31 @@ impl Core {
         self.session.revision
     }
 
+    /// The history: each feature in order with its type, whether it is suppressed, rolled back
+    /// (after the marker) or failed, and its error or warning.
+    pub fn timeline(&self) -> Value {
+        let doc = &self.session.doc;
+        let active = doc.marker.unwrap_or(doc.features.len());
+        let features: Vec<Value> = doc
+            .features
+            .iter()
+            .enumerate()
+            .map(|(i, f)| {
+                let result = self.session.model.results.iter().find(|r| r.id == f.id);
+                json!({
+                    "id": f.id,
+                    "name": f.name,
+                    "kind": f.kind.base_name(),
+                    "suppressed": f.suppressed,
+                    "rolled_back": i >= active,
+                    "error": result.and_then(|r| r.error.clone()),
+                    "warning": result.and_then(|r| r.warning.clone()),
+                })
+            })
+            .collect();
+        json!({ "features": features, "marker": active })
+    }
+
     /// The visible bodies as flat arrays for the GPU.
     pub fn scene(&self) -> Scene {
         let world = self.session.world_state();
@@ -263,6 +288,23 @@ mod tests {
         let mesh = world.bodies.first().ok_or("no body")?.mesh();
         let all = (0..mesh.edges.len()).filter(|&i| !mesh.seams.get(i).copied().unwrap_or(false)).count();
         if drawn.len() + 2 == all { Ok(()) } else { Err(format!("{} of {all} edges drawn, want all but the 2 tangent lines", drawn.len())) }
+    }
+
+    /// The history lists each feature in order; rolling back marks the later ones.
+    #[test]
+    fn the_timeline_lists_features_and_the_marker() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 20, "width": 10, "height": 5 }))?;
+        core.execute("solid.fillet", &json!({ "edges": [[10, 0, 5]], "radius": 2 }))?;
+        let t = core.timeline();
+        let kinds: Vec<&str> = t["features"].as_array().ok_or("no features")?.iter().filter_map(|f| f["kind"].as_str()).collect();
+        if kinds != ["Box", "Fillet"] {
+            return Err(format!("{kinds:?}"));
+        }
+        core.execute("timeline.rollback", &json!({ "position": 1 }))?;
+        let t = core.timeline();
+        let back: Vec<bool> = t["features"].as_array().ok_or("no features")?.iter().filter_map(|f| f["rolled_back"].as_bool()).collect();
+        if back != [false, true] { Err(format!("{back:?}")) } else { Ok(()) }
     }
 
     /// Saved and opened again, a design is the same; a Trigon document too.

@@ -25,6 +25,17 @@ struct SceneSnapshot: Sendable {
     var isEmpty: Bool { bodies.isEmpty }
 }
 
+/// One step of the design's history.
+struct Feature: Identifiable, Sendable, Equatable {
+    let id: UInt64
+    let name: String
+    let kind: String
+    let suppressed: Bool
+    let rolledBack: Bool
+    let error: String?
+    let warning: String?
+}
+
 enum EngineError: LocalizedError {
     case failed(String)
     var errorDescription: String? { if case let .failed(why) = self { why } else { nil } }
@@ -68,6 +79,16 @@ actor Engine {
     }
 
     var revision: UInt64 { tc_revision(core) }
+
+    /// The history, in order.
+    func timeline() -> [Feature] {
+        guard let value = try? result(tc_timeline(core)) as? [String: Any], let list = value["features"] as? [[String: Any]] else { return [] }
+        return list.compactMap { f in
+            guard let id = (f["id"] as? NSNumber)?.uint64Value, let name = f["name"] as? String else { return nil }
+            return Feature(id: id, name: name, kind: f["kind"] as? String ?? "", suppressed: f["suppressed"] as? Bool ?? false,
+                           rolledBack: f["rolled_back"] as? Bool ?? false, error: f["error"] as? String, warning: f["warning"] as? String)
+        }
+    }
 
     /// The visible bodies, copied into Swift arrays.
     func scene() -> SceneSnapshot {

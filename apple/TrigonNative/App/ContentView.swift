@@ -12,6 +12,25 @@ struct ContentView: View {
     var body: some View {
         NavigationSplitView {
             List {
+                Section("History") {
+                    if document.timeline.isEmpty {
+                        Text("Nothing modelled yet.").foregroundStyle(.secondary)
+                    }
+                    ForEach(document.timeline) { f in
+                        FeatureRow(feature: f)
+                            .contextMenu {
+                                Button(f.suppressed ? "Unsuppress" : "Suppress", systemImage: "eye.slash") { run("timeline.suppress", ["feature": f.name]) }
+                                Button("Roll Back to Here", systemImage: "backward.end") { run("timeline.roll_to", ["feature": f.name]) }
+                                Button("Roll to End", systemImage: "forward.end") { run("timeline.rollback", ["position": "end"]) }
+                                Divider()
+                                Button("Delete", systemImage: "trash", role: .destructive) { run("timeline.delete", ["feature": f.name]) }
+                            }
+                            .swipeActions {
+                                Button("Delete", systemImage: "trash", role: .destructive) { run("timeline.delete", ["feature": f.name]) }
+                                Button(f.suppressed ? "Unsuppress" : "Suppress", systemImage: "eye.slash") { run("timeline.suppress", ["feature": f.name]) }
+                            }
+                    }
+                }
                 Section("Bodies") {
                     if document.scene.bodies.isEmpty {
                         Text("Add a box, cylinder or sphere to start.").foregroundStyle(.secondary)
@@ -22,6 +41,7 @@ struct ContentView: View {
                 }
             }
             .navigationTitle("Browser")
+            .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 340)
         } detail: {
             ZStack(alignment: .bottom) {
                 ViewportView(model: viewport)
@@ -85,6 +105,43 @@ struct ContentView: View {
             }
         }
         .inspectorColumnWidth(min: 240, ideal: 280, max: 360)
+    }
+}
+
+/// One step of the history: its type's symbol and name, struck through when suppressed, dimmed
+/// when rolled back, flagged when it failed.
+struct FeatureRow: View {
+    let feature: Feature
+
+    private var symbol: String {
+        switch feature.kind {
+        case "Sketch": "pencil.and.outline"
+        case "Extrude": "square.stack.3d.up"
+        case "Revolve": "arrow.triangle.2.circlepath"
+        case "Fillet", "Chamfer": "square.on.circle"
+        case "Box": "cube"
+        case "Cylinder": "cylinder"
+        case "Sphere": "circle.circle"
+        case "Hole": "smallcircle.filled.circle"
+        case "Shell": "square.dashed"
+        case let k where k.contains("Pattern"): "circle.grid.3x3"
+        case "Mirror": "arrow.left.and.right.righttriangle.left.righttriangle.right"
+        default: "gearshape"
+        }
+    }
+
+    var body: some View {
+        HStack {
+            Label(feature.name, systemImage: symbol)
+                .strikethrough(feature.suppressed)
+                .opacity(feature.rolledBack ? 0.4 : 1)
+            Spacer()
+            if let error = feature.error {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red).help(error)
+            } else if let warning = feature.warning {
+                Image(systemName: "exclamationmark.circle").foregroundStyle(.yellow).help(warning)
+            }
+        }
     }
 }
 
