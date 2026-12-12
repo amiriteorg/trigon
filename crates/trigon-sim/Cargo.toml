@@ -1,0 +1,14 @@
+[package]
+name = "trigon-sim"
+description = "In-process linear-elastic static stress analysis: voxel hexahedra with Wilson-Taylor incompatible modes, solved by preconditioned conjugate gradient."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+rayon = "1.10"

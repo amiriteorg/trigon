@@ -4120,6 +4120,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "trigon-sim"
+version = "0.1.0"
+dependencies = [
+ "rayon",
+ "serde",
+]
+
+[[package]]
 name = "trigon-studio"
 version = "0.1.0"
 dependencies = [
