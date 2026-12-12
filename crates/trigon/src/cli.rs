@@ -29,6 +29,16 @@ trigon-cli animate DOCUMENT|DESIGN|SCRIPT --out DIR [--frames N] [--fps N] [--tu
     An animation, frame by frame with Trigon's path tracer: the document's clip, else a one-turn
     turntable; --explode moves the parts out to a named exploded view and back. Frames go to DIR
     as frame_0001.png…; --apng also joins them into one animated PNG.
+trigon-cli faces DESIGN --body NAME
+    A part's faces: number, area, centre and normal (to name faces for stress).
+trigon-cli stress DESIGN --body NAME --fix FACE... [--force FACE=X,Y,Z]... [--pressure FACE=MPA]...
+                  [--material steel|stainless|aluminium|titanium|abs|pla|nylon] [--elements N] [--out RESULTS.json]
+    Linear static stress on the device (voxel finite elements): peak von Mises stress,
+    displacement, reactions and safety factor. Forces in N, pressures in MPa, sizes in mm.
+trigon-cli drawing DESIGN --out FILE.pdf|svg|dxf [--sheet A4|A3|A2|A1|A0|ANSI-A..ANSI-E] [--portrait]
+                   [--third-angle] [--title TEXT] [--no-dimensions]
+    An engineering drawing: front, top, right and isometric views with hidden lines, overall
+    dimensions and hole diameters, and a title block.
 trigon-cli materials
     Trigon's material library (id and name).
 trigon-cli --version";
@@ -40,6 +50,9 @@ pub fn main(args: &[String]) -> ExitCode {
         Some("render") => render(&args[1..]),
         Some("look") => look(&args[1..]),
         Some("animate") => animate(&args[1..]),
+        Some("faces") => faces(&args[1..]),
+        Some("stress") => stress(&args[1..]),
+        Some("drawing") => drawing(&args[1..]),
         Some("materials") => {
             for m in trigon_studio::material::library() {
                 println!("{:<26} {}", m.id, m.name);
@@ -337,6 +350,156 @@ pub fn animate(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+fn check_options(command: &str, args: &[String], known: &[&str], switches: &[&str]) -> Result<(), String> {
+    let mut i = 1;
+    while let Some(a) = args.get(i) {
+        if switches.contains(&a.as_str()) {
+            i += 1;
+        } else if known.contains(&a.as_str()) {
+            if args.get(i + 1).is_none() {
+                return Err(format!("{command}: {a} needs a value"));
+            }
+            i += 2;
+        } else {
+            return Err(format!("{command}: unknown option {a}"));
+        }
+    }
+    Ok(())
+}
+
+/// `trigon-cli faces`.
+pub fn faces(args: &[String]) -> Result<(), String> {
+    check_options("faces", args, &["--body"], &[])?;
+    let input = args.first().filter(|p| !p.starts_with('-')).ok_or("faces needs a design")?;
+    let body = flag(args, "--body").ok_or("faces needs --body NAME")?;
+    let (session, _) = load_document(input)?;
+    let part = crate::analysis::part_named(&session, body)?;
+    println!("{}", serde_json::to_string_pretty(&crate::analysis::faces(&part)).map_err(|e| e.to_string())?);
+    Ok(())
+}
+
+fn face_number(spec: &str, what: &str) -> Result<u32, String> {
+    spec.trim().parse::<u32>().map_err(|_| format!("{what}: `{spec}` is not a face number"))
+}
+
+/// The study `stress` runs, from its options.
+fn stress_study(args: &[String]) -> Result<trigon_sim::Study, String> {
+    check_options("stress", args, &["--body", "--fix", "--force", "--pressure", "--material", "--elements", "--out"], &[])?;
+    let fixed = flags(args, "--fix").into_iter().map(|f| face_number(f, "--fix")).collect::<Result<Vec<_>, _>>()?;
+    if fixed.is_empty() {
+        return Err("stress needs at least one --fix FACE (trigon-cli faces lists them)".into());
+    }
+    let mut loads = Vec::new();
+    for spec in flags(args, "--force") {
+        let (face, v) = spec.split_once('=').ok_or_else(|| format!("--force wants FACE=X,Y,Z, not `{spec}`"))?;
+        let v: Vec<f64> =
+            v.split(',').map(|c| c.trim().parse::<f64>()).collect::<Result<_, _>>().map_err(|_| format!("--force: `{v}` is not X,Y,Z"))?;
+        let [x, y, z] = v[..] else { return Err(format!("--force: `{spec}` needs three components")) };
+        loads.push(trigon_sim::Load::Force { faces: vec![face_number(face, "--force")?], force: [x, y, z] });
+    }
+    for spec in flags(args, "--pressure") {
+        let (face, p) = spec.split_once('=').ok_or_else(|| format!("--pressure wants FACE=MPA, not `{spec}`"))?;
+        let pressure = p.trim().parse::<f64>().map_err(|_| format!("--pressure: `{p}` is not a number"))?;
+        loads.push(trigon_sim::Load::Pressure { faces: vec![face_number(face, "--pressure")?], pressure });
+    }
+    if loads.is_empty() {
+        return Err("stress needs a load: --force FACE=X,Y,Z or --pressure FACE=MPA".into());
+    }
+    let material = crate::analysis::sim_material(flag(args, "--material").unwrap_or("steel"))?;
+    let mut study = trigon_sim::Study::new(material, fixed, loads);
+    if let Some(n) = flag(args, "--elements") {
+        let n = n.parse::<usize>().map_err(|_| format!("--elements wants a whole number, not `{n}`"))?;
+        study.resolution = trigon_sim::Resolution::TargetElements(n);
+    }
+    Ok(study)
+}
+
+/// `trigon-cli stress`.
+pub fn stress(args: &[String]) -> Result<(), String> {
+    let input = args.first().filter(|p| !p.starts_with('-')).ok_or("stress needs a design")?;
+    let body = flag(args, "--body").ok_or("stress needs --body NAME")?;
+    let study = stress_study(args)?;
+    let (session, _) = load_document(input)?;
+    let part = crate::analysis::part_named(&session, body)?;
+    let started = std::time::Instant::now();
+    let r = crate::analysis::stress(&part, &study, &std::sync::atomic::AtomicBool::new(false))?;
+    let summary = json!({
+        "body": body,
+        "max_von_mises_mpa": r.max_von_mises,
+        "max_von_mises_at": r.max_von_mises_at,
+        "max_displacement_mm": r.max_displacement,
+        "max_displacement_at": r.max_displacement_at,
+        "reaction_n": r.reaction_force,
+        "applied_n": r.applied_force,
+        "safety_factor": r.safety_factor,
+        "elements": r.element_count,
+        "voxel_mm": r.voxel_size,
+        "iterations": r.iterations,
+        "took_s": started.elapsed().as_secs_f64(),
+    });
+    if let Some(out) = flag(args, "--out") {
+        let full = json!({ "summary": summary, "results": r });
+        std::fs::write(out, serde_json::to_vec_pretty(&full).map_err(|e| e.to_string())?).map_err(|e| format!("{out}: {e}"))?;
+    }
+    println!("{}", serde_json::to_string_pretty(&summary).map_err(|e| e.to_string())?);
+    Ok(())
+}
+
+/// The drawing options from `drawing`'s flags.
+fn drawing_options(args: &[String], name: &str) -> Result<trigon_drawing::DrawingOptions, String> {
+    use trigon_drawing::{Orientation, Projection, SheetSize};
+    check_options("drawing", args, &["--out", "--sheet", "--title"], &["--portrait", "--third-angle", "--no-dimensions"])?;
+    let mut o = crate::analysis::drawing_options(name);
+    if let Some(sheet) = flag(args, "--sheet") {
+        o.sheet = match sheet.to_ascii_uppercase().as_str() {
+            "A4" => SheetSize::A4,
+            "A3" => SheetSize::A3,
+            "A2" => SheetSize::A2,
+            "A1" => SheetSize::A1,
+            "A0" => SheetSize::A0,
+            "ANSI-A" => SheetSize::AnsiA,
+            "ANSI-B" => SheetSize::AnsiB,
+            "ANSI-C" => SheetSize::AnsiC,
+            "ANSI-D" => SheetSize::AnsiD,
+            "ANSI-E" => SheetSize::AnsiE,
+            _ => return Err(format!("--sheet: no sheet `{sheet}` (A4..A0, ANSI-A..ANSI-E)")),
+        };
+    }
+    if args.iter().any(|a| a == "--portrait") {
+        o.orientation = Orientation::Portrait;
+    }
+    if args.iter().any(|a| a == "--third-angle") {
+        o.projection = Projection::ThirdAngle;
+    }
+    if args.iter().any(|a| a == "--no-dimensions") {
+        o.dimensions = false;
+        o.hole_diameters = false;
+    }
+    if let Some(t) = flag(args, "--title") {
+        o.title = t.to_owned();
+    }
+    Ok(o)
+}
+
+/// `trigon-cli drawing`.
+pub fn drawing(args: &[String]) -> Result<(), String> {
+    let input = args.first().filter(|p| !p.starts_with('-')).ok_or("drawing needs a design")?;
+    let out = flag(args, "--out").ok_or("drawing needs --out FILE.pdf|svg|dxf")?;
+    let (session, _) = load_document(input)?;
+    let options = drawing_options(args, &session.doc.name)?;
+    let d = crate::analysis::drawing(&crate::analysis::parts(&session)?, &options)?;
+    let ext = std::path::Path::new(out).extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    let bytes = match ext.as_str() {
+        "pdf" => d.to_pdf(),
+        "svg" => d.to_svg().into_bytes(),
+        "dxf" => d.to_dxf().into_bytes(),
+        _ => return Err(format!("drawing: --out must end in .pdf, .svg or .dxf, not `{out}`")),
+    };
+    std::fs::write(out, &bytes).map_err(|e| format!("{out}: {e}"))?;
+    println!("{}", json!({ "out": out, "bytes": bytes.len(), "scale": format!("{:?}", d.scale) }));
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -378,6 +541,39 @@ mod tests {
         for bad in ["d --out x --frames 0", "d --out x --fps nope", "d --out x --turn nan", "d --out x --spin 3"] {
             assert!(animation_args(&args(bad), None).is_err(), "{bad}");
         }
+        Ok(())
+    }
+
+    /// `stress` reads its supports, loads and material; mistakes are errors.
+    #[test]
+    fn stress_options_are_read_and_mistakes_are_errors() -> Result<(), String> {
+        let s = stress_study(&args("d --body B --fix 1 --fix 2 --force 3=0,0,-100 --pressure 4=0.5 --material abs --elements 500"))?;
+        assert_eq!(s.fixed_faces, vec![1, 2]);
+        assert_eq!(s.loads.len(), 2);
+        assert_eq!(s.material.youngs_modulus, 2300.0);
+        assert!(matches!(s.resolution, trigon_sim::Resolution::TargetElements(500)));
+        for bad in [
+            "d --body B --force 3=0,0,-1",
+            "d --body B --fix 1",
+            "d --body B --fix x --force 3=0,0,1",
+            "d --body B --fix 1 --force 3=0,1",
+            "d --body B --fix 1 --force 3=0,0,1 --material cheese",
+            "d --body B --fix 1 --force 3=0,0,1 --spin",
+        ] {
+            assert!(stress_study(&args(bad)).is_err(), "{bad}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn drawing_options_are_read_and_mistakes_are_errors() -> Result<(), String> {
+        let o = drawing_options(&args("d --out x.pdf --sheet a4 --portrait --third-angle --title Bracket"), "Part")?;
+        assert_eq!(
+            (o.sheet, o.orientation, o.projection, o.title.as_str()),
+            (trigon_drawing::SheetSize::A4, trigon_drawing::Orientation::Portrait, trigon_drawing::Projection::ThirdAngle, "Bracket")
+        );
+        assert!(drawing_options(&args("d --out x.pdf --sheet B7"), "P").is_err());
+        assert!(drawing_options(&args("d --out x.pdf --colour"), "P").is_err());
         Ok(())
     }
 

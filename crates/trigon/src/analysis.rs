@@ -1,0 +1,197 @@
+//! A design's parts for Trigon's own engineering tools: static stress ([`trigon_sim`]) and
+//! drawings ([`trigon_drawing`]). Parts come from the design as SolidCraft meshes them, in world
+//! placement, with each triangle's CAD face — the face numbers supports and loads name.
+
+use std::sync::atomic::AtomicBool;
+
+use serde::Serialize;
+use solidcraft_engine::Session;
+use solidcraft_engine::geom::Mesh;
+
+/// A part's mesh as the solvers take it: world positions (mm), triangles with their faces.
+/// Zero-area slivers a tessellation can leave are dropped (they carry no area or edge).
+#[derive(Clone, Debug, Default)]
+pub struct Part {
+    pub name: String,
+    pub positions: Vec<[f64; 3]>,
+    pub triangles: Vec<[u32; 3]>,
+    pub tri_face: Vec<u32>,
+}
+
+fn part(name: &str, mesh: &Mesh) -> Part {
+    let positions: Vec<[f64; 3]> = mesh.positions.iter().map(|p| [p.x, p.y, p.z]).collect();
+    let mut out = Part { name: name.to_owned(), positions, ..Default::default() };
+    for (i, t) in mesh.triangles.iter().enumerate() {
+        let [Some(a), Some(b), Some(c)] = t.map(|v| mesh.positions.get(v as usize).copied()) else { continue };
+        if (b - a).cross(c - a).len() <= 1e-12 {
+            continue;
+        }
+        out.triangles.push(*t);
+        out.tri_face.push(mesh.tri_face.get(i).copied().unwrap_or(0));
+    }
+    out
+}
+
+/// The design's visible parts, as placed.
+pub fn parts(session: &Session) -> Result<Vec<Part>, String> {
+    let scene = solidcraft_engine::product_scene::extract(session).map_err(|e| e.to_string())?;
+    let parts: Vec<Part> = scene.meshes.iter().map(|m| part(&m.name, &m.mesh)).filter(|p| !p.triangles.is_empty()).collect();
+    if parts.is_empty() {
+        return Err("the design has no visible bodies".into());
+    }
+    Ok(parts)
+}
+
+/// One part by name.
+pub fn part_named(session: &Session, name: &str) -> Result<Part, String> {
+    let all = parts(session)?;
+    let names: Vec<String> = all.iter().map(|p| p.name.clone()).collect();
+    all.into_iter().find(|p| p.name == name).ok_or_else(|| format!("no part `{name}` (parts: {})", names.join(", ")))
+}
+
+/// A face of a part: its number, area (mm²), area-weighted centre and mean outward normal —
+/// enough to tell which number is which face.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct FaceInfo {
+    pub face: u32,
+    pub area: f64,
+    pub centre: [f64; 3],
+    pub normal: [f64; 3],
+}
+
+/// The part's faces, by number.
+pub fn faces(part: &Part) -> Vec<FaceInfo> {
+    let mut by: std::collections::BTreeMap<u32, ([f64; 3], [f64; 3], f64)> = Default::default();
+    for (t, face) in part.triangles.iter().zip(&part.tri_face) {
+        let [a, b, c] = t.map(|i| part.positions.get(i as usize).copied().unwrap_or_default());
+        let e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+        let e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+        let n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+        let area = 0.5 * (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+        let e = by.entry(*face).or_default();
+        for k in 0..3 {
+            e.0[k] += area * (a[k] + b[k] + c[k]) / 3.0;
+            e.1[k] += n[k] * 0.5;
+        }
+        e.2 += area;
+    }
+    by.into_iter()
+        .map(|(face, (c, n, area))| {
+            let len = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt().max(1e-300);
+            let round = |v: f64| (v * 1e6).round() / 1e6;
+            FaceInfo { face, area: round(area), centre: c.map(|v| round(v / area.max(1e-300))), normal: n.map(|v| round(v / len)) }
+        })
+        .collect()
+}
+
+/// A material for stress analysis, by name.
+pub fn sim_material(name: &str) -> Result<trigon_sim::Material, String> {
+    let (e, nu, yield_strength) = match name {
+        "steel" => (210_000.0, 0.30, 250.0),
+        "stainless" => (193_000.0, 0.29, 215.0),
+        "aluminium" | "aluminum" => (69_000.0, 0.33, 276.0),
+        "titanium" => (114_000.0, 0.34, 880.0),
+        "abs" => (2_300.0, 0.35, 40.0),
+        "pla" => (3_500.0, 0.36, 60.0),
+        "nylon" => (2_700.0, 0.39, 70.0),
+        _ => return Err(format!("no material `{name}` (steel, stainless, aluminium, titanium, abs, pla, nylon)")),
+    };
+    Ok(trigon_sim::Material { youngs_modulus: e, poisson_ratio: nu, yield_strength: Some(yield_strength) })
+}
+
+/// Static stress of `part` under `study`.
+pub fn stress(part: &Part, study: &trigon_sim::Study, cancel: &AtomicBool) -> Result<trigon_sim::Results, String> {
+    let mesh = trigon_sim::Mesh { positions: part.positions.clone(), triangles: part.triangles.clone(), tri_face: part.tri_face.clone() };
+    trigon_sim::solve(&mesh, study, cancel, &mut |_| {}).map_err(|e| e.to_string())
+}
+
+/// Drawing options for a design: titled with its name, and tangent edges (a fillet meeting a
+/// flat, which its tessellation turns by a few degrees) left out, as drawings usually show them.
+pub fn drawing_options(name: &str) -> trigon_drawing::DrawingOptions {
+    let mut o = trigon_drawing::DrawingOptions { title: name.to_owned(), part_name: name.to_owned(), ..Default::default() };
+    o.edges.tangent_angle_deg = TANGENT_EDGE_DEG;
+    o
+}
+
+/// Faces meeting at less than this (degrees) are tangent: their boundary isn't drawn.
+pub const TANGENT_EDGE_DEG: f64 = 12.0;
+
+/// A drawing of the design's parts.
+pub fn drawing(parts: &[Part], options: &trigon_drawing::DrawingOptions) -> Result<trigon_drawing::Drawing, String> {
+    let meshes: Vec<trigon_drawing::Mesh> = parts
+        .iter()
+        .map(|p| trigon_drawing::Mesh { positions: p.positions.clone(), normals: None, triangles: p.triangles.clone(), tri_face: p.tri_face.clone() })
+        .collect();
+    trigon_drawing::make_drawing(&meshes, options).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    trait Got<T> {
+        fn got(self) -> Result<T, String>;
+    }
+    impl<T, E: std::fmt::Display> Got<T> for Result<T, E> {
+        fn got(self) -> Result<T, String> {
+            self.map_err(|e| e.to_string())
+        }
+    }
+
+    fn beam() -> Result<Session, String> {
+        let mut s = Session::default();
+        s.execute("solid.box", &json!({"length": 100, "width": 10, "height": 10, "body_name": "Beam"})).got()?;
+        Ok(s)
+    }
+
+    /// A SolidCraft box has six faces, each found by its normal, with the right areas.
+    #[test]
+    fn a_boxs_faces_are_told_apart() -> Result<(), String> {
+        let part = part_named(&beam()?, "Beam")?;
+        let faces = faces(&part);
+        assert_eq!(faces.len(), 6);
+        let end = faces.iter().find(|f| f.normal[0] < -0.99).ok_or("the -X end")?;
+        assert!((end.area - 100.0).abs() < 1e-6 && end.centre[0].abs() < 1e-6, "{end:?}");
+        let top = faces.iter().find(|f| f.normal[2] > 0.99).ok_or("the top")?;
+        assert!((top.area - 1000.0).abs() < 1e-6, "{top:?}");
+        assert!(part_named(&beam()?, "Nope").is_err());
+        Ok(())
+    }
+
+    /// A SolidCraft beam fixed at one end and pulled at the other carries F/A: the design's own
+    /// mesh, faces and units go through to the solver intact.
+    #[test]
+    fn a_designs_beam_carries_its_load() -> Result<(), String> {
+        let part = part_named(&beam()?, "Beam")?;
+        let faces = faces(&part);
+        let fixed = faces.iter().find(|f| f.normal[0] < -0.99).ok_or("the -X end")?.face;
+        let pulled = faces.iter().find(|f| f.normal[0] > 0.99).ok_or("the +X end")?.face;
+        let study = trigon_sim::Study::new(
+            sim_material("steel")?,
+            vec![fixed],
+            vec![trigon_sim::Load::Force { faces: vec![pulled], force: [1000.0, 0.0, 0.0] }],
+        );
+        let r = stress(&part, &study, &AtomicBool::new(false))?;
+        let reaction = r.reaction_force[0];
+        assert!((reaction + 1000.0).abs() < 1e-3, "the support holds the load: {reaction}");
+        // F/A = 10 MPa away from the ends; the peak sits at the clamped end, a little above.
+        assert!((9.0..14.0).contains(&r.max_von_mises), "{}", r.max_von_mises);
+        assert!(r.safety_factor.is_some_and(|s| s > 15.0));
+        assert!(sim_material("unobtainium").is_err());
+        Ok(())
+    }
+
+    /// A design's box draws as a sheet with its true sizes.
+    #[test]
+    fn a_design_draws() -> Result<(), String> {
+        let parts = parts(&beam()?)?;
+        let d = drawing(&parts, &trigon_drawing::DrawingOptions::default())?;
+        let svg = d.to_svg();
+        for size in [">100<", ">10<"] {
+            assert!(svg.contains(size), "dimension {size}");
+        }
+        assert!(d.to_pdf().starts_with(b"%PDF"));
+        Ok(())
+    }
+}

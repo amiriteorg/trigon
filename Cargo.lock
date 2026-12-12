@@ -4099,7 +4099,9 @@ dependencies = [
  "solidcraft-gpu",
  "solidcraft-mcp",
  "solidcraft-ui-egui",
+ "trigon-drawing",
  "trigon-render",
+ "trigon-sim",
  "trigon-studio",
  "ureq",
 ]
