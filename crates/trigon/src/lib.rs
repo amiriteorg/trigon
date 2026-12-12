@@ -9,6 +9,7 @@
 
 pub mod analysis;
 pub mod animate;
+pub mod crash_log;
 pub mod document;
 pub mod ffi;
 pub mod host;

@@ -68,6 +68,7 @@ pub extern "C" fn trigon_new(layer: *mut c_void, width: u32, height: u32, scale:
     if log::set_logger(&LOGGER).is_ok() {
         log::set_max_level(log::LevelFilter::Info);
     }
+    crate::crash_log::install();
     if layer.is_null() {
         return std::ptr::null_mut();
     }
