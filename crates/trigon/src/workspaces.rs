@@ -127,6 +127,8 @@ struct LoadSpec {
 #[derive(Default)]
 struct SimJob {
     done: f32,
+    /// How long the solve took.
+    seconds: f64,
     result: Option<Result<(crate::analysis::Part, trigon_sim::Results), String>>,
 }
 
@@ -288,6 +290,18 @@ fn side_panel<R>(ctx: &egui::Context, title: &str, id: &str, add: impl FnOnce(&m
         .show(ctx, |ui| egui::ScrollArea::vertical().max_height(max_height).auto_shrink([false, true]).show(ui, add).inner)
 }
 
+/// How long a run took: "0.84 s", "12.3 s", "2 min 05 s".
+fn duration(seconds: f64) -> String {
+    if seconds < 10.0 {
+        format!("{seconds:.2} s")
+    } else if seconds < 60.0 {
+        format!("{seconds:.1} s")
+    } else {
+        let whole = seconds.round() as u64;
+        format!("{} min {:02} s", whole / 60, whole % 60)
+    }
+}
+
 /// "1 face", "3 faces".
 fn faces_text(n: usize) -> String {
     if n == 1 { "1 face".into() } else { format!("{n} faces") }
@@ -357,7 +371,9 @@ impl Simulation {
                         if let Some(sf) = r.safety_factor {
                             ui.colored_label(safety_colour(sf), egui::RichText::new(format!("Safety factor  {sf:.2}")).strong());
                         }
-                        ui.label(egui::RichText::new(format!("{} elements, {:.2} mm", r.element_count, r.voxel_size[0])).small());
+                        ui.label(
+                            egui::RichText::new(format!("{} elements, {:.2} mm, {}", r.element_count, r.voxel_size[0], duration(j.seconds))).small(),
+                        );
                         ui.checkbox(&mut self.show_result, "Show stress on the part");
                     }
                 }
@@ -431,7 +447,7 @@ impl Simulation {
         if solve && let Some(part) = parts.iter().find(|p| Some(&p.name) == body.as_ref()) {
             match build_study(part, &self.fixed, &self.loads, self.material, self.elements) {
                 Ok(study) => self.start(ctx, part.clone(), study),
-                Err(e) => self.job = Some(Arc::new(Mutex::new(SimJob { done: 0.0, result: Some(Err(e)) }))),
+                Err(e) => self.job = Some(Arc::new(Mutex::new(SimJob { result: Some(Err(e)), ..Default::default() }))),
             }
         }
         let painted = !stale && self.overlay(ctx, app);
@@ -454,6 +470,7 @@ impl Simulation {
         let cancel = self.cancel.clone();
         let ctx = ctx.clone();
         let spawned = std::thread::Builder::new().name("simulation".into()).spawn(move || {
+            let began = std::time::Instant::now();
             let mesh = trigon_sim::Mesh { positions: part.positions.clone(), triangles: part.triangles.clone(), tri_face: part.tri_face.clone() };
             let mut progress = |p: trigon_sim::Progress| {
                 if let Ok(mut j) = job.lock() {
@@ -466,12 +483,13 @@ impl Simulation {
                 e => e.to_string(),
             });
             if let Ok(mut j) = job.lock() {
+                j.seconds = began.elapsed().as_secs_f64();
                 j.result = Some(result.map(|r| (part, r)));
             }
             ctx.request_repaint();
         });
         if let Err(e) = spawned {
-            self.job = Some(Arc::new(Mutex::new(SimJob { done: 0.0, result: Some(Err(e.to_string())) })));
+            self.job = Some(Arc::new(Mutex::new(SimJob { result: Some(Err(e.to_string())), ..Default::default() })));
         }
     }
 
@@ -597,6 +615,8 @@ fn faces_viewer(a: Pos2, b: Pos2, c: Pos2) -> bool {
 #[derive(Default)]
 struct FlowJob {
     step: u64,
+    /// How long the run took.
+    seconds: f64,
     total: u64,
     drag: f64,
     result: Option<Result<(crate::analysis::Part, trigon_flow::FlowResult), String>>,
@@ -708,11 +728,12 @@ impl WindTunnel {
                         ui.label(format!("Lift  {:.4} N   (Cl {:.3})", r.lift_n, r.lift_coefficient));
                         ui.label(
                             egui::RichText::new(format!(
-                                "Re {:.3e}, {} cells, {} steps{}",
+                                "Re {:.3e}, {} cells, {} steps{}, {}",
                                 r.reynolds,
                                 r.lattice.cells,
                                 r.steps,
-                                if r.converged { ", settled" } else { "" }
+                                if r.converged { ", settled" } else { "" },
+                                duration(j.seconds)
                             ))
                             .small(),
                         );
@@ -755,6 +776,7 @@ impl WindTunnel {
         let cancel = self.cancel.clone();
         let ctx = ctx.clone();
         let spawned = std::thread::Builder::new().name("wind tunnel".into()).spawn(move || {
+            let began = std::time::Instant::now();
             let mut progress = |p: &trigon_flow::Progress| {
                 if let Ok(mut j) = job.lock() {
                     (j.step, j.total, j.drag) = (p.step, p.total_steps, p.drag_n);
@@ -764,6 +786,7 @@ impl WindTunnel {
             let result = crate::analysis::flow(&part, &case, &cancel, &mut progress)
                 .map_err(|e| if cancel.load(std::sync::atomic::Ordering::Relaxed) { STOPPED.to_string() } else { e });
             if let Ok(mut j) = job.lock() {
+                j.seconds = began.elapsed().as_secs_f64();
                 j.result = Some(result.map(|r| (part, r)));
             }
             ctx.request_repaint();
@@ -1006,6 +1029,14 @@ mod tests {
 
     /// A panel whose content shrinks (a result replaced by "Model a body to study it") shrinks
     /// with it, instead of keeping the tallest height it ever had.
+    #[test]
+    fn durations_read_at_a_glance() {
+        assert_eq!(duration(0.843), "0.84 s");
+        assert_eq!(duration(12.34), "12.3 s");
+        assert_eq!(duration(125.4), "2 min 05 s");
+        assert_eq!(duration(59.97), "60.0 s");
+    }
+
     #[test]
     fn a_side_panel_shrinks_with_its_content() -> Result<(), String> {
         use egui::{Rect, pos2, vec2};
