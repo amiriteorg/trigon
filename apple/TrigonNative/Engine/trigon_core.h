@@ -31,6 +31,7 @@ char *tc_save(TcCore *core, const char *path);
 char *tc_execute(TcCore *core, const char *command, const char *params_json);
 uint64_t tc_revision(const TcCore *core);
 char *tc_timeline(TcCore *core);
+char *tc_sketch(TcCore *core);
 
 TcScene *tc_scene(const TcCore *core);
 uint32_t tc_scene_body_count(const TcScene *scene);

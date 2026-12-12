@@ -156,3 +156,35 @@ fragment PickOut edge_pick(EPickOut in [[stage_in]], constant Uniforms &u [[buff
     o.depth = in.viewDepth;
     return o;
 }
+
+// Overlay lines (the sketch, the rubber band): segments widened on screen, one colour, drawn
+// over the model so a sketch on a face is never hidden in it.
+struct LineUniforms {
+    float4x4 viewProj;
+    float2 viewport;
+    float width;
+    float4 color;
+};
+
+struct LOut { float4 position [[position]]; };
+
+vertex LOut line_vertex(uint vid [[vertex_id]], uint seg [[instance_id]], constant LineUniforms &u [[buffer(1)]],
+                        device const float *points [[buffer(0)]]) {
+    float3 a = float3(points[seg * 6 + 0], points[seg * 6 + 1], points[seg * 6 + 2]);
+    float3 b = float3(points[seg * 6 + 3], points[seg * 6 + 4], points[seg * 6 + 5]);
+    float4 pa = u.viewProj * float4(a, 1), pb = u.viewProj * float4(b, 1);
+    float2 sa = pa.xy / pa.w * u.viewport * 0.5, sb = pb.xy / pb.w * u.viewport * 0.5;
+    float2 dir = sb - sa;
+    float len = length(dir);
+    dir = len > 1e-5 ? dir / len : float2(1, 0);
+    float2 side = float2(-dir.y, dir.x) * (u.width * 0.5);
+    bool atB = (vid & 1u) != 0;
+    float s = (vid & 2u) != 0 ? 1.0 : -1.0;
+    float4 p = atB ? pb : pa;
+    float2 offset = (side * s + (atB ? dir : -dir) * u.width * 0.5) / (u.viewport * 0.5) * p.w;
+    LOut o;
+    o.position = float4(p.xy + offset, p.z, p.w);
+    return o;
+}
+
+fragment float4 line_fragment(LOut in [[stage_in]], constant LineUniforms &u [[buffer(1)]]) { return u.color; }

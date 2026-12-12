@@ -1,0 +1,56 @@
+import XCTest
+import simd
+
+/// The sketch tools' promises: what each draws, and the plane they draw on.
+final class SketchingTests: XCTestCase {
+    /// A sketch on a plane 5 mm up, tilted: points go into its coordinates and back unchanged.
+    func testPointsRoundTripThroughThePlane() throws {
+        let json: [String: Any] = [
+            "active": true, "name": "Sketch1",
+            "plane": ["origin": [1, 2, 5], "x": [0, 1, 0], "y": [-1, 0, 0]],
+            "curves": [["points": [[1, 2, 5], [1, 7, 5]], "construction": false, "reference": false]],
+            "points": [["at": [1, 2, 5], "local": [0, 0]]],
+            "profiles": 0,
+        ]
+        let s = try XCTUnwrap(SketchInfo(json: json))
+        XCTAssertEqual(s.normal, SIMD3(0, 0, 1))
+        let q = SIMD2<Double>(3, -4)
+        XCTAssertEqual(simd_distance(s.local(s.world(q)), q), 0, accuracy: 1e-12)
+        XCTAssertEqual(s.curves.first?.points.count, 2)
+        XCTAssertNil(SketchInfo(json: ["active": false]), "no sketch being edited")
+    }
+
+    /// From the first point to the second: a line between them, a rectangle on them as
+    /// opposite corners, a circle about the first through the second. One point is nothing yet.
+    func testEachToolsCommand() throws {
+        var d = SketchDrawing()
+        XCTAssertNil(d.command(to: SIMD2(1, 1)), "no first point")
+        d.anchor = SIMD2(0, 0)
+        XCTAssertNil(d.command(to: SIMD2(0, 0)), "nothing between a point and itself")
+        let line = try XCTUnwrap(d.command(to: SIMD2(3, 4)))
+        XCTAssertEqual(line.name, "sketch.line")
+        XCTAssertEqual(line.params["points"] as? [[Double]], [[0, 0], [3, 4]])
+        d.tool = .rectangle
+        let rect = try XCTUnwrap(d.command(to: SIMD2(3, 4)))
+        XCTAssertEqual(rect.name, "sketch.rectangle.two_point")
+        XCTAssertEqual(rect.params["p1"] as? [Double], [3, 4])
+        d.tool = .circle
+        let circle = try XCTUnwrap(d.command(to: SIMD2(3, 4)))
+        XCTAssertEqual(circle.name, "sketch.circle.center")
+        XCTAssertEqual(try XCTUnwrap(circle.params["radius"] as? Double), 5, accuracy: 1e-12)
+    }
+
+    /// The rubber band shows the shape the next point would make, on the plane.
+    func testTheRubberBandIsTheShapeToCome() throws {
+        let s = try XCTUnwrap(SketchInfo(json: ["active": true, "plane": ["origin": [0, 0, 5], "x": [1, 0, 0], "y": [0, 1, 0]]]))
+        var d = SketchDrawing(tool: .rectangle, anchor: SIMD2(0, 0), cursor: SIMD2(4, 2))
+        let rect = try XCTUnwrap(d.preview(on: s).first)
+        XCTAssertEqual(rect.count, 5, "four sides, closed")
+        XCTAssertTrue(rect.allSatisfy { $0.z == 5 }, "on the plane")
+        d.tool = .circle
+        let ring = try XCTUnwrap(d.preview(on: s).first)
+        XCTAssertTrue(ring.allSatisfy { abs(simd_length(SIMD2($0.x, $0.y)) - sqrt(20)) < 1e-9 }, "through the cursor")
+        d.anchor = nil
+        XCTAssertTrue(d.preview(on: s).isEmpty, "nothing before the first point")
+    }
+}

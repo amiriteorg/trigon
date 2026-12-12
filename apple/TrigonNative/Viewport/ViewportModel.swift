@@ -8,6 +8,12 @@ import simd
 final class ViewportModel: ObservableObject {
     @Published private(set) var selection: Pick?
     @Published private(set) var sceneRevision: UInt64 = 0
+    /// The sketch being edited (nil outside one), and the tool drawing on it.
+    @Published private(set) var sketch: SketchInfo?
+    @Published var drawing = SketchDrawing()
+    /// Where finished sketch shapes go: the document runs them in the engine.
+    var onCommand: ((String, [String: Any]) -> Void)?
+    private var shapeStartedThisTouch = false
 
     let navigation = Navigation()
     private(set) var renderer: Renderer?
@@ -43,6 +49,107 @@ final class ViewportModel: ObservableObject {
         navigation.stop()
         renderer.camera.fit(min: scene.min, max: scene.max, aspect: size.x / max(size.y, 1))
         redraw()
+    }
+
+    // MARK: Sketching
+
+    var isSketching: Bool { sketch != nil }
+
+    /// Shows the sketch being edited; entering one turns the view to face its plane.
+    func show(sketch next: SketchInfo?) {
+        let entering = sketch == nil && next != nil
+        sketch = next
+        if entering, let next { face(next) }
+        if next == nil { drawing.anchor = nil; drawing.cursor = nil }
+        updateOverlays()
+        redraw()
+    }
+
+    /// Looks straight at the sketch plane, from the side its normal points to.
+    private func face(_ s: SketchInfo) {
+        guard let renderer else { return }
+        navigation.stop()
+        var cam = renderer.camera
+        let distance = simd_distance(cam.eye, cam.focus)
+        let n = s.normal
+        let focus = cam.focus - n * simd_dot(cam.focus - s.origin, n)
+        cam.orientation = simd_quatd(simd_double3x3(columns: (simd_normalize(s.xAxis), simd_normalize(simd_cross(n, s.xAxis)), n)))
+        cam.focus = focus
+        cam.eye = focus + n * distance
+        renderer.camera = cam
+    }
+
+    /// The sketch point under screen point `p`: where its ray meets the plane, or a sketch
+    /// point within `SketchDrawing.snap` points of it, exactly.
+    func sketchPoint(_ p: SIMD2<Double>) -> SIMD2<Double>? {
+        guard let renderer, let s = sketch else { return nil }
+        let cam = renderer.camera
+        for q in s.points {
+            if let at = cam.project(q.world, size: size), simd_distance(at, p) <= SketchDrawing.snap { return q.local }
+        }
+        let (o, d) = cam.ray(through: p, size: size)
+        let denom = simd_dot(d, s.normal)
+        guard abs(denom) > 1e-9 else { return nil }
+        let t = simd_dot(s.origin - o, s.normal) / denom
+        guard t > 0 else { return nil }
+        return s.local(o + d * t)
+    }
+
+    func sketchDown(_ p: SIMD2<Double>) {
+        guard let q = sketchPoint(p) else { return }
+        shapeStartedThisTouch = drawing.anchor == nil
+        if drawing.anchor == nil { drawing.anchor = q }
+        drawing.cursor = q
+        updateOverlays()
+        redraw()
+    }
+
+    func sketchMove(_ p: SIMD2<Double>) {
+        guard let q = sketchPoint(p) else { return }
+        drawing.cursor = q
+        updateOverlays()
+        redraw()
+    }
+
+    /// The end of a touch: a drag draws from where it began to here; a tap adds a point, and
+    /// a tap on the line's last point ends the line.
+    func sketchUp(_ p: SIMD2<Double>, dragged: Bool) {
+        guard let q = sketchPoint(p) else { return }
+        if !dragged && shapeStartedThisTouch {
+            drawing.cursor = q
+        } else if let a = drawing.anchor, !dragged, simd_distance(a, q) < 1e-6 {
+            drawing.anchor = nil
+        } else if let command = drawing.command(to: q) {
+            onCommand?(command.name, command.params)
+            drawing.anchor = drawing.tool == .line ? q : nil
+        }
+        shapeStartedThisTouch = false
+        drawing.cursor = q
+        updateOverlays()
+        redraw()
+    }
+
+    /// Ends the shape in progress (a line's chain), keeping the tool.
+    func endShape() {
+        drawing.anchor = nil
+        updateOverlays()
+        redraw()
+    }
+
+    private func updateOverlays() {
+        guard let renderer else { return }
+        guard let s = sketch else { renderer.overlays = []; return }
+        func segments(_ lines: [[SIMD3<Double>]]) -> [Float] {
+            lines.flatMap { line in
+                zip(line, line.dropFirst()).flatMap { a, b in [Float(a.x), Float(a.y), Float(a.z), Float(b.x), Float(b.y), Float(b.z)] }
+            }
+        }
+        renderer.overlays = [
+            (segments(s.curves.filter(\.reference).map(\.points)), SIMD4(0.55, 0.58, 0.62, 0.7), 1),
+            (segments(s.curves.filter { $0.construction && !$0.reference }.map(\.points)), SIMD4(0.95, 0.62, 0.25, 1), 1.25),
+            (segments(s.curves.filter { !$0.construction && !$0.reference }.map(\.points)), SIMD4(0.93, 0.95, 0.97, 1), 2),
+            (segments(drawing.preview(on: s)), SIMD4(0.25, 0.62, 1.0, 1), 2),
+        ]
     }
 
     func redraw() {

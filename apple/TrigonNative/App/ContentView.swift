@@ -64,14 +64,45 @@ struct ContentView: View {
         }
         .task { await document.load() }
         .onChange(of: document.scene.revision) { viewport.show(document.scene) }
-        .onAppear { viewport.show(document.scene) }
+        .onChange(of: document.sketch) { viewport.show(sketch: document.sketch) }
+        .onAppear {
+            viewport.onCommand = { command, params in run(command, params) }
+            viewport.show(document.scene)
+            viewport.show(sketch: document.sketch)
+        }
     }
 
     private func run(_ command: String, _ params: [String: Any] = [:]) {
         Task { await document.run(command, params, undo: undo) }
     }
 
+    /// Starts a sketch on the face picked, else on the ground plane.
+    private func startSketch() {
+        if let pick = viewport.selection, pick.kind == .face {
+            run("sketch.create", ["plane": ["face": [pick.point.x, pick.point.y, pick.point.z]]])
+        } else {
+            run("sketch.create", ["plane": "XY"])
+        }
+    }
+
     @ToolbarContentBuilder private var tools: some ToolbarContent {
+        if viewport.isSketching {
+            ToolbarItemGroup(placement: .primaryAction) {
+                Picker("Tool", selection: $viewport.drawing.tool) {
+                    ForEach(SketchTool.allCases) { t in Label(t.rawValue, systemImage: t.symbol).tag(t) }
+                }
+                .pickerStyle(.segmented)
+                .onChange(of: viewport.drawing.tool) { viewport.endShape() }
+                Button { viewport.endShape() } label: { Label("End Line", systemImage: "stop.circle") }
+                Button { run("sketch.finish") } label: { Label("Finish Sketch", systemImage: "checkmark.circle.fill") }
+                    .keyboardShortcut(.return, modifiers: .command)
+            }
+        } else {
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button { startSketch() } label: { Label("Sketch", systemImage: "pencil.and.outline") }
+                    .keyboardShortcut("s", modifiers: [])
+            }
+        }
         ToolbarItemGroup(placement: .primaryAction) {
             Button { run("solid.box", ["length": 40, "width": 30, "height": 20]) } label: { Label("Box", systemImage: "cube") }
             Button { run("solid.cylinder", ["radius": 15, "height": 30]) } label: { Label("Cylinder", systemImage: "cylinder") }
@@ -105,6 +136,17 @@ struct ContentView: View {
                         Stepper(value: $distance, in: -500...500, step: 1) { Text("Distance \(distance, specifier: "%.0f") mm") }
                         Button("Push/Pull") { run("solid.press_pull", ["face": [pick.point.x, pick.point.y, pick.point.z], "distance": distance]) }
                     }
+                }
+            } else if let s = document.sketch {
+                Section(s.name) {
+                    Text(viewport.drawing.anchor == nil ? "Drag to draw a \(viewport.drawing.tool.rawValue.lowercased()), or tap its points." : "Tap or release where it ends.")
+                        .foregroundStyle(.secondary)
+                    LabeledContent("Closed profiles", value: "\(s.profiles)")
+                }
+            } else if let last = document.timeline.last, last.kind == "Sketch", !last.rolledBack {
+                Section("Extrude \(last.name)") {
+                    Stepper(value: $distance, in: -500...500, step: 1) { Text("Distance \(distance, specifier: "%.0f") mm") }
+                    Button("Extrude") { run("solid.extrude", ["sketch": last.name, "distance": distance]) }
                 }
             } else {
                 Section { Text("Tap a face or an edge.").foregroundStyle(.secondary) }

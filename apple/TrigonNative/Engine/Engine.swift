@@ -80,6 +80,12 @@ actor Engine {
 
     var revision: UInt64 { tc_revision(core) }
 
+    /// The sketch being edited, or nil.
+    func sketch() -> SketchInfo? {
+        guard let value = try? result(tc_sketch(core)) as? [String: Any] else { return nil }
+        return SketchInfo(json: value)
+    }
+
     /// The history, in order.
     func timeline() -> [Feature] {
         guard let value = try? result(tc_timeline(core)) as? [String: Any], let list = value["features"] as? [[String: Any]] else { return [] }

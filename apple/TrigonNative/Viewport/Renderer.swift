@@ -31,6 +31,10 @@ final class Renderer: NSObject, MTKViewDelegate {
     private let meshPickPipeline: MTLRenderPipelineState
     private let edgePickPipeline: MTLRenderPipelineState
     private let depthState: MTLDepthStencilState
+    private let linePipeline: MTLRenderPipelineState
+    private let overState: MTLDepthStencilState
+    /// Lines drawn over the model, each set in its colour and width (points).
+    var overlays: [(points: [Float], color: SIMD4<Float>, width: Float)] = []
 
     private struct GPUBody {
         let vertices: MTLBuffer
@@ -96,7 +100,9 @@ final class Renderer: NSObject, MTKViewDelegate {
         guard let mesh = pipeline("mesh_vertex", "mesh_fragment", mesh: true, pick: false),
               let edge = pipeline("edge_vertex", "edge_fragment", mesh: false, pick: false),
               let meshPick = pipeline("mesh_vertex", "mesh_pick", mesh: true, pick: true),
-              let edgePick = pipeline("edge_pick_vertex", "edge_pick", mesh: false, pick: true) else { return nil }
+              let edgePick = pipeline("edge_pick_vertex", "edge_pick", mesh: false, pick: true),
+              let line = pipeline("line_vertex", "line_fragment", mesh: false, pick: false) else { return nil }
+        linePipeline = line
         meshPipeline = mesh
         edgePipeline = edge
         meshPickPipeline = meshPick
@@ -104,8 +110,12 @@ final class Renderer: NSObject, MTKViewDelegate {
         let depth = MTLDepthStencilDescriptor()
         depth.depthCompareFunction = .greaterEqual
         depth.isDepthWriteEnabled = true
-        guard let state = device.makeDepthStencilState(descriptor: depth) else { return nil }
+        let over = MTLDepthStencilDescriptor()
+        over.depthCompareFunction = .always
+        over.isDepthWriteEnabled = false
+        guard let state = device.makeDepthStencilState(descriptor: depth), let overState = device.makeDepthStencilState(descriptor: over) else { return nil }
         depthState = state
+        self.overState = overState
         super.init()
     }
 
@@ -181,10 +191,34 @@ final class Renderer: NSObject, MTKViewDelegate {
         var u = uniforms(size: size)
         u.edgeWidth = Float(1.25 * scale)
         encode(enc, u, pick: false)
+        drawOverlays(enc, viewProj: u.viewProj, size: size)
         enc.endEncoding()
         cmd.present(drawable)
         cmd.commit()
         onDraw?()
+    }
+
+    private struct LineUniforms {
+        var viewProj: simd_float4x4
+        var viewport: SIMD2<Float>
+        var width: Float
+        var color: SIMD4<Float>
+    }
+
+    private func drawOverlays(_ enc: MTLRenderCommandEncoder, viewProj: simd_float4x4, size: SIMD2<Double>) {
+        enc.setDepthStencilState(overState)
+        enc.setRenderPipelineState(linePipeline)
+        for o in overlays where o.points.count >= 6 {
+            var lu = LineUniforms(viewProj: viewProj, viewport: SIMD2<Float>(size), width: o.width * Float(scale), color: o.color)
+            if o.points.count * 4 <= 4096 {
+                enc.setVertexBytes(o.points, length: o.points.count * 4, index: 0)
+            } else if let b = device.makeBuffer(bytes: o.points, length: o.points.count * 4, options: .storageModeShared) {
+                enc.setVertexBuffer(b, offset: 0, index: 0)
+            } else { continue }
+            enc.setVertexBytes(&lu, length: MemoryLayout<LineUniforms>.stride, index: 1)
+            enc.setFragmentBytes(&lu, length: MemoryLayout<LineUniforms>.stride, index: 1)
+            enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: o.points.count / 6)
+        }
     }
 
     /// What is under screen point `p` (view points) within `radius` points: the nearest edge

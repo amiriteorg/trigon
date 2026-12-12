@@ -63,6 +63,7 @@ final class TouchViewport: MTKView {
         case 1:
             downAt = fingers.values.first
             moved = false
+            if model.isSketching, let p = downAt { model.sketchDown(p) }
         case 2:
             // A second finger: whatever the first was doing becomes a grab with both.
             if model.navigation.isOrbiting { model.endOrbit(); model.navigation.stop() }
@@ -83,6 +84,11 @@ final class TouchViewport: MTKView {
             return
         }
         guard fingers.count == 1, let p = fingers.values.first, let start = downAt else { return }
+        if model.isSketching {
+            if simd_length(p - start) > Self.slop { moved = true }
+            model.sketchMove(p)
+            return
+        }
         if !moved, simd_length(p - start) > Self.slop {
             moved = true
             model.beginOrbit(start)
@@ -98,6 +104,12 @@ final class TouchViewport: MTKView {
             model.endGrab()
             // The finger left on the glass can keep turning from where it is.
             if let p = fingers.values.first { downAt = p; moved = true; model.beginOrbit(p) }
+            return
+        }
+        if fingers.isEmpty, model.isSketching {
+            if let t = touches.first { model.sketchUp(at(t), dragged: moved) }
+            downAt = nil
+            moved = false
             return
         }
         if fingers.isEmpty {
@@ -166,17 +178,34 @@ final class PointerViewport: MTKView {
         return SIMD2(Double(p.x), Double(p.y))
     }
 
-    override func mouseMoved(with e: NSEvent) { model?.hover(at(e)) }
+    override func mouseMoved(with e: NSEvent) {
+        if model?.isSketching == true { model?.sketchMove(at(e)) } else { model?.hover(at(e)) }
+    }
     override func mouseExited(with e: NSEvent) { model?.hover(nil) }
 
-    override func mouseDown(with e: NSEvent) { downAt = at(e); dragging = false }
+    override func mouseDown(with e: NSEvent) {
+        downAt = at(e)
+        dragging = false
+        if model?.isSketching == true { model?.sketchDown(at(e)) }
+    }
     override func mouseDragged(with e: NSEvent) {
         guard let model, let start = downAt else { return }
         let p = at(e)
+        if model.isSketching {
+            if simd_length(p - start) > 3 { dragging = true }
+            model.sketchMove(p)
+            return
+        }
         if !dragging, simd_length(p - start) > 3 { dragging = true; model.beginOrbit(start) }
         if dragging { model.moveOrbit(p) }
     }
     override func mouseUp(with e: NSEvent) {
+        if model?.isSketching == true {
+            model?.sketchUp(at(e), dragged: dragging)
+            downAt = nil
+            dragging = false
+            return
+        }
         if dragging { model?.endOrbit() } else if let p = downAt { model?.tap(p) }
         downAt = nil
         dragging = false

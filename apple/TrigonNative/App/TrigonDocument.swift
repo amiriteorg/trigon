@@ -19,6 +19,7 @@ final class TrigonDocument: ReferenceFileDocument {
     let engine = Engine()
     @Published private(set) var scene = SceneSnapshot()
     @Published private(set) var timeline: [Feature] = []
+    @Published private(set) var sketch: SketchInfo?
     @Published private(set) var message: String?
     /// What the file held, until the window opens it; and the bytes the next save writes.
     /// SwiftUI reads and saves documents off the main thread, so these two live behind a lock.
@@ -77,6 +78,7 @@ final class TrigonDocument: ReferenceFileDocument {
     private func refresh() async {
         scene = await engine.scene()
         timeline = await engine.timeline()
+        sketch = await engine.sketch()
         let url = Self.temporary("trigon")
         if (try? await engine.save(url)) != nil, let data = try? Data(contentsOf: url) { files.withLock { $0.saved = data } }
         try? FileManager.default.removeItem(at: url)

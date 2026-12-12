@@ -105,6 +105,12 @@ pub extern "C" fn tc_timeline(core: *mut Core) -> *mut c_char {
     with(core, |c| Ok(c.timeline()))
 }
 
+/// The sketch being edited as JSON (`{"ok": {"active": ..., "plane": ..., "curves": ...}}`).
+#[unsafe(no_mangle)]
+pub extern "C" fn tc_sketch(core: *mut Core) -> *mut c_char {
+    with(core, |c| Ok(c.sketch()))
+}
+
 /// Changes whenever the design does; 0 without a core.
 #[unsafe(no_mangle)]
 pub extern "C" fn tc_revision(core: *const Core) -> u64 {

@@ -122,6 +122,45 @@ impl Core {
         json!({ "features": features, "marker": active })
     }
 
+    /// The sketch being edited, for drawing on: its plane (origin and axes, world mm) and its
+    /// solved curves and points in world millimetres, with how many closed profiles it has.
+    /// `{"active": false}` when no sketch is being edited.
+    pub fn sketch(&self) -> Value {
+        let Some(id) = self.session.active_sketch else { return json!({ "active": false }) };
+        let world = self.session.world_state();
+        let Some(ss) = world.sketches.iter().find(|s| s.feature == id) else { return json!({ "active": false }) };
+        let w = |p: solidcraft_engine::geom::Vec2| {
+            let q = ss.plane.to_world(p);
+            [q.x, q.y, q.z]
+        };
+        let v = |q: solidcraft_engine::geom::Vec3| [q.x, q.y, q.z];
+        let curves: Vec<Value> = ss
+            .sketch
+            .curves
+            .iter()
+            .enumerate()
+            .map(|(i, c)| {
+                json!({
+                    "id": c.id,
+                    "construction": c.construction || c.centerline,
+                    // Projected from the model (a face's edges): reference only, drawn dimmer.
+                    "reference": c.link.is_some(),
+                    "points": ss.sketch.polyline(i).into_iter().map(w).collect::<Vec<_>>(),
+                })
+            })
+            .collect();
+        let points: Vec<Value> = ss.sketch.points.iter().map(|p| json!({ "id": p.id, "at": w(p.pos), "local": [p.pos.x, p.pos.y] })).collect();
+        json!({
+            "active": true,
+            "id": id,
+            "name": ss.name,
+            "plane": { "origin": v(ss.plane.origin), "x": v(ss.plane.x), "y": v(ss.plane.y) },
+            "curves": curves,
+            "points": points,
+            "profiles": ss.profiles.len(),
+        })
+    }
+
     /// The visible bodies as flat arrays for the GPU.
     pub fn scene(&self) -> Scene {
         let world = self.session.world_state();
@@ -320,6 +359,50 @@ mod tests {
         let scene = core.scene();
         let x = scene.max[0] - scene.min[0];
         if (x - 35.0).abs() < 1e-3 { Ok(()) } else { Err(format!("{x} mm long")) }
+    }
+
+    /// The sketch being edited comes with its plane and its curves in the world: a rectangle on
+    /// a face 5 mm up lies at z = 5, with the face's own edges projected in as references, and
+    /// two profiles: the rectangle, and the ring between it and the face's outline.
+    #[test]
+    fn the_active_sketch_is_on_its_plane() -> Result<(), String> {
+        let mut core = Core::default();
+        if core.sketch()["active"] != json!(false) {
+            return Err("no sketch yet".into());
+        }
+        core.execute("solid.box", &json!({ "length": 40, "width": 40, "height": 5, "center": [0, 0, 2.5] }))?;
+        core.execute("sketch.create", &json!({ "plane": { "face": [0, 0, 5] } }))?;
+        core.execute("sketch.rectangle.two_point", &json!({ "p0": [-5, -5], "p1": [5, 5] }))?;
+        let s = core.sketch();
+        let all = s["curves"].as_array().ok_or("no curves")?;
+        // The face's own edges come in projected, as references; the rectangle is the rest.
+        let curves: Vec<&Value> = all.iter().filter(|c| c["reference"] == json!(false)).collect();
+        let zs: Vec<f64> = curves.iter().flat_map(|c| c["points"].as_array().into_iter().flatten()).filter_map(|p| p[2].as_f64()).collect();
+        if curves.len() != 4 || zs.is_empty() || zs.iter().any(|z| (z - 5.0).abs() > 1e-6) {
+            return Err(format!("{} curves at {zs:?}", curves.len()));
+        }
+        if s["profiles"] != json!(2) { Err(format!("{} profiles", s["profiles"])) } else { Ok(()) }
+    }
+
+    /// The app's sketch flow, command for command: a sketch on the ground, three lines tapped
+    /// as a chain (each starting where the last ended) close a triangle, finishing and
+    /// extruding it by name makes a solid.
+    #[test]
+    fn chained_lines_close_a_profile_that_extrudes() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("sketch.create", &json!({ "plane": "XY" }))?;
+        for (a, b) in [([0.0, 0.0], [30.0, 0.0]), ([30.0, 0.0], [0.0, 20.0]), ([0.0, 20.0], [0.0, 0.0])] {
+            core.execute("sketch.line", &json!({ "points": [a, b] }))?;
+        }
+        let profiles = core.sketch()["profiles"].clone();
+        let name = core.sketch()["name"].as_str().unwrap_or("Sketch1").to_owned();
+        core.execute("sketch.finish", &json!({}))?;
+        core.execute("solid.extrude", &json!({ "sketch": name, "distance": 10 }))?;
+        let scene = core.scene();
+        if profiles != json!(1) || scene.bodies.len() != 1 || (scene.max[2] - scene.min[2] - 10.0).abs() > 1e-6 {
+            return Err(format!("{profiles} profiles, {} bodies, {:?}..{:?}", scene.bodies.len(), scene.min, scene.max));
+        }
+        Ok(())
     }
 
     /// Saved and opened again, a design is the same; a Trigon document too.
