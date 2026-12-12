@@ -6,7 +6,7 @@
 <title>Trigon — CAD for iPad and Mac</title>
 <meta name="description" content="Trigon is parametric CAD for iPad and Mac. Model with your fingers, Apple Pencil, keyboard or trackpad, then render, test for stress, run a wind tunnel and make drawings of the same part.">
 <link rel="canonical" href="https://trigon.sh/">
-<meta name="color-scheme" content="light dark">
+<meta name="color-scheme" content="dark">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Trigon">
 <meta property="og:title" content="Trigon — CAD for iPad and Mac">
@@ -23,7 +23,7 @@
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<header class="bar">
+<header class="bar glass">
   <a class="mark" href="/" aria-label="Trigon home"><img src="favicon.png" alt="" width="28" height="28"><span>Trigon</span></a>
   <nav aria-label="Sections">
     <a href="#workspaces">Workspaces</a>
@@ -35,18 +35,27 @@
 </header>
 
 <main id="main">
-<section class="hero">
+<section class="hero" aria-labelledby="hero-title">
+  <img class="hero-render" src="img/hero-lens.webp" width="2400" height="1500" alt="A 50 mm camera lens modelled and rendered in Trigon: anodised graphite barrel, rubber focus ring, stainless mount and a glass front element.">
+  <span class="crop tl" aria-hidden="true"></span><span class="crop br" aria-hidden="true"></span>
+  <dl class="spec">
+    <dt>Part</dt><dd>50 mm lens</dd>
+    <dt>Modelled</dt><dd>On iPad, in Trigon</dd>
+    <dt>Rendered</dt><dd>Trigon path tracer</dd>
+    <dt>Bodies</dt><dd>6, one material each</dd>
+  </dl>
   <div class="hero-text">
-    <h1>CAD you can&nbsp;hold.</h1>
-    <p class="lede">Trigon is parametric CAD for iPad and Mac. Sketch and model with a finger or Apple Pencil, then render the part, load it until it bends, put it in a wind tunnel and draw it, without leaving it.</p>
+    <h1 id="hero-title">CAD you can&nbsp;hold.</h1>
+    <p class="lede">Parametric CAD for iPad and Mac. Model with a finger or Apple Pencil, then render the part, load it until it bends, put it in a wind tunnel and draw it, without leaving it.</p>
     <div class="actions">
       <a class="button" href="#beta">Get the TestFlight beta</a>
-      <a class="button quiet" href="https://github.com/amiriteorg/trigon">Read the source</a>
+      <a class="button glass" href="https://github.com/amiriteorg/trigon">Read the source</a>
     </div>
   </div>
-  <figure class="hero-shot device">
-    <img src="img/simulation.webp" width="1800" height="1350" alt="Trigon on iPad: a speaker housing in the Simulation workspace, its grille glowing with stress under a 100 N push, beside the results panel.">
-  </figure>
+</section>
+
+<section class="intro">
+  <h2 class="statement">One model on the iPad gives you the renders, the stress, the airflow and the drawings, and keeps them in step as you edit.</h2>
 </section>
 
 <section id="workspaces" class="workspaces">
@@ -54,7 +63,7 @@
     <h2>One part, every workspace</h2>
     <p>The same speaker housing, ten features long, taken through each workspace on the iPad. Nothing is exported and nothing is re-imported.</p>
   </div>
-  <div class="tabs" role="tablist" aria-label="Workspaces">
+  <div class="tabs glass" role="tablist" aria-label="Workspaces">
     <button role="tab" id="t-design" aria-controls="p-design" aria-selected="true">Design</button>
     <button role="tab" id="t-render" aria-controls="p-render" aria-selected="false" tabindex="-1">Render</button>
     <button role="tab" id="t-sim" aria-controls="p-sim" aria-selected="false" tabindex="-1">Simulation</button>
@@ -139,19 +148,19 @@
     <p>Every tool works with each of these on its own. None of them is the fallback.</p>
   </div>
   <div class="modes">
-    <div>
+    <div class="glass">
       <h3>Fingers alone</h3>
       <p>Tap to pick, drag empty space to orbit, two fingers to pan, pinch to zoom. Tapping again where several things overlap steps through them.</p>
     </div>
-    <div>
+    <div class="glass">
       <h3>Fingers and Pencil</h3>
       <p>Pencil draws and picks at 240 Hz, with hover to show the snap before the tip lands. Double tap and squeeze follow your Pencil settings: step out of a tool, or open the command palette. Fingers keep the view.</p>
     </div>
-    <div>
+    <div class="glass">
       <h3>Keyboard and mouse</h3>
       <p>The iPad pointer with hover highlights, scroll to zoom, and keyboard shortcuts for the tools, views and history.</p>
     </div>
-    <div>
+    <div class="glass">
       <h3>Mac keyboard and trackpad</h3>
       <p>Trigon runs on Apple silicon Macs today, with trackpad pinch, rotate and two-finger scroll. A build made for the Mac is under way.</p>
     </div>
@@ -163,7 +172,7 @@
     <h2>Your agent can model too</h2>
     <p>Everything in the app is also a command. <code>trigon-mcp</code> gives an AI agent the design tools over MCP, and <code>trigon-cli</code> runs the same work from a terminal or a build script.</p>
   </div>
-<pre class="term" aria-label="Terminal example"><code><span class="c"># a drawing at the largest scale that fits A3</span>
+<pre class="term glass" aria-label="Terminal example"><code><span class="c"># a drawing at the largest scale that fits A3</span>
 trigon-cli drawing speaker.trigon --out speaker.pdf --sheet A3
 
 <span class="c"># hold face 5, push 100 N down on face 20</span>
@@ -177,7 +186,7 @@ trigon-cli flow speaker.trigon --velocity 0,10,0</code></pre>
 <section class="open">
   <h2>Open, and its own</h2>
   <p>Trigon is open source under MIT or Apache 2.0. Its modelling kernel comes from SolidCraft; the renderer, materials, simulation, wind tunnel, drawings and the iPad host are Trigon's own, written for the device it runs on.</p>
-  <a class="button quiet" href="https://github.com/amiriteorg/trigon">amiriteorg/trigon on GitHub</a>
+  <a class="button glass" href="https://github.com/amiriteorg/trigon">amiriteorg/trigon on GitHub</a>
 </section>
 
 <section id="beta" class="beta">
