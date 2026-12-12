@@ -74,7 +74,13 @@ struct ContentView: View {
             }
         }
         .onAppear {
-            viewport.onCommand = { command, params in run(command, params) }
+            viewport.onCommand = { command, params in
+                let tool = viewport.drawing.tool
+                Task {
+                    let answer = await document.run(command, params, undo: undo)
+                    viewport.drawn = answer.flatMap { DrawnShape(tool: tool, params: params, result: $0) }
+                }
+            }
             viewport.show(document.scene)
             viewport.show(sketch: document.sketch)
         }
@@ -157,6 +163,14 @@ struct ContentView: View {
                         .foregroundStyle(.secondary)
                     LabeledContent("Closed profiles", value: "\(s.profiles)")
                 }
+                if let shape = viewport.drawn {
+                    Section("\(shape.tool.rawValue) just drawn") {
+                        ForEach(shape.sizes) { size in SizeField(size: size) { text in
+                            let (command, params) = DrawnShape.dimension(size, to: text)
+                            run(command, params)
+                        } }
+                    }
+                }
             } else if let last = document.timeline.last, last.kind == "Sketch", !last.rolledBack {
                 Section("Extrude \(last.name)") {
                     let picked = viewport.pickedProfiles.sorted().compactMap { viewport.profiles.indices.contains($0) ? viewport.profiles[$0] : nil }
@@ -175,6 +189,28 @@ struct ContentView: View {
             }
         }
         .inspectorColumnWidth(min: 240, ideal: 280, max: 360)
+    }
+}
+
+/// One size of the shape just drawn: type the exact value and Return fixes it as a dimension.
+struct SizeField: View {
+    let size: DrawnShape.Size
+    var apply: (String) -> Void
+    @State private var text = ""
+
+    var body: some View {
+        LabeledContent(size.label) {
+            HStack(spacing: 4) {
+                TextField(size.label, text: $text)
+                    .multilineTextAlignment(.trailing)
+                    .onSubmit { apply(text) }
+                    #if os(iOS)
+                    .keyboardType(.numbersAndPunctuation)
+                    #endif
+                Text("mm").foregroundStyle(.secondary)
+            }
+        }
+        .onAppear { text = String(format: "%.2f", size.value) }
     }
 }
 

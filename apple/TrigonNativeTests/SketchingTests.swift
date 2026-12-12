@@ -69,4 +69,28 @@ final class SketchingTests: XCTestCase {
         XCTAssertFalse(p.contains(SIMD2(1, 1), project: { _ in nil }), "behind the camera")
         XCTAssertNil(SketchProfile(json: ["outline": [[0, 0, 0]], "point": [0, 0]]), "not a profile")
     }
+
+    /// The shape just drawn offers its sizes: a line its length, a rectangle its width and
+    /// height on its bottom and left sides, a circle its diameter; a number typed becomes a
+    /// dimension in millimetres.
+    func testADrawnShapeOffersItsSizes() throws {
+        let line = try XCTUnwrap(DrawnShape(tool: .line, params: ["points": [[0.0, 0.0], [3.0, 4.0]]],
+                                            result: ["created": ["curves": ["l7"], "points": ["p1", "p2"]]]))
+        XCTAssertEqual(line.sizes.map(\.label), ["Length"])
+        XCTAssertEqual(line.sizes.first?.entity, "l7")
+        XCTAssertEqual(try XCTUnwrap(line.sizes.first?.value), 5, accuracy: 1e-12)
+        let rect = try XCTUnwrap(DrawnShape(tool: .rectangle, params: ["p0": [0.0, 0.0], "p1": [-8.0, 3.0]],
+                                            result: ["sides": ["bottom": "l1", "right": "l2", "top": "l3", "left": "l4"], "created": [:]]))
+        XCTAssertEqual(rect.sizes.map(\.entity), ["l1", "l4"])
+        XCTAssertEqual(rect.sizes.map(\.value), [8, 3])
+        let circle = try XCTUnwrap(DrawnShape(tool: .circle, params: ["center": [0.0, 0.0], "radius": 2.5],
+                                              result: ["created": ["curves": ["c1"]]]))
+        XCTAssertEqual(circle.sizes.first?.type, "diameter")
+        XCTAssertEqual(circle.sizes.first?.value, 5)
+        let (command, params) = DrawnShape.dimension(rect.sizes[0], to: "25")
+        XCTAssertEqual(command, "sketch.dimension")
+        XCTAssertEqual(params["value"] as? String, "25.0 mm")
+        XCTAssertEqual(DrawnShape.dimension(rect.sizes[0], to: "width * 2").1["value"] as? String, "width * 2", "expressions pass through")
+        XCTAssertNil(DrawnShape(tool: .line, params: [:], result: "nothing"), "no reply, no sizes")
+    }
 }

@@ -16,6 +16,8 @@ final class ViewportModel: ObservableObject {
     @Published var pickedProfiles: Set<Int> = []
     /// Where finished sketch shapes go: the document runs them in the engine.
     var onCommand: ((String, [String: Any]) -> Void)?
+    /// The shape drawn last, offered for exact sizes.
+    @Published var drawn: DrawnShape?
     private var shapeStartedThisTouch = false
 
     let navigation = Navigation()
@@ -63,7 +65,7 @@ final class ViewportModel: ObservableObject {
         let entering = sketch == nil && next != nil
         sketch = next
         if entering, let next { face(next) }
-        if next == nil { drawing.anchor = nil; drawing.cursor = nil }
+        if next == nil { drawing.anchor = nil; drawing.cursor = nil; drawn = nil }
         updateOverlays()
         redraw()
     }

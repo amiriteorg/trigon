@@ -152,3 +152,49 @@ struct SketchProfile: Equatable, Sendable {
         return inside(outline) && !holes.contains(where: inside)
     }
 }
+
+/// The shape just drawn, with the sketch entities its sizes belong to: what the inspector
+/// offers to dimension (a line's length, a rectangle's width and height, a circle's diameter).
+struct DrawnShape: Equatable {
+    struct Size: Equatable, Identifiable {
+        var id: String { label }
+        let label: String
+        let entity: String
+        let type: String
+        var value: Double
+    }
+    let tool: SketchTool
+    var sizes: [Size]
+
+    /// From the command that drew it and what the engine said it created.
+    init?(tool: SketchTool, params: [String: Any], result: Any) {
+        guard let r = result as? [String: Any] else { return nil }
+        let created = r["created"] as? [String: Any] ?? [:]
+        let curves = created["curves"] as? [String] ?? []
+        func pt(_ any: Any?) -> SIMD2<Double>? {
+            guard let a = any as? [Double], a.count == 2 else { return nil }
+            return SIMD2(a[0], a[1])
+        }
+        self.tool = tool
+        switch tool {
+        case .line:
+            guard let id = curves.first, let ps = params["points"] as? [[Double]], ps.count == 2,
+                  let a = pt(ps[0]), let b = pt(ps[1]) else { return nil }
+            sizes = [Size(label: "Length", entity: id, type: "length", value: simd_distance(a, b))]
+        case .rectangle:
+            guard let sides = r["sides"] as? [String: String], let bottom = sides["bottom"], let left = sides["left"],
+                  let a = pt(params["p0"]), let b = pt(params["p1"]) else { return nil }
+            sizes = [Size(label: "Width", entity: bottom, type: "length", value: abs(b.x - a.x)),
+                     Size(label: "Height", entity: left, type: "length", value: abs(b.y - a.y))]
+        case .circle:
+            guard let id = curves.first(where: { $0.hasPrefix("c") }) ?? curves.first, let radius = params["radius"] as? Double else { return nil }
+            sizes = [Size(label: "Diameter", entity: id, type: "diameter", value: radius * 2)]
+        }
+    }
+
+    /// The command that fixes one size at `value` millimetres (or an expression).
+    static func dimension(_ size: Size, to value: String) -> (String, [String: Any]) {
+        let v = Double(value).map { "\($0) mm" } ?? value
+        return ("sketch.dimension", ["entities": [size.entity], "type": size.type, "value": v])
+    }
+}

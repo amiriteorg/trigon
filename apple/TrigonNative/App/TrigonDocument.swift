@@ -61,10 +61,13 @@ final class TrigonDocument: ReferenceFileDocument {
         await refresh()
     }
 
-    /// Runs a command, then shows the result and keeps the bytes for the next save.
-    func run(_ command: String, _ params: [String: Any] = [:], undo: UndoManager? = nil) async {
+    /// Runs a command, then shows the result and keeps the bytes for the next save. Returns
+    /// what the engine said (the ids a sketch shape created), nil when it failed.
+    @discardableResult
+    func run(_ command: String, _ params: [String: Any] = [:], undo: UndoManager? = nil) async -> Any? {
+        var answer: Any?
         do {
-            try await engine.execute(command, params)
+            answer = try await engine.execute(command, params)
             message = nil
             undo?.registerUndo(withTarget: self) { doc in
                 Task { await doc.run("edit.undo", undo: nil) }
@@ -73,6 +76,7 @@ final class TrigonDocument: ReferenceFileDocument {
             message = error.localizedDescription
         }
         await refresh()
+        return answer
     }
 
     private func refresh() async {

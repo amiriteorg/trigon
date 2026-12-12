@@ -459,6 +459,21 @@ mod tests {
         if (volume - 9000.0).abs() > 1.0 { Err(format!("{volume} mm³")) } else { Ok(()) }
     }
 
+    /// What the inspector does with a size typed after drawing: the rectangle's reply names its
+    /// sides, and a length dimension on the bottom one makes it exactly 25 mm wide.
+    #[test]
+    fn a_typed_size_dimensions_the_shape_just_drawn() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("sketch.create", &json!({ "plane": "XY" }))?;
+        let reply = core.execute("sketch.rectangle.two_point", &json!({ "p0": [0, 0], "p1": [18.3, 7.1] }))?;
+        let bottom = reply["sides"]["bottom"].as_str().ok_or(format!("no sides in {reply}"))?.to_owned();
+        core.execute("sketch.dimension", &json!({ "entities": [bottom], "type": "length", "value": "25 mm" }))?;
+        let s = core.sketch();
+        let xs: Vec<f64> = s["points"].as_array().ok_or("no points")?.iter().filter_map(|p| p["local"][0].as_f64()).collect();
+        let width = xs.iter().cloned().fold(f64::NEG_INFINITY, f64::max) - xs.iter().cloned().fold(f64::INFINITY, f64::min);
+        if (width - 25.0).abs() < 1e-6 { Ok(()) } else { Err(format!("{width} mm wide")) }
+    }
+
     /// Saved and opened again, a design is the same; a Trigon document too.
     #[test]
     fn a_design_saves_and_opens_again() -> Result<(), String> {
