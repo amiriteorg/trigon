@@ -469,7 +469,15 @@ struct WindTunnel {
 
 impl Default for WindTunnel {
     fn default() -> Self {
-        WindTunnel { direction: 0, speed: 10.0, water: false, cells: 1_000_000, job: None, cancel: Arc::new(AtomicBool::new(false)), show_result: true }
+        WindTunnel {
+            direction: 0,
+            speed: 10.0,
+            water: false,
+            cells: 1_000_000,
+            job: None,
+            cancel: Arc::new(AtomicBool::new(false)),
+            show_result: true,
+        }
     }
 }
 
