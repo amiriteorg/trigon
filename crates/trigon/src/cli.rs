@@ -95,8 +95,7 @@ fn flags<'a>(args: &'a [String], name: &str) -> Vec<&'a str> {
 pub fn load(path: &str) -> Result<Session, String> {
     let bytes = solidcraft_engine::io::vfs::read(path, solidcraft_engine::io::MAX_DESIGN_BYTES).map_err(|e| format!("{path}: {e}"))?;
     if solidcraft_engine::io::is_design_container(&bytes) {
-        let doc = solidcraft_engine::io::read_design(&bytes).map_err(|e| format!("{path}: {e}"))?;
-        let mut session = Session::new(doc);
+        let mut session = opened(bytes).map_err(|e| format!("{path}: {e}"))?;
         session.path = Some(path.to_owned());
         return Ok(session);
     }
@@ -119,10 +118,17 @@ pub fn load_document(path: &str) -> Result<(Session, Option<trigon_studio::Studi
         return load(path).map(|s| (s, None));
     }
     let doc = trigon_studio::Document::from_bytes(&bytes).map_err(|e| format!("{path}: {e}"))?;
-    let design = solidcraft_engine::io::read_design(&doc.design).map_err(|e| format!("{path}: its design: {e}"))?;
-    let mut session = Session::new(design);
+    let mut session = opened(doc.design).map_err(|e| format!("{path}: its design: {e}"))?;
     session.path = Some(path.to_owned());
     Ok((session, Some(doc.studio)))
+}
+
+/// A design file's session, with the model the file keeps when it is still the design's (as
+/// SolidCraft's own Open does): evaluating the timeline again can take minutes.
+fn opened(bytes: Vec<u8>) -> Result<Session, String> {
+    let (doc, saved) =
+        solidcraft_engine::io::read_design_bytes(bytes, None::<fn(solidcraft_engine::io::DesignPreview)>).map_err(|e| e.to_string())?;
+    Ok(Session::opened(doc, saved.as_ref()))
 }
 
 /// `trigon-cli look`: a Trigon document from a design (or document) and library materials.
@@ -654,6 +660,54 @@ mod tests {
         let missing = load(&dir.join("none.json").display().to_string());
         assert!(missing.is_err_and(|e| e.contains("none.json")));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A saved design opens with the model its file keeps instead of evaluating its timeline
+    /// again (a lens with patterned grooves took 16 minutes to open for every render). A
+    /// restored model carries the feature times the file saved, bit for bit; evaluating again
+    /// measures new ones.
+    #[test]
+    fn a_saved_design_opens_without_evaluating_again() -> Result<(), String> {
+        let dir = std::env::temp_dir().join(format!("trigon-cache-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let path = |p: &std::path::Path| p.display().to_string();
+        let design = dir.join("ring.solidcraft");
+        let mut s = Session::default();
+        for (cmd, p) in [
+            ("solid.cylinder", json!({"radius": 34, "height": 20, "body_name": "Ring"})),
+            ("solid.cylinder", json!({"radius": 30, "height": 20, "operation": "cut", "targets": ["Ring"]})),
+            (
+                "solid.box",
+                json!({"length": 4, "width": 1.5, "height": 10, "center": [34, 0, 10], "operation": "cut", "targets": ["Ring"], "name": "Slot"}),
+            ),
+            ("solid.pattern.circular", json!({"features": ["Slot"], "axis": "Z", "count": 12})),
+            ("file.save_as", json!({"path": path(&design)})),
+        ] {
+            s.execute(cmd, &p).map_err(|e| format!("{cmd}: {e}"))?;
+        }
+        let times = |s: &Session| s.model.results.iter().map(|r| r.ms.to_bits()).collect::<Vec<_>>();
+        let bytes = std::fs::read(&design).map_err(|e| e.to_string())?;
+        let (doc, saved) =
+            solidcraft_engine::io::read_design_bytes(bytes, None::<fn(solidcraft_engine::io::DesignPreview)>).map_err(|e| e.to_string())?;
+        if saved.is_none() {
+            return Err("the file keeps no model".into());
+        }
+        let restored = times(&Session::opened(doc, saved.as_ref()));
+        let plain = load(&path(&design))?;
+        if times(&plain) != restored {
+            return Err("load evaluated the design again".into());
+        }
+        let trigon = dir.join("ring.trigon");
+        look(&args(&format!("{} --out {} --body Ring=chrome", path(&design), path(&trigon))))?;
+        let (wrapped, _) = load_document(&path(&trigon))?;
+        if times(&wrapped) != restored {
+            return Err("load_document evaluated the design again".into());
+        }
+        if wrapped.world_state().bodies.len() != 1 {
+            return Err("the ring is not there".into());
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
     }
 
     /// `trigon-cli look` makes a Trigon document of a design with library materials, and it opens
