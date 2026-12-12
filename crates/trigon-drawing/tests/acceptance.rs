@@ -705,3 +705,36 @@ fn writes_block_with_hole_example_files() -> Result<(), String> {
     }
     Ok(())
 }
+
+/// Holes of one size are labelled once with their count (a label per hole piled up on a
+/// pattern of holes), and different sizes each get their own.
+#[test]
+fn equal_holes_share_one_diameter_label() -> Result<(), String> {
+    let mut bodies = Vec::new();
+    for i in 0..4 {
+        let mut b = block_with_hole(20.0, 20.0, 5.0, 3.0, 32);
+        for p in &mut b.positions {
+            p[0] += 25.0 * f64::from(i);
+        }
+        bodies.push(b);
+    }
+    let mut odd = block_with_hole(20.0, 20.0, 5.0, 5.0, 32);
+    for p in &mut odd.positions {
+        p[1] += 30.0;
+    }
+    bodies.push(odd);
+    let d = make_drawing(&bodies, &DrawingOptions::default()).got()?;
+    let labels: Vec<&str> = d.texts().into_iter().filter(|t| t.contains('⌀')).collect();
+    check(labels.contains(&"4× ⌀6") && labels.contains(&"⌀10"), || format!("{labels:?}"))?;
+    check(labels.len() == 2, || format!("one label per size, got {labels:?}"))?;
+    // In the view showing them, no two labels' text boxes overlap.
+    let boxes: Vec<trigon_drawing::Rect> =
+        d.entities.iter().filter(|e| matches!(e, Entity::Text { text, .. } if text.contains('⌀'))).map(|e| e.bounds()).collect();
+    for (i, a) in boxes.iter().enumerate() {
+        for b in &boxes[i + 1..] {
+            let apart = a.max[0] <= b.min[0] || b.max[0] <= a.min[0] || a.max[1] <= b.min[1] || b.max[1] <= a.min[1];
+            check(apart, || format!("labels overlap: {a:?} {b:?}"))?;
+        }
+    }
+    Ok(())
+}

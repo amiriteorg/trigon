@@ -459,14 +459,32 @@ fn view_block(p: &ViewProjection, k: f64, dims: &[DimDir], opts: &DrawingOptions
         }
     }
     if opts.hole_diameters && p.view.is_principal() {
-        let mut done: Vec<(V2, f64)> = Vec::new();
+        // Holes of one size are labelled once, "12× ⌀3.5", on the one furthest up and right
+        // (a label per hole piles up on a pattern).
+        let mut groups: Vec<(f64, Vec<V2>)> = Vec::new();
         for c in &p.visible_circles {
-            if done.iter().any(|(cc, r)| (cc[0] - c.center[0]).abs() < 1e-9 && (cc[1] - c.center[1]).abs() < 1e-9 && (r - c.radius).abs() < 1e-9) {
-                continue;
+            let same = |r: f64| (r - c.radius).abs() <= 1e-6 * c.radius.max(1.0);
+            match groups.iter_mut().find(|(r, _)| same(*r)) {
+                Some((_, centres)) => {
+                    if !centres.iter().any(|cc| (cc[0] - c.center[0]).abs() < 1e-9 && (cc[1] - c.center[1]).abs() < 1e-9) {
+                        centres.push(c.center);
+                    }
+                }
+                None => groups.push((c.radius, vec![c.center])),
             }
-            done.push((c.center, c.radius));
-            let text = format!("{DIAMETER}{}", format_mm(2.0 * c.radius));
-            entities.extend(diameter_leader(scale2(c.center, k), c.radius * k, &text));
+        }
+        // Each label's shoulder a text row above the one before, so labels never pile up.
+        let mut next_y = f64::NEG_INFINITY;
+        for (radius, centres) in &groups {
+            let Some(at) = centres.iter().copied().max_by(|a, b| (a[0] + a[1]).total_cmp(&(b[0] + b[1]))) else { continue };
+            let size = format!("{DIAMETER}{}", format_mm(2.0 * radius));
+            let text = if centres.len() > 1 { format!("{}× {size}", centres.len()) } else { size };
+            let (centre, r) = (scale2(at, k), radius * k);
+            let start_y = centre[1] + r * std::f64::consts::FRAC_1_SQRT_2;
+            let leader = LEADER.max((next_y - start_y) * std::f64::consts::SQRT_2);
+            let shoulder_y = start_y + leader * std::f64::consts::FRAC_1_SQRT_2;
+            next_y = shoulder_y + DIM_TEXT + 2.0 * TEXT_GAP + 1.0;
+            entities.extend(diameter_leader(centre, r, leader, &text));
         }
     }
     let mut extent = geometry;
@@ -553,11 +571,12 @@ fn dim_vertical(y0: f64, y1: f64, x_edge: f64, text: &str) -> Vec<Entity> {
     v
 }
 
-/// A diameter by leader: an arrow onto the circle at 45°, a leader out, a shoulder and text.
-fn diameter_leader(center: V2, radius: f64, text: &str) -> Vec<Entity> {
+/// A diameter by leader: an arrow onto the circle at 45°, a leader `leader` long out, a shoulder
+/// and text.
+fn diameter_leader(center: V2, radius: f64, leader: f64, text: &str) -> Vec<Entity> {
     let dir = [std::f64::consts::FRAC_1_SQRT_2, std::f64::consts::FRAC_1_SQRT_2];
     let p = add2(center, scale2(dir, radius));
-    let q = add2(p, scale2(dir, LEADER));
+    let q = add2(p, scale2(dir, leader));
     let shoulder = text_width(text, DIM_TEXT) + 2.0;
     let mut v = vec![Entity::Line { layer: Layer::Dim, a: p, b: q }, Entity::Line { layer: Layer::Dim, a: q, b: [q[0] + shoulder, q[1]] }];
     v.extend(arrow(p, scale2(dir, -1.0)));
