@@ -83,6 +83,21 @@ pub mod flags {
     pub const WANTS_KEYBOARD: u32 = 1;
 }
 
+/// Hands egui's texture changes to the renderer: uploads (`set`) before drawing, and with `free`
+/// the textures egui let go of, once the frame that might still use them is submitted.
+fn apply_textures(renderer: &mut egui_wgpu::Renderer, device: &wgpu::Device, queue: &wgpu::Queue, textures: &mut egui::TexturesDelta, free: bool) {
+    for (id, deltas) in textures.set.drain() {
+        for delta in &deltas {
+            renderer.update_texture(device, queue, id, delta);
+        }
+    }
+    if free {
+        for id in textures.free.drain() {
+            renderer.free_texture(&id);
+        }
+    }
+}
+
 /// One SolidCraft instance drawing into one layer.
 pub struct Core {
     ctx: egui::Context,
@@ -648,16 +663,11 @@ impl Core {
             wgpu::CurrentSurfaceTexture::Success(f) | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
             other => {
                 // Outdated or lost (the layer resized, the app came back from the background):
-                // configure again and draw on the next tick. Textures are uploaded anyway so the
-                // atlas stays in step with egui.
+                // configure again and draw on the next tick. Textures are uploaded and freed
+                // anyway so the atlas stays in step with egui.
                 log::warn!("Trigon: no drawable this frame ({other:?}); reconfiguring");
                 self.surface.configure(&rs.device, &self.config);
-                let mut renderer = rs.renderer.write();
-                for (id, deltas) in textures.set.drain() {
-                    for delta in &deltas {
-                        renderer.update_texture(&rs.device, &rs.queue, id, delta);
-                    }
-                }
+                apply_textures(&mut rs.renderer.write(), &rs.device, &rs.queue, &mut textures, true);
                 self.repaint_at = Some(std::time::Instant::now());
                 return;
             }
@@ -666,11 +676,7 @@ impl Core {
         let mut encoder = rs.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("trigon") });
         let user_buffers = {
             let mut renderer = rs.renderer.write();
-            for (id, deltas) in textures.set.drain() {
-                for delta in &deltas {
-                    renderer.update_texture(&rs.device, &rs.queue, id, delta);
-                }
-            }
+            apply_textures(&mut renderer, &rs.device, &rs.queue, &mut textures, false);
             renderer.update_buffers(&rs.device, &rs.queue, &mut encoder, primitives, &screen)
         };
         {
@@ -701,10 +707,7 @@ impl Core {
         }
         rs.queue.submit(user_buffers.into_iter().chain(std::iter::once(encoder.finish())));
         rs.queue.present(frame);
-        let mut renderer = rs.renderer.write();
-        for id in &textures.free {
-            renderer.free_texture(id);
-        }
+        apply_textures(&mut rs.renderer.write(), &rs.device, &rs.queue, &mut textures, true);
     }
 
     /// The MSAA colour target and the depth/stencil SolidCraft's viewport draws into, at the
@@ -798,6 +801,42 @@ fn sane_scale(scale: f32) -> f32 {
 
 #[cfg(test)]
 mod tests {
+    /// A texture egui lets go of is freed in the renderer and taken out of the frame's delta.
+    /// Left in it, the delta's drop asserts (debug builds) inside trigon_frame: the canvas stopped
+    /// after opening a design, whose progress dialog frees a texture when it closes.
+    #[test]
+    fn freed_textures_leave_the_delta() -> Result<(), String> {
+        use egui_wgpu::wgpu;
+        let mut desc = wgpu::InstanceDescriptor::new_without_display_handle_from_env();
+        desc.backends &= wgpu::Backends::PRIMARY;
+        let instance = wgpu::Instance::new(desc);
+        let Ok(adapter) = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())) else {
+            // No GPU on this machine (a CI container): nothing to draw with, nothing to check.
+            return Ok(());
+        };
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).map_err(|e| e.to_string())?;
+        let mut renderer = egui_wgpu::Renderer::new(&device, wgpu::TextureFormat::Bgra8Unorm, egui_wgpu::RendererOptions::default());
+        let ctx = egui::Context::default();
+        let mut handle = None;
+        let mut frees = 0;
+        for frame in 0..3 {
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                if frame == 0 {
+                    handle = Some(ui.ctx().load_texture("dialog", egui::ColorImage::filled([4, 4], egui::Color32::RED), Default::default()));
+                } else {
+                    handle = None;
+                }
+            });
+            frees += out.textures_delta.free.len();
+            super::apply_textures(&mut renderer, &device, &queue, &mut out.textures_delta, false);
+            super::apply_textures(&mut renderer, &device, &queue, &mut out.textures_delta, true);
+            if !out.textures_delta.is_empty() {
+                return Err(format!("frame {frame}: {} frees left in the delta", out.textures_delta.free.len()));
+            }
+        }
+        if frees == 0 { Err("the texture was never freed".into()) } else { Ok(()) }
+    }
+
     /// A finger's touch tells egui it is on a touch screen: then its panels scroll under a
     /// dragging finger and its labels don't select text instead (egui's `DragScroll::OnTouch`
     /// and label rules). Hover is no touch.
