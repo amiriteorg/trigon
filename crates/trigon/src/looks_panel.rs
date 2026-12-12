@@ -72,8 +72,11 @@ pub fn preview_look(m: &Material) -> Option<(Option<solidcraft_engine::render::s
     let [r, g, b] = m.base_color.map(|c| f64::from(c).clamp(0.0, 1.0));
     let surface = OpaqueSurface::new(
         solidcraft_engine::geom::Vec3::new(r, g, b),
-        f64::from(m.metallic).clamp(0.0, 1.0),
-        f64::from(m.roughness).clamp(MIN_ROUGHNESS, 1.0),
+        // The preview lights with a few direct lights and no environment, where a pure metal
+        // (no diffuse part, a tight highlight) shows nearly black: a metal is drawn as a satin of
+        // its colour, so its hue reads. The path tracer keeps the material as it is.
+        f64::from(m.metallic).clamp(0.0, 1.0) * 0.15,
+        f64::from(m.roughness).clamp(MIN_ROUGHNESS, 1.0).max(0.35 * f64::from(m.metallic)),
         f64::from(m.ior).clamp(1.0, 3.0),
     )
     .ok()?;
@@ -352,7 +355,7 @@ mod tests {
         let mut scene = ProductScene { meshes: vec![mesh("A"), mesh("B")], bounds: solidcraft_engine::geom::Aabb3::EMPTY };
         preview(&s, &mut scene);
         let a = &scene.meshes[0];
-        assert_eq!(a.surface.map(|x| x.metallic()), Some(1.0));
+        assert_eq!(a.surface.map(|x| x.metallic()), Some(0.15), "a metal is a satin of its colour in the preview");
         assert!(a.color[0] > a.color[2], "gold is warm: {:?}", a.color);
         assert_eq!(a.faces.len(), 1);
         assert_eq!(a.faces[0].face, 1);

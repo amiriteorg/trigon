@@ -329,7 +329,7 @@ mod tests {
             .ok_or("looks")?;
         let scene = solidcraft_ui_egui::render_workspace::preview_scene(&app)?;
         let mesh = scene.meshes.iter().find(|m| m.name == "Shiny").ok_or("the box is in the scene")?;
-        assert_eq!(mesh.surface.map(|s| s.metallic()), Some(1.0), "gold in the preview");
+        assert_eq!(mesh.surface.map(|s| s.metallic()), Some(0.15), "gold in the preview");
         let gold_key = solidcraft_ui_egui::render_workspace::gpu_scene(&scene)?.0;
         // Glass, which the preview's opaque PBR can't draw, is a see-through colour it can.
         let glass = trigon_studio::material::library().into_iter().find(|m| m.id == "glass-clear");
