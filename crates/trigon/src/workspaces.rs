@@ -41,17 +41,47 @@ pub struct Workspaces {
     sim: Simulation,
     drawing: DrawingState,
     wind: WindTunnel,
+    /// The user's selection filter while Simulation narrows it to faces.
+    saved_pick_off: Option<Vec<String>>,
 }
 
 impl Workspaces {
     /// Draw the open workspace's panels.
     pub fn show(&mut self, ctx: &egui::Context, app: &mut SolveApp) {
+        let faces_only = app.ui.host_workspace.as_deref() == Some(SIMULATION);
+        pick_faces_only(&mut app.ui.pick_off, &mut self.saved_pick_off, faces_only);
         match app.ui.host_workspace.as_deref() {
             Some(SIMULATION) => self.sim.show(ctx, app),
             Some(DRAWING) => self.drawing.show(ctx, app),
             Some(WIND_TUNNEL) => self.wind.show(ctx, app),
             _ => {}
         }
+    }
+}
+
+/// What a tap can pick besides faces (SolidCraft's selection filter names).
+const NOT_FACES: [&str; 7] = ["edges", "vertices", "sketch", "sketch_curves", "sketch_points", "dimensions", "constraints"];
+
+/// Simulation fixes and loads faces only, and a finger on a small face (between a grille's holes)
+/// would otherwise pick an edge: while `on`, the filter picks faces alone, and the user's own
+/// filter comes back afterwards.
+fn pick_faces_only(pick_off: &mut Vec<String>, saved: &mut Option<Vec<String>>, on: bool) {
+    match (on, saved.is_some()) {
+        (true, false) => {
+            *saved = Some(pick_off.clone());
+            for k in NOT_FACES {
+                if !pick_off.iter().any(|x| x == k) {
+                    pick_off.push(k.to_owned());
+                }
+            }
+            pick_off.retain(|x| x != "faces");
+        }
+        (false, true) => {
+            if let Some(own) = saved.take() {
+                *pick_off = own;
+            }
+        }
+        _ => {}
     }
 }
 
@@ -586,21 +616,129 @@ fn paint_faces(ctx: &egui::Context, app: &SolveApp, part: &crate::analysis::Part
     }
     let Some(rect) = app.viewport.rect else { return };
     let proj = solidcraft_ui_egui::viewport::projection(app, rect);
-    let screen: Vec<Option<Pos2>> = part.positions.iter().map(|p| proj.to_screen(Vec3::new(p[0], p[1], p[2]))).collect();
-    let mut mesh = egui::Mesh::default();
-    for (t, face) in part.triangles.iter().zip(&part.tri_face) {
-        let Some(colour) = sets.iter().find(|(f, _)| f.contains(face)).map(|(_, c)| *c) else { continue };
-        let [Some(a), Some(b), Some(c)] = t.map(|i| screen.get(i as usize).copied().flatten()) else { continue };
-        if !faces_viewer(a, b, c) {
-            continue;
-        }
-        let n = mesh.vertices.len() as u32;
-        for p in [a, b, c] {
-            mesh.colored_vertex(p, colour);
-        }
-        mesh.add_triangle(n, n + 1, n + 2);
-    }
+    let screen: Vec<Option<(Pos2, f32)>> = part
+        .positions
+        .iter()
+        .map(|p| {
+            let v = Vec3::new(p[0], p[1], p[2]);
+            let c = proj.vp.apply(v);
+            proj.to_screen(v).map(|s| (s, (c[2] / c[3]) as f32))
+        })
+        .collect();
+    let mesh = marks_mesh(&screen, &part.triangles, &part.tri_face, sets, rect);
     ctx.layer_painter(egui::LayerId::background()).with_clip_rect(rect).add(egui::Shape::mesh(mesh));
+}
+
+/// The marked faces' triangles on screen, each in its set's colour, where nothing nearer covers
+/// them. `screen` is every vertex's screen point and depth (smaller is nearer), `None` behind
+/// the camera.
+///
+/// The part is drawn into a coarse buffer of which face is nearest in each [`MARK_CELL`]-point
+/// cell; a marked triangle is cut into pieces of at most [`MARK_PIECE`] points, and a piece shows
+/// where its own face is the nearest one. A depth test with a tolerance would flicker on the face
+/// itself; asking "is this face in front here" does not.
+fn marks_mesh(screen: &[Option<(Pos2, f32)>], triangles: &[[u32; 3]], tri_face: &[u32], sets: &[(&[u32], Color32)], rect: egui::Rect) -> egui::Mesh {
+    let mut mesh = egui::Mesh::default();
+    let front: Vec<([(Pos2, f32); 3], u32)> = triangles
+        .iter()
+        .zip(tri_face)
+        .filter_map(|(t, &face)| {
+            let [Some(a), Some(b), Some(c)] = t.map(|i| screen.get(i as usize).copied().flatten()) else { return None };
+            faces_viewer(a.0, b.0, c.0).then_some(([a, b, c], face))
+        })
+        .collect();
+    if !front.iter().any(|(_, face)| sets.iter().any(|(f, _)| f.contains(face))) {
+        return mesh;
+    }
+    let buffer = FaceBuffer::draw(&front, rect);
+    for (tri, face) in &front {
+        let Some(colour) = sets.iter().find(|(f, _)| f.contains(face)).map(|(_, c)| *c) else { continue };
+        let mut pieces = vec![tri.map(|v| v.0)];
+        while let Some([a, b, c]) = pieces.pop() {
+            let longest = [(a, b), (b, c), (c, a)].into_iter().map(|(p, q)| (p - q).length()).fold(0.0, f32::max);
+            if longest > MARK_PIECE {
+                // Four pieces from the edges' midpoints, wound as the triangle is.
+                let (ab, bc, ca) = (a.lerp(b, 0.5), b.lerp(c, 0.5), c.lerp(a, 0.5));
+                pieces.extend([[a, ab, ca], [ab, b, bc], [ca, bc, c], [ab, bc, ca]]);
+                continue;
+            }
+            let centre = Pos2::new((a.x + b.x + c.x) / 3.0, (a.y + b.y + c.y) / 3.0);
+            // Hidden where another face is nearest; shown where it is this one, or where no
+            // cell sample landed (along the outline).
+            if buffer.at(centre).is_some_and(|f| f != *face) {
+                continue;
+            }
+            let n = mesh.vertices.len() as u32;
+            for p in [a, b, c] {
+                mesh.colored_vertex(p, colour);
+            }
+            mesh.add_triangle(n, n + 1, n + 2);
+        }
+    }
+    mesh
+}
+
+/// The face buffer's cell, in points.
+const MARK_CELL: f32 = 3.0;
+/// The longest edge of a marked triangle's piece, in points.
+const MARK_PIECE: f32 = 6.0;
+
+/// Which face is nearest in each cell of the viewport.
+struct FaceBuffer {
+    rect: egui::Rect,
+    w: usize,
+    h: usize,
+    depth: Vec<f32>,
+    face: Vec<u32>,
+}
+
+impl FaceBuffer {
+    fn draw(tris: &[([(Pos2, f32); 3], u32)], rect: egui::Rect) -> Self {
+        let w = (rect.width() / MARK_CELL).ceil().max(1.0) as usize;
+        let h = (rect.height() / MARK_CELL).ceil().max(1.0) as usize;
+        let mut buf = FaceBuffer { rect, w, h, depth: vec![f32::INFINITY; w * h], face: vec![u32::MAX; w * h] };
+        for ([a, b, c], face) in tris {
+            let (lo, hi) = (a.0.min(b.0).min(c.0), a.0.max(b.0).max(c.0));
+            let cell = |p: f32, o: f32, n: usize| (((p - o) / MARK_CELL).floor().max(0.0) as usize).min(n.saturating_sub(1));
+            let (x0, x1) = (cell(lo.x, rect.left(), w), cell(hi.x, rect.left(), w));
+            let (y0, y1) = (cell(lo.y, rect.top(), h), cell(hi.y, rect.top(), h));
+            let area = cross(a.0, b.0, c.0);
+            if area.abs() < 1e-6 {
+                continue;
+            }
+            for y in y0..=y1 {
+                for x in x0..=x1 {
+                    let p = Pos2::new(rect.left() + (x as f32 + 0.5) * MARK_CELL, rect.top() + (y as f32 + 0.5) * MARK_CELL);
+                    let (u, v, t) = (cross(b.0, c.0, p) / area, cross(c.0, a.0, p) / area, cross(a.0, b.0, p) / area);
+                    if u < 0.0 || v < 0.0 || t < 0.0 {
+                        continue;
+                    }
+                    let z = u * a.1 + v * b.1 + t * c.1;
+                    let i = y * w + x;
+                    if buf.depth.get(i).is_some_and(|&d| z < d) {
+                        buf.depth[i] = z;
+                        buf.face[i] = *face;
+                    }
+                }
+            }
+        }
+        buf
+    }
+
+    /// The nearest face at `p`, if any covers it.
+    fn at(&self, p: Pos2) -> Option<u32> {
+        let x = ((p.x - self.rect.left()) / MARK_CELL).floor();
+        let y = ((p.y - self.rect.top()) / MARK_CELL).floor();
+        if x < 0.0 || y < 0.0 || x as usize >= self.w || y as usize >= self.h {
+            return None;
+        }
+        self.face.get(y as usize * self.w + x as usize).copied().filter(|&f| f != u32::MAX)
+    }
+}
+
+/// Twice the signed area of a, b, c.
+fn cross(a: Pos2, b: Pos2, c: Pos2) -> f32 {
+    (b - a).x * (c - a).y - (b - a).y * (c - a).x
 }
 
 /// Does a triangle wound counter-clockwise seen from outside face the viewer, given its
@@ -1029,6 +1167,62 @@ mod tests {
 
     /// A panel whose content shrinks (a result replaced by "Model a body to study it") shrinks
     /// with it, instead of keeping the tallest height it ever had.
+    #[test]
+    fn simulation_picks_faces_and_gives_the_filter_back() {
+        let mine = vec!["dimensions".to_owned(), "faces".to_owned()];
+        let mut pick_off = mine.clone();
+        let mut saved = None;
+        pick_faces_only(&mut pick_off, &mut saved, true);
+        assert!(!pick_off.iter().any(|x| x == "faces"), "faces stay pickable");
+        assert!(NOT_FACES.iter().all(|k| pick_off.iter().any(|x| x == k)), "everything else is off: {pick_off:?}");
+        let narrowed = pick_off.clone();
+        pick_faces_only(&mut pick_off, &mut saved, true);
+        assert_eq!(pick_off, narrowed, "each frame leaves it as it is");
+        pick_faces_only(&mut pick_off, &mut saved, false);
+        assert_eq!(pick_off, mine, "leaving Simulation gives the user's filter back");
+        pick_faces_only(&mut pick_off, &mut saved, false);
+        assert_eq!(pick_off, mine);
+    }
+
+    /// A marked face behind another face is hidden where that face covers it: the green of a
+    /// fixed base plate must not show through the speaker's cylinder standing on it.
+    #[test]
+    fn marks_hide_behind_nearer_faces() -> Result<(), String> {
+        let rect = egui::Rect::from_min_size(Pos2::ZERO, Vec2::new(200.0, 200.0));
+        // Face 1: a big square far away (depth 0.9). Face 2: a small square in front (0.1),
+        // covering the middle. Both wound to face the viewer (y down).
+        let p = |x: f32, y: f32, z: f32| Some((Pos2::new(x, y), z));
+        let screen = vec![
+            p(20.0, 20.0, 0.9),
+            p(20.0, 180.0, 0.9),
+            p(180.0, 180.0, 0.9),
+            p(180.0, 20.0, 0.9),
+            p(80.0, 80.0, 0.1),
+            p(80.0, 120.0, 0.1),
+            p(120.0, 120.0, 0.1),
+            p(120.0, 80.0, 0.1),
+        ];
+        let triangles = [[0, 1, 2], [0, 2, 3], [4, 5, 6], [4, 6, 7]];
+        let tri_face = [1, 1, 2, 2];
+        let mesh = marks_mesh(&screen, &triangles, &tri_face, &[(&[1], Color32::GREEN)], rect);
+        let covers = |q: Pos2| {
+            mesh.indices.chunks(3).any(|t| {
+                let v = |i: u32| mesh.vertices.get(i as usize).map_or(Pos2::ZERO, |v| v.pos);
+                let (a, b, c) = (v(t[0]), v(t[1]), v(t[2]));
+                let s = |p: Pos2, q: Pos2, r: Pos2| (q - p).x * (r - p).y - (q - p).y * (r - p).x;
+                let (d1, d2, d3) = (s(a, b, q), s(b, c, q), s(c, a, q));
+                !((d1 < 0.0 || d2 < 0.0 || d3 < 0.0) && (d1 > 0.0 || d2 > 0.0 || d3 > 0.0))
+            })
+        };
+        if !covers(Pos2::new(40.0, 40.0)) {
+            return Err("the visible part of the far face is not marked".into());
+        }
+        if covers(Pos2::new(100.0, 100.0)) {
+            return Err("the mark shows through the nearer face".into());
+        }
+        Ok(())
+    }
+
     #[test]
     fn durations_read_at_a_glance() {
         assert_eq!(duration(0.843), "0.84 s");
