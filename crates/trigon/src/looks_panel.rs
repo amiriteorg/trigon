@@ -158,6 +158,9 @@ pub fn show(ctx: &egui::Context, app: &mut SolveApp, looks: &Looks) {
         .resizable(false)
         .collapsible(true)
         .default_width(CELL.x * COLUMNS as f32)
+        // Between the ribbon and the bottom bar; it scrolls when it is taller.
+        .max_height((ctx.content_rect().height() - 300.0).max(200.0))
+        .vscroll(true)
         .show(ctx, |ui| {
             let on = match targets.len() {
                 0 => "No bodies yet".to_string(),
@@ -197,6 +200,8 @@ pub fn show(ctx: &egui::Context, app: &mut SolveApp, looks: &Looks) {
                     }
                 }
             });
+            ui.add_space(8.0);
+            clip_section(ui, app, looks);
         });
 
     if let Some(m) = picked
@@ -211,6 +216,109 @@ pub fn show(ctx: &egui::Context, app: &mut SolveApp, looks: &Looks) {
         && crate::document::edit(looks, |s| s.scene_mut().lighting.preset = preset.to_string()).is_some()
     {
         changed(ctx, app, format!("{} lighting", title(preset)));
+    }
+}
+
+/// A clip being rendered in the background: frames done of all, then where it went or why not.
+#[derive(Default)]
+struct ClipJob {
+    done: u32,
+    total: u32,
+    finished: Option<Result<std::path::PathBuf, String>>,
+}
+
+type ClipSlot = std::sync::Arc<std::sync::Mutex<ClipJob>>;
+
+/// Where finished clips go: the app's Documents (Files › On My iPad › Trigon) in a Clips folder.
+fn clips_dir() -> std::path::PathBuf {
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    home.join("Documents").join("Trigon Clips")
+}
+
+/// A file name from the design's name: letters, digits, spaces, dashes and underscores.
+fn file_stem(name: &str) -> String {
+    let s: String = name.chars().map(|c| if c.is_alphanumeric() || matches!(c, ' ' | '-' | '_') { c } else { '_' }).collect();
+    let s = s.trim().to_string();
+    if s.is_empty() { "Design".into() } else { s }
+}
+
+/// The Clip section: a turntable, or parts moving out to an exploded view and back, rendered
+/// with the path tracer in the background and saved as an animated PNG.
+fn clip_section(ui: &mut egui::Ui, app: &mut SolveApp, looks: &Looks) {
+    let id = egui::Id::new("trigon_clip");
+    let views: Vec<String> = app.session.doc.assembly.exploded.iter().map(|v| v.name.clone()).collect();
+    let mut explode: Option<String> = ui.data(|d| d.get_temp(id.with("explode"))).unwrap_or(None);
+    if explode.as_ref().is_some_and(|v| !views.contains(v)) {
+        explode = None;
+    }
+    let slot: Option<ClipSlot> = ui.data(|d| d.get_temp(id.with("job")));
+    ui.label(egui::RichText::new("Clip").small());
+    ui.horizontal_wrapped(|ui| {
+        if ui.add(egui::Button::selectable(explode.is_none(), "Turntable").min_size(Vec2::new(0.0, 36.0))).clicked() {
+            explode = None;
+        }
+        for v in &views {
+            if ui.add(egui::Button::selectable(explode.as_ref() == Some(v), format!("Explode: {v}")).min_size(Vec2::new(0.0, 36.0))).clicked() {
+                explode = Some(v.clone());
+            }
+        }
+    });
+    ui.data_mut(|d| d.insert_temp(id.with("explode"), explode.clone()));
+    let running = slot.as_ref().and_then(|s| s.lock().ok().map(|j| j.finished.is_none())).unwrap_or(false);
+    if let Some(slot) = &slot
+        && let Ok(job) = slot.lock()
+    {
+        match &job.finished {
+            None => {
+                ui.add(egui::ProgressBar::new(job.done as f32 / job.total.max(1) as f32).text(format!("Frame {} of {}", job.done, job.total)));
+                ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
+            }
+            Some(Ok(path)) => {
+                ui.label(egui::RichText::new(format!("Saved {}", path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default())).small());
+            }
+            Some(Err(e)) => {
+                ui.colored_label(ui.visuals().error_fg_color, egui::RichText::new(e).small());
+            }
+        }
+    }
+    let start = ui.add_enabled(!running, egui::Button::new("Render clip").min_size(Vec2::new(0.0, 40.0)));
+    if start.clicked() {
+        let animation = trigon_studio::Animation {
+            explode: explode.clone(),
+            turn_degrees: if explode.is_some() { 60.0 } else { 360.0 },
+            ..trigon_studio::Animation::turntable()
+        };
+        let mut session = app.session.scratch();
+        session.camera = Some(app.cam);
+        let studio = looks.read().ok().and_then(|l| l.clone());
+        let job: ClipSlot = std::sync::Arc::new(std::sync::Mutex::new(ClipJob { total: animation.frames, ..Default::default() }));
+        ui.data_mut(|d| d.insert_temp(id.with("job"), job.clone()));
+        let name = format!("{} {}", file_stem(&app.session.doc.name), if explode.is_some() { "exploded" } else { "turntable" });
+        let ctx = ui.ctx().clone();
+        let spawned = std::thread::Builder::new().name("clip".into()).spawn(move || {
+            let dir = clips_dir();
+            let frames_dir = dir.join(format!(".{name} frames"));
+            let progress = |done, _total| {
+                if let Ok(mut j) = job.lock() {
+                    j.done = done;
+                }
+                ctx.request_repaint();
+            };
+            let result = crate::animate::render(&mut session, studio, &animation, &crate::animate::Options::default(), &frames_dir, progress)
+                .and_then(|frames| {
+                    let out = dir.join(format!("{name}.png"));
+                    crate::animate::write_apng(&frames, animation.fps, &out)?;
+                    let _ = std::fs::remove_dir_all(&frames_dir);
+                    Ok(out)
+                });
+            if let Ok(mut j) = job.lock() {
+                j.finished = Some(result);
+            }
+            ctx.request_repaint();
+        });
+        if let Err(e) = spawned {
+            app.set_status(format!("Clip: {e}"), true);
+        }
     }
 }
 
@@ -362,6 +470,15 @@ mod tests {
         assert!(a.faces[0].opacity < 0.5 && a.faces[0].surface.is_none(), "glass is see-through, not opaque PBR");
         let b = &scene.meshes[1];
         assert!(b.surface.is_none() && b.color == [9, 9, 9], "B keeps the design's look");
+    }
+
+    /// Clip files are named from the design, safely.
+    #[test]
+    fn clip_names_are_safe_file_names() {
+        assert_eq!(file_stem("Speaker v2"), "Speaker v2");
+        assert_eq!(file_stem("a/b:c"), "a_b_c");
+        assert_eq!(file_stem("  "), "Design");
+        assert!(clips_dir().ends_with("Documents/Trigon Clips"));
     }
 
     /// Every library material draws a sphere with finite, lit colours (nothing all black).
