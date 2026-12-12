@@ -332,9 +332,9 @@ fn find_circles(segs: Vec<Segment2>, diag: f64) -> (Vec<Segment2>, Vec<Circle2>)
         adj.entry(a).or_default().push(si);
         adj.entry(b).or_default().push(si);
     }
+    let mut seen = vec![false; segs.len()];
     let mut used = vec![false; segs.len()];
     let mut circles = Vec::new();
-    let mut seen = vec![false; segs.len()];
     for first in 0..segs.len() {
         if seen.get(first).copied().unwrap_or(true) {
             continue;
@@ -373,10 +373,73 @@ fn find_circles(segs: Vec<Segment2>, diag: f64) -> (Vec<Segment2>, Vec<Circle2>)
             continue;
         }
         let pts: Vec<V2> = loop_pts.iter().filter_map(|&i| points.get(i as usize).copied()).collect();
-        if let Some(c) = fit_circle(&pts, diag) {
+        if let Some(c) = fit_circle(&pts, diag, 1e-3) {
             circles.push(c);
             for s in loop_segs {
                 if let Some(u) = used.get_mut(s) {
+                    *u = true;
+                }
+            }
+        }
+    }
+    // What is left that still lies wholly on one circle is one too, however its rim was split:
+    // two polylines of one rim meeting at slightly different points leave Ts and slivers that
+    // no single loop walks round. Pieces with anything off the circle stay lines.
+    let mut piece: Vec<usize> = (0..segs.len()).collect();
+    fn root(piece: &mut [usize], mut i: usize) -> usize {
+        while let Some(&p) = piece.get(i) {
+            if p == i {
+                break;
+            }
+            let grand = piece.get(p).copied().unwrap_or(p);
+            if let Some(slot) = piece.get_mut(i) {
+                *slot = grand;
+            }
+            i = p;
+        }
+        i
+    }
+    let mut by_point: HashMap<u32, usize> = HashMap::new();
+    for (si, &(a, b)) in ends.iter().enumerate() {
+        if used.get(si).copied().unwrap_or(true) {
+            continue;
+        }
+        for p in [a, b] {
+            match by_point.get(&p) {
+                Some(&other) => {
+                    let (x, y) = (root(&mut piece, si), root(&mut piece, other));
+                    if let Some(slot) = piece.get_mut(x) {
+                        *slot = y;
+                    }
+                }
+                None => {
+                    by_point.insert(p, si);
+                }
+            }
+        }
+    }
+    let mut pieces: HashMap<usize, Vec<usize>> = HashMap::new();
+    for si in 0..segs.len() {
+        if !used.get(si).copied().unwrap_or(true) {
+            pieces.entry(root(&mut piece, si)).or_default().push(si);
+        }
+    }
+    for members in pieces.values() {
+        let mut ids: Vec<u32> = members.iter().filter_map(|&si| ends.get(si)).flat_map(|&(a, b)| [a, b]).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        if ids.len() < 12 {
+            continue;
+        }
+        let mut pts: Vec<V2> = ids.iter().filter_map(|&i| points.get(i as usize).copied()).collect();
+        let n = pts.len() as f64;
+        let mid = pts.iter().fold([0.0, 0.0], |acc, p| [acc[0] + p[0] / n, acc[1] + p[1] / n]);
+        pts.sort_by(|p, q| (p[1] - mid[1]).atan2(p[0] - mid[0]).total_cmp(&(q[1] - mid[1]).atan2(q[0] - mid[0])));
+        // Points from two tessellations of one rim: within a hundredth of the radius.
+        if let Some(c) = fit_circle(&pts, diag, 1e-2) {
+            circles.push(c);
+            for &si in members {
+                if let Some(u) = used.get_mut(si) {
                     *u = true;
                 }
             }
@@ -388,7 +451,7 @@ fn find_circles(segs: Vec<Segment2>, diag: f64) -> (Vec<Segment2>, Vec<Circle2>)
 
 /// A least-squares circle through the loop's points, if they really lie on one and go once
 /// round it in small steps.
-fn fit_circle(pts: &[V2], diag: f64) -> Option<Circle2> {
+fn fit_circle(pts: &[V2], diag: f64, rel_tol: f64) -> Option<Circle2> {
     let n = pts.len() as f64;
     let c = pts.iter().fold([0.0, 0.0], |acc, p| [acc[0] + p[0] / n, acc[1] + p[1] / n]);
     // Kåsa fit on centred points: x² + y² + D x + E y + F = 0.
@@ -431,7 +494,7 @@ fn fit_circle(pts: &[V2], diag: f64) -> Option<Circle2> {
     }
     let radius = r2.sqrt();
     let center = [center_local[0] + c[0], center_local[1] + c[1]];
-    let tol = radius * 1e-3 + diag * 1e-7;
+    let tol = radius * rel_tol + diag * 1e-7;
     if pts.iter().any(|p| (len2(sub2(*p, center)) - radius).abs() > tol) {
         return None;
     }

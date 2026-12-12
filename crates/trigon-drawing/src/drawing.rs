@@ -463,9 +463,12 @@ fn view_block(p: &ViewProjection, k: f64, dims: &[DimDir], opts: &DrawingOptions
     if opts.hole_diameters && p.view.is_principal() {
         // Holes of one size are labelled once, "12× ⌀3.5", on the one furthest up and right
         // (a label per hole piles up on a pattern).
+        // Grouped by the size the label prints: a hole whose rim was fitted from two
+        // tessellations comes out a hair different and still reads the same.
         let mut groups: Vec<(f64, Vec<V2>)> = Vec::new();
         for c in &p.visible_circles {
-            let same = |r: f64| (r - c.radius).abs() <= 1e-6 * c.radius.max(1.0);
+            let printed = format_mm(2.0 * c.radius);
+            let same = |r: f64| format_mm(2.0 * r) == printed;
             match groups.iter_mut().find(|(r, _)| same(*r)) {
                 Some((_, centres)) => {
                     if !centres.iter().any(|cc| (cc[0] - c.center[0]).abs() < 1e-9 && (cc[1] - c.center[1]).abs() < 1e-9) {
