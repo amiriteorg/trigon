@@ -50,6 +50,9 @@ pub struct Scene {
     /// `None`: the view at render time.
     #[serde(default)]
     pub camera: Option<Camera>,
+    /// The scene's clip, rendered frame by frame with its look.
+    #[serde(default)]
+    pub animation: Option<crate::Animation>,
 }
 
 impl Default for Scene {
@@ -60,6 +63,7 @@ impl Default for Scene {
             exposure_ev: 0.0,
             background: Background::Color { color: [0.84, 0.87, 0.91] },
             camera: None,
+            animation: None,
         }
     }
 }
@@ -88,6 +92,9 @@ impl Scene {
             if !finite || c.distance <= 0.0 || !(0.0..3.0).contains(&c.fov) {
                 return bad("its camera needs finite values, a positive distance and a field of view under 3 radians");
             }
+        }
+        if let Some(a) = &self.animation {
+            a.check()?;
         }
         Ok(())
     }

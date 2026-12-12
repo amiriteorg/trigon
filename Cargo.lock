@@ -4090,6 +4090,7 @@ dependencies = [
  "image",
  "keyring",
  "log",
+ "png",
  "pollster 0.4.0",
  "rustls",
  "serde",

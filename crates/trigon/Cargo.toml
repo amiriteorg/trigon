@@ -66,6 +66,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # The brand's logo PNG.
 image = { version = "0.25", default-features = false, features = ["png"] }
+# Animations as one animated PNG (APNG).
+png = "0.18"
 # Agent keys and remote-agent tokens in the Keychain (iPadOS and macOS).
 keyring = { version = "3.6", default-features = false, features = ["apple-native"] }
 # HTTPS for API agents, as SolidCraft's desktop host does it.

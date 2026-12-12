@@ -24,6 +24,11 @@ trigon-cli look DESIGN|DOCUMENT --out FILE.trigon [--body BODY=MATERIAL]... [--f
                 [--lighting studio|softbox|sunset|overcast|dark]
     A Trigon document: the design with materials from Trigon's library on bodies and faces,
     lit by a lighting preset.
+trigon-cli animate DOCUMENT|DESIGN|SCRIPT --out DIR [--frames N] [--fps N] [--turn DEGREES]
+                   [--explode VIEW] [--samples N] [--width W] [--height H] [--preview] [--apng FILE.png]
+    An animation, frame by frame with Trigon's path tracer: the document's clip, else a one-turn
+    turntable; --explode moves the parts out to a named exploded view and back. Frames go to DIR
+    as frame_0001.png…; --apng also joins them into one animated PNG.
 trigon-cli materials
     Trigon's material library (id and name).
 trigon-cli --version";
@@ -34,6 +39,7 @@ pub fn main(args: &[String]) -> ExitCode {
         Some("mcp") => mcp(&args[1..]),
         Some("render") => render(&args[1..]),
         Some("look") => look(&args[1..]),
+        Some("animate") => animate(&args[1..]),
         Some("materials") => {
             for m in trigon_studio::material::library() {
                 println!("{:<26} {}", m.id, m.name);
@@ -272,6 +278,65 @@ pub fn render(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+/// The clip `animate` renders: the document scene's, else a turntable, with the options over it.
+fn animation_args(args: &[String], from_document: Option<trigon_studio::Animation>) -> Result<trigon_studio::Animation, String> {
+    let known = ["--out", "--frames", "--fps", "--turn", "--explode", "--samples", "--width", "--height", "--preview", "--apng"];
+    if let Some(unknown) = args.iter().skip(1).filter(|a| a.starts_with("--")).find(|a| !known.contains(&a.as_str())) {
+        return Err(format!("animate: unknown option {unknown}"));
+    }
+    let whole = |name: &str| -> Result<Option<u32>, String> {
+        flag(args, name).map(|v| v.parse::<u32>().map_err(|_| format!("{name} wants a whole number, not `{v}`"))).transpose()
+    };
+    let mut a = from_document.unwrap_or_else(trigon_studio::Animation::turntable);
+    if let Some(n) = whole("--frames")? {
+        a.frames = n;
+    }
+    if let Some(n) = whole("--fps")? {
+        a.fps = n;
+    }
+    if let Some(t) = flag(args, "--turn") {
+        a.turn_degrees = t.parse::<f32>().map_err(|_| format!("--turn wants degrees, not `{t}`"))?;
+    }
+    if let Some(view) = flag(args, "--explode") {
+        a.explode = Some(view.to_owned());
+    }
+    a.check().map_err(|e| e.to_string())?;
+    Ok(a)
+}
+
+/// `trigon-cli animate`.
+pub fn animate(args: &[String]) -> Result<(), String> {
+    let input = args.first().filter(|p| !p.starts_with('-')).ok_or("animate needs a design or document")?;
+    let out = flag(args, "--out").ok_or("animate needs --out DIR")?;
+    let (mut session, studio) = load_document(input)?;
+    let clip = studio.as_ref().and_then(|s| s.scene().and_then(|s| s.animation.clone()));
+    let animation = animation_args(args, clip)?;
+    let whole = |name: &str| -> Result<Option<u32>, String> {
+        flag(args, name).map(|v| v.parse::<u32>().map_err(|_| format!("{name} wants a whole number, not `{v}`"))).transpose()
+    };
+    let defaults = crate::animate::Options::default();
+    let options = crate::animate::Options {
+        width: whole("--width")?.unwrap_or(defaults.width),
+        height: whole("--height")?.unwrap_or(defaults.height),
+        samples: whole("--samples")?.or(defaults.samples),
+        preview: args.iter().any(|a| a == "--preview"),
+        ..defaults
+    };
+    let started = std::time::Instant::now();
+    let frames = crate::animate::render(&mut session, studio, &animation, &options, std::path::Path::new(out), |done, total| {
+        eprint!("\rframe {done}/{total}");
+    })?;
+    eprintln!();
+    if let Some(apng) = flag(args, "--apng") {
+        crate::animate::write_apng(&frames, animation.fps, std::path::Path::new(apng))?;
+    }
+    println!(
+        "{}",
+        json!({ "frames": frames.len(), "fps": animation.fps, "seconds": animation.seconds(), "dir": out, "apng": flag(args, "--apng"), "took_s": started.elapsed().as_secs_f64() })
+    );
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -299,6 +364,21 @@ mod tests {
         ] {
             assert!(render_args(&args(bad)).is_err(), "{bad}");
         }
+    }
+
+    /// `animate` starts from the document's clip, else a turntable, and options override it;
+    /// bad values are errors.
+    #[test]
+    fn animate_options_are_read_over_the_clip() -> Result<(), String> {
+        let a = animation_args(&args("doc.trigon --out d --frames 12 --turn 90 --explode Out"), None)?;
+        assert_eq!((a.frames, a.fps, a.turn_degrees, a.explode.as_deref()), (12, 24, 90.0, Some("Out")));
+        let mine = trigon_studio::Animation { frames: 30, fps: 30, ..trigon_studio::Animation::turntable() };
+        let b = animation_args(&args("doc.trigon --out d"), Some(mine.clone()))?;
+        assert_eq!(b, mine);
+        for bad in ["d --out x --frames 0", "d --out x --fps nope", "d --out x --turn nan", "d --out x --spin 3"] {
+            assert!(animation_args(&args(bad), None).is_err(), "{bad}");
+        }
+        Ok(())
     }
 
     /// A JSON script builds its design, and a missing file says which.

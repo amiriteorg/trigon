@@ -16,9 +16,11 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod animation;
 pub mod material;
 pub mod scene;
 
+pub use animation::{Animation, Pose};
 pub use material::{Material, Procedural};
 pub use scene::{Background, Lighting, Scene};
 
