@@ -275,15 +275,17 @@ fn safety_colour(sf: f64) -> Color32 {
 
 /// A workspace's panel: on the right under the view cube, clear of the Browser on the left,
 /// tall enough that its buttons show without scrolling on an iPad in landscape.
-fn side_panel(ctx: &egui::Context, title: &str, id: &str) -> egui::Window<'static> {
+fn side_panel<R>(ctx: &egui::Context, title: &str, id: &str, add: impl FnOnce(&mut egui::Ui) -> R) -> Option<egui::InnerResponse<Option<R>>> {
     const TOP: f32 = 270.0;
+    // The window's own scroll area never shrinks, so a panel would keep the tallest height its
+    // content ever had; this one shrinks to the content and scrolls when it is taller.
+    let max_height = (ctx.content_rect().height() - TOP - 100.0).max(200.0);
     egui::Window::new(title.to_owned())
         .id(egui::Id::new(id.to_owned()))
         .anchor(egui::Align2::RIGHT_TOP, egui::vec2(-16.0, TOP))
         .resizable(false)
         .default_width(300.0)
-        .max_height((ctx.content_rect().height() - TOP - 100.0).max(200.0))
-        .vscroll(true)
+        .show(ctx, |ui| egui::ScrollArea::vertical().max_height(max_height).auto_shrink([false, true]).show(ui, add).inner)
 }
 
 /// "1 face", "3 faces".
@@ -321,7 +323,7 @@ impl Simulation {
             Some(outdated(solved, parts.iter().find(|p| p.name == solved.name)))
         }) == Some(true);
         let mut solve = false;
-        side_panel(ctx, "Simulation", "trigon_simulation").show(ctx, |ui| {
+        side_panel(ctx, "Simulation", "trigon_simulation", |ui| {
             let Some(body) = body.as_deref() else {
                 ui.label("Model a body to study it.");
                 return;
@@ -652,7 +654,7 @@ impl WindTunnel {
             Some(outdated(solved, now.as_deref()))
         }) == Some(true);
         let mut start = false;
-        side_panel(ctx, "Wind Tunnel", "trigon_wind_tunnel").show(ctx, |ui| {
+        side_panel(ctx, "Wind Tunnel", "trigon_wind_tunnel", |ui| {
             ui.label(egui::RichText::new("The design in a steady stream").strong());
             ui.label(egui::RichText::new("Flow").small());
             ui.horizontal_wrapped(|ui| {
@@ -1001,6 +1003,50 @@ fn paint_sheet(painter: egui::Painter, area: Rect, d: &trigon_drawing::Drawing) 
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// A panel whose content shrinks (a result replaced by "Model a body to study it") shrinks
+    /// with it, instead of keeping the tallest height it ever had.
+    #[test]
+    fn a_side_panel_shrinks_with_its_content() -> Result<(), String> {
+        use egui::{Rect, pos2, vec2};
+        let ctx = egui::Context::default();
+        let height = |rows: usize, t: f64| -> Result<f32, String> {
+            let raw =
+                egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1376.0, 1032.0))), time: Some(t), ..Default::default() };
+            let mut h = None;
+            let mut out = ctx.run_ui(raw, |ui| {
+                h = side_panel(ui.ctx(), "Panel", "test_panel", |ui| {
+                    for i in 0..rows {
+                        ui.label(format!("row {i}"));
+                    }
+                })
+                .map(|r| r.response.rect.height());
+            });
+            out.textures_delta.clear();
+            h.ok_or_else(|| "the panel was not shown".to_owned())
+        };
+        let mut t = 0.0;
+        let mut tall = 0.0;
+        for _ in 0..4 {
+            t += 1.0 / 60.0;
+            tall = height(30, t)?;
+        }
+        let mut short = 0.0;
+        for _ in 0..4 {
+            t += 1.0 / 60.0;
+            short = height(2, t)?;
+        }
+        if short >= tall / 3.0 {
+            return Err(format!("tall {tall}, then short {short}"));
+        }
+        let mut huge = 0.0;
+        for _ in 0..4 {
+            t += 1.0 / 60.0;
+            huge = height(300, t)?;
+        }
+        // It stops above the bottom bar and scrolls instead.
+        if huge < 1032.0 - 270.0 { Ok(()) } else { Err(format!("300 rows made it {huge} tall")) }
+    }
 
     trait Got<T> {
         fn got(self) -> Result<T, String>;
