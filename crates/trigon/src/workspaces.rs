@@ -50,6 +50,46 @@ impl Workspaces {
     }
 }
 
+/// The design's parts, extracted again only when the design changes (extraction meshes every
+/// body, too slow to repeat each frame).
+struct PartsCache {
+    revision: Option<u64>,
+    parts: Arc<Result<Vec<crate::analysis::Part>, String>>,
+    /// The parts as one, made when first asked for at this revision.
+    merged: Option<Arc<crate::analysis::Part>>,
+}
+
+impl Default for PartsCache {
+    fn default() -> Self {
+        PartsCache { revision: None, parts: Arc::new(Ok(Vec::new())), merged: None }
+    }
+}
+
+impl PartsCache {
+    fn get(&mut self, session: &solidcraft_engine::Session) -> Arc<Result<Vec<crate::analysis::Part>, String>> {
+        if self.revision != Some(session.revision) {
+            self.parts = Arc::new(crate::analysis::parts(session));
+            self.merged = None;
+            self.revision = Some(session.revision);
+        }
+        self.parts.clone()
+    }
+
+    /// The parts as one body (the wind tunnel's), if the design has any.
+    fn merged(&mut self, session: &solidcraft_engine::Session) -> Option<Arc<crate::analysis::Part>> {
+        let parts = self.get(session);
+        let parts = parts.as_ref().as_ref().ok()?;
+        Some(self.merged.get_or_insert_with(|| Arc::new(crate::analysis::merged(parts))).clone())
+    }
+}
+
+/// A result is out of date once the part it was solved for is no longer the design's shape.
+fn outdated(solved: &crate::analysis::Part, now: Option<&crate::analysis::Part>) -> bool {
+    now != Some(solved)
+}
+
+const OUTDATED: &str = "The design changed since this result: run again to update it.";
+
 // ---- Simulation ----
 
 /// How a load acts.
@@ -82,7 +122,9 @@ struct Simulation {
     force: f64,
     pressure: f64,
     job: Option<Arc<Mutex<SimJob>>>,
+    cancel: Arc<AtomicBool>,
     show_result: bool,
+    parts: PartsCache,
 }
 
 impl Default for Simulation {
@@ -96,7 +138,9 @@ impl Default for Simulation {
             force: 100.0,
             pressure: 0.1,
             job: None,
+            cancel: Arc::new(AtomicBool::new(false)),
             show_result: true,
+            parts: PartsCache::default(),
         }
     }
 }
@@ -155,6 +199,11 @@ fn build_study(
         return Err("Add a load: select faces, then Push or Pressure".into());
     }
     let faces = crate::analysis::faces(part);
+    // Faces picked before an edit may be gone from the part now.
+    let named = fixed.iter().chain(loads.iter().flat_map(|l| l.faces.iter()));
+    if let Some(lost) = named.into_iter().find(|f| !faces.iter().any(|x| x.face == **f)) {
+        return Err(format!("Face {lost} is no longer on {}: remove it and pick again", part.name));
+    }
     let mut out = Vec::new();
     for l in loads {
         match l.kind {
@@ -213,7 +262,8 @@ fn chip(ui: &mut egui::Ui, on: bool, text: &str) -> egui::Response {
 
 impl Simulation {
     fn show(&mut self, ctx: &egui::Context, app: &mut SolveApp) {
-        let parts = crate::analysis::parts(&app.session).unwrap_or_default();
+        let all = self.parts.get(&app.session);
+        let parts: &[crate::analysis::Part] = all.as_ref().as_ref().map_or(&[], |p| p.as_slice());
         let names: Vec<String> = parts.iter().map(|p| p.name.clone()).collect();
         let body = study_body(app, self.body.as_deref(), &names);
         if body != self.body {
@@ -224,6 +274,11 @@ impl Simulation {
         }
         let selected = body.as_deref().map(|b| selected_faces(app, b)).unwrap_or_default();
         let running = self.job.as_ref().and_then(|j| j.lock().ok().map(|j| j.result.is_none())).unwrap_or(false);
+        let stale = self.job.as_ref().and_then(|j| {
+            let j = j.lock().ok()?;
+            let Some(Ok((solved, _))) = &j.result else { return None };
+            Some(outdated(solved, parts.iter().find(|p| p.name == solved.name)))
+        }) == Some(true);
         let mut solve = false;
         egui::Window::new("Simulation")
             .id(egui::Id::new("trigon_simulation"))
@@ -304,9 +359,14 @@ impl Simulation {
                     }
                 });
                 ui.add_space(6.0);
-                if ui.add_enabled(!running, egui::Button::new("Solve").min_size(Vec2::new(0.0, 44.0))).clicked() {
-                    solve = true;
-                }
+                ui.horizontal(|ui| {
+                    if ui.add_enabled(!running, egui::Button::new("Solve").min_size(Vec2::new(0.0, 44.0))).clicked() {
+                        solve = true;
+                    }
+                    if running && ui.add(egui::Button::new("Stop").min_size(Vec2::new(0.0, 44.0))).clicked() {
+                        self.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+                    }
+                });
                 if let Some(job) = &self.job
                     && let Ok(j) = job.lock()
                 {
@@ -319,6 +379,9 @@ impl Simulation {
                             ui.colored_label(ui.visuals().error_fg_color, e);
                         }
                         Some(Ok((_, r))) => {
+                            if stale {
+                                ui.colored_label(ui.visuals().warn_fg_color, OUTDATED);
+                            }
                             ui.label(format!("Peak stress  {:.3} MPa", r.max_von_mises));
                             ui.label(format!("Most movement  {:.4} mm", r.max_displacement));
                             if let Some(sf) = r.safety_factor {
@@ -336,12 +399,16 @@ impl Simulation {
                 Err(e) => self.job = Some(Arc::new(Mutex::new(SimJob { done: 0.0, result: Some(Err(e)) }))),
             }
         }
-        self.overlay(ctx, app);
+        if !stale {
+            self.overlay(ctx, app);
+        }
     }
 
     fn start(&mut self, ctx: &egui::Context, part: crate::analysis::Part, study: trigon_sim::Study) {
         let job = Arc::new(Mutex::new(SimJob::default()));
         self.job = Some(job.clone());
+        self.cancel = Arc::new(AtomicBool::new(false));
+        let cancel = self.cancel.clone();
         let ctx = ctx.clone();
         let spawned = std::thread::Builder::new().name("simulation".into()).spawn(move || {
             let mesh = trigon_sim::Mesh { positions: part.positions.clone(), triangles: part.triangles.clone(), tri_face: part.tri_face.clone() };
@@ -351,7 +418,10 @@ impl Simulation {
                 }
                 ctx.request_repaint();
             };
-            let result = trigon_sim::solve(&mesh, &study, &AtomicBool::new(false), &mut progress).map_err(|e| e.to_string());
+            let result = trigon_sim::solve(&mesh, &study, &cancel, &mut progress).map_err(|e| match e {
+                trigon_sim::SimError::Cancelled => "Stopped".to_string(),
+                e => e.to_string(),
+            });
             if let Ok(mut j) = job.lock() {
                 j.result = Some(result.map(|r| (part, r)));
             }
@@ -465,6 +535,7 @@ struct WindTunnel {
     job: Option<Arc<Mutex<FlowJob>>>,
     cancel: Arc<AtomicBool>,
     show_result: bool,
+    parts: PartsCache,
 }
 
 impl Default for WindTunnel {
@@ -477,6 +548,7 @@ impl Default for WindTunnel {
             job: None,
             cancel: Arc::new(AtomicBool::new(false)),
             show_result: true,
+            parts: PartsCache::default(),
         }
     }
 }
@@ -497,6 +569,13 @@ const FLOW_DETAIL: [(u64, &str); 3] = [(300_000, "Quick"), (1_000_000, "Normal")
 impl WindTunnel {
     fn show(&mut self, ctx: &egui::Context, app: &mut SolveApp) {
         let running = self.job.as_ref().and_then(|j| j.lock().ok().map(|j| j.result.is_none())).unwrap_or(false);
+        let parts = self.parts.get(&app.session);
+        let now = self.parts.merged(&app.session);
+        let stale = self.job.as_ref().and_then(|j| {
+            let j = j.lock().ok()?;
+            let Some(Ok((solved, _))) = &j.result else { return None };
+            Some(outdated(solved, now.as_deref()))
+        }) == Some(true);
         let mut start = false;
         egui::Window::new("Wind Tunnel")
             .id(egui::Id::new("trigon_wind_tunnel"))
@@ -554,6 +633,9 @@ impl WindTunnel {
                             ui.colored_label(ui.visuals().error_fg_color, e);
                         }
                         Some(Ok((_, r))) => {
+                            if stale {
+                                ui.colored_label(ui.visuals().warn_fg_color, OUTDATED);
+                            }
                             ui.label(egui::RichText::new(format!("Drag  {:.4} N   (Cd {:.3})", r.drag_n, r.drag_coefficient)).strong());
                             ui.label(format!("Lift  {:.4} N   (Cl {:.3})", r.lift_n, r.lift_coefficient));
                             ui.label(
@@ -579,18 +661,21 @@ impl WindTunnel {
                 }
             });
         if start {
-            self.start(ctx, app);
+            self.start(ctx, &parts, now);
         }
-        self.overlay(ctx, app);
+        if !stale {
+            self.overlay(ctx, app);
+        }
     }
 
-    fn start(&mut self, ctx: &egui::Context, app: &SolveApp) {
-        let part = match crate::analysis::parts(&app.session) {
-            Ok(p) => crate::analysis::merged(&p),
-            Err(e) => {
-                self.job = Some(Arc::new(Mutex::new(FlowJob { result: Some(Err(e)), ..Default::default() })));
+    fn start(&mut self, ctx: &egui::Context, parts: &Result<Vec<crate::analysis::Part>, String>, merged: Option<Arc<crate::analysis::Part>>) {
+        let part = match (parts, merged) {
+            (Ok(_), Some(m)) => m.as_ref().clone(),
+            (Err(e), _) => {
+                self.job = Some(Arc::new(Mutex::new(FlowJob { result: Some(Err(e.clone())), ..Default::default() })));
                 return;
             }
+            (Ok(_), None) => return,
         };
         let dir = DIRECTIONS.get(self.direction).map_or([0.0, 1.0, 0.0], |d| d.1);
         let fluid = if self.water { trigon_flow::Fluid::WATER_20C } else { trigon_flow::Fluid::AIR_20C };
@@ -894,6 +979,51 @@ mod tests {
         assert!(build_study(&part, &[end], &[], "steel", 2000).is_err(), "no loads");
         let r = crate::analysis::stress(&part, &study, &AtomicBool::new(false))?;
         assert!((r.reaction_force[2] - 50.0).abs() < 1e-3, "{:?}", r.reaction_force);
+        Ok(())
+    }
+
+    /// Faces kept from before an edit that the part no longer has are refused by name, not
+    /// handed to the solver.
+    #[test]
+    fn faces_the_part_lost_are_refused() -> Result<(), String> {
+        let mut s = solidcraft_engine::Session::default();
+        s.execute("solid.box", &json!({"length": 40, "width": 10, "height": 10, "body_name": "Beam"})).got()?;
+        let part = crate::analysis::part_named(&s, "Beam")?;
+        let faces = crate::analysis::faces(&part);
+        let end = faces.first().ok_or("a face")?.face;
+        let gone = faces.iter().map(|f| f.face).max().ok_or("faces")? + 100;
+        let loads = vec![LoadSpec { faces: vec![gone], kind: LoadKind::Pressure(0.1) }];
+        let e = build_study(&part, &[end], &loads, "steel", 2000).err().ok_or("a lost load face must be refused")?;
+        assert!(e.contains(&format!("Face {gone}")), "{e}");
+        let ok = vec![LoadSpec { faces: vec![end], kind: LoadKind::Pressure(0.1) }];
+        let e = build_study(&part, &[gone], &ok, "steel", 2000).err().ok_or("a lost fixed face must be refused")?;
+        assert!(e.contains(&format!("Face {gone}")), "{e}");
+        Ok(())
+    }
+
+    /// Parts are extracted once per design revision; an edit both re-extracts them and makes
+    /// a result solved on the old shape out of date, while an unchanged design keeps it fresh.
+    #[test]
+    fn an_edit_makes_a_result_out_of_date() -> Result<(), String> {
+        let mut s = solidcraft_engine::Session::default();
+        s.execute("solid.box", &json!({"length": 40, "width": 10, "height": 10, "body_name": "Beam"})).got()?;
+        let mut cache = PartsCache::default();
+        let first = cache.get(&s);
+        assert!(Arc::ptr_eq(&first, &cache.get(&s)), "no change, no new extraction");
+        let solved = first.as_ref().as_ref().got()?.first().cloned().ok_or("a part")?;
+        let merged = cache.merged(&s).ok_or("merged")?;
+        assert!(Arc::ptr_eq(&merged, &cache.merged(&s).ok_or("merged")?), "merged once per revision");
+        assert!(!outdated(&solved, first.as_ref().as_ref().got()?.iter().find(|p| p.name == "Beam")));
+        assert!(!outdated(&merged, cache.merged(&s).as_deref()));
+
+        s.execute("solid.box", &json!({"length": 5, "width": 5, "height": 5, "body_name": "Cube"})).got()?;
+        let after = cache.get(&s);
+        assert!(!Arc::ptr_eq(&first, &after), "an edit re-extracts");
+        // The beam itself is unchanged, so its stress result still holds; the wind tunnel's
+        // merged body gained a cube, so its result does not.
+        assert!(!outdated(&solved, after.as_ref().as_ref().got()?.iter().find(|p| p.name == "Beam")));
+        assert!(outdated(&merged, cache.merged(&s).as_deref()));
+        assert!(outdated(&solved, None), "a part that is gone");
         Ok(())
     }
 
