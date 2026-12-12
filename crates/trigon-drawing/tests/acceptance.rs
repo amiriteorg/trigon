@@ -738,3 +738,70 @@ fn equal_holes_share_one_diameter_label() -> Result<(), String> {
     }
     Ok(())
 }
+
+/// Does segment a→b pass through the inside of `r`?
+fn crosses(a: [f64; 2], b: [f64; 2], r: &Rect) -> bool {
+    let (mut lo, mut hi) = (0.0f64, 1.0f64);
+    let d = [b[0] - a[0], b[1] - a[1]];
+    for k in 0..2 {
+        let (min, max) = (r.min[k] + 0.01, r.max[k] - 0.01);
+        if d[k].abs() < 1e-12 {
+            if a[k] <= min || a[k] >= max {
+                return false;
+            }
+            continue;
+        }
+        let (t0, t1) = ((min - a[k]) / d[k], (max - a[k]) / d[k]);
+        lo = lo.max(t0.min(t1));
+        hi = hi.min(t0.max(t1));
+    }
+    lo < hi
+}
+
+/// A hole's leader never runs through another hole's label, nor another leader, whichever
+/// hole is labelled first: here the holes are concentric (a collar over a plate's bore, as a
+/// speaker's grille sits in its tower), so leaders all at 45° would lie on one line.
+#[test]
+fn hole_leaders_do_not_cross_labels() -> Result<(), String> {
+    for swap in [false, true] {
+        let big = block_with_hole(40.0, 40.0, 5.0, 10.0, 32);
+        let mut small = block_with_hole(14.0, 14.0, 5.0, 3.0, 32);
+        for p in &mut small.positions {
+            p[2] += 5.0;
+        }
+        let bodies = if swap { vec![small, big] } else { vec![big, small] };
+        let d = make_drawing(&bodies, &DrawingOptions::default()).got()?;
+        let labels: Vec<Rect> =
+            d.entities.iter().filter(|e| matches!(e, Entity::Text { text, .. } if text.contains('⌀'))).map(|e| e.bounds()).collect();
+        check(labels.len() >= 2, || format!("two hole labels, got {}", labels.len()))?;
+        // Leaders: diagonal dimension lines longer than an arrowhead.
+        let leaders: Vec<([f64; 2], [f64; 2])> = d
+            .entities
+            .iter()
+            .filter_map(|e| match e {
+                Entity::Line { layer: trigon_drawing::Layer::Dim, a, b }
+                    if (a[0] - b[0]).abs() > 1e-6 && (a[1] - b[1]).abs() > 1e-6 && (a[0] - b[0]).hypot(a[1] - b[1]) > 3.5 =>
+                {
+                    Some((*a, *b))
+                }
+                _ => None,
+            })
+            .collect();
+        check(leaders.len() >= 2, || format!("two leaders, got {leaders:?}"))?;
+        for (i, (a, b)) in leaders.iter().enumerate() {
+            for r in &labels {
+                check(!crosses(*a, *b, r), || format!("swap {swap}: leader {a:?}→{b:?} runs through label {r:?}"))?;
+            }
+            for (c, e) in &leaders[i + 1..] {
+                // Leaders meet only if they share a line or cross; both are refused.
+                let box_ce = Rect::new([c[0].min(e[0]), c[1].min(e[1])], [c[0].max(e[0]), c[1].max(e[1])]);
+                let overlap = crosses(*a, *b, &box_ce) && {
+                    let side = |p: [f64; 2]| (e[0] - c[0]) * (p[1] - c[1]) - (e[1] - c[1]) * (p[0] - c[0]);
+                    side(*a) * side(*b) <= 1e-9
+                };
+                check(!overlap, || format!("swap {swap}: leaders {a:?}→{b:?} and {c:?}→{e:?} meet"))?;
+            }
+        }
+    }
+    Ok(())
+}

@@ -2,7 +2,7 @@
 
 use crate::DrawingError;
 use crate::font::{DIAMETER, fit, text_width};
-use crate::geom::{Rect, V2, add2, rot2, scale2};
+use crate::geom::{Rect, V2, add2, cross2, dot2, len2, rot2, scale2, sub2};
 use crate::hlr::{ViewProjection, project};
 use crate::mesh::{EdgeOptions, Mesh, Model};
 use crate::sheet::{Orientation, Projection, STANDARD_SCALES, Scale, SheetSize};
@@ -473,18 +473,69 @@ fn view_block(p: &ViewProjection, k: f64, dims: &[DimDir], opts: &DrawingOptions
                 None => groups.push((c.radius, vec![c.center])),
             }
         }
-        // Each label's shoulder a text row above the one before, so labels never pile up.
-        let mut next_y = f64::NEG_INFINITY;
+        // Each label goes where its leader crosses no label or leader already placed and its
+        // text overlaps none, nor the overall dimensions: tried on each hole of the group
+        // (top right first), each diagonal (up and right first) and longer leaders in turn.
+        let mut boxes: Vec<Rect> = entities.iter().filter(|e| matches!(e, Entity::Text { .. })).map(Entity::bounds).collect();
+        let mut leaders: Vec<(V2, V2)> = Vec::new();
+        // Text is better off the part's own lines too, where it can be.
+        let lines: Vec<(V2, V2)> = entities
+            .iter()
+            .filter_map(|e| match e {
+                Entity::Line { layer: Layer::Visible | Layer::Hidden, a, b } => Some((*a, *b)),
+                _ => None,
+            })
+            .collect();
+        let circles: Vec<(V2, f64)> = entities
+            .iter()
+            .filter_map(|e| match e {
+                Entity::Circle { center, radius, .. } => Some((*center, *radius)),
+                _ => None,
+            })
+            .collect();
+        let on_the_part = |r: &Rect| {
+            lines.iter().any(|l| r.crossed_by(*l))
+                || circles.iter().any(|(c, radius)| {
+                    // The circle's outline runs through the box: its centre is no further than
+                    // the radius from the nearest point and no nearer than it from the furthest.
+                    let near = [c[0].clamp(r.min[0], r.max[0]), c[1].clamp(r.min[1], r.max[1])];
+                    let far = [
+                        if c[0] < (r.min[0] + r.max[0]) / 2.0 { r.max[0] } else { r.min[0] },
+                        if c[1] < (r.min[1] + r.max[1]) / 2.0 { r.max[1] } else { r.min[1] },
+                    ];
+                    len2(sub2(near, *c)) < *radius && len2(sub2(far, *c)) > *radius
+                })
+        };
         for (radius, centres) in &groups {
-            let Some(at) = centres.iter().copied().max_by(|a, b| (a[0] + a[1]).total_cmp(&(b[0] + b[1]))) else { continue };
             let size = format!("{DIAMETER}{}", format_mm(2.0 * radius));
             let text = if centres.len() > 1 { format!("{}× {size}", centres.len()) } else { size };
-            let (centre, r) = (scale2(at, k), radius * k);
-            let start_y = centre[1] + r * std::f64::consts::FRAC_1_SQRT_2;
-            let leader = LEADER.max((next_y - start_y) * std::f64::consts::SQRT_2);
-            let shoulder_y = start_y + leader * std::f64::consts::FRAC_1_SQRT_2;
-            next_y = shoulder_y + DIM_TEXT + 2.0 * TEXT_GAP + 1.0;
-            entities.extend(diameter_leader(centre, r, leader, &text));
+            let mut holes = centres.clone();
+            holes.sort_by(|a, b| (b[0] + b[1]).total_cmp(&(a[0] + a[1])));
+            holes.truncate(4);
+            let r = radius * k;
+            let mut first = None;
+            let mut chosen = None;
+            'search: for off_the_part in [true, false] {
+                for len in [1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0, 12.0].map(|m| m * LEADER) {
+                    for dir in [[1.0, 1.0], [-1.0, 1.0], [1.0, -1.0], [-1.0, -1.0]] {
+                        for at in &holes {
+                            let label = Label::new(scale2(*at, k), r, len, dir, &text);
+                            let clear = !boxes.iter().any(|b| label.leader_crosses(b) || label.area.overlaps(b))
+                                && !leaders.iter().any(|l| segments_meet(*l, label.leader) || label.area.crossed_by(*l))
+                                && !(off_the_part && on_the_part(&label.area));
+                            if clear {
+                                chosen = Some(label);
+                                break 'search;
+                            }
+                            first.get_or_insert(label);
+                        }
+                    }
+                }
+            }
+            let Some(label) = chosen.or(first) else { continue };
+            boxes.push(label.area);
+            leaders.push(label.leader);
+            entities.extend(label.entities);
         }
     }
     let mut extent = geometry;
@@ -571,17 +622,71 @@ fn dim_vertical(y0: f64, y1: f64, x_edge: f64, text: &str) -> Vec<Entity> {
     v
 }
 
-/// A diameter by leader: an arrow onto the circle at 45°, a leader `leader` long out, a shoulder
-/// and text.
-fn diameter_leader(center: V2, radius: f64, leader: f64, text: &str) -> Vec<Entity> {
-    let dir = [std::f64::consts::FRAC_1_SQRT_2, std::f64::consts::FRAC_1_SQRT_2];
-    let p = add2(center, scale2(dir, radius));
-    let q = add2(p, scale2(dir, leader));
-    let shoulder = text_width(text, DIM_TEXT) + 2.0;
-    let mut v = vec![Entity::Line { layer: Layer::Dim, a: p, b: q }, Entity::Line { layer: Layer::Dim, a: q, b: [q[0] + shoulder, q[1]] }];
-    v.extend(arrow(p, scale2(dir, -1.0)));
-    v.push(dim_text([q[0] + 1.0, q[1] + TEXT_GAP], 0.0, Anchor::Left, text));
-    v
+/// A diameter by leader: an arrow onto the circle along the diagonal `dir` (signs of x and y),
+/// a leader `leader` long out, a shoulder toward the same side and the text on it.
+struct Label {
+    entities: Vec<Entity>,
+    /// From the circle to the shoulder.
+    leader: (V2, V2),
+    /// The shoulder and the text.
+    area: Rect,
+}
+
+impl Label {
+    fn new(center: V2, radius: f64, leader: f64, dir: [f64; 2], text: &str) -> Label {
+        let d = scale2(dir, std::f64::consts::FRAC_1_SQRT_2);
+        let p = add2(center, scale2(d, radius));
+        let q = add2(p, scale2(d, leader));
+        let shoulder = text_width(text, DIM_TEXT) + 2.0;
+        let end = [q[0] + dir[0] * shoulder, q[1]];
+        let (pos, anchor) = if dir[0] > 0.0 { ([q[0] + 1.0, q[1] + TEXT_GAP], Anchor::Left) } else { ([q[0] - 1.0, q[1] + TEXT_GAP], Anchor::Right) };
+        let words = dim_text(pos, 0.0, anchor, text);
+        let mut area = words.bounds();
+        area.include(q);
+        area.include(end);
+        let mut entities = vec![Entity::Line { layer: Layer::Dim, a: p, b: q }, Entity::Line { layer: Layer::Dim, a: q, b: end }];
+        entities.extend(arrow(p, scale2(d, -1.0)));
+        entities.push(words);
+        Label { entities, leader: (p, q), area }
+    }
+
+    fn leader_crosses(&self, r: &Rect) -> bool {
+        r.crossed_by(self.leader)
+    }
+}
+
+impl Rect {
+    /// Does segment a→b pass through the inside?
+    fn crossed_by(&self, (a, b): (V2, V2)) -> bool {
+        let (mut lo, mut hi) = (0.0f64, 1.0f64);
+        for k in 0..2 {
+            let d = b[k] - a[k];
+            if d.abs() < 1e-12 {
+                if a[k] <= self.min[k] || a[k] >= self.max[k] {
+                    return false;
+                }
+                continue;
+            }
+            let (t0, t1) = ((self.min[k] - a[k]) / d, (self.max[k] - a[k]) / d);
+            lo = lo.max(t0.min(t1));
+            hi = hi.min(t0.max(t1));
+        }
+        lo < hi
+    }
+}
+
+/// Do two segments cross or overlap along one line?
+fn segments_meet((a, b): (V2, V2), (c, d): (V2, V2)) -> bool {
+    let side = |p: V2, q: V2, x: V2| cross2(sub2(q, p), sub2(x, p));
+    let (d1, d2, d3, d4) = (side(c, d, a), side(c, d, b), side(a, b, c), side(a, b, d));
+    let eps = 1e-9 * (1.0 + len2(sub2(b, a)) * len2(sub2(d, c)));
+    if d1.abs() <= eps && d2.abs() <= eps {
+        // Collinear: do their spans along the line overlap?
+        let u = sub2(b, a);
+        let (t0, t1) = (dot2(sub2(c, a), u), dot2(sub2(d, a), u));
+        return t0.max(t1) > 0.0 && t0.min(t1) < dot2(u, u);
+    }
+    (d1 > eps && d2 < -eps || d1 < -eps && d2 > eps) && (d3 > eps && d4 < -eps || d3 < -eps && d4 > eps)
 }
 
 /// A length for a dimension: whole millimetres without decimals, otherwise up to two.
