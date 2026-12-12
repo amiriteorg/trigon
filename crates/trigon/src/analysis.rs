@@ -105,6 +105,38 @@ pub fn stress(part: &Part, study: &trigon_sim::Study, cancel: &AtomicBool) -> Re
     trigon_sim::solve(&mesh, study, cancel, &mut |_| {}).map_err(|e| e.to_string())
 }
 
+/// The parts as one mesh (each part closed, so their union is), for the wind tunnel.
+pub fn merged(parts: &[Part]) -> Part {
+    let mut out = Part { name: parts.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(" + "), ..Default::default() };
+    for p in parts {
+        let base = u32::try_from(out.positions.len()).unwrap_or(u32::MAX);
+        out.positions.extend_from_slice(&p.positions);
+        out.triangles.extend(p.triangles.iter().map(|t| t.map(|i| i.saturating_add(base))));
+        out.tri_face.extend_from_slice(&p.tri_face);
+    }
+    out
+}
+
+/// A fluid by name.
+pub fn fluid(name: &str) -> Result<trigon_flow::Fluid, String> {
+    match name {
+        "air" => Ok(trigon_flow::Fluid::AIR_20C),
+        "water" => Ok(trigon_flow::Fluid::WATER_20C),
+        _ => Err(format!("no fluid `{name}` (air, water)")),
+    }
+}
+
+/// The flow around `part` (the design's parts [`merged`]).
+pub fn flow(
+    part: &Part,
+    case: &trigon_flow::Case,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(&trigon_flow::Progress),
+) -> Result<trigon_flow::FlowResult, String> {
+    let mesh = trigon_flow::Mesh { positions: part.positions.clone(), triangles: part.triangles.clone() };
+    trigon_flow::run(&mesh, case, cancel, progress).map_err(|e| e.to_string())
+}
+
 /// Drawing options for a design: titled with its name, and tangent edges (a fillet meeting a
 /// flat, which its tessellation turns by a few degrees) left out, as drawings usually show them.
 pub fn drawing_options(name: &str) -> trigon_drawing::DrawingOptions {
@@ -179,6 +211,28 @@ mod tests {
         assert!((9.0..14.0).contains(&r.max_von_mises), "{}", r.max_von_mises);
         assert!(r.safety_factor.is_some_and(|s| s > 15.0));
         assert!(sim_material("unobtainium").is_err());
+        Ok(())
+    }
+
+    /// Air past a design's plate at a modest speed pushes it downstream, and the parts merge
+    /// into one mesh with their indices shifted.
+    #[test]
+    fn a_designs_part_feels_the_wind() -> Result<(), String> {
+        let mut s = Session::default();
+        s.execute("solid.box", &json!({"length": 10, "width": 40, "height": 40, "body_name": "Plate"})).got()?;
+        s.execute("solid.box", &json!({"corner": [0, 0, 60], "length": 10, "width": 10, "height": 10, "body_name": "Cube"})).got()?;
+        let parts = parts(&s)?;
+        let all = merged(&parts);
+        assert_eq!(all.positions.len(), parts.iter().map(|p| p.positions.len()).sum::<usize>());
+        assert!(all.triangles.iter().flatten().all(|i| (*i as usize) < all.positions.len()));
+        let plate = part_named(&s, "Plate")?;
+        let mut case = trigon_flow::Case::new(fluid("air")?, [0.5, 0.0, 0.0]);
+        case.resolution = trigon_flow::Resolution::CellsAcross(16);
+        case.duration = trigon_flow::Duration::FlowTimes(4.0);
+        let r = flow(&plate, &case, &AtomicBool::new(false), &mut |_| {})?;
+        assert!(r.drag_n > 0.0 && r.force_n[0] > 0.0, "pushed downstream: {:?}", r.force_n);
+        assert!(r.drag_coefficient > 0.5 && r.drag_coefficient < 5.0, "a bluff plate: Cd {}", r.drag_coefficient);
+        assert!(fluid("honey").is_err());
         Ok(())
     }
 

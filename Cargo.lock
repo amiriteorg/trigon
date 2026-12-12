@@ -4100,6 +4100,7 @@ dependencies = [
  "solidcraft-mcp",
  "solidcraft-ui-egui",
  "trigon-drawing",
+ "trigon-flow",
  "trigon-render",
  "trigon-sim",
  "trigon-studio",

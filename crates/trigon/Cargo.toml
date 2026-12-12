@@ -64,6 +64,7 @@ trigon-studio = { path = "../trigon-studio" }
 # Trigon's engineering tools: static stress and drawings.
 trigon-sim = { path = "../trigon-sim" }
 trigon-drawing = { path = "../trigon-drawing" }
+trigon-flow = { path = "../trigon-flow" }
 # Picker requests handed to the UIKit view as JSON.
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

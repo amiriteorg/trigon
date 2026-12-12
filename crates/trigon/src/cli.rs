@@ -39,6 +39,9 @@ trigon-cli drawing DESIGN --out FILE.pdf|svg|dxf [--sheet A4|A3|A2|A1|A0|ANSI-A.
                    [--third-angle] [--title TEXT] [--no-dimensions]
     An engineering drawing: front, top, right and isometric views with hidden lines, overall
     dimensions and hole diameters, and a title block.
+trigon-cli flow DESIGN --velocity X,Y,Z [--fluid air|water] [--cells N] [--flow-times T] [--out RESULTS.json]
+    A virtual wind tunnel (lattice Boltzmann, on the device): drag, lift and side force (N), their
+    coefficients and the Reynolds number for the design's parts in the stream (m/s).
 trigon-cli materials
     Trigon's material library (id and name).
 trigon-cli --version";
@@ -53,6 +56,7 @@ pub fn main(args: &[String]) -> ExitCode {
         Some("faces") => faces(&args[1..]),
         Some("stress") => stress(&args[1..]),
         Some("drawing") => drawing(&args[1..]),
+        Some("flow") => flow(&args[1..]),
         Some("materials") => {
             for m in trigon_studio::material::library() {
                 println!("{:<26} {}", m.id, m.name);
@@ -445,6 +449,53 @@ pub fn stress(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+/// The wind-tunnel case from `flow`'s flags.
+fn flow_case(args: &[String]) -> Result<trigon_flow::Case, String> {
+    check_options("flow", args, &["--velocity", "--fluid", "--cells", "--flow-times", "--out"], &[])?;
+    let v = flag(args, "--velocity").ok_or("flow needs --velocity X,Y,Z (m/s)")?;
+    let parts: Vec<f64> =
+        v.split(',').map(|c| c.trim().parse::<f64>()).collect::<Result<_, _>>().map_err(|_| format!("--velocity: `{v}` is not X,Y,Z"))?;
+    let [x, y, z] = parts[..] else { return Err(format!("--velocity: `{v}` needs three components")) };
+    let mut case = trigon_flow::Case::new(crate::analysis::fluid(flag(args, "--fluid").unwrap_or("air"))?, [x, y, z]);
+    if let Some(n) = flag(args, "--cells") {
+        case.resolution = trigon_flow::Resolution::CellsAcross(n.parse::<u32>().map_err(|_| format!("--cells wants a whole number, not `{n}`"))?);
+    }
+    if let Some(t) = flag(args, "--flow-times") {
+        let t = t.parse::<f64>().map_err(|_| format!("--flow-times wants a number, not `{t}`"))?;
+        if !(t.is_finite() && t > 0.0) {
+            return Err("--flow-times must be positive".into());
+        }
+        case.duration = trigon_flow::Duration::FlowTimes(t);
+    }
+    Ok(case)
+}
+
+/// `trigon-cli flow`.
+pub fn flow(args: &[String]) -> Result<(), String> {
+    let input = args.first().filter(|p| !p.starts_with('-')).ok_or("flow needs a design")?;
+    let case = flow_case(args)?;
+    let (session, _) = load_document(input)?;
+    let part = crate::analysis::merged(&crate::analysis::parts(&session)?);
+    let started = std::time::Instant::now();
+    let r = crate::analysis::flow(&part, &case, &std::sync::atomic::AtomicBool::new(false), &mut |p| {
+        eprint!("\rstep {}/{}  drag {:.4} N", p.step, p.total_steps, p.drag_n);
+    })?;
+    eprintln!();
+    let summary = json!({
+        "drag_n": r.drag_n, "lift_n": r.lift_n, "side_n": r.side_n,
+        "drag_coefficient": r.drag_coefficient, "lift_coefficient": r.lift_coefficient,
+        "reynolds": r.reynolds, "frontal_area_m2": r.frontal_area_m2,
+        "cells": r.lattice.cells, "steps": r.steps, "converged": r.converged,
+        "took_s": started.elapsed().as_secs_f64(),
+    });
+    if let Some(out) = flag(args, "--out") {
+        std::fs::write(out, serde_json::to_vec_pretty(&json!({ "summary": summary, "results": r })).map_err(|e| e.to_string())?)
+            .map_err(|e| format!("{out}: {e}"))?;
+    }
+    println!("{}", serde_json::to_string_pretty(&summary).map_err(|e| e.to_string())?);
+    Ok(())
+}
+
 /// The drawing options from `drawing`'s flags.
 fn drawing_options(args: &[String], name: &str) -> Result<trigon_drawing::DrawingOptions, String> {
     use trigon_drawing::{Orientation, Projection, SheetSize};
@@ -561,6 +612,19 @@ mod tests {
             "d --body B --fix 1 --force 3=0,0,1 --spin",
         ] {
             assert!(stress_study(&args(bad)).is_err(), "{bad}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn flow_options_are_read_and_mistakes_are_errors() -> Result<(), String> {
+        let c = flow_case(&args("d --velocity 0,-12.5,0 --fluid water --cells 48 --flow-times 6"))?;
+        assert_eq!(c.velocity, [0.0, -12.5, 0.0]);
+        assert_eq!(c.fluid.density, trigon_flow::Fluid::WATER_20C.density);
+        assert!(matches!(c.resolution, trigon_flow::Resolution::CellsAcross(48)));
+        assert!(matches!(c.duration, trigon_flow::Duration::FlowTimes(t) if t == 6.0));
+        for bad in ["d", "d --velocity 1,2", "d --velocity 1,2,3 --fluid lava", "d --velocity 1,0,0 --flow-times -1", "d --velocity 1,0,0 --wind"] {
+            assert!(flow_case(&args(bad)).is_err(), "{bad}");
         }
         Ok(())
     }

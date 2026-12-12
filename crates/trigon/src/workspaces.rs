@@ -1,6 +1,7 @@
 //! Trigon's own workspaces in SolidCraft's switcher: Simulation (static stress on the device,
-//! the result coloured on the part) and Drawing (an engineering drawing of the design, shown as
-//! the sheet, exported as PDF, SVG or DXF). Both sit over the Design viewport; their panels are
+//! the result coloured on the part), Drawing (an engineering drawing of the design, shown as
+//! the sheet, exported as PDF, SVG or DXF) and Wind Tunnel (flow around the design: drag, lift
+//! and the pressure on its surface). Both sit over the Design viewport; their panels are
 //! finger sized.
 
 use std::sync::atomic::AtomicBool;
@@ -13,12 +14,19 @@ use solidcraft_ui_egui::{HostWorkspace, SolveApp};
 
 pub const SIMULATION: &str = "trigon-simulation";
 pub const DRAWING: &str = "trigon-drawing";
+pub const WIND_TUNNEL: &str = "trigon-wind-tunnel";
 
 /// Add Trigon's workspaces to the switcher.
 pub fn register(app: &mut SolveApp) {
     app.services.host_workspaces = vec![
         HostWorkspace { id: SIMULATION.into(), name: "Simulation".into(), icon: String::new(), description: "Static stress on the device".into() },
         HostWorkspace { id: DRAWING.into(), name: "Drawing".into(), icon: "ws_drawing".into(), description: "Drawings of the design".into() },
+        HostWorkspace {
+            id: WIND_TUNNEL.into(),
+            name: "Wind Tunnel".into(),
+            icon: String::new(),
+            description: "Air or water flow around the design: drag, lift, surface pressure".into(),
+        },
     ];
 }
 
@@ -27,6 +35,7 @@ pub fn register(app: &mut SolveApp) {
 pub struct Workspaces {
     sim: Simulation,
     drawing: DrawingState,
+    wind: WindTunnel,
 }
 
 impl Workspaces {
@@ -35,6 +44,7 @@ impl Workspaces {
         match app.ui.host_workspace.as_deref() {
             Some(SIMULATION) => self.sim.show(ctx, app),
             Some(DRAWING) => self.drawing.show(ctx, app),
+            Some(WIND_TUNNEL) => self.wind.show(ctx, app),
             _ => {}
         }
     }
@@ -234,7 +244,7 @@ impl Simulation {
                 ui.horizontal_wrapped(|ui| {
                     let mut drop = None;
                     for f in &self.fixed {
-                        if chip(ui, true, &format!("Face {f}  ✕")).clicked() {
+                        if chip(ui, true, &format!("Face {f}  ×")).clicked() {
                             drop = Some(*f);
                         }
                     }
@@ -254,8 +264,8 @@ impl Simulation {
                 let mut drop = None;
                 for (i, l) in self.loads.iter().enumerate() {
                     let what = match l.kind {
-                        LoadKind::Push(n) => format!("Push {n} N on face {:?}  ✕", l.faces),
-                        LoadKind::Pressure(p) => format!("{p} MPa on face {:?}  ✕", l.faces),
+                        LoadKind::Push(n) => format!("Push {n} N on face {:?}  ×", l.faces),
+                        LoadKind::Pressure(p) => format!("{p} MPa on face {:?}  ×", l.faces),
                     };
                     if chip(ui, true, &what).clicked() {
                         drop = Some(i);
@@ -361,69 +371,256 @@ impl Simulation {
         let Some(job) = &self.job else { return };
         let Ok(j) = job.lock() else { return };
         let Some(Ok((part, r))) = &j.result else { return };
-        let Some(rect) = app.viewport.rect else { return };
-        let proj = solidcraft_ui_egui::viewport::projection(app, rect);
+        let values: Vec<Option<f64>> = r.vertex_von_mises.iter().map(|v| Some(*v)).collect();
         let max = r.max_von_mises.max(1e-12);
-        let screen: Vec<Option<(Pos2, f64)>> = part
-            .positions
+        paint_field(ctx, app, part, &values, (0.0, max), ("Von Mises stress", "0".into(), format!("{max:.3} MPa")));
+    }
+}
+
+/// A value per vertex of `part` drawn on it in the viewport, coloured over `range` blue to red
+/// (no value: grey), far triangles first, with a labelled scale (title, low, high).
+fn paint_field(
+    ctx: &egui::Context,
+    app: &SolveApp,
+    part: &crate::analysis::Part,
+    values: &[Option<f64>],
+    range: (f64, f64),
+    scale: (&str, String, String),
+) {
+    let Some(rect) = app.viewport.rect else { return };
+    let proj = solidcraft_ui_egui::viewport::projection(app, rect);
+    let span = (range.1 - range.0).max(1e-12);
+    let colour = |v: Option<f64>| v.map_or(Color32::from_gray(140), |v| stress_colour((v - range.0) / span));
+    let screen: Vec<Option<(Pos2, f64)>> = part
+        .positions
+        .iter()
+        .map(|p| {
+            let w = Vec3::new(p[0], p[1], p[2]);
+            let c = proj.vp.apply(w);
+            let depth = if c[3].abs() > 1e-12 { c[2] / c[3] } else { 0.0 };
+            proj.to_screen(w).map(|s| (s, depth))
+        })
+        .collect();
+    let mut tris: Vec<(f64, [u32; 3])> = part
+        .triangles
+        .iter()
+        .filter_map(|t| {
+            let d = t.iter().map(|i| screen.get(*i as usize).copied().flatten().map(|s| s.1)).sum::<Option<f64>>()?;
+            Some((d, *t))
+        })
+        .collect();
+    tris.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let mut mesh = egui::Mesh::default();
+    for (_, t) in &tris {
+        // Every corner projects (the filter above).
+        let corners: Vec<(Pos2, Option<f64>)> = t
             .iter()
-            .map(|p| {
-                let w = Vec3::new(p[0], p[1], p[2]);
-                let c = proj.vp.apply(w);
-                let depth = if c[3].abs() > 1e-12 { c[2] / c[3] } else { 0.0 };
-                proj.to_screen(w).map(|s| (s, depth))
-            })
+            .filter_map(|i| screen.get(*i as usize).copied().flatten().map(|(pos, _)| (pos, values.get(*i as usize).copied().flatten())))
             .collect();
-        let mut tris: Vec<(f64, [u32; 3])> = part
-            .triangles
-            .iter()
-            .filter_map(|t| {
-                let d = t.iter().map(|i| screen.get(*i as usize).copied().flatten().map(|s| s.1)).sum::<Option<f64>>()?;
-                Some((d, *t))
-            })
-            .collect();
-        tris.sort_by(|a, b| b.0.total_cmp(&a.0));
-        let mut mesh = egui::Mesh::default();
-        for (_, t) in &tris {
-            // Every corner projects (the filter above).
-            let corners: Vec<(Pos2, f64)> = t
-                .iter()
-                .filter_map(|i| {
-                    screen.get(*i as usize).copied().flatten().map(|(pos, _)| (pos, r.vertex_von_mises.get(*i as usize).copied().unwrap_or(0.0)))
-                })
-                .collect();
-            if let [a, b, c] = corners[..] {
-                let n = mesh.vertices.len() as u32;
-                for (pos, s) in [a, b, c] {
-                    mesh.colored_vertex(pos, stress_colour(s / max));
-                }
-                mesh.add_triangle(n, n + 1, n + 2);
+        if let [a, b, c] = corners[..] {
+            let n = mesh.vertices.len() as u32;
+            for (pos, v) in [a, b, c] {
+                mesh.colored_vertex(pos, colour(v));
             }
+            mesh.add_triangle(n, n + 1, n + 2);
         }
-        let painter = ctx.layer_painter(egui::LayerId::background()).with_clip_rect(rect);
-        painter.add(egui::Shape::mesh(mesh));
-        // The scale: 0 to the peak.
-        let bar = Rect::from_min_size(Pos2::new(rect.right() - 300.0, rect.bottom() - 150.0), Vec2::new(220.0, 14.0));
-        let steps = 32;
-        for k in 0..steps {
-            let x0 = bar.left() + bar.width() * k as f32 / steps as f32;
-            let x1 = bar.left() + bar.width() * (k + 1) as f32 / steps as f32;
-            painter.rect_filled(
-                Rect::from_min_max(Pos2::new(x0, bar.top()), Pos2::new(x1, bar.bottom())),
-                0.0,
-                stress_colour(f64::from(k) / f64::from(steps - 1)),
-            );
-        }
-        let text = ctx.global_style().visuals.text_color();
-        painter.text(bar.left_bottom() + Vec2::new(0.0, 4.0), egui::Align2::LEFT_TOP, "0", egui::FontId::proportional(12.0), text);
-        painter.text(
-            bar.right_bottom() + Vec2::new(0.0, 4.0),
-            egui::Align2::RIGHT_TOP,
-            format!("{max:.3} MPa"),
-            egui::FontId::proportional(12.0),
-            text,
+    }
+    let painter = ctx.layer_painter(egui::LayerId::background()).with_clip_rect(rect);
+    painter.add(egui::Shape::mesh(mesh));
+    let bar = Rect::from_min_size(Pos2::new(rect.right() - 300.0, rect.bottom() - 150.0), Vec2::new(220.0, 14.0));
+    let steps = 32;
+    for k in 0..steps {
+        let x0 = bar.left() + bar.width() * k as f32 / steps as f32;
+        let x1 = bar.left() + bar.width() * (k + 1) as f32 / steps as f32;
+        painter.rect_filled(
+            Rect::from_min_max(Pos2::new(x0, bar.top()), Pos2::new(x1, bar.bottom())),
+            0.0,
+            stress_colour(f64::from(k) / f64::from(steps - 1)),
         );
-        painter.text(bar.left_top() - Vec2::new(0.0, 4.0), egui::Align2::LEFT_BOTTOM, "Von Mises stress", egui::FontId::proportional(12.0), text);
+    }
+    let text = ctx.global_style().visuals.text_color();
+    let font = egui::FontId::proportional(12.0);
+    painter.text(bar.left_bottom() + Vec2::new(0.0, 4.0), egui::Align2::LEFT_TOP, scale.1, font.clone(), text);
+    painter.text(bar.right_bottom() + Vec2::new(0.0, 4.0), egui::Align2::RIGHT_TOP, scale.2, font.clone(), text);
+    painter.text(bar.left_top() - Vec2::new(0.0, 4.0), egui::Align2::LEFT_BOTTOM, scale.0, font, text);
+}
+
+// ---- Wind tunnel ----
+
+#[derive(Default)]
+struct FlowJob {
+    step: u64,
+    total: u64,
+    drag: f64,
+    result: Option<Result<(crate::analysis::Part, trigon_flow::FlowResult), String>>,
+}
+
+struct WindTunnel {
+    /// Index into [`DIRECTIONS`].
+    direction: usize,
+    speed: f64,
+    water: bool,
+    /// The tunnel's cell budget (the part gets what of it fits).
+    cells: u64,
+    job: Option<Arc<Mutex<FlowJob>>>,
+    cancel: Arc<AtomicBool>,
+    show_result: bool,
+}
+
+impl Default for WindTunnel {
+    fn default() -> Self {
+        WindTunnel { direction: 0, speed: 10.0, water: false, cells: 1_000_000, job: None, cancel: Arc::new(AtomicBool::new(false)), show_result: true }
+    }
+}
+
+/// Where the flow comes from, as the user thinks of it, and the direction it moves.
+const DIRECTIONS: [(&str, [f64; 3]); 6] = [
+    ("From front", [0.0, 1.0, 0.0]),
+    ("From back", [0.0, -1.0, 0.0]),
+    ("From left", [1.0, 0.0, 0.0]),
+    ("From right", [-1.0, 0.0, 0.0]),
+    ("From above", [0.0, 0.0, -1.0]),
+    ("From below", [0.0, 0.0, 1.0]),
+];
+/// Cell budgets for the whole tunnel (about nine part lengths long and five wide), so a quick
+/// run stays quick on an iPad.
+const FLOW_DETAIL: [(u64, &str); 3] = [(300_000, "Quick"), (1_000_000, "Normal"), (3_000_000, "Fine")];
+
+impl WindTunnel {
+    fn show(&mut self, ctx: &egui::Context, app: &mut SolveApp) {
+        let running = self.job.as_ref().and_then(|j| j.lock().ok().map(|j| j.result.is_none())).unwrap_or(false);
+        let mut start = false;
+        egui::Window::new("Wind Tunnel")
+            .id(egui::Id::new("trigon_wind_tunnel"))
+            .anchor(egui::Align2::LEFT_BOTTOM, egui::vec2(16.0, -84.0))
+            .resizable(false)
+            .default_width(300.0)
+            .max_height((ctx.content_rect().height() - 300.0).max(200.0))
+            .vscroll(true)
+            .show(ctx, |ui| {
+                ui.label(egui::RichText::new("The design in a steady stream").strong());
+                ui.label(egui::RichText::new("Flow").small());
+                ui.horizontal_wrapped(|ui| {
+                    for (i, (name, _)) in DIRECTIONS.iter().enumerate() {
+                        if chip(ui, self.direction == i, name).clicked() {
+                            self.direction = i;
+                        }
+                    }
+                });
+                ui.horizontal(|ui| {
+                    ui.add(egui::DragValue::new(&mut self.speed).range(0.01..=300.0).suffix(" m/s").speed(0.1));
+                    if chip(ui, !self.water, "Air").clicked() {
+                        self.water = false;
+                    }
+                    if chip(ui, self.water, "Water").clicked() {
+                        self.water = true;
+                    }
+                });
+                ui.label(egui::RichText::new("Detail").small());
+                ui.horizontal_wrapped(|ui| {
+                    for (n, name) in FLOW_DETAIL {
+                        if chip(ui, self.cells == n, name).clicked() {
+                            self.cells = n;
+                        }
+                    }
+                });
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    if ui.add_enabled(!running, egui::Button::new("Run").min_size(Vec2::new(0.0, 44.0))).clicked() {
+                        start = true;
+                    }
+                    if running && ui.add(egui::Button::new("Stop").min_size(Vec2::new(0.0, 44.0))).clicked() {
+                        self.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+                    }
+                });
+                if let Some(job) = &self.job
+                    && let Ok(j) = job.lock()
+                {
+                    match &j.result {
+                        None => {
+                            let f = j.step as f32 / j.total.max(1) as f32;
+                            ui.add(egui::ProgressBar::new(f).text(format!("Drag {:.4} N", j.drag)));
+                            ctx.request_repaint_after(std::time::Duration::from_millis(250));
+                        }
+                        Some(Err(e)) => {
+                            ui.colored_label(ui.visuals().error_fg_color, e);
+                        }
+                        Some(Ok((_, r))) => {
+                            ui.label(egui::RichText::new(format!("Drag  {:.4} N   (Cd {:.3})", r.drag_n, r.drag_coefficient)).strong());
+                            ui.label(format!("Lift  {:.4} N   (Cl {:.3})", r.lift_n, r.lift_coefficient));
+                            ui.label(
+                                egui::RichText::new(format!(
+                                    "Re {:.3e}, {} cells, {} steps{}",
+                                    r.reynolds,
+                                    r.lattice.cells,
+                                    r.steps,
+                                    if r.converged { ", settled" } else { "" }
+                                ))
+                                .small(),
+                            );
+                            if r.reynolds > 1e4 {
+                                ui.label(
+                                    egui::RichText::new("At this Reynolds number the result compares designs; absolute drag is approximate.")
+                                        .small()
+                                        .weak(),
+                                );
+                            }
+                            ui.checkbox(&mut self.show_result, "Show pressure on the part");
+                        }
+                    }
+                }
+            });
+        if start {
+            self.start(ctx, app);
+        }
+        self.overlay(ctx, app);
+    }
+
+    fn start(&mut self, ctx: &egui::Context, app: &SolveApp) {
+        let part = match crate::analysis::parts(&app.session) {
+            Ok(p) => crate::analysis::merged(&p),
+            Err(e) => {
+                self.job = Some(Arc::new(Mutex::new(FlowJob { result: Some(Err(e)), ..Default::default() })));
+                return;
+            }
+        };
+        let dir = DIRECTIONS.get(self.direction).map_or([0.0, 1.0, 0.0], |d| d.1);
+        let fluid = if self.water { trigon_flow::Fluid::WATER_20C } else { trigon_flow::Fluid::AIR_20C };
+        let mut case = trigon_flow::Case::new(fluid, dir.map(|c| c * self.speed));
+        case.resolution = trigon_flow::Resolution::CellBudget(self.cells);
+        let job = Arc::new(Mutex::new(FlowJob::default()));
+        self.job = Some(job.clone());
+        self.cancel = Arc::new(AtomicBool::new(false));
+        let cancel = self.cancel.clone();
+        let ctx = ctx.clone();
+        let spawned = std::thread::Builder::new().name("wind tunnel".into()).spawn(move || {
+            let mut progress = |p: &trigon_flow::Progress| {
+                if let Ok(mut j) = job.lock() {
+                    (j.step, j.total, j.drag) = (p.step, p.total_steps, p.drag_n);
+                }
+                ctx.request_repaint();
+            };
+            let result = crate::analysis::flow(&part, &case, &cancel, &mut progress);
+            if let Ok(mut j) = job.lock() {
+                j.result = Some(result.map(|r| (part, r)));
+            }
+            ctx.request_repaint();
+        });
+        if let Err(e) = spawned {
+            self.job = Some(Arc::new(Mutex::new(FlowJob { result: Some(Err(e.to_string())), ..Default::default() })));
+        }
+    }
+
+    /// Pressure coefficient on the part: suction blue, stagnation red.
+    fn overlay(&self, ctx: &egui::Context, app: &SolveApp) {
+        if !self.show_result {
+            return;
+        }
+        let Some(job) = &self.job else { return };
+        let Ok(j) = job.lock() else { return };
+        let Some(Ok((part, r))) = &j.result else { return };
+        let values: Vec<Option<f64>> = r.vertex_cp.iter().map(|v| v.map(f64::from)).collect();
+        paint_field(ctx, app, part, &values, (-1.0, 1.0), ("Pressure coefficient", "-1".into(), "+1".into()));
     }
 }
 
@@ -698,7 +895,7 @@ mod tests {
         let mut app = SolveApp::new(Default::default(), Default::default());
         register(&mut app);
         let names: Vec<&str> = app.services.host_workspaces.iter().map(|w| w.name.as_str()).collect();
-        assert_eq!(names, ["Simulation", "Drawing"]);
+        assert_eq!(names, ["Simulation", "Drawing", "Wind Tunnel"]);
         assert!(drawings_dir().ends_with("Documents/Trigon Drawings"));
     }
 }
