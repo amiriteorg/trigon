@@ -1,0 +1,8 @@
+// trigon.sh: static files served by the trigon-site Worker (assets only, no script).
+// Deploy from this folder: npx wrangler@4 deploy
+{
+  "name": "trigon-site",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./public", "not_found_handling": "404-page" },
+  "routes": [{ "pattern": "trigon.sh", "custom_domain": true }]
+}

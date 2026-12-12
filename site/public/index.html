@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trigon — CAD for iPad and Mac</title>
+<meta name="description" content="Trigon is parametric CAD for iPad and Mac. Model with your fingers, Apple Pencil, keyboard or trackpad, then render, test for stress, run a wind tunnel and make drawings of the same part.">
+<link rel="canonical" href="https://trigon.sh/">
+<meta name="color-scheme" content="light dark">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Trigon">
+<meta property="og:title" content="Trigon — CAD for iPad and Mac">
+<meta property="og:description" content="Parametric CAD you can hold: model, render, simulate, test in a wind tunnel and draw one part on the iPad.">
+<meta property="og:url" content="https://trigon.sh/">
+<meta property="og:image" content="https://trigon.sh/img/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar">
+  <a class="mark" href="/" aria-label="Trigon home"><img src="favicon.png" alt="" width="28" height="28"><span>Trigon</span></a>
+  <nav aria-label="Sections">
+    <a href="#workspaces">Workspaces</a>
+    <a href="#input">Input</a>
+    <a href="#agents">Agents</a>
+    <a href="https://github.com/amiriteorg/trigon">Source</a>
+  </nav>
+  <a class="button small" href="#beta">Get the beta</a>
+</header>
+
+<main id="main">
+<section class="hero">
+  <div class="hero-text">
+    <h1>CAD you can&nbsp;hold.</h1>
+    <p class="lede">Trigon is parametric CAD for iPad and Mac. Sketch and model with a finger or Apple Pencil, then render the part, load it until it bends, put it in a wind tunnel and draw it, without leaving it.</p>
+    <div class="actions">
+      <a class="button" href="#beta">Get the TestFlight beta</a>
+      <a class="button quiet" href="https://github.com/amiriteorg/trigon">Read the source</a>
+    </div>
+  </div>
+  <figure class="hero-shot device">
+    <img src="img/simulation.webp" width="1800" height="1350" alt="Trigon on iPad: a speaker housing in the Simulation workspace, its grille glowing with stress under a 100 N push, beside the results panel.">
+  </figure>
+</section>
+
+<section id="workspaces" class="workspaces">
+  <div class="section-head">
+    <h2>One part, every workspace</h2>
+    <p>The same speaker housing, ten features long, taken through each workspace on the iPad. Nothing is exported and nothing is re-imported.</p>
+  </div>
+  <div class="tabs" role="tablist" aria-label="Workspaces">
+    <button role="tab" id="t-design" aria-controls="p-design" aria-selected="true">Design</button>
+    <button role="tab" id="t-render" aria-controls="p-render" aria-selected="false" tabindex="-1">Render</button>
+    <button role="tab" id="t-sim" aria-controls="p-sim" aria-selected="false" tabindex="-1">Simulation</button>
+    <button role="tab" id="t-wind" aria-controls="p-wind" aria-selected="false" tabindex="-1">Wind Tunnel</button>
+    <button role="tab" id="t-draw" aria-controls="p-draw" aria-selected="false" tabindex="-1">Drawing</button>
+  </div>
+
+  <div class="panel" role="tabpanel" id="p-design" aria-labelledby="t-design">
+    <figure class="device"><img src="img/design.webp" width="1800" height="1350" loading="lazy" alt="The speaker in the Design workspace."></figure>
+    <div class="facts">
+      <h3>Design</h3>
+      <p>Sketches, extrudes, fillets, shells, holes and patterns, each one a step in the history you can roll back and edit. The grille is one hole and a circular pattern of twelve.</p>
+      <dl>
+        <dt>Features</dt><dd>10</dd>
+        <dt>Bodies</dt><dd>1</dd>
+        <dt>Saves as</dt><dd>.trigon, .solidcraft, STEP, STL, 3MF</dd>
+      </dl>
+    </div>
+  </div>
+
+  <div class="panel" role="tabpanel" id="p-render" aria-labelledby="t-render" hidden>
+    <figure class="renders">
+      <img src="img/render-red.webp" width="900" height="680" loading="lazy" alt="The speaker rendered in glossy red plastic.">
+      <img src="img/render-chrome.webp" width="900" height="680" loading="lazy" alt="The speaker rendered in dark chrome.">
+      <img src="img/render-white.webp" width="1200" height="900" loading="lazy" alt="The speaker rendered in matte white.">
+    </figure>
+    <div class="facts">
+      <h3>Render</h3>
+      <p>Materials from Trigon's own library on whole bodies or single faces, lit by studio, softbox or sunset presets, and path traced on the GPU with denoising. Looks are saved in the .trigon document, so the part opens dressed.</p>
+      <dl>
+        <dt>Renderer</dt><dd>Trigon path tracer, Metal</dd>
+        <dt>Output</dt><dd>PNG stills, turntables</dd>
+      </dl>
+    </div>
+  </div>
+
+  <div class="panel" role="tabpanel" id="p-sim" aria-labelledby="t-sim" hidden>
+    <figure class="device"><img src="img/simulation.webp" width="1800" height="1350" loading="lazy" alt="Von Mises stress on the speaker: the grille's top glows red around its holes, the base stays blue."></figure>
+    <div class="facts">
+      <h3>Simulation</h3>
+      <p>Tap the faces that are held and the faces that are pushed, pick a material, and solve. The stress lands on the part in colour, with the peak and a safety factor beside it.</p>
+      <dl>
+        <dt>Held</dt><dd>The base plate</dd>
+        <dt>Load</dt><dd>100 N on the grille</dd>
+        <dt>Material</dt><dd>ABS</dd>
+        <dt>Peak stress</dt><dd>9.3 MPa</dd>
+        <dt>Safety factor</dt><dd>4.3</dd>
+      </dl>
+    </div>
+  </div>
+
+  <div class="panel" role="tabpanel" id="p-wind" aria-labelledby="t-wind" hidden>
+    <figure class="device"><img src="img/windtunnel.webp" width="1800" height="1350" loading="lazy" alt="Surface pressure on the speaker in the Wind Tunnel: red where the air meets the cylinder."></figure>
+    <div class="facts">
+      <h3>Wind Tunnel</h3>
+      <p>Air or water from any side, at the speed you set. A lattice Boltzmann solver runs on the device and paints the surface pressure, with drag and lift as numbers you can compare between designs.</p>
+      <dl>
+        <dt>Flow</dt><dd>Air, 10 m/s, from the front</dd>
+        <dt>Drag</dt><dd>0.165 N</dd>
+        <dt>Drag coefficient</dt><dd>0.81</dd>
+      </dl>
+    </div>
+  </div>
+
+  <div class="panel" role="tabpanel" id="p-draw" aria-labelledby="t-draw" hidden>
+    <figure class="device"><img src="img/drawing.webp" width="1800" height="1350" loading="lazy" alt="An A3 drawing of the speaker: front, right, top and isometric views with dimensions and hole callouts."></figure>
+    <div class="facts">
+      <h3>Drawing</h3>
+      <p>Front, top, right and isometric views with hidden lines, overall dimensions and hole callouts, placed at the largest standard scale that fits the sheet, with the title block filled in.</p>
+      <dl>
+        <dt>Sheet</dt><dd>A3, 1:1</dd>
+        <dt>Callouts</dt><dd>12× ⌀3.5, ⌀5, ⌀47.98</dd>
+        <dt>Saves as</dt><dd>PDF, SVG, DXF</dd>
+      </dl>
+    </div>
+  </div>
+</section>
+
+<section id="input" class="input">
+  <div class="section-head">
+    <h2>However you reach for it</h2>
+    <p>Every tool works with each of these on its own. None of them is the fallback.</p>
+  </div>
+  <div class="modes">
+    <div>
+      <h3>Fingers alone</h3>
+      <p>Tap to pick, drag empty space to orbit, two fingers to pan, pinch to zoom. Tapping again where several things overlap steps through them.</p>
+    </div>
+    <div>
+      <h3>Fingers and Pencil</h3>
+      <p>Pencil draws and picks at 240 Hz, with hover to show the snap before the tip lands. Double tap and squeeze follow your Pencil settings: step out of a tool, or open the command palette. Fingers keep the view.</p>
+    </div>
+    <div>
+      <h3>Keyboard and mouse</h3>
+      <p>The iPad pointer with hover highlights, scroll to zoom, and keyboard shortcuts for the tools, views and history.</p>
+    </div>
+    <div>
+      <h3>Mac keyboard and trackpad</h3>
+      <p>Trigon runs on Apple silicon Macs today, with trackpad pinch, rotate and two-finger scroll. A build made for the Mac is under way.</p>
+    </div>
+  </div>
+</section>
+
+<section id="agents" class="agents">
+  <div class="agents-text">
+    <h2>Your agent can model too</h2>
+    <p>Everything in the app is also a command. <code>trigon-mcp</code> gives an AI agent the design tools over MCP, and <code>trigon-cli</code> runs the same work from a terminal or a build script.</p>
+  </div>
+<pre class="term" aria-label="Terminal example"><code><span class="c"># a drawing at the largest scale that fits A3</span>
+trigon-cli drawing speaker.trigon --out speaker.pdf --sheet A3
+
+<span class="c"># hold face 5, push 100 N down on face 20</span>
+trigon-cli stress speaker.trigon --body Body1 \
+  --fix 5 --force 20=0,0,-100
+
+<span class="c"># 10 m/s of air from the front</span>
+trigon-cli flow speaker.trigon --velocity 0,10,0</code></pre>
+</section>
+
+<section class="open">
+  <h2>Open, and its own</h2>
+  <p>Trigon is open source under MIT or Apache 2.0. Its modelling kernel comes from SolidCraft; the renderer, materials, simulation, wind tunnel, drawings and the iPad host are Trigon's own, written for the device it runs on.</p>
+  <a class="button quiet" href="https://github.com/amiriteorg/trigon">amiriteorg/trigon on GitHub</a>
+</section>
+
+<section id="beta" class="beta">
+  <h2>Try the beta</h2>
+  <p>Trigon is in TestFlight. The public link opens here once Apple has reviewed the first build; until then, the source builds and runs on any iPad with Xcode.</p>
+  <a class="button" href="https://github.com/amiriteorg/trigon#readme">Build it from source</a>
+</section>
+</main>
+
+<footer class="titleblock" aria-label="About this page">
+  <div class="tb-cell wide"><span>Title</span>Trigon</div>
+  <div class="tb-cell"><span>Part</span>trigon.sh</div>
+  <div class="tb-cell"><span>Runs on</span>iPadOS 17.5+, Apple silicon Mac</div>
+  <div class="tb-cell"><span>Licence</span>MIT or Apache 2.0</div>
+  <div class="tb-cell"><span>Scale</span>1:1</div>
+  <div class="tb-cell"><span>Projection</span>
+    <svg class="angle" viewBox="0 0 40 16" aria-label="First angle projection"><path d="M2 3 L14 6 L14 10 L2 13 Z" fill="none" stroke="currentColor"/><circle cx="28" cy="8" r="5.5" fill="none" stroke="currentColor"/><circle cx="28" cy="8" r="2.6" fill="none" stroke="currentColor"/></svg>
+  </div>
+  <div class="tb-cell"><span>Source</span><a href="https://github.com/amiriteorg/trigon">GitHub</a></div>
+  <div class="tb-cell"><span>Sheet</span>1 / 1</div>
+</footer>
+<script src="site.js" defer></script>
+</body>
+</html>
