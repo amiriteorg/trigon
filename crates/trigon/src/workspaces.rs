@@ -19,12 +19,17 @@ pub const WIND_TUNNEL: &str = "trigon-wind-tunnel";
 /// Add Trigon's workspaces to the switcher.
 pub fn register(app: &mut SolveApp) {
     app.services.host_workspaces = vec![
-        HostWorkspace { id: SIMULATION.into(), name: "Simulation".into(), icon: String::new(), description: "Static stress on the device".into() },
+        HostWorkspace {
+            id: SIMULATION.into(),
+            name: "Simulation".into(),
+            icon: "ws_simulation".into(),
+            description: "Static stress on the device".into(),
+        },
         HostWorkspace { id: DRAWING.into(), name: "Drawing".into(), icon: "ws_drawing".into(), description: "Drawings of the design".into() },
         HostWorkspace {
             id: WIND_TUNNEL.into(),
             name: "Wind Tunnel".into(),
-            icon: String::new(),
+            icon: "ws_wind_tunnel".into(),
             description: "Air or water flow around the design: drag, lift, surface pressure".into(),
         },
     ];
@@ -89,6 +94,18 @@ fn outdated(solved: &crate::analysis::Part, now: Option<&crate::analysis::Part>)
 }
 
 const OUTDATED: &str = "The design changed since this result: run again to update it.";
+
+/// What a run the user stopped says: not an error.
+const STOPPED: &str = "Stopped";
+
+/// A run's error as the panel shows it: a stop as a plain note, anything else as an error.
+fn show_error(ui: &mut egui::Ui, e: &str) {
+    if e == STOPPED {
+        ui.label(egui::RichText::new(STOPPED).weak());
+    } else {
+        ui.colored_label(ui.visuals().error_fg_color, e);
+    }
+}
 
 // ---- Simulation ----
 
@@ -256,6 +273,30 @@ fn safety_colour(sf: f64) -> Color32 {
     }
 }
 
+/// A workspace's panel: on the right under the view cube, clear of the Browser on the left,
+/// tall enough that its buttons show without scrolling on an iPad in landscape.
+fn side_panel(ctx: &egui::Context, title: &str, id: &str) -> egui::Window<'static> {
+    const TOP: f32 = 270.0;
+    egui::Window::new(title.to_owned())
+        .id(egui::Id::new(id.to_owned()))
+        .anchor(egui::Align2::RIGHT_TOP, egui::vec2(-16.0, TOP))
+        .resizable(false)
+        .default_width(300.0)
+        .max_height((ctx.content_rect().height() - TOP - 100.0).max(200.0))
+        .vscroll(true)
+}
+
+/// "1 face", "3 faces".
+fn faces_text(n: usize) -> String {
+    if n == 1 { "1 face".into() } else { format!("{n} faces") }
+}
+
+/// "face 3", "faces 3, 4".
+fn face_list(faces: &[u32]) -> String {
+    let numbers: Vec<String> = faces.iter().map(u32::to_string).collect();
+    format!("{} {}", if faces.len() == 1 { "face" } else { "faces" }, numbers.join(", "))
+}
+
 fn chip(ui: &mut egui::Ui, on: bool, text: &str) -> egui::Response {
     ui.add(egui::Button::selectable(on, text).min_size(Vec2::new(0.0, 36.0)))
 }
@@ -280,127 +321,127 @@ impl Simulation {
             Some(outdated(solved, parts.iter().find(|p| p.name == solved.name)))
         }) == Some(true);
         let mut solve = false;
-        egui::Window::new("Simulation")
-            .id(egui::Id::new("trigon_simulation"))
-            .anchor(egui::Align2::LEFT_BOTTOM, egui::vec2(16.0, -84.0))
-            .resizable(false)
-            .default_width(300.0)
-            .max_height((ctx.content_rect().height() - 300.0).max(200.0))
-            .vscroll(true)
-            .show(ctx, |ui| {
-                let Some(body) = body.as_deref() else {
-                    ui.label("Model a body to study it.");
-                    return;
-                };
-                ui.label(egui::RichText::new(format!("Static stress of {body}")).strong());
-                ui.label(egui::RichText::new(format!("{} face(s) selected", selected.len())).small());
-                ui.add_space(6.0);
-                ui.label(egui::RichText::new("Held fixed").small());
-                ui.horizontal_wrapped(|ui| {
-                    let mut drop = None;
-                    for f in &self.fixed {
-                        if chip(ui, true, &format!("Face {f}  ×")).clicked() {
-                            drop = Some(*f);
+        side_panel(ctx, "Simulation", "trigon_simulation").show(ctx, |ui| {
+            let Some(body) = body.as_deref() else {
+                ui.label("Model a body to study it.");
+                return;
+            };
+            ui.label(egui::RichText::new(format!("Static stress of {body}")).strong());
+            ui.label(egui::RichText::new(format!("{} selected", faces_text(selected.len()))).small());
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                if ui.add_enabled(!running, egui::Button::new("Solve").min_size(Vec2::new(0.0, 44.0))).clicked() {
+                    solve = true;
+                }
+                if running && ui.add(egui::Button::new("Stop").min_size(Vec2::new(0.0, 44.0))).clicked() {
+                    self.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+            });
+            if let Some(job) = &self.job
+                && let Ok(j) = job.lock()
+            {
+                match &j.result {
+                    None => {
+                        ui.add(egui::ProgressBar::new(j.done).text("Solving"));
+                        ctx.request_repaint_after(std::time::Duration::from_millis(200));
+                    }
+                    Some(Err(e)) => show_error(ui, e),
+                    Some(Ok((_, r))) => {
+                        if stale {
+                            ui.colored_label(ui.visuals().warn_fg_color, OUTDATED);
                         }
-                    }
-                    if let Some(f) = drop {
-                        self.fixed.retain(|x| *x != f);
-                    }
-                    if ui.add_enabled(!selected.is_empty(), egui::Button::new("Fix selected").min_size(Vec2::new(0.0, 36.0))).clicked() {
-                        for f in &selected {
-                            if !self.fixed.contains(f) {
-                                self.fixed.push(*f);
-                            }
+                        ui.label(format!("Peak stress  {:.3} MPa", r.max_von_mises));
+                        ui.label(format!("Most movement  {:.4} mm", r.max_displacement));
+                        if let Some(sf) = r.safety_factor {
+                            ui.colored_label(safety_colour(sf), egui::RichText::new(format!("Safety factor  {sf:.2}")).strong());
                         }
+                        ui.label(egui::RichText::new(format!("{} elements, {:.2} mm", r.element_count, r.voxel_size[0])).small());
+                        ui.checkbox(&mut self.show_result, "Show stress on the part");
                     }
-                });
-                ui.add_space(6.0);
-                ui.label(egui::RichText::new("Loads").small());
+                }
+            }
+            ui.separator();
+            ui.add_space(6.0);
+            ui.label(egui::RichText::new("Held fixed").small());
+            ui.horizontal_wrapped(|ui| {
                 let mut drop = None;
-                for (i, l) in self.loads.iter().enumerate() {
-                    let what = match l.kind {
-                        LoadKind::Push(n) => format!("Push {n} N on face {:?}  ×", l.faces),
-                        LoadKind::Pressure(p) => format!("{p} MPa on face {:?}  ×", l.faces),
-                    };
-                    if chip(ui, true, &what).clicked() {
-                        drop = Some(i);
+                for f in &self.fixed {
+                    if chip(ui, true, &format!("Face {f}  ×")).clicked() {
+                        drop = Some(*f);
                     }
                 }
-                if let Some(i) = drop {
-                    self.loads.remove(i);
+                if let Some(f) = drop {
+                    self.fixed.retain(|x| *x != f);
                 }
-                ui.horizontal(|ui| {
-                    ui.add(egui::DragValue::new(&mut self.force).range(0.0..=1e7).suffix(" N").speed(1.0));
-                    if ui.add_enabled(!selected.is_empty(), egui::Button::new("Push selected").min_size(Vec2::new(0.0, 36.0))).clicked() {
-                        self.loads.push(LoadSpec { faces: selected.clone(), kind: LoadKind::Push(self.force) });
-                    }
-                });
-                ui.horizontal(|ui| {
-                    ui.add(egui::DragValue::new(&mut self.pressure).range(0.0..=1e4).suffix(" MPa").speed(0.01));
-                    if ui.add_enabled(!selected.is_empty(), egui::Button::new("Pressure").min_size(Vec2::new(0.0, 36.0))).clicked() {
-                        self.loads.push(LoadSpec { faces: selected.clone(), kind: LoadKind::Pressure(self.pressure) });
-                    }
-                });
-                ui.add_space(6.0);
-                ui.label(egui::RichText::new("Material").small());
-                ui.horizontal_wrapped(|ui| {
-                    for (id, name) in MATERIALS {
-                        if chip(ui, self.material == id, name).clicked() {
-                            self.material = id;
-                        }
-                    }
-                });
-                ui.label(egui::RichText::new("Detail").small());
-                ui.horizontal_wrapped(|ui| {
-                    for (n, name) in QUALITY {
-                        if chip(ui, self.elements == n, name).clicked() {
-                            self.elements = n;
-                        }
-                    }
-                });
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    if ui.add_enabled(!running, egui::Button::new("Solve").min_size(Vec2::new(0.0, 44.0))).clicked() {
-                        solve = true;
-                    }
-                    if running && ui.add(egui::Button::new("Stop").min_size(Vec2::new(0.0, 44.0))).clicked() {
-                        self.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
-                    }
-                });
-                if let Some(job) = &self.job
-                    && let Ok(j) = job.lock()
-                {
-                    match &j.result {
-                        None => {
-                            ui.add(egui::ProgressBar::new(j.done).text("Solving"));
-                            ctx.request_repaint_after(std::time::Duration::from_millis(200));
-                        }
-                        Some(Err(e)) => {
-                            ui.colored_label(ui.visuals().error_fg_color, e);
-                        }
-                        Some(Ok((_, r))) => {
-                            if stale {
-                                ui.colored_label(ui.visuals().warn_fg_color, OUTDATED);
-                            }
-                            ui.label(format!("Peak stress  {:.3} MPa", r.max_von_mises));
-                            ui.label(format!("Most movement  {:.4} mm", r.max_displacement));
-                            if let Some(sf) = r.safety_factor {
-                                ui.colored_label(safety_colour(sf), egui::RichText::new(format!("Safety factor  {sf:.2}")).strong());
-                            }
-                            ui.label(egui::RichText::new(format!("{} elements, {:.2} mm", r.element_count, r.voxel_size[0])).small());
-                            ui.checkbox(&mut self.show_result, "Show stress on the part");
+                if ui.add_enabled(!selected.is_empty(), egui::Button::new("Fix selected").min_size(Vec2::new(0.0, 36.0))).clicked() {
+                    for f in &selected {
+                        if !self.fixed.contains(f) {
+                            self.fixed.push(*f);
                         }
                     }
                 }
             });
+            ui.add_space(6.0);
+            ui.label(egui::RichText::new("Loads").small());
+            let mut drop = None;
+            for (i, l) in self.loads.iter().enumerate() {
+                let what = match l.kind {
+                    LoadKind::Push(n) => format!("Push {n} N on {}  ×", face_list(&l.faces)),
+                    LoadKind::Pressure(p) => format!("{p} MPa on {}  ×", face_list(&l.faces)),
+                };
+                if chip(ui, true, &what).clicked() {
+                    drop = Some(i);
+                }
+            }
+            if let Some(i) = drop {
+                self.loads.remove(i);
+            }
+            ui.horizontal(|ui| {
+                ui.add(egui::DragValue::new(&mut self.force).range(0.0..=1e7).suffix(" N").speed(1.0));
+                if ui.add_enabled(!selected.is_empty(), egui::Button::new("Push selected").min_size(Vec2::new(0.0, 36.0))).clicked() {
+                    self.loads.push(LoadSpec { faces: selected.clone(), kind: LoadKind::Push(self.force) });
+                }
+            });
+            ui.horizontal(|ui| {
+                ui.add(egui::DragValue::new(&mut self.pressure).range(0.0..=1e4).suffix(" MPa").speed(0.01));
+                if ui.add_enabled(!selected.is_empty(), egui::Button::new("Pressure").min_size(Vec2::new(0.0, 36.0))).clicked() {
+                    self.loads.push(LoadSpec { faces: selected.clone(), kind: LoadKind::Pressure(self.pressure) });
+                }
+            });
+            ui.add_space(6.0);
+            ui.label(egui::RichText::new("Material").small());
+            ui.horizontal_wrapped(|ui| {
+                for (id, name) in MATERIALS {
+                    if chip(ui, self.material == id, name).clicked() {
+                        self.material = id;
+                    }
+                }
+            });
+            ui.label(egui::RichText::new("Detail").small());
+            ui.horizontal_wrapped(|ui| {
+                for (n, name) in QUALITY {
+                    if chip(ui, self.elements == n, name).clicked() {
+                        self.elements = n;
+                    }
+                }
+            });
+        });
         if solve && let Some(part) = parts.iter().find(|p| Some(&p.name) == body.as_ref()) {
             match build_study(part, &self.fixed, &self.loads, self.material, self.elements) {
                 Ok(study) => self.start(ctx, part.clone(), study),
                 Err(e) => self.job = Some(Arc::new(Mutex::new(SimJob { done: 0.0, result: Some(Err(e)) }))),
             }
         }
-        if !stale {
-            self.overlay(ctx, app);
+        let painted = !stale && self.overlay(ctx, app);
+        if !painted && let Some(part) = parts.iter().find(|p| Some(&p.name) == body.as_ref()) {
+            // Where the part is held and pushed, so it shows after the selection moves on.
+            let loaded: Vec<u32> = self.loads.iter().flat_map(|l| l.faces.iter().copied()).collect();
+            paint_faces(
+                ctx,
+                app,
+                part,
+                &[(&self.fixed, Color32::from_rgba_unmultiplied(60, 200, 120, 160)), (&loaded, Color32::from_rgba_unmultiplied(255, 150, 40, 170))],
+            );
         }
     }
 
@@ -419,7 +460,7 @@ impl Simulation {
                 ctx.request_repaint();
             };
             let result = trigon_sim::solve(&mesh, &study, &cancel, &mut progress).map_err(|e| match e {
-                trigon_sim::SimError::Cancelled => "Stopped".to_string(),
+                trigon_sim::SimError::Cancelled => STOPPED.to_string(),
                 e => e.to_string(),
             });
             if let Ok(mut j) = job.lock() {
@@ -433,17 +474,18 @@ impl Simulation {
     }
 
     /// The result on the part: its triangles coloured by von Mises stress, far ones first, with
-    /// a scale bar.
-    fn overlay(&self, ctx: &egui::Context, app: &SolveApp) {
+    /// a scale bar. Whether it painted one.
+    fn overlay(&self, ctx: &egui::Context, app: &SolveApp) -> bool {
         if !self.show_result {
-            return;
+            return false;
         }
-        let Some(job) = &self.job else { return };
-        let Ok(j) = job.lock() else { return };
-        let Some(Ok((part, r))) = &j.result else { return };
+        let Some(job) = &self.job else { return false };
+        let Ok(j) = job.lock() else { return false };
+        let Some(Ok((part, r))) = &j.result else { return false };
         let values: Vec<Option<f64>> = r.vertex_von_mises.iter().map(|v| Some(*v)).collect();
         let max = r.max_von_mises.max(1e-12);
         paint_field(ctx, app, part, &values, (0.0, max), ("Von Mises stress", "0".into(), format!("{max:.3} MPa")));
+        true
     }
 }
 
@@ -497,7 +539,8 @@ fn paint_field(
     }
     let painter = ctx.layer_painter(egui::LayerId::background()).with_clip_rect(rect);
     painter.add(egui::Shape::mesh(mesh));
-    let bar = Rect::from_min_size(Pos2::new(rect.right() - 300.0, rect.bottom() - 150.0), Vec2::new(220.0, 14.0));
+    // Bottom left, clear of the workspace panel on the right and the view bar in the middle.
+    let bar = Rect::from_min_size(Pos2::new(rect.left() + 24.0, rect.bottom() - 150.0), Vec2::new(220.0, 14.0));
     let steps = 32;
     for k in 0..steps {
         let x0 = bar.left() + bar.width() * k as f32 / steps as f32;
@@ -513,6 +556,38 @@ fn paint_field(
     painter.text(bar.left_bottom() + Vec2::new(0.0, 4.0), egui::Align2::LEFT_TOP, scale.1, font.clone(), text);
     painter.text(bar.right_bottom() + Vec2::new(0.0, 4.0), egui::Align2::RIGHT_TOP, scale.2, font.clone(), text);
     painter.text(bar.left_top() - Vec2::new(0.0, 4.0), egui::Align2::LEFT_BOTTOM, scale.0, font, text);
+}
+
+/// Faces of `part` tinted in the viewport, one colour per list: the triangles that face the
+/// camera, so a face on the far side does not show through.
+fn paint_faces(ctx: &egui::Context, app: &SolveApp, part: &crate::analysis::Part, sets: &[(&[u32], Color32)]) {
+    if sets.iter().all(|(f, _)| f.is_empty()) {
+        return;
+    }
+    let Some(rect) = app.viewport.rect else { return };
+    let proj = solidcraft_ui_egui::viewport::projection(app, rect);
+    let screen: Vec<Option<Pos2>> = part.positions.iter().map(|p| proj.to_screen(Vec3::new(p[0], p[1], p[2]))).collect();
+    let mut mesh = egui::Mesh::default();
+    for (t, face) in part.triangles.iter().zip(&part.tri_face) {
+        let Some(colour) = sets.iter().find(|(f, _)| f.contains(face)).map(|(_, c)| *c) else { continue };
+        let [Some(a), Some(b), Some(c)] = t.map(|i| screen.get(i as usize).copied().flatten()) else { continue };
+        if !faces_viewer(a, b, c) {
+            continue;
+        }
+        let n = mesh.vertices.len() as u32;
+        for p in [a, b, c] {
+            mesh.colored_vertex(p, colour);
+        }
+        mesh.add_triangle(n, n + 1, n + 2);
+    }
+    ctx.layer_painter(egui::LayerId::background()).with_clip_rect(rect).add(egui::Shape::mesh(mesh));
+}
+
+/// Does a triangle wound counter-clockwise seen from outside face the viewer, given its
+/// corners on screen? It does if it still turns counter-clockwise as seen, which in y-down
+/// screen coordinates is a negative cross product.
+fn faces_viewer(a: Pos2, b: Pos2, c: Pos2) -> bool {
+    (b - a).x * (c - a).y - (b - a).y * (c - a).x < 0.0
 }
 
 // ---- Wind tunnel ----
@@ -577,89 +652,80 @@ impl WindTunnel {
             Some(outdated(solved, now.as_deref()))
         }) == Some(true);
         let mut start = false;
-        egui::Window::new("Wind Tunnel")
-            .id(egui::Id::new("trigon_wind_tunnel"))
-            .anchor(egui::Align2::LEFT_BOTTOM, egui::vec2(16.0, -84.0))
-            .resizable(false)
-            .default_width(300.0)
-            .max_height((ctx.content_rect().height() - 300.0).max(200.0))
-            .vscroll(true)
-            .show(ctx, |ui| {
-                ui.label(egui::RichText::new("The design in a steady stream").strong());
-                ui.label(egui::RichText::new("Flow").small());
-                ui.horizontal_wrapped(|ui| {
-                    for (i, (name, _)) in DIRECTIONS.iter().enumerate() {
-                        if chip(ui, self.direction == i, name).clicked() {
-                            self.direction = i;
-                        }
-                    }
-                });
-                ui.horizontal(|ui| {
-                    ui.add(egui::DragValue::new(&mut self.speed).range(0.01..=300.0).suffix(" m/s").speed(0.1));
-                    if chip(ui, !self.water, "Air").clicked() {
-                        self.water = false;
-                    }
-                    if chip(ui, self.water, "Water").clicked() {
-                        self.water = true;
-                    }
-                });
-                ui.label(egui::RichText::new("Detail").small());
-                ui.horizontal_wrapped(|ui| {
-                    for (n, name) in FLOW_DETAIL {
-                        if chip(ui, self.cells == n, name).clicked() {
-                            self.cells = n;
-                        }
-                    }
-                });
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    if ui.add_enabled(!running, egui::Button::new("Run").min_size(Vec2::new(0.0, 44.0))).clicked() {
-                        start = true;
-                    }
-                    if running && ui.add(egui::Button::new("Stop").min_size(Vec2::new(0.0, 44.0))).clicked() {
-                        self.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
-                    }
-                });
-                if let Some(job) = &self.job
-                    && let Ok(j) = job.lock()
-                {
-                    match &j.result {
-                        None => {
-                            let f = j.step as f32 / j.total.max(1) as f32;
-                            ui.add(egui::ProgressBar::new(f).text(format!("Drag {:.4} N", j.drag)));
-                            ctx.request_repaint_after(std::time::Duration::from_millis(250));
-                        }
-                        Some(Err(e)) => {
-                            ui.colored_label(ui.visuals().error_fg_color, e);
-                        }
-                        Some(Ok((_, r))) => {
-                            if stale {
-                                ui.colored_label(ui.visuals().warn_fg_color, OUTDATED);
-                            }
-                            ui.label(egui::RichText::new(format!("Drag  {:.4} N   (Cd {:.3})", r.drag_n, r.drag_coefficient)).strong());
-                            ui.label(format!("Lift  {:.4} N   (Cl {:.3})", r.lift_n, r.lift_coefficient));
-                            ui.label(
-                                egui::RichText::new(format!(
-                                    "Re {:.3e}, {} cells, {} steps{}",
-                                    r.reynolds,
-                                    r.lattice.cells,
-                                    r.steps,
-                                    if r.converged { ", settled" } else { "" }
-                                ))
-                                .small(),
-                            );
-                            if r.reynolds > 1e4 {
-                                ui.label(
-                                    egui::RichText::new("At this Reynolds number the result compares designs; absolute drag is approximate.")
-                                        .small()
-                                        .weak(),
-                                );
-                            }
-                            ui.checkbox(&mut self.show_result, "Show pressure on the part");
-                        }
+        side_panel(ctx, "Wind Tunnel", "trigon_wind_tunnel").show(ctx, |ui| {
+            ui.label(egui::RichText::new("The design in a steady stream").strong());
+            ui.label(egui::RichText::new("Flow").small());
+            ui.horizontal_wrapped(|ui| {
+                for (i, (name, _)) in DIRECTIONS.iter().enumerate() {
+                    if chip(ui, self.direction == i, name).clicked() {
+                        self.direction = i;
                     }
                 }
             });
+            ui.horizontal(|ui| {
+                ui.add(egui::DragValue::new(&mut self.speed).range(0.01..=300.0).suffix(" m/s").speed(0.1));
+                if chip(ui, !self.water, "Air").clicked() {
+                    self.water = false;
+                }
+                if chip(ui, self.water, "Water").clicked() {
+                    self.water = true;
+                }
+            });
+            ui.label(egui::RichText::new("Detail").small());
+            ui.horizontal_wrapped(|ui| {
+                for (n, name) in FLOW_DETAIL {
+                    if chip(ui, self.cells == n, name).clicked() {
+                        self.cells = n;
+                    }
+                }
+            });
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                if ui.add_enabled(!running, egui::Button::new("Run").min_size(Vec2::new(0.0, 44.0))).clicked() {
+                    start = true;
+                }
+                if running && ui.add(egui::Button::new("Stop").min_size(Vec2::new(0.0, 44.0))).clicked() {
+                    self.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+            });
+            if let Some(job) = &self.job
+                && let Ok(j) = job.lock()
+            {
+                match &j.result {
+                    None => {
+                        let f = j.step as f32 / j.total.max(1) as f32;
+                        ui.add(egui::ProgressBar::new(f).text(format!("Drag {:.4} N", j.drag)));
+                        ctx.request_repaint_after(std::time::Duration::from_millis(250));
+                    }
+                    Some(Err(e)) => show_error(ui, e),
+                    Some(Ok((_, r))) => {
+                        if stale {
+                            ui.colored_label(ui.visuals().warn_fg_color, OUTDATED);
+                        }
+                        ui.label(egui::RichText::new(format!("Drag  {:.4} N   (Cd {:.3})", r.drag_n, r.drag_coefficient)).strong());
+                        ui.label(format!("Lift  {:.4} N   (Cl {:.3})", r.lift_n, r.lift_coefficient));
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "Re {:.3e}, {} cells, {} steps{}",
+                                r.reynolds,
+                                r.lattice.cells,
+                                r.steps,
+                                if r.converged { ", settled" } else { "" }
+                            ))
+                            .small(),
+                        );
+                        if r.reynolds > 1e4 {
+                            ui.label(
+                                egui::RichText::new("At this Reynolds number the result compares designs; absolute drag is approximate.")
+                                    .small()
+                                    .weak(),
+                            );
+                        }
+                        ui.checkbox(&mut self.show_result, "Show pressure on the part");
+                    }
+                }
+            }
+        });
         if start {
             self.start(ctx, &parts, now);
         }
@@ -693,7 +759,8 @@ impl WindTunnel {
                 }
                 ctx.request_repaint();
             };
-            let result = crate::analysis::flow(&part, &case, &cancel, &mut progress);
+            let result = crate::analysis::flow(&part, &case, &cancel, &mut progress)
+                .map_err(|e| if cancel.load(std::sync::atomic::Ordering::Relaxed) { STOPPED.to_string() } else { e });
             if let Ok(mut j) = job.lock() {
                 j.result = Some(result.map(|r| (part, r)));
             }
@@ -811,9 +878,7 @@ impl DrawingState {
                         Some(Ok(path)) => {
                             ui.label(egui::RichText::new(format!("Saved {path}")).small());
                         }
-                        Some(Err(e)) => {
-                            ui.colored_label(ui.visuals().error_fg_color, e);
-                        }
+                        Some(Err(e)) => show_error(ui, e),
                         None => {}
                     }
                 });
@@ -1027,6 +1092,21 @@ mod tests {
         Ok(())
     }
 
+    /// Counts read as words; a triangle turning counter-clockwise as seen faces the viewer,
+    /// one turning clockwise (seen from behind) does not.
+    #[test]
+    fn faces_read_and_face_the_viewer() {
+        assert_eq!(faces_text(1), "1 face");
+        assert_eq!(faces_text(0), "0 faces");
+        assert_eq!(faces_text(3), "3 faces");
+        assert_eq!(face_list(&[3]), "face 3");
+        assert_eq!(face_list(&[3, 4]), "faces 3, 4");
+        // Screen y grows down: right, then down-left turns clockwise as seen.
+        let (a, b, c) = (Pos2::new(0.0, 0.0), Pos2::new(10.0, 0.0), Pos2::new(0.0, 10.0));
+        assert!(!faces_viewer(a, b, c));
+        assert!(faces_viewer(a, c, b));
+    }
+
     /// Trigon's workspaces are in the switcher.
     #[test]
     fn the_workspaces_are_registered() {
@@ -1034,6 +1114,12 @@ mod tests {
         register(&mut app);
         let names: Vec<&str> = app.services.host_workspaces.iter().map(|w| w.name.as_str()).collect();
         assert_eq!(names, ["Simulation", "Drawing", "Wind Tunnel"]);
+        // Each has a drawing of its own (not SolidCraft's placeholder), once Trigon's icons are
+        // installed as the app installs them.
+        assert!(solidcraft_ui_egui::icon_svg::install_host_icons(crate::setup::ICONS).is_ok());
+        for w in &app.services.host_workspaces {
+            assert!(!solidcraft_ui_egui::icon_svg::resolve(&w.icon).placeholder, "{} has no icon", w.name);
+        }
         assert!(drawings_dir().ends_with("Documents/Trigon Drawings"));
     }
 }

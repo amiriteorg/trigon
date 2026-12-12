@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Wind Tunnel</title>
+  <path d="M30 24C42 24 54 28 54 32C54 36 42 40 30 40C24 40 20 36 20 32C20 28 24 24 30 24Z" fill="#b9ddf8" stroke="#236ead" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M4 14C20 14 26 18 36 18C46 18 52 14 60 14M4 50C20 50 26 46 36 46C46 46 52 50 60 50M4 32L14 32" fill="none" stroke="currentColor" stroke-width="4.25" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

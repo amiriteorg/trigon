@@ -17,7 +17,7 @@ const THEME_JSON: &str = include_str!("../../../assets/trigon-theme.json");
 /// The logo on the application bar: the glass trefoil, 128 px with transparency.
 const LOGO_PNG: &[u8] = include_bytes!("../../../assets/logo-128.png");
 /// Trigon's own icons, drawn instead of SolidCraft's of the same ids (`build.rs` lists them).
-const ICONS: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/icons.rs"));
+pub(crate) const ICONS: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/icons.rs"));
 
 /// Trigon's brand. No update feed or issue tracker yet, so those features are off (SolidCraft's
 /// feed and tracker are not Trigon's to offer).
