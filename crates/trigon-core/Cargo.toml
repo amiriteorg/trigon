@@ -1,0 +1,31 @@
+[package]
+name = "trigon-core"
+description = "Trigon's engine for the native iPadOS and macOS app: documents, commands and the scene as GPU-ready arrays, behind a C API."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+# A static library for the Swift app, and a Rust library for tests.
+crate-type = ["staticlib", "lib"]
+
+[dependencies]
+solidcraft-engine = { workspace = true }
+trigon-studio = { path = "../trigon-studio" }
+serde_json = "1"
+log = { workspace = true }
+
+# The workspace forbids unsafe code; this crate's C API (src/ffi.rs) is its one place, as in
+# crates/trigon.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+unreachable = "deny"
+dbg_macro = "warn"

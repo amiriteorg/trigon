@@ -4108,6 +4108,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "trigon-core"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "serde_json",
+ "solidcraft-engine",
+ "trigon-studio",
+]
+
+[[package]]
 name = "trigon-drawing"
 version = "0.1.0"
 dependencies = [

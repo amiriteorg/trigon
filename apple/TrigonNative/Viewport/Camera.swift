@@ -1,0 +1,161 @@
+import simd
+
+/// The viewport's camera: where the eye is, which way it looks, and how wide it sees. Distances
+/// are millimetres in the design's world (Z up); screen points are the view's points, y down.
+///
+/// Navigation is direct manipulation. Every gesture works from the camera as it was when the
+/// gesture began (`start`), so a frame never adds error to the last one: what is under the
+/// fingers at the start is under them at every frame, however long the gesture runs.
+struct Camera: Equatable {
+    /// The eye, in world millimetres.
+    var eye: SIMD3<Double>
+    /// World-from-camera rotation: the camera looks down its −Z with +Y up.
+    var orientation: simd_quatd
+    /// Vertical field of view, radians.
+    var fov: Double = 30 * .pi / 180
+    /// The point orbits turn about when nothing is under the finger: the middle of the design.
+    var focus: SIMD3<Double>
+
+    static let up = SIMD3<Double>(0, 0, 1)
+
+    var right: SIMD3<Double> { orientation.act(SIMD3(1, 0, 0)) }
+    var upward: SIMD3<Double> { orientation.act(SIMD3(0, 1, 0)) }
+    /// From the scene toward the eye.
+    var back: SIMD3<Double> { orientation.act(SIMD3(0, 0, 1)) }
+
+    /// A camera looking at `focus` from `distance` away, `yaw` about Z from the −Y side and
+    /// `pitch` above the horizon (the isometric-ish view CAD apps open with).
+    static func looking(at focus: SIMD3<Double>, distance: Double, yaw: Double = -.pi / 4, pitch: Double = 0.55) -> Camera {
+        let back = SIMD3(sin(yaw) * cos(pitch), -cos(yaw) * cos(pitch), sin(pitch))
+        let right = simd_normalize(simd_cross(up, back))
+        let upward = simd_cross(back, right)
+        let q = simd_quatd(simd_double3x3(columns: (right, upward, back)))
+        return Camera(eye: focus + back * distance, orientation: q, focus: focus)
+    }
+
+    /// Frames a box: the whole of it in view, from the current direction.
+    mutating func fit(min lo: SIMD3<Double>, max hi: SIMD3<Double>, aspect: Double) {
+        let centre = (lo + hi) / 2
+        let radius = max(simd_length(hi - lo) / 2, 1)
+        let halfFov = min(fov, fov * max(aspect, 1e-3)) / 2
+        let distance = radius / sin(halfFov) * 1.05
+        focus = centre
+        eye = centre + back * distance
+    }
+
+    // MARK: Projection
+
+    /// Depth of `p` in front of the eye (along the view direction).
+    func depth(of p: SIMD3<Double>) -> Double { simd_dot(p - eye, -back) }
+
+    /// World millimetres per screen point at `depth`, for a view `height` points tall.
+    func scale(atDepth depth: Double, height: Double) -> Double { 2 * depth * tan(fov / 2) / max(height, 1) }
+
+    /// Where `p` is on a screen of `size` points, or nil behind the eye.
+    func project(_ p: SIMD3<Double>, size: SIMD2<Double>) -> SIMD2<Double>? {
+        let d = p - eye
+        let z = simd_dot(d, -back)
+        guard z > 1e-9 else { return nil }
+        let k = scale(atDepth: z, height: size.y)
+        return SIMD2(size.x / 2 + simd_dot(d, right) / k, size.y / 2 - simd_dot(d, upward) / k)
+    }
+
+    /// The ray from the eye through screen point `s` (unit direction).
+    func ray(through s: SIMD2<Double>, size: SIMD2<Double>) -> (origin: SIMD3<Double>, direction: SIMD3<Double>) {
+        let k = scale(atDepth: 1, height: size.y)
+        let dir = -back + right * ((s.x - size.x / 2) * k) - upward * ((s.y - size.y / 2) * k)
+        return (eye, simd_normalize(dir))
+    }
+
+    /// Where the ray through `s` meets the plane through `point` facing the camera: a place
+    /// to grab when the finger is over empty space.
+    func pointFacing(_ point: SIMD3<Double>, through s: SIMD2<Double>, size: SIMD2<Double>) -> SIMD3<Double> {
+        let (o, d) = ray(through: s, size: size)
+        let t = simd_dot(point - o, -back) / max(simd_dot(d, -back), 1e-9)
+        return o + d * t
+    }
+
+    func viewMatrix() -> simd_float4x4 {
+        let r = right, u = upward, b = back
+        let m = simd_double4x4(rows: [
+            SIMD4(r.x, r.y, r.z, -simd_dot(r, eye)),
+            SIMD4(u.x, u.y, u.z, -simd_dot(u, eye)),
+            SIMD4(b.x, b.y, b.z, -simd_dot(b, eye)),
+            SIMD4(0, 0, 0, 1),
+        ])
+        return Camera.float(m)
+    }
+
+    /// Reverse-Z perspective (depth 1 near, 0 far) with an infinite far plane: precise depth
+    /// across a whole design, from a screw to the building it is in.
+    func projectionMatrix(aspect: Double, near: Double) -> simd_float4x4 {
+        let f = 1 / tan(fov / 2)
+        return Camera.float(simd_double4x4(rows: [
+            SIMD4(f / max(aspect, 1e-6), 0, 0, 0),
+            SIMD4(0, f, 0, 0),
+            SIMD4(0, 0, 0, near),
+            SIMD4(0, 0, -1, 0),
+        ]))
+    }
+
+    /// The GPU's single precision, from the camera's double.
+    static func float(_ m: simd_double4x4) -> simd_float4x4 {
+        simd_float4x4(columns: (SIMD4<Float>(m.columns.0), SIMD4<Float>(m.columns.1), SIMD4<Float>(m.columns.2), SIMD4<Float>(m.columns.3)))
+    }
+
+    // MARK: Direct manipulation
+
+    /// One finger: the design turns about `pivot` (the point first touched) as if the finger
+    /// pushed it round: horizontally about the world's up axis, vertically about the screen's
+    /// horizontal, half a turn for a drag the height of the view. `drag` is the finger's
+    /// movement since `start`, in points.
+    static func orbit(from start: Camera, about pivot: SIMD3<Double>, drag: SIMD2<Double>, height: Double) -> Camera {
+        let k = Double.pi / max(height, 1)
+        let yaw = simd_quatd(angle: -drag.x * k, axis: up)
+        var cam = start
+        cam.rotate(by: yaw, about: pivot)
+        // Pitch about the turned camera's right axis, stopping short of looking straight down
+        // or up (past the pole the world would turn upside down under the finger).
+        let limit = 0.499 * Double.pi
+        let pitchNow = asin(max(-1, min(1, simd_dot(cam.back, up))))
+        let wanted = max(-limit, min(limit, pitchNow + drag.y * k))
+        cam.rotate(by: simd_quatd(angle: -(wanted - pitchNow), axis: cam.right), about: pivot)
+        return cam
+    }
+
+    /// Two fingers grab the design at `anchor` (the point under them when they landed): their
+    /// centroid moving drags it, spreading them brings it closer, twisting them turns it about
+    /// the view direction, all at once, and `anchor` stays exactly under the centroid.
+    static func grab(from start: Camera, anchor: SIMD3<Double>, startTouches a0: (SIMD2<Double>, SIMD2<Double>),
+                     touches a: (SIMD2<Double>, SIMD2<Double>), size: SIMD2<Double>) -> Camera {
+        var cam = start
+        let spread0 = max(simd_length(a0.1 - a0.0), 1)
+        let spread = max(simd_length(a.1 - a.0), 1)
+        let angle0 = atan2(a0.1.y - a0.0.y, a0.1.x - a0.0.x)
+        let angle = atan2(a.1.y - a.0.y, a.1.x - a.0.x)
+        // Twist: the screen turns with the fingers (y down, so a clockwise twist on screen is a
+        // positive angle and turns the world clockwise about the view axis).
+        cam.rotate(by: simd_quatd(angle: angle - angle0, axis: cam.back), about: anchor)
+        // Pinch: the eye moves along its line to the anchor, apart → closer.
+        let ratio = max(0.02, min(50, spread0 / spread))
+        cam.eye = anchor + (cam.eye - anchor) * ratio
+        cam.focus = anchor + (cam.focus - anchor) * ratio
+        // Pan: slide in the image plane until the anchor is under the centroid. A slide keeps
+        // the anchor's depth, so one step lands it exactly.
+        let centroid = (a.0 + a.1) / 2
+        if let now = cam.project(anchor, size: size) {
+            let k = cam.scale(atDepth: cam.depth(of: anchor), height: size.y)
+            let shift = cam.right * ((centroid.x - now.x) * k) - cam.upward * ((centroid.y - now.y) * k)
+            cam.eye -= shift
+            cam.focus -= shift
+        }
+        return cam
+    }
+
+    /// Turns the camera rigidly about `pivot`: the world appears to turn the other way.
+    mutating func rotate(by q: simd_quatd, about pivot: SIMD3<Double>) {
+        eye = pivot + q.act(eye - pivot)
+        focus = pivot + q.act(focus - pivot)
+        orientation = simd_normalize(q * orientation)
+    }
+}

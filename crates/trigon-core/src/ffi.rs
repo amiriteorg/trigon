@@ -1,0 +1,197 @@
+//! The C API the Swift app calls (`apple/TrigonNative/trigon_core.h`). Strings in are UTF-8 and
+//! NUL-terminated; strings out are JSON, `{"ok": ...}` or `{"error": "..."}`, freed with
+//! [`tc_string_free`]. A panic inside the engine never crosses into Swift: it comes back as an
+//! error. One thread at a time per core (the Swift side keeps it in an actor).
+#![allow(unsafe_code)]
+#![allow(clippy::not_unsafe_ptr_arg_deref)]
+
+use std::ffi::{CStr, CString, c_char};
+use std::panic::{AssertUnwindSafe, catch_unwind};
+
+use serde_json::{Value, json};
+
+use crate::{Core, Scene};
+
+/// One body of a scene as the C side reads it: pointers into the scene, valid until it is freed.
+#[repr(C)]
+pub struct TcBody {
+    pub name: *const c_char,
+    pub positions: *const f32,
+    pub normals: *const f32,
+    pub vertex_count: u32,
+    pub indices: *const u32,
+    pub index_count: u32,
+    pub tri_face: *const u32,
+    pub edge_points: *const f32,
+    pub edge_ids: *const u32,
+    pub segment_count: u32,
+    pub color: [f32; 3],
+}
+
+/// A scene and the C strings of its body names.
+pub struct TcScene {
+    scene: Scene,
+    names: Vec<CString>,
+}
+
+fn arg<'a>(s: *const c_char) -> Option<&'a str> {
+    if s.is_null() {
+        return None;
+    }
+    // SAFETY: the caller passes a NUL-terminated string that lives for the call (the header).
+    unsafe { CStr::from_ptr(s) }.to_str().ok()
+}
+
+fn out(result: Result<Value, String>) -> *mut c_char {
+    let v = match result {
+        Ok(ok) => json!({ "ok": ok }),
+        Err(error) => json!({ "error": error }),
+    };
+    CString::new(v.to_string()).map_or(std::ptr::null_mut(), CString::into_raw)
+}
+
+fn with(core: *mut Core, f: impl FnOnce(&mut Core) -> Result<Value, String>) -> *mut c_char {
+    // SAFETY: `core` came from tc_new and is used by one thread at a time until tc_free.
+    let Some(core) = (unsafe { core.as_mut() }) else { return out(Err("no core".into())) };
+    out(catch_unwind(AssertUnwindSafe(|| f(core))).unwrap_or_else(|_| Err("the engine panicked".into())))
+}
+
+/// A new, empty design.
+#[unsafe(no_mangle)]
+pub extern "C" fn tc_new() -> *mut Core {
+    catch_unwind(Core::default).map_or(std::ptr::null_mut(), |c| Box::into_raw(Box::new(c)))
+}
+
+/// Ends a core; `core` must not be used again.
+#[unsafe(no_mangle)]
+pub extern "C" fn tc_free(core: *mut Core) {
+    if !core.is_null() {
+        // SAFETY: `core` came from Box::into_raw in tc_new and is freed once.
+        let core = unsafe { Box::from_raw(core) };
+        let _ = catch_unwind(AssertUnwindSafe(move || drop(core)));
+    }
+}
+
+/// Opens the file at `path` (a design, a Trigon document, STEP, a mesh).
+#[unsafe(no_mangle)]
+pub extern "C" fn tc_open(core: *mut Core, path: *const c_char) -> *mut c_char {
+    with(core, |c| c.open(arg(path).ok_or("no path")?))
+}
+
+/// Saves to `path` (`.trigon` keeps the looks).
+#[unsafe(no_mangle)]
+pub extern "C" fn tc_save(core: *mut Core, path: *const c_char) -> *mut c_char {
+    with(core, |c| c.save(arg(path).ok_or("no path")?))
+}
+
+/// Runs `command` with `params` (a JSON object; null for none).
+#[unsafe(no_mangle)]
+pub extern "C" fn tc_execute(core: *mut Core, command: *const c_char, params: *const c_char) -> *mut c_char {
+    with(core, |c| {
+        let command = arg(command).ok_or("no command")?;
+        let params = match arg(params) {
+            Some(p) if !p.trim().is_empty() => serde_json::from_str(p).map_err(|e| format!("parameters: {e}"))?,
+            _ => json!({}),
+        };
+        c.execute(command, &params)
+    })
+}
+
+/// Changes whenever the design does; 0 without a core.
+#[unsafe(no_mangle)]
+pub extern "C" fn tc_revision(core: *const Core) -> u64 {
+    // SAFETY: as in `with`; read only.
+    unsafe { core.as_ref() }.map_or(0, Core::revision)
+}
+
+/// The scene now; free it with tc_scene_free. Null without a core or if building it failed.
+#[unsafe(no_mangle)]
+pub extern "C" fn tc_scene(core: *const Core) -> *mut TcScene {
+    // SAFETY: as in `with`; read only.
+    let Some(core) = (unsafe { core.as_ref() }) else { return std::ptr::null_mut() };
+    match catch_unwind(AssertUnwindSafe(|| core.scene())) {
+        Ok(scene) => {
+            let names = scene.bodies.iter().map(|b| CString::new(b.name.replace('\0', " ")).unwrap_or_default()).collect();
+            Box::into_raw(Box::new(TcScene { scene, names }))
+        }
+        Err(_) => std::ptr::null_mut(),
+    }
+}
+
+/// How many bodies the scene has.
+#[unsafe(no_mangle)]
+pub extern "C" fn tc_scene_body_count(scene: *const TcScene) -> u32 {
+    // SAFETY: `scene` came from tc_scene and is not freed yet.
+    unsafe { scene.as_ref() }.map_or(0, |s| u32::try_from(s.scene.bodies.len()).unwrap_or(u32::MAX))
+}
+
+/// The scene's revision (the design's when it was built).
+#[unsafe(no_mangle)]
+pub extern "C" fn tc_scene_revision(scene: *const TcScene) -> u64 {
+    // SAFETY: as above.
+    unsafe { scene.as_ref() }.map_or(0, |s| s.scene.revision)
+}
+
+/// The scene's box into `min` and `max` (three floats each); false when it has no bodies.
+#[unsafe(no_mangle)]
+pub extern "C" fn tc_scene_bounds(scene: *const TcScene, min: *mut f32, max: *mut f32) -> bool {
+    // SAFETY: as above; `min` and `max` point at three writable floats each.
+    let (Some(s), false, false) = (unsafe { scene.as_ref() }, min.is_null(), max.is_null()) else { return false };
+    if s.scene.bodies.is_empty() {
+        return false;
+    }
+    for k in 0..3 {
+        // SAFETY: k < 3, within the caller's arrays.
+        unsafe {
+            *min.add(k) = s.scene.min[k];
+            *max.add(k) = s.scene.max[k];
+        }
+    }
+    true
+}
+
+/// Body `index` into `body`; false past the end.
+#[unsafe(no_mangle)]
+pub extern "C" fn tc_scene_body(scene: *const TcScene, index: u32, body: *mut TcBody) -> bool {
+    // SAFETY: as above; `body` points at a writable TcBody.
+    let Some(s) = (unsafe { scene.as_ref() }) else { return false };
+    let (Some(b), Some(name)) = (s.scene.bodies.get(index as usize), s.names.get(index as usize)) else { return false };
+    if body.is_null() {
+        return false;
+    }
+    let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+    let view = TcBody {
+        name: name.as_ptr(),
+        positions: b.positions.as_ptr(),
+        normals: b.normals.as_ptr(),
+        vertex_count: count(b.positions.len() / 3),
+        indices: b.indices.as_ptr(),
+        index_count: count(b.indices.len()),
+        tri_face: b.tri_face.as_ptr(),
+        edge_points: b.edge_points.as_ptr(),
+        edge_ids: b.edge_ids.as_ptr(),
+        segment_count: count(b.edge_ids.len()),
+        color: b.color,
+    };
+    // SAFETY: checked non-null above.
+    unsafe { body.write(view) };
+    true
+}
+
+/// Frees a scene from tc_scene.
+#[unsafe(no_mangle)]
+pub extern "C" fn tc_scene_free(scene: *mut TcScene) {
+    if !scene.is_null() {
+        // SAFETY: from Box::into_raw in tc_scene, freed once.
+        drop(unsafe { Box::from_raw(scene) });
+    }
+}
+
+/// Frees a string this library returned.
+#[unsafe(no_mangle)]
+pub extern "C" fn tc_string_free(s: *mut c_char) {
+    if !s.is_null() {
+        // SAFETY: from CString::into_raw in `out`, freed once.
+        drop(unsafe { CString::from_raw(s) });
+    }
+}

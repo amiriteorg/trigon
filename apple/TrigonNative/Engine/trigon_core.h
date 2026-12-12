@@ -1,0 +1,39 @@
+// Trigon's engine (crates/trigon-core, src/ffi.rs) for the native app. Strings in are UTF-8;
+// strings out are JSON, {"ok": ...} or {"error": "..."}, freed with tc_string_free. One thread at
+// a time per core: the Swift side keeps it in an actor.
+#pragma once
+#include <stdbool.h>
+#include <stdint.h>
+
+typedef struct Core TcCore;
+typedef struct TcScene TcScene;
+
+typedef struct {
+    const char *name;
+    const float *positions;   // x, y, z per vertex (mm)
+    const float *normals;     // x, y, z per vertex
+    uint32_t vertex_count;
+    const uint32_t *indices;  // three per triangle, counter-clockwise from outside
+    uint32_t index_count;
+    const uint32_t *tri_face; // B-rep face per triangle
+    const float *edge_points; // two points (six floats) per segment
+    const uint32_t *edge_ids; // B-rep edge per segment
+    uint32_t segment_count;
+    float color[3];           // linear RGB
+} TcBody;
+
+TcCore *tc_new(void);
+void tc_free(TcCore *core);
+char *tc_open(TcCore *core, const char *path);
+char *tc_save(TcCore *core, const char *path);
+char *tc_execute(TcCore *core, const char *command, const char *params_json);
+uint64_t tc_revision(const TcCore *core);
+
+TcScene *tc_scene(const TcCore *core);
+uint32_t tc_scene_body_count(const TcScene *scene);
+uint64_t tc_scene_revision(const TcScene *scene);
+bool tc_scene_bounds(const TcScene *scene, float *min, float *max);
+bool tc_scene_body(const TcScene *scene, uint32_t index, TcBody *body);
+void tc_scene_free(TcScene *scene);
+
+void tc_string_free(char *s);

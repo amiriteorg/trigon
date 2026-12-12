@@ -1,0 +1,246 @@
+import MetalKit
+import simd
+
+/// Matches `Uniforms` in Shaders.metal.
+struct Uniforms {
+    var viewProj = matrix_identity_float4x4
+    var view = matrix_identity_float4x4
+    var eye = SIMD3<Float>()
+    var viewport = SIMD2<Float>()
+    var edgeWidth: Float = 1.5
+    var body: UInt32 = 0
+    var selectedKind: UInt32 = 0
+    var selectedBody: UInt32 = 0
+    var selectedIndex: UInt32 = 0
+    var hoverKind: UInt32 = 0
+    var hoverBody: UInt32 = 0
+    var hoverIndex: UInt32 = 0
+    var color = SIMD3<Float>()
+}
+
+/// Draws the design with Metal. Built for Apple silicon: reverse-Z depth, 4× MSAA resolved in
+/// tile memory, and no frame drawn unless something changed (`needsDraw`), so a still view
+/// costs nothing.
+final class Renderer: NSObject, MTKViewDelegate {
+    let device: MTLDevice
+    private let queue: MTLCommandQueue
+    private let meshPipeline: MTLRenderPipelineState
+    private let edgePipeline: MTLRenderPipelineState
+    private let meshPickPipeline: MTLRenderPipelineState
+    private let edgePickPipeline: MTLRenderPipelineState
+    private let depthState: MTLDepthStencilState
+
+    private struct GPUBody {
+        let vertices: MTLBuffer
+        let indices: MTLBuffer
+        let indexCount: Int
+        let triFace: MTLBuffer
+        let edges: MTLBuffer?
+        let edgeIDs: MTLBuffer?
+        let segments: Int
+        let color: SIMD3<Float>
+    }
+    private var bodies: [GPUBody] = []
+
+    var camera = Camera.looking(at: .zero, distance: 300)
+    var selection: Pick?
+    var hover: Pick?
+    /// Points per pixel of the drawable.
+    var scale: Double = 2
+    var onDraw: (() -> Void)?
+
+    init?(view: MTKView) {
+        guard let device = view.device ?? MTLCreateSystemDefaultDevice(),
+              let queue = device.makeCommandQueue(),
+              let library = device.makeDefaultLibrary() else { return nil }
+        self.device = device
+        self.queue = queue
+        view.device = device
+        view.colorPixelFormat = .bgra8Unorm_srgb
+        view.depthStencilPixelFormat = .depth32Float
+        view.sampleCount = 4
+        view.clearDepth = 0 // reverse Z
+        view.clearColor = MTLClearColor(red: 0.105, green: 0.11, blue: 0.12, alpha: 1)
+
+        let vertexDescriptor = MTLVertexDescriptor()
+        vertexDescriptor.attributes[0].format = .float3
+        vertexDescriptor.attributes[0].offset = 0
+        vertexDescriptor.attributes[0].bufferIndex = 0
+        vertexDescriptor.attributes[1].format = .float3
+        vertexDescriptor.attributes[1].offset = 12
+        vertexDescriptor.attributes[1].bufferIndex = 0
+        vertexDescriptor.layouts[0].stride = 24
+
+        func pipeline(_ vertex: String, _ fragment: String, mesh: Bool, pick: Bool) -> MTLRenderPipelineState? {
+            let d = MTLRenderPipelineDescriptor()
+            d.vertexFunction = library.makeFunction(name: vertex)
+            d.fragmentFunction = library.makeFunction(name: fragment)
+            if mesh { d.vertexDescriptor = vertexDescriptor }
+            d.depthAttachmentPixelFormat = .depth32Float
+            if pick {
+                d.colorAttachments[0].pixelFormat = .r32Uint
+                d.colorAttachments[1].pixelFormat = .r32Float
+                d.rasterSampleCount = 1
+            } else {
+                d.colorAttachments[0].pixelFormat = view.colorPixelFormat
+                d.rasterSampleCount = view.sampleCount
+            }
+            return try? device.makeRenderPipelineState(descriptor: d)
+        }
+        guard let mesh = pipeline("mesh_vertex", "mesh_fragment", mesh: true, pick: false),
+              let edge = pipeline("edge_vertex", "edge_fragment", mesh: false, pick: false),
+              let meshPick = pipeline("mesh_vertex", "mesh_pick", mesh: true, pick: true),
+              let edgePick = pipeline("edge_pick_vertex", "edge_pick", mesh: false, pick: true) else { return nil }
+        meshPipeline = mesh
+        edgePipeline = edge
+        meshPickPipeline = meshPick
+        edgePickPipeline = edgePick
+        let depth = MTLDepthStencilDescriptor()
+        depth.depthCompareFunction = .greaterEqual
+        depth.isDepthWriteEnabled = true
+        guard let state = device.makeDepthStencilState(descriptor: depth) else { return nil }
+        depthState = state
+        super.init()
+    }
+
+    /// Replaces the GPU's copy of the design.
+    func load(_ scene: SceneSnapshot) {
+        bodies = scene.bodies.compactMap { b in
+            var interleaved = [Float]()
+            interleaved.reserveCapacity(b.positions.count * 2)
+            for i in stride(from: 0, to: b.positions.count, by: 3) {
+                interleaved += b.positions[i..<i + 3]
+                interleaved += b.normals.count >= i + 3 ? Array(b.normals[i..<i + 3]) : [0, 0, 1]
+            }
+            guard !b.indices.isEmpty,
+                  let v = device.makeBuffer(bytes: interleaved, length: interleaved.count * 4, options: .storageModeShared),
+                  let ix = device.makeBuffer(bytes: b.indices, length: b.indices.count * 4, options: .storageModeShared),
+                  let tf = device.makeBuffer(bytes: b.triFace.isEmpty ? [0] : b.triFace, length: max(b.triFace.count, 1) * 4, options: .storageModeShared)
+            else { return nil }
+            let e = b.edgeIDs.isEmpty ? nil : device.makeBuffer(bytes: b.edgePoints, length: b.edgePoints.count * 4, options: .storageModeShared)
+            let ei = b.edgeIDs.isEmpty ? nil : device.makeBuffer(bytes: b.edgeIDs, length: b.edgeIDs.count * 4, options: .storageModeShared)
+            return GPUBody(vertices: v, indices: ix, indexCount: b.indices.count, triFace: tf, edges: e, edgeIDs: ei,
+                           segments: b.edgeIDs.count, color: b.color)
+        }
+    }
+
+    func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
+
+    private func uniforms(size: SIMD2<Double>) -> Uniforms {
+        let aspect = size.x / max(size.y, 1)
+        var u = Uniforms()
+        let proj = camera.projectionMatrix(aspect: aspect, near: max(0.01, camera.depth(of: camera.focus) * 0.001))
+        u.view = camera.viewMatrix()
+        u.viewProj = proj * u.view
+        u.eye = SIMD3<Float>(camera.eye)
+        u.viewport = SIMD2<Float>(size)
+        if let s = selection { u.selectedKind = s.kind.rawValue; u.selectedBody = UInt32(s.body); u.selectedIndex = UInt32(s.index) }
+        if let h = hover { u.hoverKind = h.kind.rawValue; u.hoverBody = UInt32(h.body); u.hoverIndex = UInt32(h.index) }
+        return u
+    }
+
+    private func encode(_ enc: MTLRenderCommandEncoder, _ base: Uniforms, pick: Bool) {
+        enc.setDepthStencilState(depthState)
+        enc.setCullMode(.none)
+        for (i, b) in bodies.enumerated() {
+            var u = base
+            u.body = UInt32(i)
+            u.color = b.color
+            enc.setRenderPipelineState(pick ? meshPickPipeline : meshPipeline)
+            enc.setVertexBuffer(b.vertices, offset: 0, index: 0)
+            enc.setVertexBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 1)
+            enc.setFragmentBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 1)
+            enc.setFragmentBuffer(b.triFace, offset: 0, index: 2)
+            enc.drawIndexedPrimitives(type: .triangle, indexCount: b.indexCount, indexType: .uint32, indexBuffer: b.indices, indexBufferOffset: 0)
+        }
+        for (i, b) in bodies.enumerated() {
+            guard let edges = b.edges, let ids = b.edgeIDs, b.segments > 0 else { continue }
+            var u = base
+            u.body = UInt32(i)
+            enc.setRenderPipelineState(pick ? edgePickPipeline : edgePipeline)
+            enc.setVertexBuffer(edges, offset: 0, index: 0)
+            enc.setVertexBuffer(ids, offset: 0, index: 2)
+            enc.setVertexBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 1)
+            enc.setFragmentBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 1)
+            enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: b.segments)
+        }
+    }
+
+    func draw(in view: MTKView) {
+        guard let pass = view.currentRenderPassDescriptor, let drawable = view.currentDrawable,
+              let cmd = queue.makeCommandBuffer(), let enc = cmd.makeRenderCommandEncoder(descriptor: pass) else { return }
+        let size = SIMD2<Double>(Double(view.drawableSize.width), Double(view.drawableSize.height))
+        var u = uniforms(size: size)
+        u.edgeWidth = Float(1.25 * scale)
+        encode(enc, u, pick: false)
+        enc.endEncoding()
+        cmd.present(drawable)
+        cmd.commit()
+        onDraw?()
+    }
+
+    /// What is under screen point `p` (view points) within `radius` points: the nearest edge
+    /// within `edgeRadius` wins (a fingertip is wider than any edge), else the face under the
+    /// point, else the nearest face within the radius. Renders a pick pass of ids and depths and
+    /// reads back only the window around the finger.
+    func pick(at p: CGPoint, viewSize: CGSize, radius: Double = 22, edgeRadius: Double = 14) -> Pick? {
+        let w = Int(viewSize.width * scale), h = Int(viewSize.height * scale)
+        guard w > 0, h > 0, !bodies.isEmpty else { return nil }
+        let idDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r32Uint, width: w, height: h, mipmapped: false)
+        idDesc.usage = [.renderTarget]
+        idDesc.storageMode = .private
+        let depthOutDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r32Float, width: w, height: h, mipmapped: false)
+        depthOutDesc.usage = [.renderTarget]
+        depthOutDesc.storageMode = .private
+        let zDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth32Float, width: w, height: h, mipmapped: false)
+        zDesc.usage = [.renderTarget]
+        zDesc.storageMode = .memoryless
+        guard let ids = device.makeTexture(descriptor: idDesc), let depths = device.makeTexture(descriptor: depthOutDesc),
+              let z = device.makeTexture(descriptor: zDesc), let cmd = queue.makeCommandBuffer() else { return nil }
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = ids
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+        pass.colorAttachments[0].storeAction = .store
+        pass.colorAttachments[1].texture = depths
+        pass.colorAttachments[1].loadAction = .clear
+        pass.colorAttachments[1].storeAction = .store
+        pass.depthAttachment.texture = z
+        pass.depthAttachment.loadAction = .clear
+        pass.depthAttachment.clearDepth = 0
+        pass.depthAttachment.storeAction = .dontCare
+        guard let enc = cmd.makeRenderCommandEncoder(descriptor: pass) else { return nil }
+        var u = uniforms(size: SIMD2(Double(w), Double(h)))
+        u.edgeWidth = Float(3 * scale)
+        encode(enc, u, pick: true)
+        enc.endEncoding()
+
+        // Read back the window around the finger.
+        let r = Int(radius * scale)
+        let cx = Int(Double(p.x) * scale), cy = Int(Double(p.y) * scale)
+        let x0 = max(0, cx - r), y0 = max(0, cy - r), x1 = min(w - 1, cx + r), y1 = min(h - 1, cy + r)
+        guard x1 >= x0, y1 >= y0 else { return nil }
+        let ww = x1 - x0 + 1, hh = y1 - y0 + 1
+        guard let idOut = device.makeBuffer(length: ww * hh * 4, options: .storageModeShared),
+              let zOut = device.makeBuffer(length: ww * hh * 4, options: .storageModeShared),
+              let blit = cmd.makeBlitCommandEncoder() else { return nil }
+        let origin = MTLOrigin(x: x0, y: y0, z: 0), size = MTLSize(width: ww, height: hh, depth: 1)
+        blit.copy(from: ids, sourceSlice: 0, sourceLevel: 0, sourceOrigin: origin, sourceSize: size,
+                  to: idOut, destinationOffset: 0, destinationBytesPerRow: ww * 4, destinationBytesPerImage: ww * hh * 4)
+        blit.copy(from: depths, sourceSlice: 0, sourceLevel: 0, sourceOrigin: origin, sourceSize: size,
+                  to: zOut, destinationOffset: 0, destinationBytesPerRow: ww * 4, destinationBytesPerImage: ww * hh * 4)
+        blit.endEncoding()
+        cmd.commit()
+        cmd.waitUntilCompleted()
+
+        let idp = idOut.contents().bindMemory(to: UInt32.self, capacity: ww * hh)
+        let zp = zOut.contents().bindMemory(to: Float.self, capacity: ww * hh)
+        let samples = PickWindow(width: ww, height: hh, centre: (cx - x0, cy - y0), ids: Array(UnsafeBufferPointer(start: idp, count: ww * hh)),
+                                 depths: Array(UnsafeBufferPointer(start: zp, count: ww * hh)))
+        guard let hit = samples.best(edgeTight: 6 * scale, edgeRadius: edgeRadius * scale, radius: radius * scale) else { return nil }
+        let pixel = SIMD2<Double>(Double(x0 + hit.x) / scale, Double(y0 + hit.y) / scale)
+        let ray = camera.ray(through: pixel, size: SIMD2(Double(viewSize.width), Double(viewSize.height)))
+        let along = Double(hit.depth) / max(simd_dot(ray.direction, -camera.back), 1e-9)
+        return Pick(kind: hit.kind, body: hit.body, index: hit.index, point: ray.origin + ray.direction * along)
+    }
+}
