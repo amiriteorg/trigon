@@ -62,21 +62,55 @@ final class TrigonDocument: ReferenceFileDocument {
     }
 
     /// Runs a command, then shows the result and keeps the bytes for the next save. Returns
-    /// what the engine said (the ids a sketch shape created), nil when it failed.
+    /// what the engine said (the ids a sketch shape created), nil when it failed. A change is
+    /// one step on the system's undo stack (⌘Z, the Edit menu, three-finger undo).
     @discardableResult
     func run(_ command: String, _ params: [String: Any] = [:], undo: UndoManager? = nil) async -> Any? {
         var answer: Any?
         do {
             answer = try await engine.execute(command, params)
             message = nil
-            undo?.registerUndo(withTarget: self) { doc in
-                Task { await doc.run("edit.undo", undo: nil) }
-            }
+            if let undo { registerUndo(undo, name: Self.actionName(command)) }
         } catch {
             message = error.localizedDescription
         }
         await refresh()
         return answer
+    }
+
+    /// The Edit menu's name for a command's step: "Undo Extrude", "Undo Line".
+    static func actionName(_ command: String) -> String {
+        let last = command.split(separator: ".").last.map(String.init) ?? command
+        return last.replacingOccurrences(of: "_", with: " ").capitalized
+    }
+
+    /// The engine keeps the history; the undo manager keeps the order. Each handler registers
+    /// its opposite at once (as UndoManager wants, inside the undo or redo), then has the
+    /// engine step back or forward.
+    private func registerUndo(_ undo: UndoManager, name: String) {
+        undo.registerUndo(withTarget: self) { doc in
+            doc.registerRedo(undo, name: name)
+            Task { await doc.step("edit.undo") }
+        }
+        undo.setActionName(name)
+    }
+
+    private func registerRedo(_ undo: UndoManager, name: String) {
+        undo.registerUndo(withTarget: self) { doc in
+            doc.registerUndo(undo, name: name)
+            Task { await doc.step("edit.redo") }
+        }
+        undo.setActionName(name)
+    }
+
+    private func step(_ command: String) async {
+        do {
+            try await engine.execute(command)
+            message = nil
+        } catch {
+            message = error.localizedDescription
+        }
+        await refresh()
     }
 
     private func refresh() async {

@@ -132,10 +132,11 @@ struct ContentView: View {
             Button { showInspector.toggle() } label: { Label("Inspector", systemImage: "sidebar.trailing") }
         }
         ToolbarItemGroup(placement: .secondaryAction) {
-            Button { run("edit.undo") } label: { Label("Undo", systemImage: "arrow.uturn.backward") }
-                .keyboardShortcut("z", modifiers: .command)
-            Button { run("edit.redo") } label: { Label("Redo", systemImage: "arrow.uturn.forward") }
-                .keyboardShortcut("z", modifiers: [.command, .shift])
+            // The system's undo stack: the same steps as ⌘Z, the Edit menu and three-finger undo.
+            Button { undo?.undo() } label: { Label("Undo", systemImage: "arrow.uturn.backward") }
+                .disabled(!(undo?.canUndo ?? false))
+            Button { undo?.redo() } label: { Label("Redo", systemImage: "arrow.uturn.forward") }
+                .disabled(!(undo?.canRedo ?? false))
         }
     }
 

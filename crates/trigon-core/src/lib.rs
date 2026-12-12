@@ -474,6 +474,28 @@ mod tests {
         if (width - 25.0).abs() < 1e-6 { Ok(()) } else { Err(format!("{width} mm wide")) }
     }
 
+    /// The app's undo stack replays edit.undo and edit.redo: a value change steps back and
+    /// forth exactly.
+    #[test]
+    fn undo_and_redo_step_a_change_back_and_forth() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 20, "width": 10, "height": 5 }))?;
+        let info = core.execute("timeline.inspect", &json!({ "feature": "Box1" }))?;
+        let name = info["inputs"][0]["param"].as_str().ok_or("no parameter")?.to_owned();
+        core.execute("parameters.change", &json!({ "name": name, "expression": "35" }))?;
+        let length = |c: &Core| {
+            let s = c.scene();
+            s.max[0] - s.min[0]
+        };
+        let mut seen = vec![length(&core)];
+        for step in ["edit.undo", "edit.redo", "edit.undo"] {
+            core.execute(step, &json!({}))?;
+            seen.push(length(&core));
+        }
+        let want = [35.0, 20.0, 35.0, 20.0];
+        if seen.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-6) { Ok(()) } else { Err(format!("{seen:?}")) }
+    }
+
     /// Saved and opened again, a design is the same; a Trigon document too.
     #[test]
     fn a_design_saves_and_opens_again() -> Result<(), String> {
