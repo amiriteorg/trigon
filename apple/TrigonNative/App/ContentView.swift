@@ -8,6 +8,7 @@ struct ContentView: View {
     @State private var showInspector = true
     @State private var radius = 2.0
     @State private var distance = 5.0
+    @State private var feature: Feature.ID?
 
     var body: some View {
         NavigationSplitView {
@@ -18,6 +19,9 @@ struct ContentView: View {
                     }
                     ForEach(document.timeline) { f in
                         FeatureRow(feature: f)
+                            .contentShape(Rectangle())
+                            .onTapGesture { feature = f.id; showInspector = true }
+                            .listRowBackground(feature == f.id ? Color.accentColor.opacity(0.18) : nil)
                             .contextMenu {
                                 Button(f.suppressed ? "Unsuppress" : "Suppress", systemImage: "eye.slash") { run("timeline.suppress", ["feature": f.name]) }
                                 Button("Roll Back to Here", systemImage: "backward.end") { run("timeline.roll_to", ["feature": f.name]) }
@@ -86,7 +90,9 @@ struct ContentView: View {
 
     @ViewBuilder private var inspector: some View {
         Form {
-            if let pick = viewport.selection, let body = document.scene.bodies.first(where: { $0.id == pick.body }) {
+            if let id = feature, let f = document.timeline.first(where: { $0.id == id }) {
+                FeatureInspector(document: document, feature: f) { feature = nil }
+            } else if let pick = viewport.selection, let body = document.scene.bodies.first(where: { $0.id == pick.body }) {
                 switch pick.kind {
                 case .edge:
                     Section("Edge \(pick.index) of \(body.name)") {
@@ -105,6 +111,62 @@ struct ContentView: View {
             }
         }
         .inspectorColumnWidth(min: 240, ideal: 280, max: 360)
+    }
+}
+
+/// A history step's inputs (its dimensions, counts, angles) as fields: Return applies a new
+/// value or expression and the design rebuilds from that step.
+struct FeatureInspector: View {
+    @ObservedObject var document: TrigonDocument
+    let feature: Feature
+    var close: () -> Void
+    @Environment(\.undoManager) private var undo
+
+    struct Input: Identifiable { let id: String; let label: String; var expression: String; let unit: String }
+    @State private var inputs: [Input] = []
+    @State private var problem: String?
+
+    var body: some View {
+        Section {
+            if inputs.isEmpty {
+                Text("No values to change.").foregroundStyle(.secondary)
+            }
+            ForEach($inputs) { $input in
+                LabeledContent(input.label) {
+                    HStack(spacing: 4) {
+                        TextField(input.label, text: $input.expression)
+                            .multilineTextAlignment(.trailing)
+                            .onSubmit { apply(input) }
+                            #if os(iOS)
+                            .keyboardType(.numbersAndPunctuation)
+                            #endif
+                        Text(input.unit).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            if let problem = feature.error ?? feature.warning ?? problem {
+                Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).font(.callout)
+            }
+        } header: {
+            HStack {
+                Text(feature.name)
+                Spacer()
+                Button("Done", action: close).font(.callout)
+            }
+        }
+        .task(id: "\(feature.id)-\(document.scene.revision)") { await load() }
+    }
+
+    private func load() async {
+        guard let info = try? await document.engine.execute("timeline.inspect", ["feature": feature.name]) as? [String: Any] else { inputs = []; return }
+        inputs = (info["inputs"] as? [[String: Any]] ?? []).compactMap { i in
+            guard let param = i["param"] as? String else { return nil }
+            return Input(id: param, label: i["label"] as? String ?? param, expression: i["expression"] as? String ?? "", unit: i["unit"] as? String ?? "")
+        }
+    }
+
+    private func apply(_ input: Input) {
+        Task { await document.run("parameters.change", ["name": input.id, "expression": input.expression], undo: undo) }
     }
 }
 

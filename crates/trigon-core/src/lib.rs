@@ -307,6 +307,21 @@ mod tests {
         if back != [false, true] { Err(format!("{back:?}")) } else { Ok(()) }
     }
 
+    /// What the inspector does: a feature's inputs come from timeline.inspect, and a new value
+    /// for one goes through parameters.change and rebuilds the design.
+    #[test]
+    fn a_feature_input_changes_the_design() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 20, "width": 10, "height": 5 }))?;
+        let info = core.execute("timeline.inspect", &json!({ "feature": "Box1" }))?;
+        let length = info["inputs"].as_array().and_then(|a| a.iter().find(|i| i["label"] == "Length")).ok_or("no Length input")?;
+        let name = length["param"].as_str().ok_or("no parameter")?;
+        core.execute("parameters.change", &json!({ "name": name, "expression": "35" }))?;
+        let scene = core.scene();
+        let x = scene.max[0] - scene.min[0];
+        if (x - 35.0).abs() < 1e-3 { Ok(()) } else { Err(format!("{x} mm long")) }
+    }
+
     /// Saved and opened again, a design is the same; a Trigon document too.
     #[test]
     fn a_design_saves_and_opens_again() -> Result<(), String> {
