@@ -117,6 +117,39 @@ pub extern "C" fn tc_profiles(core: *mut Core, sketch: *const c_char) -> *mut c_
     with(core, |c| Ok(c.profiles(arg(sketch).ok_or("no sketch")?)))
 }
 
+/// Renders what a camera sees (eye, target and up: three floats each; fov in radians) with
+/// Trigon's path tracer to the PNG `out`. Blocks until done: call it off the main thread.
+#[unsafe(no_mangle)]
+pub extern "C" fn tc_render(
+    core: *mut Core,
+    out: *const c_char,
+    width: u32,
+    height: u32,
+    samples: u32,
+    eye: *const f64,
+    target: *const f64,
+    up: *const f64,
+    fov: f64,
+) -> *mut c_char {
+    let read = |p: *const f64| -> Option<[f64; 3]> {
+        if p.is_null() {
+            return None;
+        }
+        // SAFETY: the caller passes three readable doubles (the header).
+        Some(unsafe { [*p, *p.add(1), *p.add(2)] })
+    };
+    with(core, |c| {
+        let (Some(eye), Some(target), Some(up)) = (read(eye), read(target), read(up)) else { return Err("no camera".into()) };
+        c.render(
+            arg(out).ok_or("no path")?,
+            width.clamp(16, 8192),
+            height.clamp(16, 8192),
+            samples.clamp(1, 4096),
+            crate::ViewCamera { eye, target, up, fov },
+        )
+    })
+}
+
 /// Changes whenever the design does; 0 without a core.
 #[unsafe(no_mangle)]
 pub extern "C" fn tc_revision(core: *const Core) -> u64 {

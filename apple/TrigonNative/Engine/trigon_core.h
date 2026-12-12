@@ -33,6 +33,10 @@ uint64_t tc_revision(const TcCore *core);
 char *tc_timeline(TcCore *core);
 char *tc_sketch(TcCore *core);
 char *tc_profiles(TcCore *core, const char *sketch);
+// Renders what a camera sees (eye, target, up: three doubles each; fov radians) with Trigon's
+// path tracer to the PNG `out`. Blocks until done: call it off the main thread.
+char *tc_render(TcCore *core, const char *out, uint32_t width, uint32_t height, uint32_t samples,
+                const double *eye, const double *target, const double *up, double fov);
 
 TcScene *tc_scene(const TcCore *core);
 uint32_t tc_scene_body_count(const TcScene *scene);

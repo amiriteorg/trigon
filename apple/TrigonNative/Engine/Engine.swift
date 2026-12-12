@@ -92,6 +92,17 @@ actor Engine {
         return list.compactMap(SketchProfile.init(json:))
     }
 
+    /// Renders what `camera` sees with Trigon's path tracer into a PNG in the temporary folder,
+    /// and how long it took (milliseconds).
+    func render(camera: Camera, width: Int, height: Int, samples: Int) throws -> (url: URL, ms: Double) {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("Trigon render \(UUID().uuidString.prefix(6)).png")
+        var eye = [camera.eye.x, camera.eye.y, camera.eye.z]
+        var target = [camera.focus.x, camera.focus.y, camera.focus.z]
+        var up = [camera.upward.x, camera.upward.y, camera.upward.z]
+        let answer = try result(tc_render(core, url.path, UInt32(width), UInt32(height), UInt32(samples), &eye, &target, &up, camera.fov)) as? [String: Any]
+        return (url, (answer?["render_ms"] as? NSNumber)?.doubleValue ?? 0)
+    }
+
     /// The history, in order.
     func timeline() -> [Feature] {
         guard let value = try? result(tc_timeline(core)) as? [String: Any], let list = value["features"] as? [[String: Any]] else { return [] }

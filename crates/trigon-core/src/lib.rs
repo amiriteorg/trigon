@@ -192,6 +192,33 @@ impl Core {
         json!(list)
     }
 
+    /// Renders what `camera` sees with Trigon's path tracer (the document's materials and
+    /// lighting) to the PNG `out`, and says how long it took.
+    pub fn render(&mut self, out: &str, width: u32, height: u32, samples: u32, camera: ViewCamera) -> Result<Value, String> {
+        use solidcraft_engine::render::job::{CpuHost, ImageExecutor, JobId, Phase};
+        let started = std::time::Instant::now();
+        self.session.execute("render.scene", &json!({})).map_err(|e| e.to_string())?;
+        let mut setup = solidcraft_engine::doc::render_settings::RenderSetup { camera: camera.to_engine(), width, height, ..Default::default() };
+        setup.mode = solidcraft_engine::render::RenderMode::Final;
+        let looks: trigon_render::executor::Looks = std::sync::Arc::new(std::sync::RwLock::new(self.studio.clone()));
+        let extra: Vec<std::sync::Arc<dyn ImageExecutor>> =
+            vec![std::sync::Arc::new(trigon_render::executor::PathTraceExecutor::headless().with_looks(looks))];
+        let host = CpuHost::for_platform_with(extra).map_err(|e| e.to_string())?;
+        self.session.set_render_job_host(Some(host)).map_err(|e| e.to_string())?;
+        let params = json!({ "settings": setup, "samples": samples, "transparent_background": false });
+        self.session.execute("render.preflight", &params).map_err(|e| e.to_string())?;
+        let job = self.session.execute("render.start", &params).map_err(|e| e.to_string())?;
+        let id: JobId = serde_json::from_value(job["job"].clone()).map_err(|e| e.to_string())?;
+        let handle = self.session.render_job_handle(id).map_err(|e| e.to_string())?;
+        let status = handle.wait_timeout(std::time::Duration::from_secs(600)).map_err(|e| e.to_string())?;
+        if status.progress.phase != Phase::Completed {
+            return Err(status.error.map_or_else(|| "render cancelled".into(), |e| e.to_string()));
+        }
+        let mut exported = self.session.execute("render.export", &json!({ "job": id, "path": out, "overwrite": true })).map_err(|e| e.to_string())?;
+        exported["render_ms"] = json!((started.elapsed().as_secs_f64() * 1e3).round());
+        Ok(exported)
+    }
+
     /// The visible bodies as flat arrays for the GPU.
     pub fn scene(&self) -> Scene {
         let world = self.session.world_state();
@@ -288,6 +315,38 @@ impl FaceNormals {
             }
         }
         compared > 0
+    }
+}
+
+/// The native viewport's camera, for a render of what it shows: eye and target in world mm,
+/// the screen's up direction, and the vertical field of view in radians.
+#[derive(Clone, Copy, Debug)]
+pub struct ViewCamera {
+    pub eye: [f64; 3],
+    pub target: [f64; 3],
+    pub up: [f64; 3],
+    pub fov: f64,
+}
+
+impl ViewCamera {
+    /// SolidCraft's camera (target, yaw, pitch, roll, distance) looking the same way.
+    pub fn to_engine(self) -> solidcraft_engine::render::Camera {
+        let v = |a: [f64; 3]| solidcraft_engine::geom::Vec3::new(a[0], a[1], a[2]);
+        let (eye, target, up) = (v(self.eye), v(self.target), v(self.up));
+        let mut cam = solidcraft_engine::render::Camera::default();
+        let offset = eye - target;
+        let distance = offset.len().max(1e-6);
+        let back = offset.normalized().unwrap_or(solidcraft_engine::geom::Vec3::Z);
+        cam.target = target;
+        cam.distance = distance;
+        cam.fov = self.fov;
+        cam.pitch = back.z.clamp(-1.0, 1.0).asin();
+        cam.yaw = (-back.x).atan2(-back.y);
+        cam.roll = 0.0;
+        // With no roll the camera's up is the base one; the roll turns it to the screen's.
+        let (right, base_up, _) = cam.basis();
+        cam.roll = (-up.dot(right)).atan2(up.dot(base_up));
+        cam
     }
 }
 
@@ -494,6 +553,49 @@ mod tests {
         }
         let want = [35.0, 20.0, 35.0, 20.0];
         if seen.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-6) { Ok(()) } else { Err(format!("{seen:?}")) }
+    }
+
+    /// The viewport's camera, turned into the engine's, sees from the same eye with the same
+    /// up, rolled or not.
+    #[test]
+    fn the_view_camera_becomes_the_engines() -> Result<(), String> {
+        for up in [[0.0, 0.0, 1.0], [0.3, -0.2, 0.93]] {
+            let view = ViewCamera { eye: [120.0, -80.0, 60.0], target: [5.0, 2.0, 1.0], up, fov: 0.5 };
+            let cam = view.to_engine();
+            let eye = cam.eye();
+            let dist = ((eye.x - 120.0).powi(2) + (eye.y + 80.0).powi(2) + (eye.z - 60.0).powi(2)).sqrt();
+            // The up given need not be square to the view: compare it with the camera's, both
+            // made square to the view direction.
+            let back = cam.back();
+            let u = solidcraft_engine::geom::Vec3::new(up[0], up[1], up[2]);
+            let want = (u - back * u.dot(back)).normalized().ok_or("up along the view")?;
+            let (_, got, _) = cam.basis();
+            if dist > 1e-9 || want.dot(got) < 1.0 - 1e-9 {
+                return Err(format!("eye off by {dist}, up {got:?} for {want:?}"));
+            }
+        }
+        Ok(())
+    }
+
+    /// A render of the view comes back as a PNG of the size asked for.
+    #[test]
+    fn the_view_renders() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 20, "width": 10, "height": 5 }))?;
+        let out = std::env::temp_dir().join(format!("trigon-core-render-{}.png", std::process::id()));
+        let path = out.display().to_string();
+        let camera = ViewCamera { eye: [60.0, -60.0, 40.0], target: [10.0, 5.0, 2.5], up: [0.0, 0.0, 1.0], fov: 0.5 };
+        match core.render(&path, 64, 48, 4, camera) {
+            // No GPU on this machine (a CI container): nothing to render with.
+            Err(e) if e.contains("adapter") || e.contains("GPU") || e.contains("unavailable") => return Ok(()),
+            Err(e) => return Err(e),
+            Ok(_) => {}
+        }
+        let bytes = std::fs::read(&out).got()?;
+        let _ = std::fs::remove_file(&out);
+        let size =
+            (u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]), u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]));
+        if bytes.starts_with(b"\x89PNG") && size == (64, 48) { Ok(()) } else { Err(format!("{size:?}")) }
     }
 
     /// Saved and opened again, a design is the same; a Trigon document too.

@@ -4114,6 +4114,7 @@ dependencies = [
  "log",
  "serde_json",
  "solidcraft-engine",
+ "trigon-render",
  "trigon-studio",
 ]
 

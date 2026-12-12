@@ -9,6 +9,8 @@ struct ContentView: View {
     @State private var radius = 2.0
     @State private var distance = 5.0
     @State private var feature: Feature.ID?
+    @State private var render: RenderResult?
+    @State private var rendering = false
 
     var body: some View {
         NavigationSplitView {
@@ -62,6 +64,7 @@ struct ContentView: View {
             .toolbar { tools }
             .inspector(isPresented: $showInspector) { inspector }
         }
+        .sheet(item: $render) { r in RenderSheet(result: r) }
         .task { await document.load() }
         .onChange(of: document.scene.revision) { viewport.show(document.scene) }
         .onChange(of: document.sketch) { viewport.show(sketch: document.sketch) }
@@ -88,6 +91,24 @@ struct ContentView: View {
 
     private func run(_ command: String, _ params: [String: Any] = [:]) {
         Task { await document.run(command, params, undo: undo) }
+    }
+
+    /// Renders the view as it is with Trigon's path tracer, on this device's GPU.
+    private func renderView() {
+        guard let camera = viewport.renderer?.camera else { return }
+        let scale = viewport.renderer?.scale ?? 2
+        let size = viewport.size * scale
+        let k = min(1, 2048 / max(size.x, size.y))
+        rendering = true
+        Task {
+            defer { rendering = false }
+            do {
+                let (url, ms) = try await document.engine.render(camera: camera, width: Int(size.x * k), height: Int(size.y * k), samples: 128)
+                render = RenderResult(url: url, ms: ms)
+            } catch {
+                render = RenderResult(url: nil, ms: 0, error: error.localizedDescription)
+            }
+        }
     }
 
     /// The finished sketch at the end of the history, when nothing is being sketched.
@@ -127,6 +148,9 @@ struct ContentView: View {
             Button { run("solid.box", ["length": 40, "width": 30, "height": 20]) } label: { Label("Box", systemImage: "cube") }
             Button { run("solid.cylinder", ["radius": 15, "height": 30]) } label: { Label("Cylinder", systemImage: "cylinder") }
             Button { run("solid.sphere", ["radius": 15]) } label: { Label("Sphere", systemImage: "circle.circle") }
+            Button { renderView() } label: { Label("Render", systemImage: rendering ? "hourglass" : "camera.aperture") }
+                .disabled(rendering || document.scene.isEmpty)
+                .keyboardShortcut("r", modifiers: .command)
             Button { viewport.fit(document.scene) } label: { Label("Fit", systemImage: "arrow.up.left.and.down.right.magnifyingglass") }
                 .keyboardShortcut("f", modifiers: [])
             Button { showInspector.toggle() } label: { Label("Inspector", systemImage: "sidebar.trailing") }
@@ -190,6 +214,48 @@ struct ContentView: View {
             }
         }
         .inspectorColumnWidth(min: 240, ideal: 280, max: 360)
+    }
+}
+
+/// A finished render.
+struct RenderResult: Identifiable {
+    let id = UUID()
+    var url: URL?
+    var ms: Double
+    var error: String?
+}
+
+/// The render, how long it took, and the system's share sheet to save or send it.
+struct RenderSheet: View {
+    let result: RenderResult
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if let url = result.url, let image = loadImage(url) {
+                    image.resizable().scaledToFit().padding()
+                } else {
+                    ContentUnavailableView("No render", systemImage: "camera.aperture", description: Text(result.error ?? "The render did not finish."))
+                }
+            }
+            .navigationTitle(result.url == nil ? "Render" : String(format: "Rendered in %.1f s", result.ms / 1000))
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
+                if let url = result.url {
+                    ToolbarItem(placement: .primaryAction) { ShareLink(item: url) }
+                }
+            }
+        }
+        .frame(minWidth: 480, minHeight: 360)
+    }
+
+    private func loadImage(_ url: URL) -> Image? {
+        #if os(iOS)
+        UIImage(contentsOfFile: url.path).map(Image.init(uiImage:))
+        #else
+        NSImage(contentsOf: url).map(Image.init(nsImage:))
+        #endif
     }
 }
 
