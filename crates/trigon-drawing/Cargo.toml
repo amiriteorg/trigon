@@ -1,0 +1,13 @@
+[package]
+name = "trigon-drawing"
+description = "Engineering drawings from a 3D part: orthographic and isometric views with hidden lines, a sheet with a title block and overall dimensions, exported as SVG, PDF and DXF."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }

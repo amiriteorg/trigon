@@ -1,0 +1,707 @@
+//! Acceptance tests: views and hidden lines, holes, scale and layout, dimensions, the three
+//! file formats, and hostile input.
+
+use trigon_drawing::{
+    DrawingError, DrawingOptions, EdgeOptions, Entity, Mesh, Orientation, Projection, Rect, STANDARD_SCALES, Scale, Segment2, SheetSize, ViewKind,
+    make_drawing, project_view,
+};
+
+/// A test's way to take a value or fail with why (the workspace lints forbid unwrap()).
+trait Got<T> {
+    fn got(self) -> Result<T, String>;
+}
+impl<T, E: std::fmt::Display> Got<T> for Result<T, E> {
+    fn got(self) -> Result<T, String> {
+        self.map_err(|e| e.to_string())
+    }
+}
+impl<T> Got<T> for Option<T> {
+    fn got(self) -> Result<T, String> {
+        self.ok_or_else(|| "nothing there".to_string())
+    }
+}
+
+fn check(ok: bool, why: impl FnOnce() -> String) -> Result<(), String> {
+    if ok { Ok(()) } else { Err(why()) }
+}
+
+// ---------------------------------------------------------------- meshes
+
+/// Adds a quad (corners counter-clockwise seen from outside) as two triangles with their own
+/// vertices, as CAD tessellators emit faces.
+fn quad(m: &mut Mesh, p: [[f64; 3]; 4], face: u32) {
+    let base = m.positions.len() as u32;
+    m.positions.extend_from_slice(&p);
+    m.triangles.push([base, base + 1, base + 2]);
+    m.triangles.push([base, base + 2, base + 3]);
+    m.tri_face.extend([face, face]);
+}
+
+fn cuboid(lo: [f64; 3], hi: [f64; 3]) -> Mesh {
+    let ([x0, y0, z0], [x1, y1, z1]) = (lo, hi);
+    let mut m = Mesh::default();
+    quad(&mut m, [[x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [x1, y0, z0]], 0); // bottom
+    quad(&mut m, [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], 1); // top
+    quad(&mut m, [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]], 2); // front (−Y)
+    quad(&mut m, [[x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0]], 3); // back
+    quad(&mut m, [[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]], 4); // left (−X)
+    quad(&mut m, [[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]], 5); // right
+    m
+}
+
+fn cube(s: f64) -> Mesh {
+    cuboid([0.0; 3], [s; 3])
+}
+
+/// A `w` × `d` × `h` block centred on the Z axis (z from 0 to h) with a through-hole of
+/// radius `r` along Z, faceted with `n` segments. Faces: top 0, bottom 1, sides 2–5,
+/// hole 6. The ring of angles also holds the four corner directions so the top and bottom
+/// faces triangulate as quads between the hole and the outline.
+fn block_with_hole(w: f64, d: f64, h: f64, r: f64, n: usize) -> Mesh {
+    let (hx, hy) = (w / 2.0, d / 2.0);
+    let tau = std::f64::consts::TAU;
+    let mut angles: Vec<f64> = (0..n).map(|k| k as f64 * tau / n as f64).collect();
+    for (x, y) in [(hx, hy), (-hx, hy), (-hx, -hy), (hx, -hy)] {
+        angles.push(f64::atan2(y, x).rem_euclid(tau));
+    }
+    angles.sort_by(f64::total_cmp);
+    angles.dedup_by(|a, b| (*a - *b).abs() < 1e-12);
+    let mut m = Mesh::default();
+    // Per ring index: inner bottom, inner top, outer bottom, outer top.
+    let mut ring = Vec::new();
+    for &a in &angles {
+        let (s, c) = a.sin_cos();
+        let t = (hx / c.abs()).min(hy / s.abs());
+        let base = m.positions.len() as u32;
+        m.positions.extend([[r * c, r * s, 0.0], [r * c, r * s, h], [t * c, t * s, 0.0], [t * c, t * s, h]]);
+        ring.push(base);
+    }
+    let count = ring.len();
+    for i in 0..count {
+        let (a, b) = (ring[i], ring[(i + 1) % count]);
+        let (ib_a, it_a, ob_a, ot_a) = (a, a + 1, a + 2, a + 3);
+        let (ib_b, it_b, ob_b, ot_b) = (b, b + 1, b + 2, b + 3);
+        // Top (+Z) and bottom (−Z).
+        m.triangles.extend([[it_a, ot_a, ot_b], [it_a, ot_b, it_b]]);
+        m.tri_face.extend([0, 0]);
+        m.triangles.extend([[ib_a, ob_b, ob_a], [ib_a, ib_b, ob_b]]);
+        m.tri_face.extend([1, 1]);
+        // Outer wall, on the side its midpoint is on.
+        let (pa, pb) = (m.positions[ob_a as usize], m.positions[ob_b as usize]);
+        let mid = [(pa[0] + pb[0]) / 2.0, (pa[1] + pb[1]) / 2.0];
+        let side = if (mid[0] - hx).abs() < 1e-9 {
+            2
+        } else if (mid[0] + hx).abs() < 1e-9 {
+            3
+        } else if (mid[1] - hy).abs() < 1e-9 {
+            4
+        } else {
+            5
+        };
+        m.triangles.extend([[ob_a, ob_b, ot_b], [ob_a, ot_b, ot_a]]);
+        m.tri_face.extend([side, side]);
+        // Hole wall: its outward normal points at the axis.
+        m.triangles.extend([[ib_b, ib_a, it_a], [ib_b, it_a, it_b]]);
+        m.tri_face.extend([6, 6]);
+    }
+    m
+}
+
+fn near(a: f64, b: f64) -> bool {
+    (a - b).abs() < 1e-6
+}
+
+fn seg_is(s: &Segment2, p: [f64; 2], q: [f64; 2]) -> bool {
+    let same = |u: [f64; 2], v: [f64; 2]| near(u[0], v[0]) && near(u[1], v[1]);
+    (same(s.a, p) && same(s.b, q)) || (same(s.a, q) && same(s.b, p))
+}
+
+// ---------------------------------------------------------------- 1. cube
+
+#[test]
+fn cube_front_view_is_four_visible_lines_forming_its_square() -> Result<(), String> {
+    let v = project_view(&[cube(10.0)], ViewKind::Front, &EdgeOptions::default()).got()?;
+    check(v.visible.len() == 4 && v.hidden.is_empty(), || format!("{} visible, {} hidden: {v:?}", v.visible.len(), v.hidden.len()))?;
+    // Front view: screen x = X, screen y = Z.
+    let sides = [([0.0, 0.0], [10.0, 0.0]), ([10.0, 0.0], [10.0, 10.0]), ([10.0, 10.0], [0.0, 10.0]), ([0.0, 10.0], [0.0, 0.0])];
+    for (p, q) in sides {
+        check(v.visible.iter().any(|s| seg_is(s, p, q)), || format!("no side {p:?}-{q:?} in {:?}", v.visible))?;
+    }
+    check(v.visible_circles.is_empty() && v.hidden_circles.is_empty(), || "a cube has no circles".into())
+}
+
+#[test]
+fn cube_isometric_view_has_nine_visible_and_three_hidden_edges() -> Result<(), String> {
+    let v = project_view(&[cube(10.0)], ViewKind::Isometric, &EdgeOptions::default()).got()?;
+    check(v.visible.len() == 9 && v.hidden.len() == 3, || format!("{} visible, {} hidden", v.visible.len(), v.hidden.len()))?;
+    // The hidden edges are the three that meet at the far corner (0, 10, 0): each is a full
+    // edge, as long as the projected 10 mm edge (10·√(2/3)).
+    let edge = 10.0 * (2.0f64 / 3.0).sqrt();
+    check(v.hidden.iter().all(|s| (s.length() - edge).abs() < 1e-6), || format!("hidden lengths {:?}", v.hidden))
+}
+
+#[test]
+fn every_principal_view_of_a_cube_is_a_square() -> Result<(), String> {
+    for view in [ViewKind::Front, ViewKind::Back, ViewKind::Top, ViewKind::Bottom, ViewKind::Left, ViewKind::Right] {
+        let v = project_view(&[cube(10.0)], view, &EdgeOptions::default()).got()?;
+        check(v.visible.len() == 4 && v.hidden.is_empty(), || format!("{view:?}: {} visible, {} hidden", v.visible.len(), v.hidden.len()))?;
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------- 2. block with a hole
+
+#[test]
+fn hole_is_a_circle_along_its_axis_and_two_hidden_lines_from_the_side() -> Result<(), String> {
+    let part = [block_with_hole(40.0, 25.0, 10.0, 4.0, 32)];
+    let o = EdgeOptions::default();
+
+    let top = project_view(&part, ViewKind::Top, &o).got()?;
+    check(top.visible_circles.len() == 1, || format!("top view circles: {:?}", top.visible_circles))?;
+    let c = top.visible_circles[0];
+    check(near(c.radius, 4.0) && c.center[0].abs() < 1e-6 && c.center[1].abs() < 1e-6, || format!("circle {c:?}"))?;
+    // Only the outline (4 lines, the collinear pieces of each side merged), nothing hidden:
+    // no tessellation edges of the top face or the hole wall.
+    check(top.visible.len() == 4, || format!("top view visible lines: {:?}", top.visible))?;
+    check(top.hidden.is_empty() && top.hidden_circles.is_empty(), || format!("top view hidden: {:?}", top.hidden))?;
+
+    for (view, half_width) in [(ViewKind::Front, 20.0), (ViewKind::Right, 12.5)] {
+        let v = project_view(&part, view, &o).got()?;
+        check(v.visible.len() == 4, || format!("{view:?} visible: {:?}", v.visible))?;
+        check(v.hidden.len() == 2, || format!("{view:?} hidden: {:?}", v.hidden))?;
+        for x in [-4.0, 4.0] {
+            check(v.hidden.iter().any(|s| seg_is(s, [x, 0.0], [x, 10.0])), || format!("{view:?}: no hidden line at {x}: {:?}", v.hidden))?;
+        }
+        check(near(v.bounds.width(), 2.0 * half_width) && near(v.bounds.height(), 10.0), || format!("{view:?} bounds {:?}", v.bounds))?;
+        check(v.visible_circles.is_empty(), || format!("{view:?} shows a circle"))?;
+    }
+    Ok(())
+}
+
+#[test]
+fn hole_isometric_view_draws_no_wall_facets() -> Result<(), String> {
+    let part = [block_with_hole(40.0, 25.0, 10.0, 4.0, 32)];
+    let v = project_view(&part, ViewKind::Isometric, &EdgeOptions::default()).got()?;
+    // Seen from (1, −1, 1), model Z projects to screen-vertical and a vertical model line
+    // through (x, y) lands at screen x = (x + y)/√2: the block's corners at ±5.30 and ±22.98,
+    // the hole's silhouettes at ±4 and its wall facet edges strictly between.
+    let z_len = 10.0 * (2.0f64 / 3.0).sqrt();
+    let vertical: Vec<(&Segment2, bool)> =
+        v.visible.iter().map(|s| (s, true)).chain(v.hidden.iter().map(|s| (s, false))).filter(|(s, _)| (s.a[0] - s.b[0]).abs() < 1e-6).collect();
+    let outline: Vec<_> = vertical.iter().filter(|(s, _)| s.a[0].abs() > 5.0).collect();
+    check(outline.len() == 4 && outline.iter().all(|(s, _)| near(s.length(), z_len)), || format!("outline verticals: {outline:?}"))?;
+    check(outline.iter().filter(|(_, vis)| !vis).count() == 1, || "want exactly one hidden corner edge".into())?;
+    let facets: Vec<_> = vertical.iter().filter(|(s, _)| s.a[0].abs() < 4.0 - 1e-6).collect();
+    check(facets.is_empty(), || format!("hole wall facet edges drawn: {facets:?}"))?;
+    let silhouette_len: f64 = vertical.iter().filter(|(s, _)| near(s.a[0].abs(), 4.0)).map(|(s, _)| s.length()).sum();
+    check(silhouette_len > 0.0 && silhouette_len <= 2.0 * z_len + 1e-6, || format!("silhouettes total {silhouette_len}"))
+}
+
+// ---------------------------------------------------------------- 3. scale and layout
+
+fn check_layout(d: &trigon_drawing::Drawing) -> Result<(), String> {
+    check(STANDARD_SCALES.contains(&d.scale), || format!("scale {} is not standard", d.scale))?;
+    let sheet = Rect::new([0.0, 0.0], [d.width, d.height]);
+    check(sheet.contains(&d.frame) && d.frame.contains(&d.title_block), || "frame or title block off the sheet".into())?;
+    for (i, v) in d.views.iter().enumerate() {
+        check(d.frame.contains(&v.extent), || format!("{:?} extent {:?} leaves the frame {:?}", v.view, v.extent, d.frame))?;
+        check(!v.extent.overlaps(&d.title_block), || format!("{:?} overlaps the title block", v.view))?;
+        check(v.extent.contains(&v.geometry), || format!("{:?} geometry outside its extent", v.view))?;
+        for w in d.views.iter().skip(i + 1) {
+            check(!v.extent.overlaps(&w.extent), || format!("{:?} overlaps {:?}", v.view, w.view))?;
+        }
+    }
+    // Every entity is on the sheet, inside the frame (the frame's own lines are on it).
+    for e in &d.entities {
+        let b = e.bounds();
+        check(d.frame.contains(&Rect::new([b.min[0] + 1e-9, b.min[1] + 1e-9], [b.max[0] - 1e-9, b.max[1] - 1e-9])) || b.is_empty(), || {
+            format!("entity outside the frame: {e:?}")
+        })?;
+    }
+    Ok(())
+}
+
+fn next_larger(s: Scale) -> Option<Scale> {
+    let i = STANDARD_SCALES.iter().position(|x| *x == s)?;
+    i.checked_sub(1).and_then(|j| STANDARD_SCALES.get(j).copied())
+}
+
+#[test]
+fn scale_is_the_largest_standard_ratio_that_fits() -> Result<(), String> {
+    let cases = [
+        (block_with_hole(40.0, 25.0, 10.0, 4.0, 32), SheetSize::A4, Orientation::Landscape, Projection::FirstAngle),
+        (block_with_hole(40.0, 25.0, 10.0, 4.0, 32), SheetSize::A3, Orientation::Landscape, Projection::ThirdAngle),
+        (cuboid([0.0; 3], [900.0, 300.0, 450.0]), SheetSize::A4, Orientation::Portrait, Projection::FirstAngle),
+        (cuboid([0.0; 3], [2.0, 1.0, 1.5]), SheetSize::AnsiB, Orientation::Landscape, Projection::ThirdAngle),
+        (cube(5000.0), SheetSize::A0, Orientation::Landscape, Projection::FirstAngle),
+    ];
+    for (part, sheet, orientation, projection) in cases {
+        let opts = DrawingOptions { sheet, orientation, projection, date: Some("2026-12-12".into()), ..DrawingOptions::default() };
+        let d = make_drawing(std::slice::from_ref(&part), &opts).got()?;
+        check_layout(&d).map_err(|e| format!("{} {:?}: {e}", sheet.name(), orientation))?;
+        // The next larger standard scale must not fit.
+        if let Some(bigger) = next_larger(d.scale) {
+            let r = make_drawing(&[part], &DrawingOptions { scale: Some(bigger), ..opts.clone() });
+            check(matches!(r, Err(DrawingError::DoesNotFit { .. })), || format!("{} also fits at {bigger}, chose {}", sheet.name(), d.scale))?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn views_are_aligned_in_projection_order() -> Result<(), String> {
+    let part = [block_with_hole(40.0, 25.0, 10.0, 4.0, 32)];
+    for projection in [Projection::FirstAngle, Projection::ThirdAngle] {
+        let d = make_drawing(&part, &DrawingOptions { projection, ..DrawingOptions::default() }).got()?;
+        let find = |k: ViewKind| d.views.iter().find(|v| v.view == k).got();
+        let (front, top, right) = (find(ViewKind::Front)?, find(ViewKind::Top)?, find(ViewKind::Right)?);
+        // Front and top share X; front and right share Z.
+        check(near(front.origin[0], top.origin[0]) && near(front.origin[1], right.origin[1]), || "views not aligned".into())?;
+        let top_above = top.geometry.min[1] > front.geometry.max[1];
+        let right_right = right.geometry.min[0] > front.geometry.max[0];
+        let want = projection == Projection::ThirdAngle;
+        check(top_above == want && right_right == want, || format!("{projection:?}: top above {top_above}, right on the right {right_right}"))?;
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------- 4. dimensions
+
+#[test]
+fn overall_dimensions_read_the_true_sizes() -> Result<(), String> {
+    let d = make_drawing(&[block_with_hole(40.0, 25.0, 10.0, 4.0, 32)], &DrawingOptions::default()).got()?;
+    let dims: Vec<&str> = d
+        .entities
+        .iter()
+        .filter_map(|e| match e {
+            Entity::Text { layer: trigon_drawing::Layer::Dim, text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    for want in ["40", "25", "10", "⌀8"] {
+        check(dims.contains(&want), || format!("no dimension {want:?} in {dims:?}"))?;
+    }
+    check(dims.len() == 4, || format!("expected exactly 4 dimension texts, got {dims:?}"))?;
+    // A plain box with a non-integer size.
+    let d = make_drawing(&[cuboid([0.0; 3], [12.5, 7.25, 3.0])], &DrawingOptions::default()).got()?;
+    let texts = d.texts();
+    for want in ["12.5", "7.25", "3"] {
+        check(texts.contains(&want), || format!("no {want:?} in {texts:?}"))?;
+    }
+    Ok(())
+}
+
+#[test]
+fn title_block_holds_the_fields() -> Result<(), String> {
+    let opts = DrawingOptions {
+        title: "Bracket & <base>".into(),
+        part_name: "TRG-001".into(),
+        drawn_by: "A. Drafter".into(),
+        date: Some("2026-12-12".into()),
+        sheet: SheetSize::A3,
+        ..DrawingOptions::default()
+    };
+    let d = make_drawing(&[block_with_hole(40.0, 25.0, 10.0, 4.0, 32)], &opts).got()?;
+    let texts = d.texts();
+    let scale = d.scale.to_string();
+    for want in ["Bracket & <base>", "TRG-001", "A. Drafter", "2026-12-12", scale.as_str(), "mm", "A3", "FIRST ANGLE"] {
+        check(texts.contains(&want), || format!("title block lacks {want:?}: {texts:?}"))?;
+    }
+    // The projection symbol (two circles) sits inside the title block.
+    let symbol_circles = d
+        .entities
+        .iter()
+        .filter(|e| matches!(e, Entity::Circle { layer: trigon_drawing::Layer::Border, .. }) && d.title_block.contains(&e.bounds()))
+        .count();
+    check(symbol_circles == 2, || format!("{symbol_circles} symbol circles"))
+}
+
+// ---------------------------------------------------------------- 5. file formats
+
+/// A minimal XML well-formedness check: one root element, properly nested tags, quoted
+/// attributes without duplicates, known entity references, no stray `<`.
+fn xml_well_formed(s: &str) -> Result<(), String> {
+    let b = s.as_bytes();
+    let mut i = 0;
+    let mut stack: Vec<String> = Vec::new();
+    let mut roots = 0;
+    let entity_ok = |rest: &str| -> bool {
+        let Some(end) = rest.find(';') else { return false };
+        let name = &rest[1..end];
+        matches!(name, "amp" | "lt" | "gt" | "quot" | "apos")
+            || (name.starts_with("#x") && u32::from_str_radix(&name[2..], 16).is_ok())
+            || (name.starts_with('#') && name[1..].parse::<u32>().is_ok())
+    };
+    let is_name = |c: u8| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b':' | b'.');
+    while i < b.len() {
+        if b[i] == b'<' {
+            if s[i..].starts_with("<?") {
+                let end = s[i..].find("?>").got()?;
+                i += end + 2;
+                continue;
+            }
+            if s[i..].starts_with("<!--") {
+                let end = s[i..].find("-->").got()?;
+                i += end + 3;
+                continue;
+            }
+            let closing = b.get(i + 1) == Some(&b'/');
+            let mut j = i + if closing { 2 } else { 1 };
+            let start = j;
+            while j < b.len() && is_name(b[j]) {
+                j += 1;
+            }
+            let name = s[start..j].to_string();
+            if name.is_empty() {
+                return Err(format!("empty tag name at {i}"));
+            }
+            if closing {
+                while j < b.len() && b[j].is_ascii_whitespace() {
+                    j += 1;
+                }
+                if b.get(j) != Some(&b'>') {
+                    return Err(format!("bad end tag at {i}"));
+                }
+                if stack.pop().as_deref() != Some(name.as_str()) {
+                    return Err(format!("mismatched </{name}> at {i}"));
+                }
+                i = j + 1;
+                continue;
+            }
+            let mut attrs: Vec<String> = Vec::new();
+            loop {
+                let ws = j;
+                while j < b.len() && b[j].is_ascii_whitespace() {
+                    j += 1;
+                }
+                match b.get(j) {
+                    Some(b'>') => {
+                        if stack.is_empty() {
+                            roots += 1;
+                        }
+                        stack.push(name.clone());
+                        j += 1;
+                        break;
+                    }
+                    Some(b'/') if b.get(j + 1) == Some(&b'>') => {
+                        if stack.is_empty() {
+                            roots += 1;
+                        }
+                        j += 2;
+                        break;
+                    }
+                    Some(_) => {
+                        if ws == j {
+                            return Err(format!("no space before attribute in <{name}> at {j}"));
+                        }
+                        let a0 = j;
+                        while j < b.len() && is_name(b[j]) {
+                            j += 1;
+                        }
+                        let an = s[a0..j].to_string();
+                        if an.is_empty() || b.get(j) != Some(&b'=') {
+                            return Err(format!("bad attribute in <{name}> at {j}"));
+                        }
+                        if attrs.contains(&an) {
+                            return Err(format!("duplicate attribute {an}"));
+                        }
+                        attrs.push(an);
+                        let q = *b.get(j + 1).got()?;
+                        if q != b'"' && q != b'\'' {
+                            return Err(format!("unquoted attribute at {j}"));
+                        }
+                        let v0 = j + 2;
+                        let v_end = v0 + s[v0..].find(q as char).got()?;
+                        let value = &s[v0..v_end];
+                        if value.contains('<') {
+                            return Err("'<' in attribute value".into());
+                        }
+                        for (k, _) in value.match_indices('&') {
+                            if !entity_ok(&value[k..]) {
+                                return Err("bad entity in attribute".into());
+                            }
+                        }
+                        j = v_end + 1;
+                    }
+                    None => return Err("unterminated tag".into()),
+                }
+            }
+            i = j;
+        } else {
+            if stack.is_empty() && !b[i].is_ascii_whitespace() {
+                return Err(format!("text outside the root at {i}"));
+            }
+            if b[i] == b'&' && !entity_ok(&s[i..]) {
+                return Err(format!("bad entity at {i}"));
+            }
+            i += 1;
+        }
+    }
+    check(stack.is_empty() && roots == 1, || format!("unclosed {stack:?} or {roots} roots"))
+}
+
+fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
+    hay.windows(needle.len()).position(|w| w == needle)
+}
+
+fn rfind(hay: &[u8], needle: &[u8]) -> Option<usize> {
+    hay.windows(needle.len()).rposition(|w| w == needle)
+}
+
+/// Checks that the PDF's xref table points at each "N 0 obj" and that stream lengths are right.
+fn pdf_structure(pdf: &[u8]) -> Result<usize, String> {
+    check(pdf.starts_with(b"%PDF-1."), || "no %PDF header".into())?;
+    check(pdf.ends_with(b"%%EOF\n"), || "no %%EOF".into())?;
+    let sx = rfind(pdf, b"startxref\n").got()? + "startxref\n".len();
+    let line_end = sx + find(&pdf[sx..], b"\n").got()?;
+    let xref_at: usize = std::str::from_utf8(&pdf[sx..line_end]).got()?.trim().parse().got()?;
+    check(pdf[xref_at..].starts_with(b"xref\n"), || format!("startxref {xref_at} does not point at xref"))?;
+    let mut lines = std::str::from_utf8(&pdf[xref_at..]).got()?.split('\n');
+    lines.next();
+    let header: Vec<usize> = lines.next().got()?.split(' ').map(|t| t.parse::<usize>()).collect::<Result<_, _>>().got()?;
+    let (first, count) = (*header.first().got()?, *header.get(1).got()?);
+    check(first == 0, || "xref does not start at 0".into())?;
+    // Entries are fixed 20-byte records.
+    let entries_at = xref_at + "xref\n".len() + format!("0 {count}\n").len();
+    for i in 0..count {
+        let rec = pdf.get(entries_at + 20 * i..entries_at + 20 * (i + 1)).got()?;
+        let rec = std::str::from_utf8(rec).got()?;
+        check(rec.ends_with(" \n") && rec.len() == 20, || format!("xref record {i} is not 20 bytes: {rec:?}"))?;
+        if i == 0 {
+            check(rec.starts_with("0000000000 65535 f"), || "bad free entry".into())?;
+            continue;
+        }
+        let off: usize = rec[0..10].parse().got()?;
+        let want = format!("{i} 0 obj");
+        check(pdf[off..].starts_with(want.as_bytes()), || format!("xref entry {i} -> {off} is not '{want}'"))?;
+    }
+    // Stream length.
+    let l = find(pdf, b"/Length ").got()? + "/Length ".len();
+    let l_end = l + find(&pdf[l..], b" ").got()?;
+    let length: usize = std::str::from_utf8(&pdf[l..l_end]).got()?.parse().got()?;
+    let s0 = find(pdf, b"stream\n").got()? + "stream\n".len();
+    check(pdf[s0 + length..].starts_with(b"\nendstream"), || "stream /Length is wrong".into())?;
+    Ok(count - 1)
+}
+
+/// Checks group codes and values, balanced SECTION/ENDSEC and TABLE/ENDTAB, entity types and
+/// layer names, and the final EOF.
+fn dxf_structure(dxf: &str) -> Result<(usize, usize), String> {
+    let lines: Vec<&str> = dxf.lines().collect();
+    check(lines.len().is_multiple_of(2), || "odd number of lines".into())?;
+    let mut in_section = false;
+    let mut in_table = false;
+    let mut sections = 0;
+    let mut entities = 0;
+    let mut section_name = String::new();
+    let mut pairs = lines.chunks(2).peekable();
+    let mut last = ("", "");
+    while let Some(pair) = pairs.next() {
+        let (code, value) = (*pair.first().got()?, *pair.get(1).got()?);
+        let c: i32 = code.trim().parse().map_err(|_| format!("group code {code:?} is not an integer"))?;
+        let real = (10..=59).contains(&c) || (140..=147).contains(&c) || (210..=239).contains(&c);
+        let int = (60..=79).contains(&c) || (90..=99).contains(&c) || (170..=175).contains(&c) || (280..=289).contains(&c);
+        let string = (0..=9).contains(&c) || (100..=102).contains(&c) || c == 999 || (1000..=1009).contains(&c);
+        check(real || int || string, || format!("group code {c} is not one this writer should emit"))?;
+        if real {
+            value.trim().parse::<f64>().map_err(|_| format!("code {c}: {value:?} is not a real"))?;
+        }
+        if int {
+            value.trim().parse::<i64>().map_err(|_| format!("code {c}: {value:?} is not an integer"))?;
+        }
+        if c == 0 {
+            match value {
+                "SECTION" => {
+                    check(!in_section, || "nested SECTION".into())?;
+                    in_section = true;
+                    sections += 1;
+                    let name = pairs.peek().got()?;
+                    check(name.first() == Some(&"  2"), || "SECTION without a name".into())?;
+                    section_name = name.get(1).got()?.to_string();
+                }
+                "ENDSEC" => {
+                    check(in_section && !in_table, || "ENDSEC without SECTION".into())?;
+                    in_section = false;
+                }
+                "TABLE" => {
+                    check(in_section && !in_table, || "TABLE outside TABLES".into())?;
+                    in_table = true;
+                }
+                "ENDTAB" => {
+                    check(in_table, || "ENDTAB without TABLE".into())?;
+                    in_table = false;
+                }
+                "EOF" => check(!in_section && pairs.peek().is_none(), || "EOF inside a section or not last".into())?,
+                other if section_name == "ENTITIES" => {
+                    check(matches!(other, "LINE" | "ARC" | "CIRCLE" | "TEXT"), || format!("entity {other}"))?;
+                    entities += 1;
+                }
+                _ => {}
+            }
+        }
+        if c == 8 {
+            check(matches!(value, "VISIBLE" | "HIDDEN" | "DIM" | "BORDER"), || format!("layer {value}"))?;
+        }
+        last = (code, value);
+    }
+    check(last == ("  0", "EOF"), || "does not end with 0 EOF".into())?;
+    check(!in_section, || "unclosed SECTION".into())?;
+    Ok((sections, entities))
+}
+
+#[test]
+fn svg_is_well_formed_xml() -> Result<(), String> {
+    let opts = DrawingOptions { title: "A & B <\"quoted\"> 'x'".into(), ..DrawingOptions::default() };
+    let d = make_drawing(&[block_with_hole(40.0, 25.0, 10.0, 4.0, 32)], &opts).got()?;
+    let svg = d.to_svg();
+    xml_well_formed(&svg)?;
+    check(svg.contains(r#"viewBox="0 0 420 297""#) && svg.contains(r#"width="420mm""#), || "no mm page size / viewBox".into())?;
+    for layer in ["VISIBLE", "HIDDEN", "DIM", "BORDER"] {
+        check(svg.contains(&format!(r#"<g id="{layer}""#)), || format!("no group {layer}"))?;
+    }
+    check(svg.contains("stroke-dasharray"), || "hidden lines are not dashed".into())?;
+    check(svg.contains(">40</text>") && svg.contains(">⌀8</text>"), || "dimension texts missing".into())?;
+    // The checker itself rejects broken XML.
+    for bad in ["<a><b></a></b>", "<a x=1/>", "<a>&nope;</a>", "<a/><b/>", "<a>"] {
+        check(xml_well_formed(bad).is_err(), || format!("checker accepted {bad}"))?;
+    }
+    Ok(())
+}
+
+#[test]
+fn pdf_xref_offsets_point_at_objects() -> Result<(), String> {
+    let opts = DrawingOptions { title: "Back\\slash (paren) ⌀ é".into(), ..DrawingOptions::default() };
+    let d = make_drawing(&[block_with_hole(40.0, 25.0, 10.0, 4.0, 32)], &opts).got()?;
+    let pdf = d.to_pdf();
+    let objects = pdf_structure(&pdf)?;
+    check(objects == 5, || format!("{objects} objects"))?;
+    check(find(&pdf, b"/BaseFont /Helvetica").is_some() && find(&pdf, b"/MediaBox [0 0 1190.5512 841.8898]").is_some(), || {
+        "no Helvetica or wrong A3 MediaBox".into()
+    })?;
+    check(find(&pdf, b"(40) Tj").is_some() && find(&pdf, b"(\xD88) Tj").is_some(), || "dimension texts missing".into())?;
+    check(find(&pdf, b"(Back\\\\slash \\(paren\\) \xD8 ?) Tj").is_some(), || "title not escaped".into())
+}
+
+#[test]
+fn dxf_sections_balance_and_group_codes_are_valid() -> Result<(), String> {
+    let d = make_drawing(&[block_with_hole(40.0, 25.0, 10.0, 4.0, 32)], &DrawingOptions::default()).got()?;
+    let dxf = d.to_dxf();
+    let (sections, entities) = dxf_structure(&dxf)?;
+    check(sections == 3, || format!("{sections} sections"))?;
+    check(entities == d.entities.len(), || format!("{entities} DXF entities for {} drawing entities", d.entities.len()))?;
+    check(dxf.contains("AC1009") && dxf.contains("%%c8"), || "not R12, or no diameter text".into())?;
+    // Hidden lines are on the HIDDEN layer, whose line type is DASHED.
+    check(dxf.contains("  8\nHIDDEN\n") && dxf.contains("  2\nHIDDEN\n 70\n0\n 62\n5\n  6\nDASHED\n"), || "no dashed HIDDEN layer".into())?;
+    // An arc survives every writer.
+    let mut d2 = d.clone();
+    d2.entities.push(Entity::Arc { layer: trigon_drawing::Layer::Dim, center: [50.0, 50.0], radius: 10.0, start_deg: 30.0, end_deg: 250.0 });
+    dxf_structure(&d2.to_dxf())?;
+    xml_well_formed(&d2.to_svg())?;
+    pdf_structure(&d2.to_pdf())?;
+    Ok(())
+}
+
+// ---------------------------------------------------------------- 6. hostile input
+
+#[test]
+fn hostile_input_is_an_error_not_a_panic() -> Result<(), String> {
+    let o = DrawingOptions::default();
+    let mut nan = cube(10.0);
+    nan.positions[3][1] = f64::NAN;
+    let mut inf = cube(10.0);
+    inf.positions[0][2] = f64::INFINITY;
+    let mut degenerate = cube(10.0);
+    degenerate.positions.extend([[0.0, 0.0, 0.0], [5.0, 5.0, 5.0], [10.0, 10.0, 10.0]]);
+    degenerate.triangles.push([24, 25, 26]);
+    degenerate.tri_face.push(9);
+    let mut index = cube(10.0);
+    index.triangles[2] = [0, 1, u32::MAX];
+    let mut faces = cube(10.0);
+    faces.tri_face.clear();
+    let mut normals = cube(10.0);
+    normals.normals = Some(vec![[f64::NAN, 0.0, 0.0]; 24]);
+    let cases: Vec<(&str, Vec<Mesh>)> = vec![
+        ("no bodies", vec![]),
+        ("empty mesh", vec![Mesh::default()]),
+        ("one empty body among good ones", vec![cube(1.0), Mesh::default()]),
+        ("NaN", vec![nan]),
+        ("infinity", vec![inf]),
+        ("degenerate triangle", vec![degenerate]),
+        ("index out of range", vec![index]),
+        ("no tri_face", vec![faces]),
+        ("NaN normals", vec![normals]),
+    ];
+    for (name, bodies) in &cases {
+        check(make_drawing(bodies, &o).is_err(), || format!("{name}: make_drawing accepted it"))?;
+        check(project_view(bodies, ViewKind::Front, &o.edges).is_err(), || format!("{name}: project_view accepted it"))?;
+    }
+    // Bad options.
+    let part = [cube(10.0)];
+    let bad_opts = [
+        DrawingOptions { views: vec![], ..o.clone() },
+        DrawingOptions { scale: Some(Scale { num: 1, den: 0 }), ..o.clone() },
+        DrawingOptions { scale: Some(Scale { num: 50, den: 1 }), sheet: SheetSize::A4, ..o.clone() },
+        DrawingOptions { edges: EdgeOptions { crease_angle_deg: f64::NAN, ..EdgeOptions::default() }, ..o.clone() },
+    ];
+    for (i, opts) in bad_opts.iter().enumerate() {
+        check(make_drawing(&part, opts).is_err(), || format!("bad options #{i} accepted"))?;
+    }
+    // Pseudo-random garbage: must come back (Ok or Err), never panic.
+    let mut seed: u64 = 0x9E37_79B9_7F4A_7C15;
+    let mut next = move || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed
+    };
+    let specials = [0.0, -0.0, 1e-300, 1e300, f64::NAN, f64::INFINITY, 1.0, -1.0, 1e-9, 1e11];
+    let mut errors = 0;
+    for _ in 0..300 {
+        let nv = (next() % 12) as usize;
+        let nt = (next() % 12) as usize;
+        let positions = (0..nv)
+            .map(|_| {
+                [0, 1, 2].map(|_| {
+                    let r = next();
+                    if r % 7 == 0 { specials[(r >> 8) as usize % specials.len()] } else { ((r >> 11) as f64 / (1u64 << 53) as f64 - 0.5) * 100.0 }
+                })
+            })
+            .collect();
+        let triangles = (0..nt).map(|_| [0, 1, 2].map(|_| (next() % (nv as u64 + 2)) as u32)).collect();
+        let tri_face = (0..nt).map(|_| (next() % 3) as u32).collect();
+        let m = Mesh { positions, normals: None, triangles, tri_face };
+        match make_drawing(&[m], &o) {
+            Ok(d) => {
+                let _ = (d.to_svg(), d.to_pdf(), d.to_dxf());
+            }
+            Err(_) => errors += 1,
+        }
+    }
+    check(errors > 0, || "garbage never produced an error".into())
+}
+
+// ---------------------------------------------------------------- example files
+
+#[test]
+fn writes_block_with_hole_example_files() -> Result<(), String> {
+    let dir =
+        std::env::var_os("TRIGON_DRAWING_OUT").map(std::path::PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join("trigon-drawing-example"));
+    std::fs::create_dir_all(&dir).got()?;
+    let opts = DrawingOptions {
+        title: "Block with through-hole".into(),
+        part_name: "BLOCK-40x25x10".into(),
+        drawn_by: "trigon-drawing".into(),
+        ..DrawingOptions::default()
+    };
+    let d = make_drawing(&[block_with_hole(40.0, 25.0, 10.0, 4.0, 32)], &opts).got()?;
+    let files: [(&str, Vec<u8>); 3] =
+        [("block-with-hole.svg", d.to_svg().into_bytes()), ("block-with-hole.pdf", d.to_pdf()), ("block-with-hole.dxf", d.to_dxf().into_bytes())];
+    for (name, bytes) in files {
+        let path = dir.join(name);
+        std::fs::write(&path, &bytes).got()?;
+        let size = std::fs::metadata(&path).got()?.len();
+        println!("wrote {} ({size} bytes, scale {})", path.display(), d.scale);
+        check(size as usize == bytes.len() && size > 0, || "short write".into())?;
+    }
+    Ok(())
+}

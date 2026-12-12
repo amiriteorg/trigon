@@ -1,0 +1,711 @@
+//! The drawing sheet: views placed at a standard scale, dimensions, frame and title block.
+
+use crate::DrawingError;
+use crate::font::{DIAMETER, fit, text_width};
+use crate::geom::{Rect, V2, add2, rot2, scale2};
+use crate::hlr::{ViewProjection, project};
+use crate::mesh::{EdgeOptions, Mesh, Model};
+use crate::sheet::{Orientation, Projection, STANDARD_SCALES, Scale, SheetSize};
+use crate::view::ViewKind;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+/// The layer (DXF) / style group (SVG, PDF) an entity is drawn with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Layer {
+    /// Visible outlines: continuous wide line.
+    Visible,
+    /// Hidden outlines: dashed narrow line.
+    Hidden,
+    /// Dimensions, extension lines, arrowheads and their text: continuous narrow line.
+    Dim,
+    /// Frame, title block and its text.
+    Border,
+}
+
+impl Layer {
+    /// All layers, in drawing order.
+    pub const ALL: [Layer; 4] = [Layer::Border, Layer::Hidden, Layer::Dim, Layer::Visible];
+
+    /// The DXF layer name.
+    pub fn name(self) -> &'static str {
+        match self {
+            Layer::Visible => "VISIBLE",
+            Layer::Hidden => "HIDDEN",
+            Layer::Dim => "DIM",
+            Layer::Border => "BORDER",
+        }
+    }
+
+    /// Line width in millimetres (ISO 128-20, line group 0.5).
+    pub fn line_width_mm(self) -> f64 {
+        match self {
+            Layer::Visible | Layer::Border => 0.5,
+            Layer::Hidden | Layer::Dim => 0.25,
+        }
+    }
+
+    /// Dash and gap lengths in millimetres, for dashed layers (ISO 128-20 type 02: dash 12 d,
+    /// gap 3 d).
+    pub fn dash_mm(self) -> Option<(f64, f64)> {
+        match self {
+            Layer::Hidden => Some((3.0, 0.75)),
+            _ => None,
+        }
+    }
+}
+
+/// Horizontal alignment of a text about its position.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Anchor {
+    /// The text starts at the position.
+    Left,
+    /// The text is centred on the position.
+    Center,
+    /// The text ends at the position.
+    Right,
+}
+
+impl Anchor {
+    pub(crate) fn fraction(self) -> f64 {
+        match self {
+            Anchor::Left => 0.0,
+            Anchor::Center => 0.5,
+            Anchor::Right => 1.0,
+        }
+    }
+}
+
+/// Something drawn on the sheet (sheet millimetres, origin bottom-left, y up).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Entity {
+    /// A straight line.
+    Line {
+        /// Layer.
+        layer: Layer,
+        /// Start.
+        a: [f64; 2],
+        /// End.
+        b: [f64; 2],
+    },
+    /// A full circle.
+    Circle {
+        /// Layer.
+        layer: Layer,
+        /// Centre.
+        center: [f64; 2],
+        /// Radius.
+        radius: f64,
+    },
+    /// A circular arc, counter-clockwise from `start_deg` to `end_deg`.
+    Arc {
+        /// Layer.
+        layer: Layer,
+        /// Centre.
+        center: [f64; 2],
+        /// Radius.
+        radius: f64,
+        /// Start angle, degrees from +x.
+        start_deg: f64,
+        /// End angle, degrees from +x.
+        end_deg: f64,
+    },
+    /// A single line of text, its baseline through `pos`.
+    Text {
+        /// Layer.
+        layer: Layer,
+        /// Baseline point the anchor refers to.
+        pos: [f64; 2],
+        /// Cap height in millimetres.
+        height: f64,
+        /// Counter-clockwise rotation in degrees.
+        rotation_deg: f64,
+        /// Horizontal alignment.
+        anchor: Anchor,
+        /// The text.
+        text: String,
+    },
+}
+
+impl Entity {
+    /// The entity's layer.
+    pub fn layer(&self) -> Layer {
+        match self {
+            Entity::Line { layer, .. } | Entity::Circle { layer, .. } | Entity::Arc { layer, .. } | Entity::Text { layer, .. } => *layer,
+        }
+    }
+
+    /// The area the entity covers (text: an estimate from Helvetica's metrics).
+    pub fn bounds(&self) -> Rect {
+        let mut r = Rect::empty();
+        match self {
+            Entity::Line { a, b, .. } => {
+                r.include(*a);
+                r.include(*b);
+            }
+            Entity::Circle { center, radius, .. } | Entity::Arc { center, radius, .. } => {
+                r.include([center[0] - radius, center[1] - radius]);
+                r.include([center[0] + radius, center[1] + radius]);
+            }
+            Entity::Text { pos, height, rotation_deg, anchor, text, .. } => {
+                let w = text_width(text, *height);
+                let x0 = -w * anchor.fraction();
+                for corner in [[x0, -0.3 * height], [x0 + w, -0.3 * height], [x0, *height], [x0 + w, *height]] {
+                    r.include(add2(*pos, rot2(corner, *rotation_deg)));
+                }
+            }
+        }
+        r
+    }
+
+    fn translated(mut self, d: V2) -> Entity {
+        match &mut self {
+            Entity::Line { a, b, .. } => {
+                *a = add2(*a, d);
+                *b = add2(*b, d);
+            }
+            Entity::Circle { center, .. } | Entity::Arc { center, .. } => *center = add2(*center, d),
+            Entity::Text { pos, .. } => *pos = add2(*pos, d),
+        }
+        self
+    }
+}
+
+/// Where one view ended up on the sheet.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PlacedView {
+    /// Which view.
+    pub view: ViewKind,
+    /// Sheet position of the view's model origin (view coordinates (0, 0)).
+    pub origin: [f64; 2],
+    /// The part's outline on the sheet.
+    pub geometry: Rect,
+    /// Everything the view draws, dimensions included.
+    pub extent: Rect,
+    /// The projection, in model units.
+    pub projection: ViewProjection,
+}
+
+/// What to draw and how.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DrawingOptions {
+    /// Sheet size.
+    pub sheet: SheetSize,
+    /// Sheet orientation.
+    pub orientation: Orientation,
+    /// First angle (ISO) or third angle (ANSI).
+    pub projection: Projection,
+    /// Views to draw; duplicates are ignored.
+    pub views: Vec<ViewKind>,
+    /// A fixed scale; `None` picks the largest standard scale that fits.
+    pub scale: Option<Scale>,
+    /// Drawing title.
+    pub title: String,
+    /// Part name or number.
+    pub part_name: String,
+    /// Who drew it.
+    pub drawn_by: String,
+    /// Date text; `None` prints today's date (UTC, YYYY-MM-DD).
+    pub date: Option<String>,
+    /// Overall width, height and depth dimensions.
+    pub dimensions: bool,
+    /// Diameters of circles seen face-on in the principal views.
+    pub hole_diameters: bool,
+    /// Which mesh edges are drawn.
+    pub edges: EdgeOptions,
+}
+
+impl Default for DrawingOptions {
+    fn default() -> Self {
+        DrawingOptions {
+            sheet: SheetSize::A3,
+            orientation: Orientation::Landscape,
+            projection: Projection::FirstAngle,
+            views: vec![ViewKind::Front, ViewKind::Top, ViewKind::Right, ViewKind::Isometric],
+            scale: None,
+            title: "Drawing".into(),
+            part_name: "Part".into(),
+            drawn_by: "Trigon".into(),
+            date: None,
+            dimensions: true,
+            hole_diameters: true,
+            edges: EdgeOptions::default(),
+        }
+    }
+}
+
+/// A finished drawing sheet.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Drawing {
+    /// Sheet width in millimetres.
+    pub width: f64,
+    /// Sheet height in millimetres.
+    pub height: f64,
+    /// Sheet size.
+    pub sheet: SheetSize,
+    /// Orientation.
+    pub orientation: Orientation,
+    /// Projection method.
+    pub projection: Projection,
+    /// The scale used.
+    pub scale: Scale,
+    /// The frame (drawing area border).
+    pub frame: Rect,
+    /// The title block.
+    pub title_block: Rect,
+    /// The views as placed.
+    pub views: Vec<PlacedView>,
+    /// Everything to draw.
+    pub entities: Vec<Entity>,
+}
+
+impl Drawing {
+    /// The sheet as SVG (millimetre units, viewBox in millimetres).
+    pub fn to_svg(&self) -> String {
+        crate::svg::write(self)
+    }
+    /// The sheet as a single-page PDF.
+    pub fn to_pdf(&self) -> Vec<u8> {
+        crate::pdf::write(self)
+    }
+    /// The sheet as DXF R12 ASCII (sheet millimetres).
+    pub fn to_dxf(&self) -> String {
+        crate::dxf::write(self)
+    }
+    /// Every text on the sheet.
+    pub fn texts(&self) -> Vec<&str> {
+        self.entities
+            .iter()
+            .filter_map(|e| match e {
+                Entity::Text { text, .. } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+// Sheet layout (millimetres).
+const FRAME_LEFT: f64 = 20.0;
+const FRAME_OTHER: f64 = 10.0;
+const TITLE_W: f64 = 180.0;
+const TITLE_ROW: f64 = 12.0;
+const AREA_MARGIN: f64 = 5.0;
+const VIEW_GAP: f64 = 6.0;
+// Dimensions (ISO 129-1 style).
+const DIM_OFFSET: f64 = 10.0;
+const EXT_GAP: f64 = 1.0;
+const EXT_OVER: f64 = 2.0;
+const ARROW: f64 = 3.0;
+const ARROW_HALF_ANGLE: f64 = 15.0;
+const DIM_TEXT: f64 = 3.5;
+const TEXT_GAP: f64 = 1.0;
+const LEADER: f64 = 8.0;
+
+/// Makes a drawing of the bodies.
+pub fn make_drawing(bodies: &[Mesh], opts: &DrawingOptions) -> Result<Drawing, DrawingError> {
+    let model = Model::build(bodies, &opts.edges)?;
+    let mut views: Vec<ViewKind> = Vec::new();
+    for v in &opts.views {
+        if !views.contains(v) {
+            views.push(*v);
+        }
+    }
+    if views.is_empty() {
+        return Err(DrawingError::InvalidOption("no views asked for".into()));
+    }
+    if let Some(s) = opts.scale
+        && (s.num == 0 || s.den == 0)
+    {
+        return Err(DrawingError::InvalidOption("scale parts must be positive".into()));
+    }
+    let projections: Vec<ViewProjection> = views.iter().map(|&v| project(&model, v)).collect();
+    let dims = assign_dimensions(&views);
+    let cells = grid_cells(&views, opts.projection);
+
+    let (width, height) = opts.sheet.size_mm(opts.orientation);
+    let frame = Rect::new([FRAME_LEFT, FRAME_OTHER], [width - FRAME_OTHER, height - FRAME_OTHER]);
+    let tb_w = TITLE_W.min(frame.width());
+    let title_block = Rect::new([frame.max[0] - tb_w, frame.min[1]], [frame.max[0], frame.min[1] + 3.0 * TITLE_ROW]);
+    let area = Rect::new([frame.min[0] + AREA_MARGIN, title_block.max[1] + AREA_MARGIN], [frame.max[0] - AREA_MARGIN, frame.max[1] - AREA_MARGIN]);
+    let sheet_name = format!("{} {}", opts.sheet.name(), if opts.orientation == Orientation::Landscape { "landscape" } else { "portrait" });
+    if area.is_empty() {
+        return Err(DrawingError::DoesNotFit { sheet: sheet_name });
+    }
+
+    let candidates: Vec<Scale> = match opts.scale {
+        Some(s) => vec![s],
+        None => STANDARD_SCALES.to_vec(),
+    };
+    for scale in candidates {
+        let k = scale.factor();
+        let blocks: Vec<Block> =
+            projections.iter().enumerate().map(|(i, p)| view_block(p, k, dims.get(i).map(Vec::as_slice).unwrap_or(&[]), opts)).collect();
+        let Some(origins) = layout(&blocks, &cells, &area) else { continue };
+        let mut entities = Vec::new();
+        entities.extend(frame_lines(&frame));
+        let date = opts.date.clone().unwrap_or_else(today);
+        entities.extend(title_block_entities(&title_block, opts, scale, &date));
+        let mut placed = Vec::new();
+        for ((block, origin), proj) in blocks.into_iter().zip(origins).zip(projections) {
+            entities.extend(block.entities.into_iter().map(|e| e.translated(origin)));
+            placed.push(PlacedView {
+                view: proj.view,
+                origin,
+                geometry: block.geometry.translated(origin),
+                extent: block.extent.translated(origin),
+                projection: proj,
+            });
+        }
+        return Ok(Drawing {
+            width,
+            height,
+            sheet: opts.sheet,
+            orientation: opts.orientation,
+            projection: opts.projection,
+            scale,
+            frame,
+            title_block,
+            views: placed,
+            entities,
+        });
+    }
+    Err(DrawingError::DoesNotFit { sheet: sheet_name })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum DimDir {
+    Horizontal,
+    Vertical,
+}
+
+/// Overall width (X), height (Z) and depth (Y): each on the first view, in order of
+/// preference, that shows it, along that view's screen axis.
+fn assign_dimensions(views: &[ViewKind]) -> Vec<Vec<DimDir>> {
+    use ViewKind::*;
+    let mut out = vec![Vec::new(); views.len()];
+    let prefs: [(usize, [ViewKind; 4]); 3] = [(0, [Front, Top, Back, Bottom]), (2, [Front, Right, Left, Back]), (1, [Top, Right, Left, Bottom])];
+    for (axis, order) in prefs {
+        let Some((i, v)) = order.iter().find_map(|v| views.iter().position(|x| x == v).map(|i| (i, *v))) else { continue };
+        let (r, u, _) = v.basis();
+        let dir = if r[axis].abs() > 0.5 {
+            DimDir::Horizontal
+        } else if u[axis].abs() > 0.5 {
+            DimDir::Vertical
+        } else {
+            continue;
+        };
+        if let Some(slot) = out.get_mut(i)
+            && !slot.contains(&dir)
+        {
+            slot.push(dir);
+        }
+    }
+    out
+}
+
+/// Grid cell (column, row) of each view; row +1 is above the front view.
+fn grid_cells(views: &[ViewKind], projection: Projection) -> Vec<(i32, i32)> {
+    let third = projection == Projection::ThirdAngle;
+    let mut cells: Vec<(i32, i32)> = views
+        .iter()
+        .map(|v| match v {
+            ViewKind::Front => (0, 0),
+            ViewKind::Back => (2, 0),
+            ViewKind::Top => (0, if third { 1 } else { -1 }),
+            ViewKind::Bottom => (0, if third { -1 } else { 1 }),
+            ViewKind::Right => (if third { 1 } else { -1 }, 0),
+            ViewKind::Left => (if third { -1 } else { 1 }, 0),
+            ViewKind::Isometric => (i32::MAX, i32::MAX),
+        })
+        .collect();
+    let taken: Vec<(i32, i32)> = cells.iter().copied().filter(|c| c.0 != i32::MAX).collect();
+    let free = [(1, 1), (1, -1), (-1, 1), (-1, -1), (2, 1), (3, 0)].into_iter().find(|c| !taken.contains(c)).unwrap_or((3, 0));
+    for c in cells.iter_mut() {
+        if c.0 == i32::MAX {
+            *c = free;
+        }
+    }
+    cells
+}
+
+/// One view drawn at a scale, in coordinates relative to its model origin.
+struct Block {
+    entities: Vec<Entity>,
+    geometry: Rect,
+    extent: Rect,
+}
+
+fn view_block(p: &ViewProjection, k: f64, dims: &[DimDir], opts: &DrawingOptions) -> Block {
+    let mut entities = Vec::new();
+    for (segs, layer) in [(&p.hidden, Layer::Hidden), (&p.visible, Layer::Visible)] {
+        for s in segs {
+            entities.push(Entity::Line { layer, a: scale2(s.a, k), b: scale2(s.b, k) });
+        }
+    }
+    for (circles, layer) in [(&p.hidden_circles, Layer::Hidden), (&p.visible_circles, Layer::Visible)] {
+        for c in circles {
+            entities.push(Entity::Circle { layer, center: scale2(c.center, k), radius: c.radius * k });
+        }
+    }
+    let geometry = Rect::new(scale2(p.bounds.min, k), scale2(p.bounds.max, k));
+    if opts.dimensions {
+        for d in dims {
+            match d {
+                DimDir::Horizontal => {
+                    entities.extend(dim_horizontal(geometry.min[0], geometry.max[0], geometry.min[1], &format_mm(p.bounds.width())))
+                }
+                DimDir::Vertical => entities.extend(dim_vertical(geometry.min[1], geometry.max[1], geometry.min[0], &format_mm(p.bounds.height()))),
+            }
+        }
+    }
+    if opts.hole_diameters && p.view.is_principal() {
+        let mut done: Vec<(V2, f64)> = Vec::new();
+        for c in &p.visible_circles {
+            if done.iter().any(|(cc, r)| (cc[0] - c.center[0]).abs() < 1e-9 && (cc[1] - c.center[1]).abs() < 1e-9 && (r - c.radius).abs() < 1e-9) {
+                continue;
+            }
+            done.push((c.center, c.radius));
+            let text = format!("{DIAMETER}{}", format_mm(2.0 * c.radius));
+            entities.extend(diameter_leader(scale2(c.center, k), c.radius * k, &text));
+        }
+    }
+    let mut extent = geometry;
+    for e in &entities {
+        extent.union(&e.bounds());
+    }
+    Block { entities, geometry, extent }
+}
+
+/// Places the blocks on the grid, columns and rows aligned, centred in `area`; `None` when
+/// they do not fit.
+fn layout(blocks: &[Block], cells: &[(i32, i32)], area: &Rect) -> Option<Vec<V2>> {
+    let mut cols: BTreeMap<i32, (f64, f64)> = BTreeMap::new();
+    let mut rows: BTreeMap<i32, (f64, f64)> = BTreeMap::new();
+    for (b, &(c, r)) in blocks.iter().zip(cells) {
+        let e = cols.entry(c).or_insert((f64::INFINITY, f64::NEG_INFINITY));
+        *e = (e.0.min(b.extent.min[0]), e.1.max(b.extent.max[0]));
+        let e = rows.entry(r).or_insert((f64::INFINITY, f64::NEG_INFINITY));
+        *e = (e.0.min(b.extent.min[1]), e.1.max(b.extent.max[1]));
+    }
+    let mut col_x: BTreeMap<i32, f64> = BTreeMap::new();
+    let mut cursor = 0.0;
+    for (&c, &(lo, hi)) in &cols {
+        let x = cursor - lo;
+        col_x.insert(c, x);
+        cursor = x + hi + VIEW_GAP;
+    }
+    let total_w = cursor - VIEW_GAP;
+    let mut row_y: BTreeMap<i32, f64> = BTreeMap::new();
+    let mut cursor = 0.0;
+    for (&r, &(lo, hi)) in rows.iter().rev() {
+        let y = cursor - hi;
+        row_y.insert(r, y);
+        cursor = y + lo - VIEW_GAP;
+    }
+    let total_h = -(cursor + VIEW_GAP);
+    if !(total_w <= area.width() && total_h <= area.height()) {
+        return None;
+    }
+    let dx = area.min[0] + (area.width() - total_w) / 2.0;
+    let dy = area.max[1] - (area.height() - total_h) / 2.0;
+    cells.iter().map(|(c, r)| Some([col_x.get(c)? + dx, row_y.get(r)? + dy])).collect()
+}
+
+/// An open arrowhead with its tip at `tip`, pointing along unit `dir`.
+fn arrow(tip: V2, dir: V2) -> [Entity; 2] {
+    let back = scale2(dir, -ARROW);
+    [
+        Entity::Line { layer: Layer::Dim, a: tip, b: add2(tip, rot2(back, ARROW_HALF_ANGLE)) },
+        Entity::Line { layer: Layer::Dim, a: tip, b: add2(tip, rot2(back, -ARROW_HALF_ANGLE)) },
+    ]
+}
+
+fn dim_text(pos: V2, rotation_deg: f64, anchor: Anchor, text: &str) -> Entity {
+    Entity::Text { layer: Layer::Dim, pos, height: DIM_TEXT, rotation_deg, anchor, text: text.to_string() }
+}
+
+/// A horizontal dimension from x0 to x1, below the geometry whose lower edge is `y_edge`.
+fn dim_horizontal(x0: f64, x1: f64, y_edge: f64, text: &str) -> Vec<Entity> {
+    let yd = y_edge - DIM_OFFSET;
+    let mut v = vec![
+        Entity::Line { layer: Layer::Dim, a: [x0, y_edge - EXT_GAP], b: [x0, yd - EXT_OVER] },
+        Entity::Line { layer: Layer::Dim, a: [x1, y_edge - EXT_GAP], b: [x1, yd - EXT_OVER] },
+        Entity::Line { layer: Layer::Dim, a: [x0, yd], b: [x1, yd] },
+    ];
+    v.extend(arrow([x0, yd], [-1.0, 0.0]));
+    v.extend(arrow([x1, yd], [1.0, 0.0]));
+    v.push(dim_text([(x0 + x1) / 2.0, yd + TEXT_GAP], 0.0, Anchor::Center, text));
+    v
+}
+
+/// A vertical dimension from y0 to y1, left of the geometry whose left edge is `x_edge`; the
+/// text reads from the right (rotated 90°), as ISO 129-1 asks.
+fn dim_vertical(y0: f64, y1: f64, x_edge: f64, text: &str) -> Vec<Entity> {
+    let xd = x_edge - DIM_OFFSET;
+    let mut v = vec![
+        Entity::Line { layer: Layer::Dim, a: [x_edge - EXT_GAP, y0], b: [xd - EXT_OVER, y0] },
+        Entity::Line { layer: Layer::Dim, a: [x_edge - EXT_GAP, y1], b: [xd - EXT_OVER, y1] },
+        Entity::Line { layer: Layer::Dim, a: [xd, y0], b: [xd, y1] },
+    ];
+    v.extend(arrow([xd, y0], [0.0, -1.0]));
+    v.extend(arrow([xd, y1], [0.0, 1.0]));
+    v.push(dim_text([xd - TEXT_GAP, (y0 + y1) / 2.0], 90.0, Anchor::Center, text));
+    v
+}
+
+/// A diameter by leader: an arrow onto the circle at 45°, a leader out, a shoulder and text.
+fn diameter_leader(center: V2, radius: f64, text: &str) -> Vec<Entity> {
+    let dir = [std::f64::consts::FRAC_1_SQRT_2, std::f64::consts::FRAC_1_SQRT_2];
+    let p = add2(center, scale2(dir, radius));
+    let q = add2(p, scale2(dir, LEADER));
+    let shoulder = text_width(text, DIM_TEXT) + 2.0;
+    let mut v = vec![Entity::Line { layer: Layer::Dim, a: p, b: q }, Entity::Line { layer: Layer::Dim, a: q, b: [q[0] + shoulder, q[1]] }];
+    v.extend(arrow(p, scale2(dir, -1.0)));
+    v.push(dim_text([q[0] + 1.0, q[1] + TEXT_GAP], 0.0, Anchor::Left, text));
+    v
+}
+
+/// A length for a dimension: whole millimetres without decimals, otherwise up to two.
+pub(crate) fn format_mm(v: f64) -> String {
+    let r = (v * 100.0).round() / 100.0;
+    if (r - r.round()).abs() < 1e-9 {
+        format!("{}", r.round() as i64)
+    } else {
+        let s = format!("{r:.2}");
+        s.trim_end_matches('0').trim_end_matches('.').to_string()
+    }
+}
+
+fn rect_lines(r: &Rect, layer: Layer) -> [Entity; 4] {
+    let [x0, y0] = r.min;
+    let [x1, y1] = r.max;
+    [
+        Entity::Line { layer, a: [x0, y0], b: [x1, y0] },
+        Entity::Line { layer, a: [x1, y0], b: [x1, y1] },
+        Entity::Line { layer, a: [x1, y1], b: [x0, y1] },
+        Entity::Line { layer, a: [x0, y1], b: [x0, y0] },
+    ]
+}
+
+fn frame_lines(frame: &Rect) -> Vec<Entity> {
+    rect_lines(frame, Layer::Border).to_vec()
+}
+
+fn title_block_entities(tb: &Rect, opts: &DrawingOptions, scale: Scale, date: &str) -> Vec<Entity> {
+    let mut v: Vec<Entity> = rect_lines(tb, Layer::Border).to_vec();
+    let f = tb.width() / TITLE_W;
+    let top = tb.max[1];
+    let sheet = opts.sheet.name().to_string();
+    let scale_text = scale.to_string();
+    // (row from the top, x from, x to, label, value, value height); x in a 180 mm block.
+    let cells: [(usize, f64, f64, &str, &str, f64); 11] = [
+        (0, 0.0, 120.0, "TITLE", &opts.title, 5.0),
+        (0, 120.0, 180.0, "PART", &opts.part_name, 3.5),
+        (1, 0.0, 50.0, "DRAWN BY", &opts.drawn_by, 3.5),
+        (1, 50.0, 90.0, "DATE", date, 3.5),
+        (1, 90.0, 120.0, "SCALE", &scale_text, 3.5),
+        (1, 120.0, 150.0, "UNITS", "mm", 3.5),
+        (1, 150.0, 180.0, "SHEET SIZE", &sheet, 3.5),
+        (2, 0.0, 40.0, "PROJECTION", "", 3.5),
+        (2, 40.0, 90.0, "METHOD", opts.projection.label(), 3.5),
+        (2, 90.0, 130.0, "SHEET", "1 / 1", 3.5),
+        (2, 130.0, 180.0, "SOFTWARE", "Trigon", 3.5),
+    ];
+    for row in 1..3 {
+        let y = top - row as f64 * TITLE_ROW;
+        v.push(Entity::Line { layer: Layer::Border, a: [tb.min[0], y], b: [tb.max[0], y] });
+    }
+    for (row, x0, x1, label, value, h) in cells {
+        let (cx0, cx1) = (tb.min[0] + x0 * f, tb.min[0] + x1 * f);
+        let (cy1, cy0) = (top - row as f64 * TITLE_ROW, top - (row + 1) as f64 * TITLE_ROW);
+        if x0 > 0.0 {
+            v.push(Entity::Line { layer: Layer::Border, a: [cx0, cy0], b: [cx0, cy1] });
+        }
+        let room = cx1 - cx0 - 3.0;
+        v.push(Entity::Text {
+            layer: Layer::Border,
+            pos: [cx0 + 1.5, cy1 - 3.5],
+            height: 2.0,
+            rotation_deg: 0.0,
+            anchor: Anchor::Left,
+            text: fit(label, 2.0, room),
+        });
+        if !value.is_empty() {
+            v.push(Entity::Text {
+                layer: Layer::Border,
+                pos: [cx0 + 1.5, cy0 + 2.5],
+                height: h,
+                rotation_deg: 0.0,
+                anchor: Anchor::Left,
+                text: fit(value, h, room),
+            });
+        }
+        if label == "PROJECTION" {
+            v.extend(projection_symbol([(cx0 + cx1) / 2.0, cy0 + 4.0], opts.projection));
+        }
+    }
+    v
+}
+
+/// The projection-method symbol of ISO 5456-2 (a truncated cone: its side view and its end
+/// view seen from the small end), centred on `c`.
+fn projection_symbol(c: V2, projection: Projection) -> Vec<Entity> {
+    let (big, small, len, gap) = (5.0, 2.5, 5.0, 3.0);
+    let total = len + gap + big;
+    let x0 = c[0] - total / 2.0;
+    let (left_h, right_h) = match projection {
+        // Viewed from the left, drawn on the right: small end on the left.
+        Projection::FirstAngle => (small / 2.0, big / 2.0),
+        // Viewed from the right, drawn on the right: small end on the right.
+        Projection::ThirdAngle => (big / 2.0, small / 2.0),
+    };
+    let l = Layer::Border;
+    let ends = [[x0, c[1] - left_h], [x0, c[1] + left_h], [x0 + len, c[1] + right_h], [x0 + len, c[1] - right_h]];
+    let mut v: Vec<Entity> = (0..4).map(|i| Entity::Line { layer: l, a: ends[i], b: ends[(i + 1) % 4] }).collect();
+    let cc = [x0 + len + gap + big / 2.0, c[1]];
+    v.push(Entity::Circle { layer: l, center: cc, radius: big / 2.0 });
+    v.push(Entity::Circle { layer: l, center: cc, radius: small / 2.0 });
+    v
+}
+
+/// Today's date (UTC) as YYYY-MM-DD.
+fn today() -> String {
+    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let days = (secs / 86_400) as i64;
+    // Civil date from days since 1970-01-01 (H. Hinnant's algorithm).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + if m <= 2 { 1 } else { 0 };
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lengths_format_like_dimensions() -> Result<(), String> {
+        for (v, s) in [(40.0, "40"), (12.5, "12.5"), (0.333333, "0.33"), (9.999999, "10"), (1.10, "1.1")] {
+            if format_mm(v) != s {
+                return Err(format!("{v} -> {} (want {s})", format_mm(v)));
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn today_is_a_plausible_date() -> Result<(), String> {
+        let t = today();
+        let ok = t.len() == 10 && t.as_bytes().get(4) == Some(&b'-') && t.as_bytes().get(7) == Some(&b'-') && t.starts_with("20");
+        if !ok {
+            return Err(format!("today() = {t}"));
+        }
+        Ok(())
+    }
+}

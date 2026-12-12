@@ -4105,6 +4105,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "trigon-drawing"
+version = "0.1.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "trigon-render"
 version = "0.1.0"
 dependencies = [
