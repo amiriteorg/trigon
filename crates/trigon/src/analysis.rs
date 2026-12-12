@@ -9,8 +9,9 @@ use solidcraft_engine::Session;
 use solidcraft_engine::geom::Mesh;
 
 /// A part's mesh as the solvers take it: world positions (mm), triangles with their faces.
-/// Zero-area slivers a tessellation can leave are dropped (they carry no area or edge).
-#[derive(Clone, Debug, Default)]
+/// Corners within [`WELD_MM`] are one vertex, and zero-area slivers a tessellation can leave
+/// are dropped (they carry no area or edge).
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Part {
     pub name: String,
     pub positions: Vec<[f64; 3]>,
@@ -18,15 +19,49 @@ pub struct Part {
     pub tri_face: Vec<u32>,
 }
 
+/// Corners closer than this (mm) are one vertex. SolidCraft's tessellation can leave a face's
+/// boundary and its neighbour's ~10⁻⁷ mm apart, joined by slivers; unwelded, a drawing shows
+/// such an edge twice and loses the circle of a hole's rim.
+pub const WELD_MM: f64 = 1e-5;
+
 fn part(name: &str, mesh: &Mesh) -> Part {
-    let positions: Vec<[f64; 3]> = mesh.positions.iter().map(|p| [p.x, p.y, p.z]).collect();
-    let mut out = Part { name: name.to_owned(), positions, ..Default::default() };
+    let mut out = Part { name: name.to_owned(), ..Default::default() };
+    let mut cells: std::collections::HashMap<[i64; 3], Vec<u32>> = Default::default();
+    let key = |p: [f64; 3]| p.map(|x| (x / WELD_MM).floor() as i64);
+    let ids: Vec<u32> = mesh
+        .positions
+        .iter()
+        .map(|p| {
+            let p = [p.x, p.y, p.z];
+            let k = key(p);
+            for dx in -1..=1 {
+                for dy in -1..=1 {
+                    for dz in -1..=1 {
+                        let near = cells.get(&[k[0] + dx, k[1] + dy, k[2] + dz]).into_iter().flatten();
+                        for &id in near {
+                            let Some(q) = out.positions.get(id as usize) else { continue };
+                            if (0..3).map(|i| (q[i] - p[i]).powi(2)).sum::<f64>() <= WELD_MM * WELD_MM {
+                                return id;
+                            }
+                        }
+                    }
+                }
+            }
+            let id = u32::try_from(out.positions.len()).unwrap_or(u32::MAX);
+            out.positions.push(p);
+            cells.entry(k).or_default().push(id);
+            id
+        })
+        .collect();
     for (i, t) in mesh.triangles.iter().enumerate() {
-        let [Some(a), Some(b), Some(c)] = t.map(|v| mesh.positions.get(v as usize).copied()) else { continue };
-        if (b - a).cross(c - a).len() <= 1e-12 {
+        let [Some(&a), Some(&b), Some(&c)] = t.map(|v| ids.get(v as usize)) else { continue };
+        let [Some(pa), Some(pb), Some(pc)] = [a, b, c].map(|v| out.positions.get(v as usize).copied()) else { continue };
+        let (e1, e2) = ([pb[0] - pa[0], pb[1] - pa[1], pb[2] - pa[2]], [pc[0] - pa[0], pc[1] - pa[1], pc[2] - pa[2]]);
+        let n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+        if a == b || b == c || a == c || (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt() <= 1e-12 {
             continue;
         }
-        out.triangles.push(*t);
+        out.triangles.push([a, b, c]);
         out.tri_face.push(mesh.tri_face.get(i).copied().unwrap_or(0));
     }
     out
@@ -246,6 +281,33 @@ mod tests {
             assert!(svg.contains(size), "dimension {size}");
         }
         assert!(d.to_pdf().starts_with(b"%PDF"));
+        Ok(())
+    }
+
+    /// A speaker with a grille of 12 holes on a ring, every 30°: the drawing labels all twelve.
+    /// (Edge-on hole walls with unwelded corners hid two holes' rims, and it said "10×".)
+    #[test]
+    fn a_ring_of_twelve_holes_is_labelled_twelve() -> Result<(), String> {
+        let mut s = Session::default();
+        for (cmd, params) in [
+            ("sketch.create", json!({"plane": "XY"})),
+            ("sketch.rectangle.center", json!({"center": [0, 0], "corner": [50, 35]})),
+            ("sketch.finish", json!({})),
+            ("solid.extrude", json!({"distance": 12})),
+            ("solid.fillet", json!({"edges": [[50, 35, 6], [-50, 35, 6], [50, -35, 6], [-50, -35, 6]], "radius": 12})),
+            ("solid.fillet", json!({"edges": [[0, 35, 12]], "radius": 3})),
+            ("solid.cylinder", json!({"radius": 24, "height": 46, "base": [0, 0, 12], "operation": "join"})),
+            ("solid.fillet", json!({"edges": [[24, 0, 58]], "radius": 6})),
+            ("solid.shell", json!({"faces": [[0, 0, 0]], "thickness": 2})),
+            ("solid.hole", json!({"position": [11, 0, 58], "diameter": 3.5, "depth": 6})),
+            ("solid.pattern.circular", json!({"features": ["Hole1"], "axis": "Z", "count": 12})),
+            ("solid.hole", json!({"position": [0, 0, 58], "diameter": 5, "depth": 6})),
+        ] {
+            s.execute(cmd, &params).got()?;
+        }
+        let d = drawing(&parts(&s)?, &drawing_options("Grille"))?;
+        let labels: Vec<&str> = d.texts().into_iter().filter(|t| t.contains('⌀')).collect();
+        assert!(labels.contains(&"12× ⌀3.5"), "{labels:?}");
         Ok(())
     }
 }

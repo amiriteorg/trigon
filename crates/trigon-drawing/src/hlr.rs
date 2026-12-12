@@ -96,9 +96,14 @@ pub(crate) fn project(model: &Model, view: ViewKind) -> ViewProjection {
     let at = |i: u32| screen.get(i as usize).copied().unwrap_or([0.0; 2]);
     let z = |i: u32| depth.get(i as usize).copied().unwrap_or(0.0);
 
-    // Occluders: every triangle that is not edge-on.
+    // Occluders: every triangle that is not edge-on. One within 1e-4 (0.006°) of edge-on —
+    // a wall seen along itself — covers next to nothing, and its depth plane, fitted to a
+    // projected sliver, is noise that would hide the edges beside it (an unwelded hole rim).
     let mut occ: Vec<Occluder> = Vec::with_capacity(model.tris.len());
     for t in &model.tris {
+        if dot3(t.normal, w).abs() < 1e-4 {
+            continue;
+        }
         let mut v = t.v;
         let mut p = v.map(at);
         let mut a2 = cross2(sub2(p[1], p[0]), sub2(p[2], p[0]));
