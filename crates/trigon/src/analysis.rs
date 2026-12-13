@@ -82,17 +82,7 @@ pub fn faces(part: &Part) -> Vec<FaceInfo> {
 
 /// A material for stress analysis, by name.
 pub fn sim_material(name: &str) -> Result<trigon_sim::Material, String> {
-    let (e, nu, yield_strength) = match name {
-        "steel" => (210_000.0, 0.30, 250.0),
-        "stainless" => (193_000.0, 0.29, 215.0),
-        "aluminium" | "aluminum" => (69_000.0, 0.33, 276.0),
-        "titanium" => (114_000.0, 0.34, 880.0),
-        "abs" => (2_300.0, 0.35, 40.0),
-        "pla" => (3_500.0, 0.36, 60.0),
-        "nylon" => (2_700.0, 0.39, 70.0),
-        _ => return Err(format!("no material `{name}` (steel, stainless, aluminium, titanium, abs, pla, nylon)")),
-    };
-    Ok(trigon_sim::Material { youngs_modulus: e, poisson_ratio: nu, yield_strength: Some(yield_strength) })
+    trigon_sim::Material::named(name).ok_or_else(|| format!("no material `{name}` ({})", trigon_sim::Material::NAMES.join(", ")))
 }
 
 /// Static stress of `part` under `study`.

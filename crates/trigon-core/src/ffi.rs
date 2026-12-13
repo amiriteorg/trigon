@@ -28,6 +28,9 @@ pub struct TcBody {
     pub color: [f32; 3],
     pub metallic: f32,
     pub roughness: f32,
+    /// A study's result per vertex (0 to 1 of its largest), `vertex_count` of them; null when
+    /// none is shown.
+    pub values: *const f32,
 }
 
 /// A scene and the C strings of its body names.
@@ -124,6 +127,27 @@ pub extern "C" fn tc_set_look(core: *mut Core, change: *const c_char) -> *mut c_
         let change: Value = serde_json::from_str(arg(change).ok_or("no change")?).map_err(|e| e.to_string())?;
         c.set_look(&change)
     })
+}
+
+/// A body's faces for a study, as JSON (`{"ok": {"faces": [{face, area, centre, normal}]}}`).
+#[unsafe(no_mangle)]
+pub extern "C" fn tc_sim_faces(core: *mut Core, body: *const c_char) -> *mut c_char {
+    with(core, |c| c.sim_faces(arg(body).ok_or("no body")?))
+}
+
+/// Runs a stress study (`study`: JSON, see `Core::simulate`). Blocks: call it off the main thread.
+#[unsafe(no_mangle)]
+pub extern "C" fn tc_simulate(core: *mut Core, study: *const c_char) -> *mut c_char {
+    with(core, |c| {
+        let study: Value = serde_json::from_str(arg(study).ok_or("no study")?).map_err(|e| e.to_string())?;
+        c.simulate(&study)
+    })
+}
+
+/// What the viewport shows of the last study: `stress`, `displacement`, or none (null).
+#[unsafe(no_mangle)]
+pub extern "C" fn tc_set_sim_field(core: *mut Core, field: *const c_char) -> *mut c_char {
+    with(core, |c| c.set_sim_field(arg(field)))
 }
 
 /// The finished sketches that are shown, as JSON (`{"ok": {"sketches": [{name, polylines}]}}`).
@@ -260,6 +284,7 @@ pub extern "C" fn tc_scene_body(scene: *const TcScene, index: u32, body: *mut Tc
         color: b.color,
         metallic: b.metallic,
         roughness: b.roughness,
+        values: if b.values.is_empty() { std::ptr::null() } else { b.values.as_ptr() },
     };
     // SAFETY: checked non-null above.
     unsafe { body.write(view) };

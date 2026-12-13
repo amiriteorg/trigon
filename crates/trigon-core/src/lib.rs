@@ -16,6 +16,20 @@ pub struct Core {
     path: Option<String>,
     /// Counts changes to the looks (materials, lighting), which the design's revision does not.
     looks_revision: u64,
+    /// The last stress study's results, for the design as it was then.
+    sim: Option<SimResults>,
+    /// What the viewport shows of them: `stress`, `displacement`, or nothing.
+    sim_field: Option<String>,
+}
+
+/// A study's results carried onto a body's scene vertices.
+#[derive(Clone, Debug, Default)]
+struct SimResults {
+    body: String,
+    /// The design's revision the study was for: a later design shows no results.
+    revision: u64,
+    stress: Vec<f32>,
+    displacement: Vec<f32>,
 }
 
 /// One body of the scene, in world millimetres: a triangle mesh with the B-rep face of each
@@ -27,6 +41,8 @@ pub struct SceneBody {
     pub positions: Vec<f32>,
     /// x, y, z per vertex (unit).
     pub normals: Vec<f32>,
+    /// A result per vertex, 0 to 1 of its largest (a stress study's), or empty.
+    pub values: Vec<f32>,
     /// Three per triangle, counter-clockwise seen from outside.
     pub indices: Vec<u32>,
     /// The B-rep face index of each triangle.
@@ -419,9 +435,129 @@ impl Core {
                 out.metallic = m.metallic;
                 out.roughness = m.roughness;
             }
+            if let (Some(sim), Some(field)) = (&self.sim, &self.sim_field)
+                && sim.body == body.name
+                && sim.revision == self.session.revision
+            {
+                let v = if field == "displacement" { &sim.displacement } else { &sim.stress };
+                if v.len() == out.positions.len() / 3 {
+                    let max = v.iter().copied().fold(0.0_f32, f32::max).max(f32::MIN_POSITIVE);
+                    out.values = v.iter().map(|x| (x / max).clamp(0.0, 1.0)).collect();
+                }
+            }
             scene.bodies.push(out);
         }
         scene
+    }
+
+    /// A visible body's mesh welded as the solvers take it, with the welded vertex of each of
+    /// the scene's vertices.
+    fn sim_mesh(&self, name: &str) -> Result<(trigon_drawing::Mesh, Vec<u32>), String> {
+        let world = self.session.world_state();
+        let body =
+            world.bodies.iter().find(|b| b.name == name && self.session.body_visible(&b.name)).ok_or_else(|| format!("no visible body `{name}`"))?;
+        let mesh = body.mesh();
+        let positions: Vec<[f64; 3]> = mesh.positions.iter().map(|p| [p.x, p.y, p.z]).collect();
+        Ok(trigon_drawing::Mesh::welded_with_map(&positions, &mesh.triangles, &mesh.tri_face))
+    }
+
+    /// A body's faces for a study (the numbers the viewport picks): each one's area (mm²),
+    /// centre and mean outward normal. `{"faces": [{face, area, centre, normal}]}`.
+    pub fn sim_faces(&self, name: &str) -> Result<Value, String> {
+        let (mesh, _) = self.sim_mesh(name)?;
+        let mut by: std::collections::BTreeMap<u32, ([f64; 3], [f64; 3], f64)> = Default::default();
+        for (t, face) in mesh.triangles.iter().zip(&mesh.tri_face) {
+            let [a, b, c] = t.map(|i| mesh.positions.get(i as usize).copied().unwrap_or_default());
+            let (e1, e2) = ([b[0] - a[0], b[1] - a[1], b[2] - a[2]], [c[0] - a[0], c[1] - a[1], c[2] - a[2]]);
+            let n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+            let area = 0.5 * (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+            let e = by.entry(*face).or_default();
+            for k in 0..3 {
+                e.0[k] += area * (a[k] + b[k] + c[k]) / 3.0;
+                e.1[k] += n[k] * 0.5;
+            }
+            e.2 += area;
+        }
+        let faces: Vec<Value> = by
+            .into_iter()
+            .map(|(face, (c, n, area))| {
+                let len = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt().max(1e-300);
+                json!({ "face": face, "area": area, "centre": c.map(|v| v / area.max(1e-300)), "normal": n.map(|v| v / len) })
+            })
+            .collect();
+        Ok(json!({ "faces": faces }))
+    }
+
+    /// Runs a static stress study on one body: `{body, material (steel, aluminium, abs…),
+    /// fixed: [faces], loads: [{faces, force: [x, y, z] N} | {faces, pressure: MPa}],
+    /// elements?}`. Answers the numbers (largest stress and displacement, safety factor,
+    /// reaction and applied force); the field shows on the body (see [`Core::set_sim_field`]).
+    pub fn simulate(&mut self, p: &Value) -> Result<Value, String> {
+        let name = p["body"].as_str().ok_or("a study needs `body`")?;
+        let material_name = p["material"].as_str().unwrap_or("steel");
+        let material = trigon_sim::Material::named(material_name)
+            .ok_or_else(|| format!("no material `{material_name}` ({})", trigon_sim::Material::NAMES.join(", ")))?;
+        let faces =
+            |v: &Value| -> Vec<u32> { v.as_array().into_iter().flatten().filter_map(Value::as_u64).filter_map(|f| u32::try_from(f).ok()).collect() };
+        let fixed = faces(&p["fixed"]);
+        if fixed.is_empty() {
+            return Err("hold at least one face fixed".into());
+        }
+        let mut loads = Vec::new();
+        for l in p["loads"].as_array().into_iter().flatten() {
+            let on = faces(&l["faces"]);
+            if let Some(f) = l["force"].as_array() {
+                let v: Vec<f64> = f.iter().filter_map(Value::as_f64).collect();
+                let [x, y, z] = v[..] else { return Err("a force is [x, y, z] newtons".into()) };
+                loads.push(trigon_sim::Load::Force { faces: on, force: [x, y, z] });
+            } else if let Some(pr) = l["pressure"].as_f64() {
+                loads.push(trigon_sim::Load::Pressure { faces: on, pressure: pr });
+            }
+        }
+        if loads.is_empty() {
+            return Err("load at least one face".into());
+        }
+        let mut study = trigon_sim::Study::new(material, fixed, loads);
+        if let Some(n) = p["elements"].as_u64() {
+            study.resolution = trigon_sim::Resolution::TargetElements(usize::try_from(n).unwrap_or(20_000).clamp(500, 200_000));
+        }
+        let (mesh, map) = self.sim_mesh(name)?;
+        let sim_mesh = trigon_sim::Mesh { positions: mesh.positions.clone(), triangles: mesh.triangles.clone(), tri_face: mesh.tri_face.clone() };
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let r = trigon_sim::solve(&sim_mesh, &study, &cancel, &mut |_| {}).map_err(|e| e.to_string())?;
+        let at = |v: &[f64], i: &u32| v.get(*i as usize).copied().unwrap_or(0.0) as f32;
+        let magnitude: Vec<f64> = r.vertex_displacement.iter().map(|d| (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()).collect();
+        self.sim = Some(SimResults {
+            body: name.to_owned(),
+            revision: self.session.revision,
+            stress: map.iter().map(|i| at(&r.vertex_von_mises, i)).collect(),
+            displacement: map.iter().map(|i| at(&magnitude, i)).collect(),
+        });
+        if self.sim_field.is_none() {
+            self.sim_field = Some("stress".into());
+        }
+        self.looks_revision += 1;
+        Ok(json!({
+            "body": name, "material": material_name,
+            "max_von_mises": r.max_von_mises, "max_von_mises_at": r.max_von_mises_at,
+            "max_displacement": r.max_displacement, "max_displacement_at": r.max_displacement_at,
+            "safety_factor": r.safety_factor, "yield_strength": material.yield_strength,
+            "reaction_force": r.reaction_force, "applied_force": r.applied_force,
+            "elements": r.element_count, "voxel_size": r.voxel_size,
+        }))
+    }
+
+    /// What the viewport shows of the last study: `stress`, `displacement`, or none.
+    pub fn set_sim_field(&mut self, field: Option<&str>) -> Result<Value, String> {
+        if let Some(f) = field
+            && f != "stress"
+            && f != "displacement"
+        {
+            return Err(format!("no result `{f}` (stress, displacement)"));
+        }
+        self.sim_field = field.map(str::to_owned);
+        self.looks_revision += 1;
+        Ok(json!({ "field": field }))
     }
 }
 
@@ -943,5 +1079,45 @@ mod tests {
         }
         again.set_look(&json!({ "unassign": name }))?;
         if again.scene().bodies[0].metallic > 0.01 { Err("unassigned body kept its metal".into()) } else { Ok(()) }
+    }
+
+    /// The Simulation workspace: a bar held at one end and pulled at the other carries stress,
+    /// shown on the scene's vertices (0 to 1 of the largest) until the design changes; the
+    /// study's numbers balance (reaction against load) and a steel bar is safe.
+    #[test]
+    fn a_stress_study_colours_the_body() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 60, "width": 10, "height": 10 }))?;
+        let name = core.bodies()["bodies"][0]["name"].as_str().ok_or("no body")?.to_string();
+        let faces = core.sim_faces(&name)?;
+        let along = |x: f64| -> Result<u32, String> {
+            faces["faces"]
+                .as_array()
+                .ok_or("no faces")?
+                .iter()
+                .find(|f| f["normal"][0].as_f64().is_some_and(|n| (n - x).abs() < 1e-6))
+                .and_then(|f| f["face"].as_u64())
+                .map(|f| f as u32)
+                .ok_or_else(|| format!("no face facing x = {x}"))
+        };
+        let (fixed, pulled) = (along(-1.0)?, along(1.0)?);
+        let r = core.simulate(&json!({ "body": name, "material": "steel", "fixed": [fixed],
+            "loads": [{ "faces": [pulled], "force": [1000.0, 0.0, 0.0] }], "elements": 3000 }))?;
+        let reaction = r["reaction_force"][0].as_f64().ok_or("no reaction")?;
+        if (reaction + 1000.0).abs() > 20.0 || r["max_von_mises"].as_f64().unwrap_or(0.0) <= 0.0 {
+            return Err(format!("unbalanced or no stress: {r}"));
+        }
+        if r["safety_factor"].as_f64().unwrap_or(0.0) < 1.0 {
+            return Err(format!("a steel bar under 1 kN should be safe: {r}"));
+        }
+        core.set_sim_field(Some("stress"))?;
+        let scene = core.scene();
+        let values = &scene.bodies[0].values;
+        if values.len() != scene.bodies[0].positions.len() / 3 || !values.iter().any(|v| *v > 0.5) || values.iter().any(|v| !(0.0..=1.0).contains(v))
+        {
+            return Err(format!("{} values for {} vertices", values.len(), scene.bodies[0].positions.len() / 3));
+        }
+        core.execute("solid.box", &json!({ "length": 5, "width": 5, "height": 5 }))?;
+        if core.scene().bodies.iter().any(|b| !b.values.is_empty()) { Err("results outlived the design they were for".into()) } else { Ok(()) }
     }
 }

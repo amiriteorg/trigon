@@ -29,6 +29,12 @@ impl Mesh {
     /// A mesh with corners within [`WELD_MM`] made one vertex and the zero-area slivers a
     /// tessellation can leave dropped (they carry no area and no edge).
     pub fn welded(positions: &[[f64; 3]], triangles: &[[u32; 3]], tri_face: &[u32]) -> Mesh {
+        Self::welded_with_map(positions, triangles, tri_face).0
+    }
+
+    /// As [`Mesh::welded`], with the welded vertex each input vertex became (to carry results
+    /// computed on the welded mesh back to the input's vertices).
+    pub fn welded_with_map(positions: &[[f64; 3]], triangles: &[[u32; 3]], tri_face: &[u32]) -> (Mesh, Vec<u32>) {
         let mut out = Mesh { positions: Vec::new(), normals: None, triangles: Vec::new(), tri_face: Vec::new() };
         let mut cells: std::collections::HashMap<[i64; 3], Vec<u32>> = Default::default();
         let key = |p: [f64; 3]| p.map(|x| (x / WELD_MM).floor() as i64);
@@ -66,7 +72,7 @@ impl Mesh {
             out.triangles.push([a, b, c]);
             out.tri_face.push(tri_face.get(i).copied().unwrap_or(0));
         }
-        out
+        (out, ids)
     }
 }
 

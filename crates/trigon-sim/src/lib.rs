@@ -100,6 +100,26 @@ pub struct Material {
     pub yield_strength: Option<f64>,
 }
 
+impl Material {
+    /// The engineering materials a study can name, as [`Material::named`] takes them.
+    pub const NAMES: [&'static str; 7] = ["steel", "stainless", "aluminium", "titanium", "abs", "pla", "nylon"];
+
+    /// A typical engineering material by name (handbook modulus, Poisson ratio and yield).
+    pub fn named(name: &str) -> Option<Material> {
+        let (e, nu, yield_strength) = match name {
+            "steel" => (210_000.0, 0.30, 250.0),
+            "stainless" => (193_000.0, 0.29, 215.0),
+            "aluminium" | "aluminum" => (69_000.0, 0.33, 276.0),
+            "titanium" => (114_000.0, 0.34, 880.0),
+            "abs" => (2_300.0, 0.35, 40.0),
+            "pla" => (3_500.0, 0.36, 60.0),
+            "nylon" => (2_700.0, 0.39, 70.0),
+            _ => return None,
+        };
+        Some(Material { youngs_modulus: e, poisson_ratio: nu, yield_strength: Some(yield_strength) })
+    }
+}
+
 /// A load applied to one or more CAD faces.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Load {
