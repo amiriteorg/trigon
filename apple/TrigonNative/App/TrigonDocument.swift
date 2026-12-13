@@ -48,7 +48,9 @@ final class TrigonDocument: ReferenceFileDocument {
 
     /// Opens what the file held (once, when the window appears).
     func load() async {
-        if let (data, ext) = files.withLock({ f in defer { f.pending = nil }; return f.pending }) {
+        // A new design is saved empty before anything is made in it, and iPadOS reopens that
+        // empty file: nothing to open, so it starts blank.
+        if let (data, ext) = files.withLock({ f in defer { f.pending = nil }; return f.pending }), !data.isEmpty {
             let url = Self.temporary(ext)
             do {
                 try data.write(to: url)
