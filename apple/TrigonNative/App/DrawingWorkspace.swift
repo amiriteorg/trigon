@@ -10,13 +10,20 @@ struct SheetOptions: Equatable {
     var dimensions = true
     var holes = true
     var partsList = false
+    /// The view drawn cut through the part's middle (SECTION A-A); empty for none.
+    var section = ""
 
     static let sheets = ["A4", "A3", "A2", "A1", "A0"]
+    /// The views a section can cut: the principal views on the sheet.
+    static let sections = ["Front", "Top", "Right"]
 
     /// As `tc_drawing_with` takes them.
     var json: [String: Any] {
-        ["sheet": sheet, "orientation": landscape ? "Landscape" : "Portrait", "projection": thirdAngle ? "ThirdAngle" : "FirstAngle",
-         "dimensions": dimensions, "hole_diameters": holes, "parts_list": partsList]
+        var j: [String: Any] = ["sheet": sheet, "orientation": landscape ? "Landscape" : "Portrait",
+                                "projection": thirdAngle ? "ThirdAngle" : "FirstAngle",
+                                "dimensions": dimensions, "hole_diameters": holes, "parts_list": partsList]
+        if !section.isEmpty { j["section"] = ["view": section, "offset": 0.0] }
+        return j
     }
 }
 
@@ -70,6 +77,13 @@ struct SheetPanel: View {
             row("Projection") {
                 Picker("Projection", selection: $options.thirdAngle) { Text("First angle").tag(false); Text("Third angle").tag(true) }
                     .labelsHidden().pickerStyle(.segmented)
+            }
+            row("Section") {
+                Picker("Section", selection: $options.section) {
+                    Text("None").tag("")
+                    ForEach(SheetOptions.sections, id: \.self) { Text($0).tag($0) }
+                }
+                .labelsHidden().pickerStyle(.segmented)
             }
             Toggle("Overall dimensions", isOn: $options.dimensions).font(.system(size: 12)).tint(Theme.accent)
             Toggle("Hole diameters", isOn: $options.holes).font(.system(size: 12)).tint(Theme.accent)

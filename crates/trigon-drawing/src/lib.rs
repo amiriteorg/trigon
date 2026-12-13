@@ -69,7 +69,9 @@
 //! - Hidden-line removal is O(edges × triangles per grid cell); it is meant for parts of up to
 //!   some hundred thousand triangles, not assemblies of millions.
 //! - A parts list holds the rows given; balloons on the views are not drawn.
-//! - No section views, centre lines, auxiliary views, detail views, tolerances or GD&T. Only
+//! - One section view, cut square to a principal view's line of sight (full sections only:
+//!   no offset, half or broken-out sections); its cut face is hatched at 45°.
+//! - No centre lines, auxiliary views, detail views, tolerances or GD&T. Only
 //!   overall sizes and circle diameters are dimensioned, and dimension placement does not avoid
 //!   crossing geometry.
 //! - Tangent edges between faces that meet at an angle of more than 0.5° are drawn as visible
@@ -84,6 +86,7 @@ mod geom;
 mod hlr;
 mod mesh;
 mod pdf;
+mod section;
 mod sheet;
 mod svg;
 mod view;
@@ -92,6 +95,7 @@ pub use drawing::{Anchor, Drawing, DrawingOptions, Entity, Layer, PartsRow, Plac
 pub use geom::Rect;
 pub use hlr::{Circle2, Segment2, ViewProjection, project_view};
 pub use mesh::{EdgeOptions, Mesh, WELD_MM};
+pub use section::{Section, section_view};
 pub use sheet::{Orientation, Projection, STANDARD_SCALES, Scale, SheetSize};
 pub use view::ViewKind;
 

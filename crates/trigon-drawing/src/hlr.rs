@@ -47,6 +47,9 @@ pub struct ViewProjection {
     pub hidden_circles: Vec<Circle2>,
     /// Bounds of the projected part.
     pub bounds: Rect,
+    /// A section view's cut face, as its outline; empty for an uncut view.
+    #[serde(default)]
+    pub cut: Vec<Segment2>,
 }
 
 /// Projects the bodies for one view and removes hidden lines.
@@ -82,6 +85,12 @@ impl Grid {
 }
 
 pub(crate) fn project(model: &Model, view: ViewKind) -> ViewProjection {
+    project_cut(model, view, &[])
+}
+
+/// As [`project`], for a model cut by a plane square to the view whose cut face has the
+/// outline `cut`: what lies behind the face is not drawn, and a section shows no hidden lines.
+pub(crate) fn project_cut(model: &Model, view: ViewKind, cut: &[Segment2]) -> ViewProjection {
     let (r, u, w) = view.basis();
     let screen: Vec<V2> = model.verts.iter().map(|&p| [dot3(p, r), dot3(p, u)]).collect();
     let depth: Vec<f64> = model.verts.iter().map(|&p| dot3(p, w)).collect();
@@ -211,10 +220,14 @@ pub(crate) fn project(model: &Model, view: ViewKind) -> ViewProjection {
         }
     }
 
-    let (visible, hidden) = merge_collinear(pieces, diag);
+    let (mut visible, mut hidden) = merge_collinear(pieces, diag);
+    if !cut.is_empty() {
+        visible = crate::section::not_behind(visible, cut, diag * 1e-6);
+        hidden.clear();
+    }
     let (visible, visible_circles) = find_circles(visible, diag);
     let (hidden, hidden_circles) = find_circles(hidden, diag);
-    ViewProjection { view, visible, hidden, visible_circles, hidden_circles, bounds }
+    ViewProjection { view, visible, hidden, visible_circles, hidden_circles, bounds, cut: cut.to_vec() }
 }
 
 /// The parameter interval of segment a→b (depths za→zb) hidden by `o`, if any.

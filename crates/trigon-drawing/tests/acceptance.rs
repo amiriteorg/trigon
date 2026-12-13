@@ -2,8 +2,8 @@
 //! file formats, and hostile input.
 
 use trigon_drawing::{
-    DrawingError, DrawingOptions, EdgeOptions, Entity, Mesh, Orientation, PartsRow, Projection, Rect, STANDARD_SCALES, Scale, Segment2, SheetSize,
-    ViewKind, make_drawing, project_view,
+    DrawingError, DrawingOptions, EdgeOptions, Entity, Mesh, Orientation, PartsRow, Projection, Rect, STANDARD_SCALES, Scale, Section, Segment2,
+    SheetSize, ViewKind, make_drawing, project_view, section_view,
 };
 
 /// A test's way to take a value or fail with why (the workspace lints forbid unwrap()).
@@ -176,6 +176,92 @@ fn hole_is_a_circle_along_its_axis_and_two_hidden_lines_from_the_side() -> Resul
         check(v.visible_circles.is_empty(), || format!("{view:?} shows a circle"))?;
     }
     Ok(())
+}
+
+/// Cut through the hole's axis and seen from the front, the block is two hatched pieces
+/// either side of the hole, the hole's far wall shows as two visible lines, and nothing is
+/// hidden.
+#[test]
+fn a_section_through_the_hole_shows_its_far_wall() -> Result<(), String> {
+    let part = [block_with_hole(40.0, 25.0, 10.0, 4.0, 32)];
+    let v = section_view(&part, &Section { view: ViewKind::Front, offset: 0.0 }, &EdgeOptions::default()).got()?;
+    check(v.hidden.is_empty() && v.hidden_circles.is_empty(), || format!("a section shows hidden lines: {:?}", v.hidden))?;
+    let close = |a: f64, b: f64| (a - b).abs() < 1e-3;
+    let vertical = |x: f64| v.visible.iter().any(|s| close(s.a[0], x) && close(s.b[0], x) && close((s.a[1] - s.b[1]).abs(), 10.0));
+    check(vertical(-4.0) && vertical(4.0), || format!("the far wall is not drawn: {:?}", v.visible))?;
+    // The cut face: the block's section, 40 by 10, less the hole.
+    let mut cut = Rect::empty();
+    for s in &v.cut {
+        cut.include(s.a);
+        cut.include(s.b);
+    }
+    check(close(cut.width(), 40.0) && close(cut.height(), 10.0), || format!("cut face {cut:?}"))?;
+    let crosses_hole = v.cut.iter().any(|s| s.a[0].abs() < 3.9 && s.b[0].abs() < 3.9);
+    check(!crosses_hole, || "the cut face spans the hole".into())?;
+    // Seen from the side, the same part's front half is cut away: depth 12.5, not 25.
+    let side = section_view(&part, &Section { view: ViewKind::Right, offset: 0.0 }, &EdgeOptions::default()).got()?;
+    check(close(side.bounds.width(), 25.0) && !side.cut.is_empty(), || format!("right section bounds {:?}", side.bounds))?;
+    // A plane off the part, or a section of the isometric view, is refused.
+    let off = section_view(&part, &Section { view: ViewKind::Front, offset: 50.0 }, &EdgeOptions::default());
+    check(matches!(off, Err(DrawingError::InvalidOption(_))), || format!("a plane off the part: {off:?}"))?;
+    let iso = section_view(&part, &Section { view: ViewKind::Isometric, offset: 0.0 }, &EdgeOptions::default());
+    check(matches!(iso, Err(DrawingError::InvalidOption(_))), || format!("an isometric section: {iso:?}"))
+}
+
+/// On the sheet, the cut view is hatched (none across the hole), labelled SECTION A-A, and the
+/// cutting plane is drawn on the top view with its two letters.
+#[test]
+fn a_drawing_with_a_section_hatches_and_labels_it() -> Result<(), String> {
+    let part = [block_with_hole(40.0, 25.0, 10.0, 4.0, 32)];
+    let opts = DrawingOptions { section: Some(Section { view: ViewKind::Front, offset: 0.0 }), ..DrawingOptions::default() };
+    let d = make_drawing(&part, &opts).got()?;
+    check_layout(&d)?;
+    let front = d.views.iter().find(|v| v.view == ViewKind::Front).got()?;
+    let k = d.scale.factor();
+    let hatch: Vec<([f64; 2], [f64; 2])> = d
+        .entities
+        .iter()
+        .filter_map(|e| match e {
+            Entity::Line { layer: trigon_drawing::Layer::Dim, a, b } => Some((*a, *b)),
+            _ => None,
+        })
+        .filter(|(a, b)| {
+            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+            (dx.abs() - dy.abs()).abs() < 1e-6
+                && dx.abs() > 1e-6
+                && front.geometry.contains(&Rect::new([a[0].min(b[0]), a[1].min(b[1])], [a[0].max(b[0]), a[1].max(b[1])]))
+        })
+        .collect();
+    check(hatch.len() >= 6, || format!("{} hatch lines", hatch.len()))?;
+    // Model x of a sheet point in the front view (its origin is the model's).
+    let in_hole = hatch.iter().any(|(a, b)| (((a[0] + b[0]) / 2.0 - front.origin[0]) / k).abs() < 3.9);
+    check(!in_hole, || "hatching across the hole".into())?;
+    let texts = d.texts();
+    check(texts.contains(&"SECTION A-A"), || format!("no label: {texts:?}"))?;
+    check(texts.iter().filter(|t| **t == "A").count() == 2, || format!("cutting plane letters: {texts:?}"))?;
+    // Cut either way, no line runs through any text and no other text overlaps a letter (the
+    // views' dimensions are where the cutting plane's ends would be).
+    for view in [ViewKind::Front, ViewKind::Right] {
+        let opts = DrawingOptions { section: Some(Section { view, offset: 0.0 }), ..DrawingOptions::default() };
+        let d = make_drawing(&part, &opts).got()?;
+        check_layout(&d)?;
+        for e in &d.entities {
+            let Entity::Text { text, .. } = e else { continue };
+            let r = e.bounds();
+            // A dimension's own line runs along the foot of its text: only a line through the
+            // text, not one touching its box, counts.
+            let inner = Rect::new([r.min[0] + 0.25, r.min[1] + 0.25], [r.max[0] - 0.25, r.max[1] - 0.25]);
+            let crossed = d.entities.iter().find(|l| matches!(l, Entity::Line { a, b, .. } if crosses(*a, *b, &inner)));
+            check(crossed.is_none(), || format!("{view:?}: {crossed:?} runs through {text:?} at {r:?}"))?;
+            if text != "A" {
+                continue;
+            }
+            let overlapped = d.entities.iter().any(|t| matches!(t, Entity::Text { text: o, .. } if o != "A" && t.bounds().overlaps(&r)));
+            check(!overlapped, || format!("{view:?}: text overlaps the letter at {r:?}"))?;
+        }
+    }
+    let plain = make_drawing(&part, &DrawingOptions::default()).got()?;
+    check(!plain.texts().contains(&"SECTION A-A"), || "a section nobody asked for".into())
 }
 
 #[test]

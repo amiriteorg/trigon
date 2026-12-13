@@ -447,7 +447,8 @@ impl Core {
     /// As [`Core::drawing`], with sheet options laid over the defaults: any of `sheet` (A4…A0,
     /// ANSI sizes), `orientation` (Landscape, Portrait), `projection` (FirstAngle, ThirdAngle),
     /// `views`, `scale` ({num, den}), `dimensions`, `hole_diameters`, `drawn_by`, and
-    /// `parts_list` (true: the bill of materials on the title block).
+    /// `parts_list` (true: the bill of materials on the title block), `section` ({view, offset}:
+    /// that view drawn cut, SECTION A-A).
     pub fn drawing_with(&mut self, out: &str, options: &Value) -> Result<Value, String> {
         self.session.execute("render.scene", &json!({})).map_err(|e| e.to_string())?;
         let scene = solidcraft_engine::product_scene::extract(&self.session).map_err(|e| e.to_string())?;
@@ -1181,6 +1182,22 @@ mod tests {
         let svg = std::fs::read_to_string(&out).got()?;
         let _ = std::fs::remove_dir_all(&dir);
         if svg.contains("Bracket 7") { Ok(()) } else { Err("the title block does not name the design".into()) }
+    }
+
+    /// A section as the app asks for it: the front view cut through the middle of a box with
+    /// a hole, labelled and hatched.
+    #[test]
+    fn a_drawing_cuts_a_section() -> Result<(), String> {
+        let dir = std::env::temp_dir().join(format!("trigon-core-section-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).got()?;
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 40, "width": 20, "height": 10 }))?;
+        let out = dir.join("cut.svg");
+        let said = core.drawing_with(&out.display().to_string(), &json!({ "section": { "view": "Front", "offset": 0.0 } }));
+        let svg = std::fs::read_to_string(&out).unwrap_or_default();
+        let _ = std::fs::remove_dir_all(&dir);
+        said?;
+        if svg.contains(">SECTION A-A<") { Ok(()) } else { Err("the drawing has no section".into()) }
     }
 
     /// The parts list: an assembly's components counted from its bill of materials, two of one

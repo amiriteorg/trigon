@@ -131,4 +131,7 @@ Each phase is ordered by how often people need the command.
 - [ ] Animation: exploded views and motion studies in the clip.
 - [x] Drawing: a parts list (bill of materials) on the title block, from the components (a
       design without components lists its bodies), switched in the Sheet panel.
-- [ ] Drawing: section and detail views, balloons, hole tables, more sheets.
+- [x] Drawing: a section view (Front, Top or Right cut through the middle): what is behind
+      the cut face hidden, the face hatched, SECTION A-A, the cutting plane with arrows on the
+      neighbouring view.
+- [ ] Drawing: offset and half sections, detail views, balloons, hole tables, more sheets.

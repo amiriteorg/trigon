@@ -5,6 +5,7 @@ use crate::font::{DIAMETER, fit, text_width};
 use crate::geom::{Rect, V2, add2, cross2, dot2, len2, rot2, scale2, sub2};
 use crate::hlr::{ViewProjection, project};
 use crate::mesh::{EdgeOptions, Mesh, Model};
+use crate::section::{Section, hatch, section_view};
 use crate::sheet::{Orientation, Projection, STANDARD_SCALES, Scale, SheetSize};
 use crate::view::ViewKind;
 use serde::{Deserialize, Serialize};
@@ -216,6 +217,9 @@ pub struct DrawingOptions {
     /// The parts list (bill of materials) drawn on the title block; none when empty.
     #[serde(default)]
     pub parts_list: Vec<PartsRow>,
+    /// One of the views drawn cut (SECTION A-A), its cutting plane shown on another view.
+    #[serde(default)]
+    pub section: Option<Section>,
 }
 
 /// A row of the parts list.
@@ -248,6 +252,7 @@ impl Default for DrawingOptions {
             hole_diameters: true,
             edges: EdgeOptions::default(),
             parts_list: Vec::new(),
+            section: None,
         }
     }
 }
@@ -321,6 +326,12 @@ const ARROW_HALF_ANGLE: f64 = 15.0;
 const DIM_TEXT: f64 = 3.5;
 const TEXT_GAP: f64 = 1.0;
 const LEADER: f64 = 8.0;
+// Sections (ISO 128-50): hatching pitch, the cutting plane's overrun and arrows, the label.
+const HATCH: f64 = 3.0;
+const CUT_OVERRUN: f64 = 3.0;
+const CUT_ARROW: f64 = 7.0;
+const CUT_THICK: f64 = 4.0;
+const SECTION_TEXT: f64 = 5.0;
 
 /// Makes a drawing of the bodies.
 pub fn make_drawing(bodies: &[Mesh], opts: &DrawingOptions) -> Result<Drawing, DrawingError> {
@@ -339,7 +350,19 @@ pub fn make_drawing(bodies: &[Mesh], opts: &DrawingOptions) -> Result<Drawing, D
     {
         return Err(DrawingError::InvalidOption("scale parts must be positive".into()));
     }
-    let projections: Vec<ViewProjection> = views.iter().map(|&v| project(&model, v)).collect();
+    if let Some(s) = &opts.section
+        && !views.contains(&s.view)
+    {
+        return Err(DrawingError::InvalidOption(format!("the section's view, {}, is not among the views", s.view.name())));
+    }
+    let projections: Vec<ViewProjection> = views
+        .iter()
+        .map(|&v| match &opts.section {
+            Some(s) if s.view == v => section_view(bodies, s, &opts.edges),
+            _ => Ok(project(&model, v)),
+        })
+        .collect::<Result<_, _>>()?;
+    let cut_lines = cutting_planes(&views, bodies, opts.section.as_ref());
     let dims = assign_dimensions(&views);
     let arrangements = grid_cells(&views, opts.projection);
 
@@ -366,8 +389,11 @@ pub fn make_drawing(bodies: &[Mesh], opts: &DrawingOptions) -> Result<Drawing, D
     };
     for scale in candidates {
         let k = scale.factor();
-        let blocks: Vec<Block> =
-            projections.iter().enumerate().map(|(i, p)| view_block(p, k, dims.get(i).map(Vec::as_slice).unwrap_or(&[]), opts)).collect();
+        let blocks: Vec<Block> = projections
+            .iter()
+            .enumerate()
+            .map(|(i, p)| view_block(p, k, dims.get(i).map(Vec::as_slice).unwrap_or(&[]), cut_lines.get(i).copied().flatten(), opts))
+            .collect();
         let Some(origins) = arrangements.iter().find_map(|cells| layout(&blocks, cells, &area)) else { continue };
         let mut entities = Vec::new();
         entities.extend(frame_lines(&frame));
@@ -469,7 +495,84 @@ struct Block {
     extent: Rect,
 }
 
-fn view_block(p: &ViewProjection, k: f64, dims: &[DimDir], opts: &DrawingOptions) -> Block {
+/// Where a view shows the section's plane edge-on: the line `x = at` (`vertical`) or `y = at`
+/// in the view's model coordinates, and the direction the section is seen in, on this view.
+#[derive(Clone, Copy, Debug)]
+struct CutLine {
+    vertical: bool,
+    at: f64,
+    sight: V2,
+}
+
+/// For each view, the cutting plane it shows: on the first other principal view that sees
+/// the plane edge-on.
+fn cutting_planes(views: &[ViewKind], bodies: &[Mesh], section: Option<&Section>) -> Vec<Option<CutLine>> {
+    let mut out = vec![None; views.len()];
+    let Some(s) = section else { return out };
+    let (_, _, toward) = s.view.basis();
+    let depth = s.depth(bodies, toward);
+    let found = views.iter().enumerate().find_map(|(i, v)| {
+        if *v == s.view || !v.is_principal() {
+            return None;
+        }
+        let (r, u, _) = v.basis();
+        let sight = [-crate::geom::dot3(toward, r), -crate::geom::dot3(toward, u)];
+        let (along_r, along_u) = (crate::geom::dot3(r, toward), crate::geom::dot3(u, toward));
+        if along_r.abs() > 0.5 {
+            Some((i, CutLine { vertical: true, at: depth * along_r, sight }))
+        } else if along_u.abs() > 0.5 {
+            Some((i, CutLine { vertical: false, at: depth * along_u, sight }))
+        } else {
+            None
+        }
+    });
+    if let Some((i, line)) = found
+        && let Some(slot) = out.get_mut(i)
+    {
+        *slot = Some(line);
+    }
+    out
+}
+
+/// The cutting plane drawn on a view (sheet millimetres): a chain line across the part
+/// (`geometry`), and outside all else on the view (`clear`, its dimensions too) a thick end
+/// each side with an arrow looking the way the section is seen and its letter (ISO 128-40).
+fn cut_line_entities(line: &CutLine, geometry: &Rect, clear: &Rect, k: f64) -> Vec<Entity> {
+    let at = line.at * k;
+    // Along the line: where the part spans, and where everything on the view does.
+    let (axis, across) = if line.vertical { (1, [at, 0.0]) } else { (0, [0.0, at]) };
+    let point = |t: f64| if line.vertical { [across[0], t] } else { [t, across[1]] };
+    let (lo, hi) = (geometry.min[axis] - CUT_OVERRUN, geometry.max[axis] + CUT_OVERRUN);
+    let mut v = Vec::new();
+    // Long dash, gap, dot, gap (ISO 128-20 type 04).
+    let mut t = lo;
+    while t < hi {
+        for (len, gap) in [(10.0, 1.5), (0.5, 1.5)] {
+            let t1 = (t + len).min(hi);
+            if t1 > t {
+                v.push(Entity::Line { layer: Layer::Dim, a: point(t), b: point(t1) });
+            }
+            t = t1 + gap;
+        }
+    }
+    let sight = scale2(line.sight, 1.0 / len2(line.sight).max(1e-12));
+    let ends = [(clear.min[axis] - 1.0, -1.0), (clear.max[axis] + 1.0, 1.0)];
+    for (inner, outward) in ends {
+        let outer = point(inner + outward * CUT_THICK);
+        v.push(Entity::Line { layer: Layer::Visible, a: point(inner), b: outer });
+        let tail = sub2(outer, scale2(sight, CUT_ARROW));
+        v.push(Entity::Line { layer: Layer::Dim, a: tail, b: outer });
+        v.extend(arrow(outer, sight));
+        // Behind the arrow's tail, in line with it. The letter's middle is placed; its
+        // baseline is half its height below.
+        let middle = sub2(tail, scale2(sight, 1.5 + SECTION_TEXT / 2.0));
+        let letter = [middle[0], middle[1] - SECTION_TEXT / 2.0];
+        v.push(Entity::Text { layer: Layer::Dim, pos: letter, height: SECTION_TEXT, rotation_deg: 0.0, anchor: Anchor::Center, text: "A".into() });
+    }
+    v
+}
+
+fn view_block(p: &ViewProjection, k: f64, dims: &[DimDir], cut_line: Option<CutLine>, opts: &DrawingOptions) -> Block {
     let mut entities = Vec::new();
     for (segs, layer) in [(&p.hidden, Layer::Hidden), (&p.visible, Layer::Visible)] {
         for s in segs {
@@ -482,6 +585,9 @@ fn view_block(p: &ViewProjection, k: f64, dims: &[DimDir], opts: &DrawingOptions
         }
     }
     let geometry = Rect::new(scale2(p.bounds.min, k), scale2(p.bounds.max, k));
+    for s in hatch(&p.cut, HATCH / k) {
+        entities.push(Entity::Line { layer: Layer::Dim, a: scale2(s.a, k), b: scale2(s.b, k) });
+    }
     if opts.dimensions {
         for d in dims {
             match d {
@@ -578,6 +684,24 @@ fn view_block(p: &ViewProjection, k: f64, dims: &[DimDir], opts: &DrawingOptions
     let mut extent = geometry;
     for e in &entities {
         extent.union(&e.bounds());
+    }
+    if let Some(line) = &cut_line {
+        for e in cut_line_entities(line, &geometry, &extent, k) {
+            extent.union(&e.bounds());
+            entities.push(e);
+        }
+    }
+    if !p.cut.is_empty() {
+        let label = Entity::Text {
+            layer: Layer::Dim,
+            pos: [(geometry.min[0] + geometry.max[0]) / 2.0, extent.min[1] - 3.0 - SECTION_TEXT],
+            height: SECTION_TEXT,
+            rotation_deg: 0.0,
+            anchor: Anchor::Center,
+            text: "SECTION A-A".into(),
+        };
+        extent.union(&label.bounds());
+        entities.push(label);
     }
     Block { entities, geometry, extent }
 }
