@@ -183,7 +183,28 @@ final class SketchingTests: XCTestCase {
         let d = try XCTUnwrap(SketchConstraint.dimension([("c1", "circle")], value: 12))
         XCTAssertEqual(d.1["type"] as? String, "diameter")
         XCTAssertEqual(d.1["value"] as? String, "12.0 mm")
-        XCTAssertNil(SketchConstraint.dimension(lines, value: 5), "one curve at a time")
+        // Between two curves: parallel lines their distance, other lines their angle, a line
+        // and a circle the gap, two circles their centres; the label and unit say which.
+        var two = try XCTUnwrap(SketchConstraint.dimension(lines, value: 5, parallel: true))
+        XCTAssertEqual(two.1["entities"] as? [String], ["l1", "l2"]); XCTAssertEqual(two.1["type"] as? String, "auto")
+        XCTAssertEqual(two.1["value"] as? String, "5.0 mm")
+        XCTAssertEqual(SketchConstraint.dimensionLabel(lines, parallel: true)?.0, "Distance")
+        two = try XCTUnwrap(SketchConstraint.dimension(lines, value: 30, parallel: false))
+        XCTAssertEqual(two.1["value"] as? String, "30.0 deg")
+        XCTAssertEqual(SketchConstraint.dimensionLabel(lines, parallel: false)?.1, "°")
+        let circles: [(id: String, kind: String)] = [("c1", "circle"), ("c2", "arc")]
+        two = try XCTUnwrap(SketchConstraint.dimension(circles, value: 20))
+        XCTAssertEqual(two.1["entities"] as? [String], ["c1.center", "c2.center"]); XCTAssertEqual(two.1["type"] as? String, "distance")
+        XCTAssertEqual(SketchConstraint.dimensionLabel(circles)?.0, "Centres")
+        XCTAssertEqual(SketchConstraint.dimensionLabel([("l1", "line"), ("c1", "circle")])?.0, "Gap")
+        XCTAssertNil(SketchConstraint.dimension([("s1", "spline"), ("l1", "line")], value: 5), "a spline has no such dimension")
+        XCTAssertNil(SketchConstraint.dimension(lines + [("l3", "line")], value: 5), "two curves at most")
+        var info = SketchInfo()
+        info.curves = [SketchInfo.Curve(points: [SIMD3(0, 0, 0), SIMD3(10, 0, 0)], construction: false, reference: false, id: "l1"),
+                       SketchInfo.Curve(points: [SIMD3(5, 3, 0), SIMD3(-5, 3, 0)], construction: false, reference: false, id: "l2"),
+                       SketchInfo.Curve(points: [SIMD3(0, 0, 0), SIMD3(5, 5, 0)], construction: false, reference: false, id: "l3")]
+        XCTAssertTrue(info.parallel("l1", "l2"), "opposite directions are parallel too")
+        XCTAssertFalse(info.parallel("l1", "l3"))
     }
 
     /// Trim and Extend are one tap on a curve; Offset a curve, then the side; Fillet two curves.

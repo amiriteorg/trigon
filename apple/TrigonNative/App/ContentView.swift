@@ -335,18 +335,18 @@ struct ContentView: View {
                         .opacity(command == nil ? 0.3 : 1)
                     }
                 }
-                if picked.count == 1, SketchConstraint.dimension(picked, value: 1) != nil {
+                let parallel = picked.count == 2 && (viewport.sketch?.parallel(picked[0].id, picked[1].id) ?? false)
+                if let (label, unit) = SketchConstraint.dimensionLabel(picked, parallel: parallel) {
                     HStack(spacing: 6) {
-                        Text(picked[0].kind == "line" ? "Length" : picked[0].kind == "circle" ? "Diameter" : "Radius")
-                            .font(.system(size: 12)).foregroundStyle(Theme.dim)
-                        TextField("mm", value: $sketchDimension, format: .number)
+                        Text(label).font(.system(size: 12)).foregroundStyle(Theme.dim)
+                        TextField(unit, value: $sketchDimension, format: .number)
                             .textFieldStyle(.plain).font(.system(size: 12).monospacedDigit())
                             .padding(.horizontal, 8).padding(.vertical, 5)
                             .background(Theme.field, in: RoundedRectangle(cornerRadius: 5))
                             .onSubmit {
-                                if let (name, params) = SketchConstraint.dimension(picked, value: sketchDimension) { applyToSketch(name, params) }
+                                if let (name, params) = SketchConstraint.dimension(picked, value: sketchDimension, parallel: parallel) { applyToSketch(name, params) }
                             }
-                        Text("mm").font(.system(size: 11)).foregroundStyle(Theme.dim)
+                        Text(unit).font(.system(size: 11)).foregroundStyle(Theme.dim)
                     }
                 }
             case .pattern:

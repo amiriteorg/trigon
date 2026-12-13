@@ -481,12 +481,47 @@ enum SketchConstraint: String, CaseIterable, Identifiable {
         }
     }
 
-    /// The dimension a single curve takes: a line's length, a circle's diameter, an arc's radius.
-    static func dimension(_ picked: [(id: String, kind: String)], value: Double) -> (String, [String: Any])? {
-        guard picked.count == 1, value > 0 else { return nil }
-        let type = switch picked[0].kind { case "line": "length"; case "circle": "diameter"; case "arc": "radius"; default: "" }
-        guard !type.isEmpty else { return nil }
-        return ("sketch.dimension", ["entities": [picked[0].id], "type": type, "value": "\(value) mm"])
+    /// The dimension one curve takes (a line's length, a circle's diameter, an arc's radius),
+    /// or two curves: parallel lines their distance, other lines their angle (degrees), a line
+    /// and a circle or arc the gap, two circles or arcs the distance between their centres.
+    static func dimension(_ picked: [(id: String, kind: String)], value: Double, parallel: Bool = false) -> (String, [String: Any])? {
+        guard value > 0, let (_, unit) = dimensionLabel(picked, parallel: parallel) else { return nil }
+        let text = "\(value) \(unit == "°" ? "deg" : "mm")"
+        let round = { (k: String) in k == "circle" || k == "arc" }
+        if picked.count == 1 {
+            let type = switch picked[0].kind { case "line": "length"; case "circle": "diameter"; default: "radius" }
+            return ("sketch.dimension", ["entities": [picked[0].id], "type": type, "value": text])
+        }
+        if picked.allSatisfy({ round($0.kind) }) {
+            return ("sketch.dimension", ["entities": picked.map { "\($0.id).center" }, "type": "distance", "value": text])
+        }
+        return ("sketch.dimension", ["entities": picked.map(\.id), "type": "auto", "value": text])
+    }
+
+    /// What the dimension of these curves measures, and its unit, or nil when they take none.
+    static func dimensionLabel(_ picked: [(id: String, kind: String)], parallel: Bool = false) -> (String, String)? {
+        let round = { (k: String) in k == "circle" || k == "arc" }
+        switch picked.map(\.kind) {
+        case ["line"]: return ("Length", "mm")
+        case ["circle"]: return ("Diameter", "mm")
+        case ["arc"]: return ("Radius", "mm")
+        case ["line", "line"]: return parallel ? ("Distance", "mm") : ("Angle", "°")
+        case let k where k.count == 2 && k.allSatisfy(round): return ("Centres", "mm")
+        case let k where k.count == 2 && k.contains("line") && k.contains(where: round): return ("Gap", "mm")
+        default: return nil
+        }
+    }
+}
+
+extension SketchInfo {
+    /// Whether two lines of the sketch run the same way (either direction).
+    func parallel(_ a: String, _ b: String) -> Bool {
+        func direction(_ id: String) -> SIMD3<Double>? {
+            guard let c = curves.first(where: { $0.id == id }), let p = c.points.first, let q = c.points.last, p != q else { return nil }
+            return simd_normalize(q - p)
+        }
+        guard let u = direction(a), let v = direction(b) else { return false }
+        return simd_length(simd_cross(u, v)) < 1e-6
     }
 }
 

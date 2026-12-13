@@ -2197,6 +2197,40 @@ mod tests {
         Ok(())
     }
 
+    /// Dimensions between two curves as the app sends them: parallel lines set 12 mm apart,
+    /// angled lines set to 30°, a line and a circle 5 mm apart, and two circles' centres 25 mm.
+    #[test]
+    fn the_apps_two_curve_dimensions_run() -> Result<(), String> {
+        let first = |r: &Value| r["created"]["curves"][0].as_str().map(str::to_owned).ok_or_else(|| format!("no curve in {r}"));
+        let cases = [
+            (json!({"points": [[0.0, 0.0], [20.0, 0.0]]}), json!({"points": [[0.0, 7.0], [20.0, 7.0]]}), "auto", "12 mm", 12.0),
+            (json!({"points": [[0.0, 0.0], [20.0, 0.0]]}), json!({"points": [[0.0, 5.0], [20.0, 15.0]]}), "auto", "30 deg", 30.0),
+        ];
+        for (a, b, kind, value, want) in cases {
+            let mut core = Core::default();
+            core.execute("sketch.create", &json!({ "plane": "XY" }))?;
+            let (a, b) = (first(&core.execute("sketch.line", &a)?)?, first(&core.execute("sketch.line", &b)?)?);
+            let r = core.execute("sketch.dimension", &json!({ "entities": [a, b], "type": kind, "value": value }))?;
+            if (r["measured"].as_f64().unwrap_or(f64::NAN) - want).abs() > 1e-6 {
+                return Err(format!("{value}: {r}"));
+            }
+        }
+        let mut core = Core::default();
+        core.execute("sketch.create", &json!({ "plane": "XY" }))?;
+        let c1 = first(&core.execute("sketch.circle.center", &json!({"center": [0.0, 0.0], "radius": 2.0}))?)?;
+        let c2 = first(&core.execute("sketch.circle.center", &json!({"center": [10.0, 0.0], "radius": 3.0}))?)?;
+        let line = first(&core.execute("sketch.line", &json!({"points": [[-10.0, 10.0], [20.0, 10.0]]}))?)?;
+        let r = core.execute("sketch.dimension", &json!({ "entities": [line, c1], "type": "auto", "value": "5 mm" }))?;
+        if (r["measured"].as_f64().unwrap_or(f64::NAN) - 5.0).abs() > 1e-6 {
+            return Err(format!("gap: {r}"));
+        }
+        let r = core.execute(
+            "sketch.dimension",
+            &json!({ "entities": [format!("{c1}.center"), format!("{c2}.center")], "type": "distance", "value": "25 mm" }),
+        )?;
+        if (r["measured"].as_f64().unwrap_or(f64::NAN) - 25.0).abs() > 1e-6 { Err(format!("centres: {r}")) } else { Ok(()) }
+    }
+
     /// Tangent arc and centerline as the app sends them: an arc on from a line's end, and the
     /// line made an axis (no longer part of a profile).
     #[test]

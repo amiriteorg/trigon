@@ -63,8 +63,10 @@ Each phase is ordered by how often people need the command.
 - [x] Constraints: concentric (two circles or arcs), symmetric (two curves, then the line),
       fix (anything selected).
 - [x] Constraints: midpoint (two lines: the second's middle onto the first's) and collinear.
-- [ ] Constraints: a point onto a line's middle (picking sketch points); dimensions between two
-      curves; showing constraints and dimensions on the sketch.
+- [x] Dimensions between two curves: parallel lines' distance, other lines' angle, a line and
+      a circle's gap, two circles' centres (the panel names which, in mm or degrees).
+- [ ] Constraints: a point onto a line's middle (picking sketch points); showing constraints
+      and dimensions on the sketch.
 - [ ] 3D sketch: line, spline, point.
 
 ### 3. Solid
