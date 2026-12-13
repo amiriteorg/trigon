@@ -18,14 +18,21 @@ final class ViewportModel: ObservableObject {
     @Published private(set) var profiles: [SketchProfile] = []
     @Published var pickedProfiles: Set<Int> = []
     /// The finished sketches shown in the Browser, drawn as lines on their planes.
-    var shownSketches: [[SIMD3<Double>]] = [] { didSet { updateOverlays(); redraw() } }
+    var shownSketches: [ShownSketch] = [] { didSet { updateOverlays(); redraw() } }
     /// Where finished sketch shapes go: the document runs them in the engine.
     var onCommand: ((String, [String: Any]) -> Void)?
     /// While a command's dialog is open, picks go to it (it says which it takes) instead of
     /// selecting; what it holds is highlighted.
     var dialogTakes: ((Pick) -> Bool)?
     var onDialogPick: ((Pick) -> Void)?
-    var dialogPicks: [Pick] = [] { didSet { renderer?.selection = dialogPicks.isEmpty ? selection.map { [$0] } ?? [] : dialogPicks; redraw() } }
+    var dialogPicks: [Pick] = [] {
+        didSet {
+            // Sketch curves are lit by the overlays; the renderer lights faces and edges.
+            renderer?.selection = dialogPicks.isEmpty ? selection.map { [$0] } ?? [] : dialogPicks.filter { $0.kind != .curve }
+            updateOverlays()
+            redraw()
+        }
+    }
     /// The shape drawn last, offered for exact sizes.
     @Published var drawn: DrawnShape?
     private var shapeStartedThisTouch = false
@@ -94,7 +101,7 @@ final class ViewportModel: ObservableObject {
 
     /// What Fit and the standard views frame: the bodies and the sketches shown with them.
     func framed(_ scene: SceneSnapshot) -> (SIMD3<Double>, SIMD3<Double>)? {
-        var points = shownSketches.flatMap { $0 }
+        var points = shownSketches.flatMap { $0.curves.flatMap(\.points) }
         if !scene.isEmpty { points += [scene.min, scene.max] }
         guard let first = points.first else { return nil }
         return points.dropFirst().reduce((first, first)) { (simd_min($0.0, $1), simd_max($0.1, $1)) }
@@ -225,7 +232,15 @@ final class ViewportModel: ObservableObject {
                 zip(line, line.dropFirst()).flatMap { a, b in [Float(a.x), Float(a.y), Float(a.z), Float(b.x), Float(b.y), Float(b.z)] }
             }
         }
-        renderer.sceneLines = [(segments(shownSketches), SIMD4(0.80, 0.82, 0.86, sketch == nil ? 0.95 : 0.6), 1.5)]
+        let picked = dialogPicks.filter { $0.kind == .curve }
+        // A picked sketch (no curve: Loft's sections, Sweep's profile) lights whole; a picked path
+        // curve lights alone.
+        let isLit = { (s: ShownSketch, c: ShownCurve) in picked.contains { $0.sketch == s.name && ($0.curve == nil || $0.curve == c.id) } }
+        let all = shownSketches.flatMap { s in s.curves.map { (s, $0) } }
+        renderer.sceneLines = [
+            (segments(all.filter { !isLit($0.0, $0.1) }.map(\.1.points)), SIMD4(0.80, 0.82, 0.86, sketch == nil ? 0.95 : 0.6), 1.5),
+            (segments(all.filter { isLit($0.0, $0.1) }.map(\.1.points)), SIMD4(1, 1, 1, 1), 3.5),
+        ]
         guard let s = sketch else {
             // Outside a sketch: the profiles offered for Extrude, picked ones bright.
             let closed = { (r: [SIMD3<Double>]) in r + r.prefix(1) }
@@ -332,6 +347,13 @@ final class ViewportModel: ObservableObject {
 
     func tap(_ p: SIMD2<Double>) {
         navigation.stop()
+        // A dialog that takes sketch curves (Loft, Sweep) gets the nearest shown one first.
+        if let takes = dialogTakes, let renderer, let curve = ShownSketch.curve(in: shownSketches, near: p, radius: 22,
+                                                                               project: { [size] in renderer.camera.project($0, size: size) }),
+           takes(curve) {
+            onDialogPick?(curve)
+            return
+        }
         if let i = profile(at: p) {
             if pickedProfiles.contains(i) { pickedProfiles.remove(i) } else { pickedProfiles.insert(i) }
             updateOverlays()

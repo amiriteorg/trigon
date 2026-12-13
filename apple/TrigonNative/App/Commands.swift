@@ -33,6 +33,10 @@ extension View {
 /// What a selection field takes.
 enum Accepts: Equatable {
     case faces, edges, profiles, faceOrPlane, bodies
+    /// Shown sketches: a tap on any of a sketch's curves picks the sketch.
+    case sketches
+    /// Curves of one shown sketch, in the order tapped.
+    case curves
 }
 
 /// One selection field of a command's dialog.
@@ -95,6 +99,7 @@ enum ModelCommand: String, CaseIterable, Identifiable {
     case torus = "Torus", planeAngle = "Plane at Angle", midplane = "Midplane"
     case move = "Move / Copy", mirror = "Mirror", pattern = "Pattern"
     case parameters = "Parameters", offsetPlane = "Offset Plane"
+    case sweep = "Sweep", loft = "Loft"
 
     var id: String { rawValue }
 
@@ -113,6 +118,25 @@ enum ModelCommand: String, CaseIterable, Identifiable {
     /// Everything about the command: its dialog and what it sends.
     var spec: CommandSpec {
         switch self {
+        case .loft:
+            // Sections are whole sketches, from the first to the last.
+            return CommandSpec(icon: "sc_loft", picks: [PickField(key: "sections", label: "Sections", accepts: .sketches, empty: "Tap each sketch, in order")],
+                               operation: true) { i in
+                let sections = i.picks("sections").compactMap(\.sketch)
+                guard sections.count >= 2 else { return nil }
+                return ("solid.loft", ["sections": sections.map { ["sketch": $0] }, "operation": i.dialog.operation])
+            }
+        case .sweep:
+            return CommandSpec(icon: "sc_sweep", picks: [PickField(key: "profile", label: "Profile", accepts: .sketches, single: true, empty: "Tap a sketch"),
+                                                         PickField(key: "path", label: "Path", accepts: .curves, empty: "Tap its curves, in order")],
+                               values: [("Twist", 0, "deg")], operation: true) { i in
+                let path = i.picks("path")
+                guard let profile = i.picks("profile").first?.sketch, let pathSketch = path.first?.sketch else { return nil }
+                var p: [String: Any] = ["sketch": profile, "path_sketch": pathSketch, "path": path.compactMap(\.curve),
+                                        "operation": i.dialog.operation]
+                if i.v("Twist") != 0 { p["twist"] = "\(i.v("Twist")) deg" }
+                return ("solid.sweep", p)
+            }
         case .sketch:
             return CommandSpec(icon: "sc_new", picks: [PickField(key: "plane", label: "Plane or face", accepts: .faceOrPlane, single: true, empty: "XY plane")]) { i in
                 // On a face: a flat one is the plane, a curved one its tangent plane where tapped.
@@ -327,6 +351,8 @@ struct CommandDialog: Equatable {
         case .faces, .faceOrPlane: pick.kind == .face
         case .edges: pick.kind == .edge
         case .bodies: pick.kind == .face || pick.kind == .edge
+        case .sketches: pick.kind == .curve
+        case .curves: pick.kind == .curve && (fields[activeField?.key ?? ""]?.first.map { $0.sketch == pick.sketch } ?? true)
         default: false
         }
     }
@@ -336,10 +362,16 @@ struct CommandDialog: Equatable {
     /// hands on to the next field.
     mutating func toggle(_ pick: Pick) {
         guard takes(pick), let field = activeField else { return }
+        // A sketch is picked whole, whichever of its curves was tapped.
+        var pick = pick
+        if field.accepts == .sketches { pick.curve = nil }
         var list = fields[field.key] ?? []
-        let same: (Pick) -> Bool = field.accepts == .bodies
-            ? { $0.body == pick.body }
-            : { $0.kind == pick.kind && $0.body == pick.body && $0.index == pick.index }
+        let same: (Pick) -> Bool = switch field.accepts {
+        case .bodies: { $0.body == pick.body }
+        case .sketches: { $0.sketch == pick.sketch }
+        case .curves: { $0.sketch == pick.sketch && $0.curve == pick.curve }
+        default: { $0.kind == pick.kind && $0.body == pick.body && $0.index == pick.index }
+        }
         if let i = list.firstIndex(where: same) {
             list.remove(at: i)
         } else if field.single {

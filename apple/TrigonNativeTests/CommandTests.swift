@@ -287,4 +287,51 @@ final class CommandTests: XCTestCase {
         s.at = 7
         XCTAssertEqual(s.plane(lo: lo, hi: hi).w, -40, "held within the design")
     }
+
+    func curve(_ sketch: String, _ id: String) -> Pick { Pick(kind: .curve, body: -1, index: -1, point: .zero, sketch: sketch, curve: id) }
+
+    /// Loft takes sketches, a tap on any of a sketch's curves picking it, in the order tapped;
+    /// Sweep a profile sketch, then its path as curves of one sketch. They send what
+    /// trigon-core's tests run.
+    func testLoftAndSweepSendSketchesAndCurves() throws {
+        var loft = CommandDialog(.loft)
+        XCTAssertFalse(loft.takes(face(1)))
+        loft.toggle(curve("Bottom", "c1"))
+        loft.toggle(curve("Top", "c9"))
+        XCTAssertNil(CommandDialog(.loft).engineCommand(bodies: bodies, profilePoints: []), "a loft needs two sections")
+        var (name, p) = try XCTUnwrap(loft.engineCommand(bodies: bodies, profilePoints: []))
+        XCTAssertEqual(name, "solid.loft")
+        XCTAssertEqual((p["sections"] as? [[String: String]])?.map { $0["sketch"] ?? "" }, ["Bottom", "Top"])
+        XCTAssertEqual(p["operation"] as? String, "new")
+        loft.toggle(curve("Bottom", "c2"))
+        XCTAssertEqual(loft.picks.compactMap(\.sketch), ["Top"], "another curve of a picked sketch takes it out")
+
+        var sweep = CommandDialog(.sweep)
+        sweep.toggle(curve("Profile", "p1"))
+        XCTAssertEqual(sweep.active, "path", "the profile is one pick")
+        sweep.toggle(curve("Path", "a"))
+        sweep.toggle(curve("Path", "b"))
+        XCTAssertFalse(sweep.takes(curve("Other", "z")), "a path is one sketch's curves")
+        (name, p) = try XCTUnwrap(sweep.engineCommand(bodies: bodies, profilePoints: []))
+        XCTAssertEqual(name, "solid.sweep")
+        XCTAssertEqual(p["sketch"] as? String, "Profile")
+        XCTAssertEqual(p["path_sketch"] as? String, "Path")
+        XCTAssertEqual(p["path"] as? [String], ["a", "b"])
+        XCTAssertNil(p["twist"])
+        sweep.values["Twist"] = 90
+        XCTAssertEqual(sweep.engineCommand(bodies: bodies, profilePoints: [])?.1["twist"] as? String, "90.0 deg")
+    }
+
+    /// A tap picks the nearest curve of the sketches shown, within reach.
+    func testATapFindsAShownSketchCurve() {
+        let shown = [ShownSketch(name: "A", curves: [ShownCurve(id: "a1", points: [SIMD3(0, 0, 0), SIMD3(10, 0, 0)])]),
+                     ShownSketch(name: "B", curves: [ShownCurve(id: "b1", points: [SIMD3(0, 20, 0), SIMD3(10, 20, 0)]),
+                                                     ShownCurve(id: "b2", points: [SIMD3(0, 30, 0), SIMD3(10, 30, 0)])])]
+        let flat = { (p: SIMD3<Double>) -> SIMD2<Double>? in SIMD2(p.x, p.y) }
+        let hit = ShownSketch.curve(in: shown, near: SIMD2(5, 21), radius: 3, project: flat)
+        XCTAssertEqual(hit?.sketch, "B")
+        XCTAssertEqual(hit?.curve, "b1")
+        XCTAssertEqual(hit?.kind, .curve)
+        XCTAssertNil(ShownSketch.curve(in: shown, near: SIMD2(5, 10), radius: 3, project: flat))
+    }
 }

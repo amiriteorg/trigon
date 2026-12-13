@@ -262,13 +262,8 @@ extension SketchInfo {
     func curve(near s: SIMD2<Double>, radius: Double, project: (SIMD3<Double>) -> SIMD2<Double>?) -> String? {
         var best: (String, Double)?
         for c in curves where !c.id.isEmpty && !c.reference {
-            let pts = c.points.compactMap(project)
-            for (a, b) in zip(pts, pts.dropFirst()) {
-                let d = b - a, len2 = simd_length_squared(d)
-                let t = len2 > 1e-12 ? min(max(simd_dot(s - a, d) / len2, 0), 1) : 0
-                let dist = simd_distance(s, a + d * t)
-                if dist <= radius, dist < (best?.1 ?? .infinity) { best = (c.id, dist) }
-            }
+            let dist = distance(from: s, toPolyline: c.points.compactMap(project))
+            if dist <= radius, dist < (best?.1 ?? .infinity) { best = (c.id, dist) }
         }
         return best?.0
     }

@@ -2,11 +2,24 @@ import simd
 
 /// What a pick found: a face or an edge of a body, and the world point under the finger.
 struct Pick: Equatable {
-    enum Kind: UInt32 { case face = 1, edge = 2 }
+    /// A face or edge of a body (from the GPU's pick pass), or a curve of a shown sketch.
+    enum Kind: UInt32 { case face = 1, edge = 2, curve = 3 }
     var kind: Kind
     var body: Int
     var index: Int
     var point: SIMD3<Double>
+    /// A curve's sketch, by name, and its id.
+    var sketch: String?
+    var curve: String?
+}
+
+/// How far screen point `s` is from a polyline, in points.
+func distance(from s: SIMD2<Double>, toPolyline pts: [SIMD2<Double>]) -> Double {
+    zip(pts, pts.dropFirst()).reduce(Double.infinity) { best, seg in
+        let (a, b) = seg, d = b - a, len2 = simd_length_squared(d)
+        let t = len2 > 1e-12 ? min(max(simd_dot(s - a, d) / len2, 0), 1) : 0
+        return min(best, simd_distance(s, a + d * t))
+    }
 }
 
 /// The pick pass around a finger, and the choice of what the finger meant.

@@ -24,7 +24,7 @@ final class TrigonDocument: ReferenceFileDocument {
     /// Materials, lighting and background for rendering.
     @Published private(set) var looks = Looks()
     /// The curves of the finished sketches that are shown, as world polylines.
-    @Published private(set) var shownSketches: [[SIMD3<Double>]] = []
+    @Published private(set) var shownSketches: [ShownSketch] = []
     @Published private(set) var sketch: SketchInfo?
     @Published private(set) var message: String?
     /// What the file held, until the window opens it; and the bytes the next save writes.

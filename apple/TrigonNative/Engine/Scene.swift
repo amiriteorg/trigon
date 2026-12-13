@@ -26,3 +26,31 @@ struct SceneSnapshot: Sendable {
     var isEmpty: Bool { bodies.isEmpty }
 }
 
+
+/// A curve of a finished sketch that is shown: its id and its world polyline.
+struct ShownCurve: Equatable, Sendable {
+    let id: String
+    let points: [SIMD3<Double>]
+}
+
+/// A finished sketch drawn in the viewport, whose curves a tap can pick (Loft's sections,
+/// Sweep's profile and path).
+struct ShownSketch: Equatable, Sendable {
+    let name: String
+    let curves: [ShownCurve]
+
+    /// The curve of `sketches` nearest screen point `s` within `radius` points, as a pick.
+    static func curve(in sketches: [ShownSketch], near s: SIMD2<Double>, radius: Double,
+                      project: (SIMD3<Double>) -> SIMD2<Double>?) -> Pick? {
+        var best: (Pick, Double)?
+        for sketch in sketches {
+            for c in sketch.curves {
+                let dist = distance(from: s, toPolyline: c.points.compactMap(project))
+                if dist <= radius, dist < (best?.1 ?? .infinity) {
+                    best = (Pick(kind: .curve, body: -1, index: -1, point: c.points.first ?? .zero, sketch: sketch.name, curve: c.id), dist)
+                }
+            }
+        }
+        return best?.0
+    }
+}

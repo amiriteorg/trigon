@@ -132,11 +132,15 @@ actor Engine {
         }
     }
 
-    /// The finished sketches that are shown: each curve as a world polyline.
-    func shownSketches() -> [[SIMD3<Double>]] {
+    /// The finished sketches that are shown: each curve's id and world polyline.
+    func shownSketches() -> [ShownSketch] {
         guard let value = try? result(tc_shown_sketches(core)) as? [String: Any], let list = value["sketches"] as? [[String: Any]] else { return [] }
-        return list.flatMap { s in
-            (s["polylines"] as? [[[Double]]] ?? []).map { line in line.compactMap { p in p.count == 3 ? SIMD3(p[0], p[1], p[2]) : nil } }
+        return list.map { s in
+            let lines = (s["polylines"] as? [[[Double]]] ?? []).map { line in line.compactMap { p in p.count == 3 ? SIMD3(p[0], p[1], p[2]) : nil } }
+            let ids = s["ids"] as? [String] ?? []
+            return ShownSketch(name: s["name"] as? String ?? "", curves: lines.enumerated().map { i, line in
+                ShownCurve(id: i < ids.count ? ids[i] : "", points: line)
+            })
         }
     }
 

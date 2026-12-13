@@ -283,7 +283,9 @@ impl Core {
                             .collect()
                     })
                     .collect();
-                json!({ "name": ss.name, "polylines": polylines })
+                // Each polyline's curve id, for picking a sweep's path.
+                let ids: Vec<&str> = ss.sketch.curves.iter().map(|c| c.id.as_str()).collect();
+                json!({ "name": ss.name, "polylines": polylines, "ids": ids })
             })
             .collect();
         json!({ "sketches": sketches })
@@ -1327,6 +1329,48 @@ mod tests {
         let reaction = r["reaction_force"][2].as_f64().ok_or("no reaction")?;
         if (applied + 600.0).abs() > 15.0 || (applied + reaction).abs() > 15.0 {
             return Err(format!("applied {applied} N, reaction {reaction} N"));
+        }
+        Ok(())
+    }
+
+    /// Loft as the app sends it: the sections are sketches, by name, in the order tapped.
+    #[test]
+    fn the_apps_loft_runs() -> Result<(), String> {
+        let mut core = Core::default();
+        for (name, offset, half) in [("Bottom", 0.0, 10.0), ("Top", 30.0, 4.0)] {
+            core.execute("sketch.create", &json!({ "plane": "XY", "offset": offset, "name": name }))?;
+            core.execute("sketch.rectangle.center", &json!({ "center": [0.0, 0.0], "corner": [half, half] }))?;
+            core.execute("sketch.finish", &json!({}))?;
+        }
+        core.execute("solid.loft", &json!({ "sections": [{ "sketch": "Bottom" }, { "sketch": "Top" }], "operation": "new" }))?;
+        let scene = core.scene();
+        if (scene.max[2] - 30.0).abs() > 0.01 || (scene.max[0] - 10.0).abs() > 0.01 {
+            return Err(format!("the loft spans {:?} to {:?}", scene.min, scene.max));
+        }
+        Ok(())
+    }
+
+    /// Sweep as the app sends it: a profile sketch, and the path as curves of a shown sketch,
+    /// by the ids `shown_sketches` gives them.
+    #[test]
+    fn the_apps_sweep_runs_along_shown_curves() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("sketch.create", &json!({ "plane": "XY", "name": "Path" }))?;
+        core.execute("sketch.line", &json!({ "points": [[0.0, 0.0], [0.0, 50.0], [30.0, 80.0]] }))?;
+        core.execute("sketch.finish", &json!({}))?;
+        core.execute("sketch.create", &json!({ "plane": "XZ", "name": "Profile" }))?;
+        core.execute("sketch.rectangle.center", &json!({ "center": [0.0, 0.0], "corner": [2.0, 2.0] }))?;
+        core.execute("sketch.finish", &json!({}))?;
+        let shown = core.shown_sketches();
+        let path = shown["sketches"].as_array().and_then(|s| s.iter().find(|s| s["name"] == "Path")).ok_or("no path shown")?;
+        let ids = path["ids"].as_array().ok_or_else(|| format!("no curve ids: {path}"))?.clone();
+        if ids.len() != 2 || ids.len() != path["polylines"].as_array().map_or(0, Vec::len) {
+            return Err(format!("ids {ids:?} for {path}"));
+        }
+        core.execute("solid.sweep", &json!({ "sketch": "Profile", "path_sketch": "Path", "path": ids, "operation": "new" }))?;
+        let scene = core.scene();
+        if scene.max[1] < 79.0 || scene.max[0] < 29.0 {
+            return Err(format!("the sweep spans {:?} to {:?}", scene.min, scene.max));
         }
         Ok(())
     }

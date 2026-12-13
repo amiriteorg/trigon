@@ -52,7 +52,11 @@ Each phase is ordered by how often people need the command.
 
 ### 3. Solid
 - [ ] Revolve, extrude to object, two sides and taper (options on the existing commands).
-- [ ] Sweep, loft, rib, web, thread, coil, emboss.
+- [x] Loft (sections: tap each sketch, in order) and Sweep (a profile sketch along curves of
+      another, tapped in order; twist). A tap outside a sketch picks the nearest shown curve.
+- [ ] Sweep and loft options: rails, orientation, scale; a single profile of a sketch with
+      several.
+- [ ] Rib, web, coil.
 - [x] Draft, split body (through the tapped point), offset face, scale, torus, thread.
 - [ ] Split face, replace face, delete face, thicken.
 - [ ] Align, pattern on path, mirror features.

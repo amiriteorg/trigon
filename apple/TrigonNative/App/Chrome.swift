@@ -298,7 +298,7 @@ struct Ribbon: View {
         let match = { (c: ModelCommand) in search.isEmpty || c.rawValue.lowercased().contains(search) }
         switch tab {
         case .solid:
-            let create: [ModelCommand] = [.sketch, .extrude, .revolve, .hole, .box, .cylinder, .sphere, .torus, .thread, .emboss, .pattern, .mirror]
+            let create: [ModelCommand] = [.sketch, .extrude, .revolve, .sweep, .loft, .hole, .box, .cylinder, .sphere, .torus, .thread, .emboss, .pattern, .mirror]
             let modify: [ModelCommand] = [.pressPull, .fillet, .chamfer, .shell, .draft, .offsetFace, .scale, .combine, .splitBody, .move, .parameters]
             if !create.filter(match).isEmpty { RibbonGroup(title: "Create", commands: create.filter(match), run: run) }
             if !modify.filter(match).isEmpty { RibbonGroup(title: "Modify", commands: modify.filter(match), run: run) }
@@ -477,6 +477,8 @@ enum FeatureIcon {
         case "Box": "sc_box"
         case "Combine": "sc_combine"
         case "Emboss": "sc_emboss"
+        case "Loft": "sc_loft"
+        case "Sweep": "sc_sweep"
         case let k where k.contains("Draft"): "sc_draft"
         case let k where k.contains("Thread"): "sc_thread"
         case let k where k.contains("Scale"): "sc_scale"
@@ -600,7 +602,9 @@ struct DialogPanel: View {
                     let n = pick.accepts == .profiles ? dialog.profiles.count : (dialog.fields[pick.key] ?? []).count
                     let active = pick.accepts == .profiles || dialog.active == pick.key
                     Button { if pick.accepts != .profiles { dialog.active = pick.key } } label: {
-                        Text(n == 0 ? pick.empty : "\(n) selected")
+                        Text(n == 0 ? pick.empty : pick.accepts == .sketches
+                             ? (dialog.fields[pick.key] ?? []).compactMap(\.sketch).joined(separator: ", ") : "\(n) selected")
+                            .lineLimit(1)
                             .font(.system(size: 12))
                             .foregroundStyle(n == 0 ? Theme.dim : Theme.text)
                             .frame(maxWidth: .infinity, alignment: .leading)
