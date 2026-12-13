@@ -1641,6 +1641,39 @@ mod tests {
         if (before - after).abs() < 10.0 { Err(format!("the arm spans {before} then {after} along X: {drive}")) } else { Ok(()) }
     }
 
+    /// The Plastic tab as the app sends it, on a box shelled open at the top: the rule's wall
+    /// and draft, a lip on the rim, a boss on the floor, a rest under it, a snap fit on a wall.
+    #[test]
+    fn the_apps_plastic_features_run() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("plastic.manage_rules", &json!({ "name": "Trigon", "thickness": "2 mm", "draft": "1 deg", "active": true }))?;
+        core.execute("solid.box", &json!({ "length": 40, "width": 30, "height": 20 }))?;
+        core.execute("solid.shell", &json!({ "faces": [[20.0, 15.0, 20.0]], "thickness": 2.0 }))?;
+        let volume = |core: &mut Core| -> Result<f64, String> {
+            core.execute("inspect.measure", &json!({}))?["total"]["volume_mm3"].as_f64().ok_or_else(|| "no volume".to_string())
+        };
+        let mut last = volume(&mut core)?;
+        let steps = [
+            ("plastic.lip", json!({ "face": [1.0, 15.0, 20.0], "width": 1.0, "height": 1.5, "type": "lip" })),
+            ("plastic.boss", json!({ "position": [20.0, 15.0, 2.0], "diameter": 8.0, "height": 10.0, "hole_diameter": 3.0 })),
+            ("plastic.rest", json!({ "position": [20.0, 15.0, 0.0], "width": 10.0, "height": 2.0 })),
+            (
+                "plastic.snap_fit",
+                json!({ "position": [2.0, 15.0, 10.0], "hook": [0.0, 0.0, 1.0], "length": 8.0, "thickness": 1.5,
+                                         "width": 5.0, "catch_depth": 1.0, "catch_length": 2.0 }),
+            ),
+        ];
+        for (command, params) in steps {
+            core.execute(command, &params).map_err(|e| format!("{command}: {e}"))?;
+            let now = volume(&mut core)?;
+            if (now - last).abs() < 1e-6 {
+                return Err(format!("{command} changed nothing"));
+            }
+            last = now;
+        }
+        Ok(())
+    }
+
     /// Loft as the app sends it: the sections are sketches, by name, in the order tapped.
     #[test]
     fn the_apps_loft_runs() -> Result<(), String> {

@@ -108,6 +108,10 @@ enum ModelCommand: String, CaseIterable, Identifiable {
     case baseFlange = "Base Flange", edgeFlange = "Edge Flange", hem = "Hem", fold = "Fold"
     case unfold = "Unfold", refold = "Refold", convertSheet = "Convert to Sheet Metal", sheetRules = "Sheet Metal Rule"
     case componentsFromBodies = "Components from Bodies", joint = "Joint", driveJoint = "Drive Joint"
+    case boss = "Boss", snapFit = "Snap Fit", lip = "Lip", rest = "Rest", plasticRule = "Plastic Rule"
+
+    /// The Plastic tab.
+    static let plasticTools: [ModelCommand] = [.boss, .snapFit, .lip, .rest, .plasticRule]
 
     /// The Solid tab's Assemble group.
     static let assembleTools: [ModelCommand] = [.componentsFromBodies, .joint, .driveJoint]
@@ -124,6 +128,16 @@ enum ModelCommand: String, CaseIterable, Identifiable {
     // Shared building blocks.
     private static let world = [("X", "X"), ("Y", "Y"), ("Z", "Z")]
     private static let planes = [("XY", "XY"), ("XZ", "XZ"), ("YZ", "YZ")]
+    private static let directions = ["+Z", "-Z", "+X", "-X", "+Y", "-Y"].map { ($0, $0) }
+    /// A unit vector along a world axis named like "+Z" or "-X".
+    static func axis(_ name: String) -> [Double] {
+        let s: Double = name.hasPrefix("-") ? -1 : 1
+        switch name.last {
+        case "X": return [s, 0, 0]
+        case "Y": return [0, s, 0]
+        default: return [0, 0, s]
+        }
+    }
     private static func bodies(_ label: String = "Bodies") -> PickField { PickField(key: "bodies", label: label, accepts: .bodies) }
     private static func extrudeLike(_ engine: String, _ i: CommandInputs, _ extra: [String: Any]) -> (String, [String: Any])? {
         guard let sketch = i.dialog.sketch else { return nil }
@@ -215,6 +229,40 @@ enum ModelCommand: String, CaseIterable, Identifiable {
             return CommandSpec(icon: "sc_drive", values: [("Value", 45, "deg or mm")], choices: [("joint", "Joint", [])]) { i in
                 let joint = i.choice("joint")
                 return joint.isEmpty ? nil : ("joint.drive", ["joint": joint, "value": i.v("Value")])
+            }
+        case .plasticRule:
+            // Trigon's plastic rule, made active: the wall and draft plastic features take.
+            return CommandSpec(icon: "sc_plastic_rule", values: [("Thickness", 2, "mm"), ("Draft", 1, "deg")]) { i in
+                guard i.v("Thickness") > 0 else { return nil }
+                return ("plastic.manage_rules", ["name": "Trigon", "thickness": "\(i.v("Thickness")) mm", "draft": "\(i.v("Draft")) deg", "active": true])
+            }
+        case .boss, .rest, .snapFit, .lip:
+            // A feature at a tapped face; its sizes in the dialog.
+            let face = PickField(key: "face", label: self == .lip ? "Rim face" : "Face", accepts: .faces, single: true)
+            let spec: (icon: String, values: [(String, Double, String)], choices: [(String, String, [(String, String)])])
+            switch self {
+            case .boss: spec = ("sc_boss", [("Diameter", 8, "mm"), ("Height", 10, "mm"), ("Hole", 3, "mm")], [])
+            case .rest: spec = ("sc_rest", [("Width", 10, "mm"), ("Height", 2, "mm")], [])
+            case .snapFit: spec = ("sc_snap_fit", [("Length", 8, "mm"), ("Thickness", 1.5, "mm"), ("Width", 5, "mm"),
+                                                   ("Catch Depth", 1, "mm"), ("Catch Length", 2, "mm")], [("hook", "Hook", Self.directions)])
+            default: spec = ("sc_lip", [("Width", 1, "mm"), ("Height", 1.5, "mm")], [("type", "Type", [("lip", "Lip"), ("groove", "Groove")])])
+            }
+            let kind = self
+            return CommandSpec(icon: spec.icon, picks: [face], values: spec.values, choices: spec.choices) { i in
+                guard let f = i.picks("face").first else { return nil }
+                let at = CommandInputs.point(f)
+                switch kind {
+                case .boss:
+                    return ("plastic.boss", ["position": at, "diameter": i.v("Diameter"), "height": i.v("Height"), "hole_diameter": i.v("Hole")])
+                case .rest:
+                    return ("plastic.rest", ["position": at, "width": i.v("Width"), "height": i.v("Height")])
+                case .snapFit:
+                    return ("plastic.snap_fit", ["position": at, "hook": Self.axis(i.choice("hook")), "length": i.v("Length"),
+                                                 "thickness": i.v("Thickness"), "width": i.v("Width"),
+                                                 "catch_depth": i.v("Catch Depth"), "catch_length": i.v("Catch Length")])
+                default:
+                    return ("plastic.lip", ["face": at, "width": i.v("Width"), "height": i.v("Height"), "type": i.choice("type")])
+                }
             }
         case .sheetRules:
             // Trigon's own rule, made active: the thickness and bend radius every sheet takes.

@@ -495,4 +495,28 @@ final class CommandTests: XCTestCase {
         XCTAssertEqual(name, "joint.drive"); XCTAssertEqual(p["joint"] as? String, "Hinge"); XCTAssertEqual(p["value"] as? Double, 90)
         XCTAssertEqual(ModelCommand.assembleTools, [.componentsFromBodies, .joint, .driveJoint])
     }
+
+    /// The Plastic tab's commands send what trigon-core's plastic test runs.
+    func testPlasticCommandsSendWhatTheEngineRuns() throws {
+        func send(_ c: ModelCommand, _ fill: (inout CommandDialog) -> Void = { _ in }) throws -> (String, [String: Any]) {
+            var d = CommandDialog(c)
+            fill(&d)
+            return try XCTUnwrap(d.engineCommand(bodies: bodies, profilePoints: []), c.rawValue)
+        }
+        var (name, p) = try send(.plasticRule)
+        XCTAssertEqual(name, "plastic.manage_rules"); XCTAssertEqual(p["thickness"] as? String, "2.0 mm")
+        XCTAssertEqual(p["draft"] as? String, "1.0 deg"); XCTAssertEqual(p["active"] as? Bool, true)
+        (name, p) = try send(.boss) { $0.toggle(face(2)) }
+        XCTAssertEqual(name, "plastic.boss"); XCTAssertEqual(p["position"] as? [Double], [0, 0, 2])
+        XCTAssertEqual(p["diameter"] as? Double, 8); XCTAssertEqual(p["hole_diameter"] as? Double, 3)
+        (name, p) = try send(.lip) { $0.toggle(face(20)); $0.choices["type"] = "groove" }
+        XCTAssertEqual(name, "plastic.lip"); XCTAssertEqual(p["face"] as? [Double], [0, 0, 20]); XCTAssertEqual(p["type"] as? String, "groove")
+        (name, p) = try send(.rest) { $0.toggle(face(0)) }
+        XCTAssertEqual(name, "plastic.rest"); XCTAssertEqual(p["width"] as? Double, 10)
+        (name, p) = try send(.snapFit) { $0.toggle(face(10)) }
+        XCTAssertEqual(name, "plastic.snap_fit"); XCTAssertEqual(p["hook"] as? [Double], [0, 0, 1])
+        XCTAssertEqual(p["catch_depth"] as? Double, 1)
+        XCTAssertNil(CommandDialog(.boss).engineCommand(bodies: bodies, profilePoints: []), "a boss needs a face")
+        XCTAssertEqual(ModelCommand.plasticTools, [.boss, .snapFit, .lip, .rest, .plasticRule])
+    }
 }

@@ -94,7 +94,9 @@ Each phase is ordered by how often people need the command.
       sketch line, unfold and refold, convert a plate, flat pattern as DXF.
 - [ ] Sheet metal: contour flange, perforate, bend table, rule library; a fold across a bend
       (engine: not supported yet).
-- [ ] Plastic: boss, snap fit, lip, rules.
+- [x] Plastic tab: boss (with its screw hole), snap fit (hook direction), lip or groove on a
+      rim, rest, plastic rule (wall, draft).
+- [ ] Plastic: rule library and assigning rules to bodies; boss ribs, draft and fillet.
 
 ### 7. Assemble
 - [x] Components from bodies; Joint (rigid, revolute, slider, cylindrical, ball, planar) between a

@@ -319,6 +319,9 @@ struct Ribbon: View {
         case .surface:
             let tools = ModelCommand.surfaceTools.filter(match)
             if !tools.isEmpty { RibbonGroup(title: "Surface", commands: tools, run: run) }
+        case .plastic:
+            let tools = ModelCommand.plasticTools.filter(match)
+            if !tools.isEmpty { RibbonGroup(title: "Plastic", commands: tools, run: run) }
         case .sheetMetal:
             if !ModelCommand.sheetCreate.filter(match).isEmpty { RibbonGroup(title: "Create", commands: ModelCommand.sheetCreate.filter(match), run: run) }
             if !ModelCommand.sheetModify.filter(match).isEmpty { RibbonGroup(title: "Modify", commands: ModelCommand.sheetModify.filter(match), run: run) }
@@ -501,6 +504,10 @@ enum FeatureIcon {
         case "Combine": "sc_combine"
         case "Emboss": "sc_emboss"
         case "Loft": "sc_loft"
+        case let k where k.contains("Boss"): "sc_boss"
+        case let k where k.contains("Snap"): "sc_snap_fit"
+        case let k where k.contains("Lip"): "sc_lip"
+        case let k where k.contains("Rest"): "sc_rest"
         case let k where k.contains("Transfer") || k.contains("Component"): "sc_component"
         case let k where k.contains("Joint"): "sc_joint"
         case let k where k.contains("Flange"): "sc_flange"

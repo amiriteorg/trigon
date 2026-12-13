@@ -131,8 +131,9 @@ struct ContentView: View {
                     .font(.callout)
                     .padding(.horizontal, 14).padding(.vertical, 8)
                     .glass()
-                    .frame(maxHeight: .infinity, alignment: .bottom)
-                    .padding(.bottom, 110)
+                    // Under the ribbon, where the on-screen keyboard never covers it.
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .padding(.top, 165)
             }
         }
         .background(Theme.bar)
