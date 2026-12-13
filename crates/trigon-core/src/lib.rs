@@ -1781,6 +1781,77 @@ mod tests {
         if (before - after).abs() < 10.0 { Err(format!("the arm spans {before} then {after} along X: {drive}")) } else { Ok(()) }
     }
 
+    /// A grounded base with two arms, each on a revolute joint (A, B) to the base's top.
+    fn two_hinges() -> Result<Core, String> {
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 60, "width": 40, "height": 10, "operation": "new", "body_name": "Base" }))?;
+        core.execute("solid.box", &json!({ "length": 20, "width": 4, "height": 4, "operation": "new", "body_name": "ArmA" }))?;
+        core.execute("solid.box", &json!({ "length": 20, "width": 4, "height": 4, "operation": "new", "body_name": "ArmB" }))?;
+        core.execute("component.from_bodies", &json!({ "bodies": ["Base", "ArmA", "ArmB"] }))?;
+        core.execute("occurrence.ground", &json!({ "occurrence": "Base:1", "grounded": true }))?;
+        for (name, arm, x) in [("A", "ArmA:1", 15.0), ("B", "ArmB:1", 45.0)] {
+            core.execute(
+                "joint.create",
+                &json!({ "type": "revolute", "name": name,
+                "a": { "occurrence": "Base:1", "face": [x, 20.0, 10.0] }, "b": { "occurrence": arm, "face": [10.0, 2.0, 0.0] } }),
+            )?;
+        }
+        Ok(core)
+    }
+
+    /// A joint's first value, as `joint.list` gives it.
+    fn joint_value(core: &mut Core, joint: &str) -> Result<f64, String> {
+        let list = core.execute("joint.list", &json!({}))?;
+        list["joints"]
+            .as_array()
+            .and_then(|j| j.iter().find(|j| j["name"] == joint))
+            .and_then(|j| j["values"][0]["value"].as_f64())
+            .ok_or_else(|| format!("no value for {joint}: {list}"))
+    }
+
+    /// The joint extras as the app sends them: limits clamp a drive; a gear turns B half as
+    /// far as A, the other way; a motion link drives B at a ratio; rigid groups and as-built
+    /// joints are made between occurrences where they stand.
+    #[test]
+    fn the_apps_joint_extras_run() -> Result<(), String> {
+        let mut core = two_hinges()?;
+        core.execute("joint.limits", &json!({ "joint": "A", "min": -30.0, "max": 30.0 }))?;
+        core.execute("joint.drive", &json!({ "joint": "A", "value": 90.0 }))?;
+        let a = joint_value(&mut core, "A")?;
+        if (a - 30.0).abs() > 1e-6 {
+            return Err(format!("the limit lets A turn to {a}"));
+        }
+        core.execute("joint.gear", &json!({ "a": "A", "b": "B", "ra": 10.0, "rb": 20.0 }))?;
+        let b0 = joint_value(&mut core, "B")?;
+        core.execute("joint.drive", &json!({ "joint": "A", "value": 10.0 }))?;
+        let turned = joint_value(&mut core, "B")? - b0;
+        if (turned - 10.0).abs() > 1e-3 {
+            return Err(format!("A back 20° turns B {turned}° (want 10)"));
+        }
+
+        let mut core = two_hinges()?;
+        core.execute("joint.motion_link", &json!({ "a": "A", "b": "B", "ratio": 2.0, "offset": 0.0 }))?;
+        core.execute("joint.drive", &json!({ "joint": "A", "value": 15.0 }))?;
+        let b = joint_value(&mut core, "B")?;
+        if (b - 30.0).abs() > 1e-3 {
+            return Err(format!("a 2:1 link turns B to {b} for A at 15"));
+        }
+
+        let mut core = two_hinges()?;
+        core.execute("joint.rigid_group", &json!({ "occurrences": ["ArmA:1", "ArmB:1"] }))?;
+        let mut core2 = Core::default();
+        core2.execute("solid.box", &json!({ "length": 40, "width": 40, "height": 10, "operation": "new", "body_name": "Base" }))?;
+        core2.execute("solid.box", &json!({ "length": 20, "width": 4, "height": 4, "operation": "new", "body_name": "Arm" }))?;
+        core2.execute("component.from_bodies", &json!({ "bodies": ["Base", "Arm"] }))?;
+        let before = core2.scene().max;
+        core2.execute("joint.as_built", &json!({ "type": "rigid", "a": "Base:1", "b": "Arm:1" }))?;
+        let joints = core2.execute("joint.list", &json!({}))?["joints"].as_array().map_or(0, Vec::len);
+        if joints != 1 || core2.scene().max != before {
+            return Err(format!("as-built: {joints} joints, moved: {:?} → {:?}", before, core2.scene().max));
+        }
+        Ok(())
+    }
+
     /// The Plastic tab as the app sends it, on a box shelled open at the top: the rule's wall
     /// and draft, a lip on the rim, a boss on the floor, a rest under it, a snap fit on a wall.
     #[test]

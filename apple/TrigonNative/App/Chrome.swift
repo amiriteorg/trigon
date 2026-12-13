@@ -318,7 +318,9 @@ struct Ribbon: View {
             if !modify.filter(match).isEmpty { RibbonGroup(title: "Modify", commands: modify.filter(match), shown: search.isEmpty ? 8 : .max, run: run) }
             let construct: [ModelCommand] = [.offsetPlane, .planeAngle, .midplane]
             if !construct.filter(match).isEmpty { RibbonGroup(title: "Construct", commands: construct.filter(match), run: run) }
-            if !ModelCommand.assembleTools.filter(match).isEmpty { RibbonGroup(title: "Assemble", commands: ModelCommand.assembleTools.filter(match), run: run) }
+            if !ModelCommand.assembleTools.filter(match).isEmpty {
+                RibbonGroup(title: "Assemble", commands: ModelCommand.assembleTools.filter(match), shown: search.isEmpty ? 4 : .max, run: run)
+            }
             actionGroups(.solid, search)
         case .surface:
             let tools = ModelCommand.surfaceTools.filter(match)

@@ -105,7 +105,10 @@ Each phase is ordered by how often people need the command.
       Unground in its menu.
 - [ ] Components: new, insert design, library parts and fasteners; activate, rename, nesting
       shown as a tree.
-- [ ] Joints: as-built, gear, screw, cam, limits, rigid group.
+- [x] Joints: as-built (two parts where they stand), limits, rigid group, gear (teeth or radii,
+      external or ring), rack and pinion, screw (one cylindrical joint or a pair), motion link;
+      their joint menus list the design's joints.
+- [ ] Joints: cam (needs a profile pick), contact sets.
 - [ ] Motion: drive, motion link, motion study, trace; exploded views.
 - [ ] Contact sets and interference.
 

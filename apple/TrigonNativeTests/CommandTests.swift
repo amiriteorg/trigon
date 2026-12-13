@@ -493,7 +493,69 @@ final class CommandTests: XCTestCase {
         drive.values["Value"] = 90
         (name, p) = try XCTUnwrap(drive.engineCommand(bodies: names, profilePoints: []))
         XCTAssertEqual(name, "joint.drive"); XCTAssertEqual(p["joint"] as? String, "Hinge"); XCTAssertEqual(p["value"] as? Double, 90)
-        XCTAssertEqual(ModelCommand.assembleTools, [.componentsFromBodies, .joint, .driveJoint])
+    }
+
+    /// The joint extras send what trigon-core's joint-extras test runs: their joint menus list
+    /// the design's joints, two menus naming one joint send nothing (but a Screw on one
+    /// cylindrical joint), and parts are named by their occurrences.
+    func testJointExtrasSendWhatTheEngineRuns() throws {
+        let names = [0: "Base", 1: "Arm", 2: "Pin"], occ = [0: "Base:1", 1: "Arm:1", 2: "Pin:1"]
+        let tap = { (body: Int) in Pick(kind: .face, body: body, index: 0, point: .zero) }
+        func dialog(_ c: ModelCommand, _ set: (inout CommandDialog) -> Void = { _ in }) -> CommandDialog {
+            var d = CommandDialog(c)
+            for key in c.spec.jointMenus { d.dynamicOptions[key] = ["A", "B"] }
+            set(&d)
+            return d
+        }
+        func send(_ d: CommandDialog) throws -> (String, [String: Any]) {
+            try XCTUnwrap(d.engineCommand(bodies: names, profilePoints: [], occurrences: occ))
+        }
+        XCTAssertEqual(ModelCommand.jointLimits.spec.jointMenus, ["joint"])
+        XCTAssertEqual(ModelCommand.gear.spec.jointMenus, ["a", "b"])
+
+        var (name, p) = try send(dialog(.jointLimits) { $0.values["Min"] = -30; $0.values["Max"] = 30 })
+        XCTAssertEqual(name, "joint.limits"); XCTAssertEqual(p["joint"] as? String, "A")
+        XCTAssertEqual(p["min"] as? Double, -30); XCTAssertEqual(p["max"] as? Double, 30)
+        (name, p) = try send(dialog(.jointLimits) { $0.values["Min"] = 0; $0.values["Max"] = 0 })
+        XCTAssertNil(p["min"], "both zero clears the limits"); XCTAssertNil(p["max"])
+
+        XCTAssertNil(dialog(.gear).engineCommand(bodies: names, profilePoints: [], occurrences: occ), "a gear needs two joints")
+        (name, p) = try send(dialog(.gear) { $0.choices["b"] = "B"; $0.values["Teeth A"] = 10; $0.values["Teeth B"] = 20 })
+        XCTAssertEqual(name, "joint.gear"); XCTAssertEqual(p["a"] as? String, "A"); XCTAssertEqual(p["b"] as? String, "B")
+        XCTAssertEqual(p["ra"] as? Double, 10); XCTAssertEqual(p["rb"] as? Double, 20)
+        (name, p) = try send(dialog(.gear) { $0.choices["b"] = "B"; $0.choices["mesh"] = "internal" })
+        XCTAssertEqual(p["internal"] as? Bool, true)
+
+        (name, p) = try send(dialog(.motionLink) { $0.choices["b"] = "B"; $0.values["Ratio"] = 2 })
+        XCTAssertEqual(name, "joint.motion_link"); XCTAssertEqual(p["ratio"] as? Double, 2); XCTAssertEqual(p["offset"] as? Double, 0)
+
+        (name, p) = try send(dialog(.rackPinion) { $0.choices["b"] = "B"; $0.values["Radius"] = 12 })
+        XCTAssertEqual(name, "joint.rack_pinion"); XCTAssertEqual(p["radius"] as? Double, 12)
+
+        (name, p) = try send(dialog(.screw) { $0.values["Pitch"] = 1.5 })
+        XCTAssertEqual(name, "joint.screw"); XCTAssertEqual(p["joint"] as? String, "A", "one cylindrical joint")
+        XCTAssertNil(p["a"]); XCTAssertEqual(p["pitch"] as? Double, 1.5)
+        (name, p) = try send(dialog(.screw) { $0.choices["b"] = "B" })
+        XCTAssertEqual(p["a"] as? String, "A"); XCTAssertEqual(p["b"] as? String, "B")
+
+        var rigid = dialog(.rigidGroup)
+        rigid.toggle(tap(1))
+        XCTAssertNil(rigid.engineCommand(bodies: names, profilePoints: [], occurrences: occ), "a group of one")
+        rigid.toggle(tap(2))
+        (name, p) = try send(rigid)
+        XCTAssertEqual(name, "joint.rigid_group"); XCTAssertEqual(p["occurrences"] as? [String], ["Arm:1", "Pin:1"])
+
+        var built = dialog(.asBuiltJoint) { $0.choices["type"] = "revolute" }
+        built.toggle(tap(0))
+        XCTAssertEqual(built.active, "b")
+        built.toggle(tap(1))
+        XCTAssertNil(built.engineCommand(bodies: names, profilePoints: []), "no components yet")
+        (name, p) = try send(built)
+        XCTAssertEqual(name, "joint.as_built"); XCTAssertEqual(p["type"] as? String, "revolute")
+        XCTAssertEqual(p["a"] as? String, "Base:1"); XCTAssertEqual(p["b"] as? String, "Arm:1")
+
+        XCTAssertEqual(ModelCommand.assembleTools, [.componentsFromBodies, .joint, .asBuiltJoint, .driveJoint, .jointLimits, .rigidGroup,
+                                                    .gear, .rackPinion, .screw, .motionLink])
     }
 
     /// The Plastic tab's commands send what trigon-core's plastic test runs.

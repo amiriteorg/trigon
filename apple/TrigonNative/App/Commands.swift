@@ -62,6 +62,8 @@ struct CommandSpec {
     var choices: [(String, String, [(String, String)])] = []
     /// Offers New Body / Join / Cut.
     var operation = false
+    /// The menus that list the design's joints: a choice with no options of its own.
+    var jointMenus: [String] { choices.filter { $0.2.isEmpty }.map(\.0) }
     /// The engine command, or nil while something it needs is missing.
     var build: (CommandInputs) -> (String, [String: Any])? = { _ in nil }
 }
@@ -108,6 +110,8 @@ enum ModelCommand: String, CaseIterable, Identifiable {
     case baseFlange = "Base Flange", edgeFlange = "Edge Flange", hem = "Hem", fold = "Fold"
     case unfold = "Unfold", refold = "Refold", convertSheet = "Convert to Sheet Metal", sheetRules = "Sheet Metal Rule"
     case componentsFromBodies = "Components from Bodies", joint = "Joint", driveJoint = "Drive Joint"
+    case asBuiltJoint = "As-Built Joint", jointLimits = "Joint Limits", rigidGroup = "Rigid Group"
+    case gear = "Gear", rackPinion = "Rack and Pinion", screw = "Screw", motionLink = "Motion Link"
     case boss = "Boss", snapFit = "Snap Fit", lip = "Lip", rest = "Rest", plasticRule = "Plastic Rule"
     case convertMesh = "Convert Mesh"
 
@@ -115,7 +119,8 @@ enum ModelCommand: String, CaseIterable, Identifiable {
     static let plasticTools: [ModelCommand] = [.boss, .snapFit, .lip, .rest, .plasticRule]
 
     /// The Solid tab's Assemble group.
-    static let assembleTools: [ModelCommand] = [.componentsFromBodies, .joint, .driveJoint]
+    static let assembleTools: [ModelCommand] = [.componentsFromBodies, .joint, .asBuiltJoint, .driveJoint, .jointLimits, .rigidGroup,
+                                                .gear, .rackPinion, .screw, .motionLink]
 
     /// The Sheet Metal tab's groups.
     static let sheetCreate: [ModelCommand] = [.baseFlange, .edgeFlange, .hem, .fold]
@@ -138,6 +143,15 @@ enum ModelCommand: String, CaseIterable, Identifiable {
         case "Y": return [0, s, 0]
         default: return [0, 0, s]
         }
+    }
+    private static let jointTypes = [("rigid", "Rigid"), ("revolute", "Revolute"), ("slider", "Slider"), ("cylindrical", "Cylindrical"),
+                                     ("ball", "Ball"), ("planar", "Planar")]
+    /// A driving and a driven joint, from the design's joints.
+    private static let twoJoints: [(String, String, [(String, String)])] = [("a", "Driving joint", []), ("b", "Driven joint", [])]
+    /// Two different joints as `a` and `b`, or nil.
+    private static func jointPair(_ i: CommandInputs) -> [String: Any]? {
+        let (a, b) = (i.choice("a"), i.choice("b"))
+        return a.isEmpty || a == b ? nil : ["a": a, "b": b]
     }
     private static func bodies(_ label: String = "Bodies") -> PickField { PickField(key: "bodies", label: label, accepts: .bodies) }
     private static func extrudeLike(_ engine: String, _ i: CommandInputs, _ extra: [String: Any]) -> (String, [String: Any])? {
@@ -212,11 +226,9 @@ enum ModelCommand: String, CaseIterable, Identifiable {
             }
         case .joint:
             // A face of each part: b moves to meet a, then turns or slides as the type lets it.
-            let types = [("rigid", "Rigid"), ("revolute", "Revolute"), ("slider", "Slider"), ("cylindrical", "Cylindrical"),
-                         ("ball", "Ball"), ("planar", "Planar")]
             return CommandSpec(icon: "sc_joint", picks: [PickField(key: "a", label: "Part A face", accepts: .faces, single: true),
                                                          PickField(key: "b", label: "Part B face", accepts: .faces, single: true)],
-                               values: [("Angle", 0, "deg"), ("Offset", 0, "mm")], choices: [("type", "Type", types)]) { i in
+                               values: [("Angle", 0, "deg"), ("Offset", 0, "mm")], choices: [("type", "Type", Self.jointTypes)]) { i in
                 guard let a = i.picks("a").first, let b = i.picks("b").first, a.body != b.body,
                       let oa = i.occurrences[a.body], let ob = i.occurrences[b.body] else { return nil }
                 var p: [String: Any] = ["type": i.choice("type"), "a": ["occurrence": oa, "face": CommandInputs.point(a)],
@@ -230,6 +242,59 @@ enum ModelCommand: String, CaseIterable, Identifiable {
             return CommandSpec(icon: "sc_drive", values: [("Value", 45, "deg or mm")], choices: [("joint", "Joint", [])]) { i in
                 let joint = i.choice("joint")
                 return joint.isEmpty ? nil : ("joint.drive", ["joint": joint, "value": i.v("Value")])
+            }
+        case .jointLimits:
+            // Both zero clears the joint's limits.
+            return CommandSpec(icon: "sc_joint", values: [("Min", -90, "deg or mm"), ("Max", 90, "deg or mm")],
+                               choices: [("joint", "Joint", [])]) { i in
+                let joint = i.choice("joint")
+                guard !joint.isEmpty else { return nil }
+                if i.v("Min") == 0, i.v("Max") == 0 { return ("joint.limits", ["joint": joint]) }
+                return ("joint.limits", ["joint": joint, "min": i.v("Min"), "max": i.v("Max")])
+            }
+        case .asBuiltJoint:
+            // Two parts where they stand: the joint keeps them so.
+            return CommandSpec(icon: "sc_as_built", picks: [PickField(key: "a", label: "Part A", accepts: .bodies, single: true),
+                                                            PickField(key: "b", label: "Part B", accepts: .bodies, single: true)],
+                               choices: [("type", "Type", Self.jointTypes)]) { i in
+                guard let a = i.picks("a").first, let b = i.picks("b").first, a.body != b.body,
+                      let oa = i.occurrences[a.body], let ob = i.occurrences[b.body] else { return nil }
+                return ("joint.as_built", ["type": i.choice("type"), "a": oa, "b": ob])
+            }
+        case .rigidGroup:
+            return CommandSpec(icon: "sc_rigid_group", picks: [Self.bodies("Parts")]) { i in
+                var seen = Set<String>()
+                let parts = i.picks("bodies").compactMap { i.occurrences[$0.body] }.filter { seen.insert($0).inserted }
+                return parts.count < 2 ? nil : ("joint.rigid_group", ["occurrences": parts])
+            }
+        case .gear:
+            return CommandSpec(icon: "sc_gear", values: [("Teeth A", 20, ""), ("Teeth B", 40, "")],
+                               choices: Self.twoJoints + [("mesh", "Mesh", [("external", "External"), ("internal", "Internal (ring)")])]) { i in
+                guard var p = Self.jointPair(i) else { return nil }
+                p["ra"] = i.v("Teeth A"); p["rb"] = i.v("Teeth B")
+                if i.choice("mesh") == "internal" { p["internal"] = true }
+                return ("joint.gear", p)
+            }
+        case .rackPinion:
+            return CommandSpec(icon: "sc_rack_pinion", values: [("Radius", 10, "mm")], choices: Self.twoJoints) { i in
+                guard var p = Self.jointPair(i) else { return nil }
+                p["radius"] = i.v("Radius")
+                return ("joint.rack_pinion", p)
+            }
+        case .screw:
+            // One cylindrical joint (its turn drives its travel), or a turning and a sliding one.
+            return CommandSpec(icon: "sc_screw", values: [("Pitch", 1, "mm")], choices: Self.twoJoints) { i in
+                let (a, b) = (i.choice("a"), i.choice("b"))
+                guard !a.isEmpty else { return nil }
+                var p: [String: Any] = a == b ? ["joint": a] : ["a": a, "b": b]
+                p["pitch"] = i.v("Pitch")
+                return ("joint.screw", p)
+            }
+        case .motionLink:
+            return CommandSpec(icon: "sc_motion_link", values: [("Ratio", 1, ""), ("Offset", 0, "deg or mm")], choices: Self.twoJoints) { i in
+                guard var p = Self.jointPair(i) else { return nil }
+                p["ratio"] = i.v("Ratio"); p["offset"] = i.v("Offset")
+                return ("joint.motion_link", p)
             }
         case .convertMesh:
             return CommandSpec(icon: "sc_body", picks: [PickField(key: "body", label: "Mesh body", accepts: .bodies, single: true)],
