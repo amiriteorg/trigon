@@ -1718,6 +1718,28 @@ mod tests {
         if kinds(&core).len() <= curves { Err("the text added no curves".into()) } else { Ok(()) }
     }
 
+    /// Sketch patterns as the app sends them: a circle in a row of four along X, and a circle
+    /// six times round the origin.
+    #[test]
+    fn the_apps_sketch_patterns_run() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("sketch.create", &json!({ "plane": "XY" }))?;
+        let curves = |core: &Core| core.sketch()["curves"].as_array().cloned().unwrap_or_default();
+        let last_id = |core: &Core| curves(core).last().and_then(|c| c["id"].as_str().map(str::to_owned)).ok_or("no curve".to_string());
+        core.execute("sketch.circle.center", &json!({ "center": [0.0, 0.0], "radius": 2.0 }))?;
+        let a = last_id(&core)?;
+        let n = curves(&core).len();
+        core.execute("sketch.pattern.rectangular", &json!({ "entities": [a], "count": 4, "spacing": 10.0 }))?;
+        if curves(&core).len() != n + 3 {
+            return Err(format!("a row of four: {} → {} curves", n, curves(&core).len()));
+        }
+        core.execute("sketch.circle.center", &json!({ "center": [30.0, 30.0], "radius": 1.0 }))?;
+        let b = last_id(&core)?;
+        let n = curves(&core).len();
+        core.execute("sketch.pattern.circular", &json!({ "entities": [b], "center": [0.0, 0.0], "count": 6, "angle": 360.0 }))?;
+        if curves(&core).len() != n + 5 { Err(format!("six round: {} → {} curves", n, curves(&core).len())) } else { Ok(()) }
+    }
+
     /// More sketch tools as the app sends them: a chamfer where two lines meet, an ellipse,
     /// a mirror of a circle about a line, and the concentric, symmetry and fix constraints.
     #[test]

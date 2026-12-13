@@ -282,4 +282,21 @@ final class SketchingTests: XCTestCase {
         XCTAssertNil(t.command(to: SIMD2(3, 4)), "no words, no text")
         XCTAssertTrue(SketchTool.text.isOneTap && SketchTool.point.isOneTap && !SketchTool.spline.isOneTap)
     }
+
+    /// The selected curves patterned: a row along the sketch's X at the spacing, or round its
+    /// origin; at least two copies, and something selected.
+    func testSketchPatterns() throws {
+        var p = SketchPattern(kind: .rectangular, count: 4, spacing: 10)
+        var c = try XCTUnwrap(p.command(["c1", "c2"]))
+        XCTAssertEqual(c.0, "sketch.pattern.rectangular")
+        XCTAssertEqual(c.1["entities"] as? [String], ["c1", "c2"]); XCTAssertEqual(c.1["count"] as? Int, 4)
+        XCTAssertEqual(c.1["spacing"] as? Double, 10)
+        p.kind = .circular; p.count = 6
+        c = try XCTUnwrap(p.command(["c1"]))
+        XCTAssertEqual(c.0, "sketch.pattern.circular")
+        XCTAssertEqual(c.1["center"] as? [Double], [0, 0]); XCTAssertEqual(c.1["count"] as? Int, 6); XCTAssertEqual(c.1["angle"] as? Double, 360)
+        XCTAssertNil(p.command([]), "nothing selected")
+        p.count = 1
+        XCTAssertNil(p.command(["c1"]), "one is no pattern")
+    }
 }

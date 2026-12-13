@@ -55,6 +55,7 @@ struct ContentView: View {
     /// Zebra or Draft, drawn on the model while its panel is open.
     @State private var analysis: SurfaceAnalysis?
     @State private var section = SectionCut()
+    @State private var sketchPattern = SketchPattern()
     @State private var sketchDimension = 10.0
     @State private var drawing: DrawingResult?
 
@@ -210,6 +211,31 @@ struct ContentView: View {
 
     /// With the Select tool: what is picked, the constraints it can take, its dimension, and
     /// Delete and Construction.
+    /// Patterning what is selected: a row along X or round the origin, how many and how far.
+    @ViewBuilder private func sketchPatternControls(_ ids: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Text("Pattern").font(.system(size: 12)).foregroundStyle(Theme.dim)
+                Picker("Pattern", selection: $sketchPattern.kind) {
+                    ForEach(SketchPattern.Kind.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                .labelsHidden().pickerStyle(.segmented)
+            }
+            Stepper(value: $sketchPattern.count, in: 2...100) { Text("\(sketchPattern.count) in all").font(.system(size: 12)) }
+            if sketchPattern.kind == .rectangular {
+                Stepper(value: $sketchPattern.spacing, in: 0.5...1000, step: 0.5) {
+                    Text(String(format: "%.1f mm apart", sketchPattern.spacing)).font(.system(size: 12))
+                }
+            }
+            Button { if let (name, params) = sketchPattern.command(ids) { applyToSketch(name, params) } } label: {
+                Text("Pattern").font(.system(size: 12, weight: .semibold)).frame(maxWidth: .infinity).padding(.vertical, 6)
+                    .background(Theme.field, in: RoundedRectangle(cornerRadius: 6))
+            }
+            .buttonStyle(.plain)
+            .disabled(sketchPattern.command(ids) == nil)
+        }
+    }
+
     @ViewBuilder private func sketchSelectionControls(_ s: SketchInfo) -> some View {
         let picked: [(id: String, kind: String)] = viewport.drawing.selected.compactMap { id in
             s.curves.first { $0.id == id }.map { (id, $0.kind) }
@@ -247,6 +273,7 @@ struct ContentView: View {
                     Text("mm").font(.system(size: 11)).foregroundStyle(Theme.dim)
                 }
             }
+            sketchPatternControls(picked.map(\.id))
             HStack(spacing: 8) {
                 Button("Construction") { applyToSketch("sketch.construction", ["curves": picked.map(\.id)]) }
                 Button("Delete", role: .destructive) { applyToSketch("sketch.delete", ["entities": picked.map(\.id)]) }

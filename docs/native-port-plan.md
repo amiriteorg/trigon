@@ -49,7 +49,9 @@ Each phase is ordered by how often people need the command.
       curves); distance and radius in the sketch panel.
 - [x] Modify: chamfer (two lines, the panel's distance); mirror (Select the curves, then the
       mirror line last).
-- [ ] Modify: rectangular and circular pattern, move, scale, copy and paste.
+- [x] Pattern (Select the curves): a row along X (how many, how far apart) or round the
+      origin (how many).
+- [ ] Modify: move, scale, copy and paste; a pattern along a picked line or round a picked point.
 - [x] Select tool: tap curves; constraints offered for what fits (horizontal/vertical,
       parallel, perpendicular, equal, tangent, coincident); a curve's dimension (length,
       diameter, radius); construction; delete. Edit Sketch from the Browser or History.

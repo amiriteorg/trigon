@@ -356,6 +356,25 @@ extension SketchInfo {
     }
 }
 
+/// The selected curves repeated: in a row along the sketch's X `spacing` apart, or evenly
+/// round its origin; `count` includes the originals.
+struct SketchPattern: Equatable {
+    enum Kind: String, CaseIterable { case rectangular = "Row", circular = "Round" }
+    var kind = Kind.rectangular
+    var count = 4
+    /// Millimetres between copies (a row).
+    var spacing = 10.0
+
+    /// The engine command for the selected curves, or nil when it would make nothing.
+    func command(_ ids: [String]) -> (String, [String: Any])? {
+        guard !ids.isEmpty, count >= 2 else { return nil }
+        switch kind {
+        case .rectangular: return ("sketch.pattern.rectangular", ["entities": ids, "count": count, "spacing": spacing])
+        case .circular: return ("sketch.pattern.circular", ["entities": ids, "center": [0.0, 0.0], "count": count, "angle": 360.0])
+        }
+    }
+}
+
 /// A sketch constraint, offered when what is selected can take it.
 enum SketchConstraint: String, CaseIterable, Identifiable {
     case horizontalVertical = "Horizontal / Vertical", parallel = "Parallel", perpendicular = "Perpendicular"
