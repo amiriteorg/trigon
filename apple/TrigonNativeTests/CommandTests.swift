@@ -466,4 +466,33 @@ final class CommandTests: XCTestCase {
         XCTAssertEqual(name, "sheet.convert"); XCTAssertEqual(p["body"] as? String, "Body1"); XCTAssertEqual(p["face"] as? [Double], [0, 0, 5])
         XCTAssertEqual(ModelCommand.sheetCreate + ModelCommand.sheetModify, [.baseFlange, .edgeFlange, .hem, .fold, .unfold, .refold, .convertSheet, .sheetRules])
     }
+
+    /// Assembly: bodies become components; a joint ties a face of one occurrence to a face of
+    /// another (nothing to send while a body is no component); Drive turns a joint of the design.
+    func testAssemblyCommandsSendWhatTheEngineRuns() throws {
+        let names = [0: "Base", 1: "Arm"], occ = [0: "Base:1", 1: "Arm:1"]
+        let tap = { (body: Int, p: SIMD3<Double>) in Pick(kind: .face, body: body, index: 0, point: p) }
+        var c = CommandDialog(.componentsFromBodies)
+        c.toggle(tap(0, .zero)); c.toggle(tap(1, .zero))
+        var (name, p) = try XCTUnwrap(c.engineCommand(bodies: names, profilePoints: []))
+        XCTAssertEqual(name, "component.from_bodies"); XCTAssertEqual(p["bodies"] as? [String], ["Base", "Arm"])
+        var j = CommandDialog(.joint)
+        j.choices["type"] = "revolute"
+        j.toggle(tap(0, SIMD3(20, 20, 10)))
+        XCTAssertEqual(j.active, "b", "then the other part's face")
+        j.toggle(tap(1, SIMD3(10, 2, 0)))
+        XCTAssertNil(j.engineCommand(bodies: names, profilePoints: []), "the bodies are no components yet")
+        (name, p) = try XCTUnwrap(j.engineCommand(bodies: names, profilePoints: [], occurrences: occ))
+        XCTAssertEqual(name, "joint.create"); XCTAssertEqual(p["type"] as? String, "revolute")
+        XCTAssertEqual((p["a"] as? [String: Any])?["occurrence"] as? String, "Base:1")
+        XCTAssertEqual((p["b"] as? [String: Any])?["face"] as? [Double], [10, 2, 0])
+        var drive = CommandDialog(.driveJoint)
+        XCTAssertNil(drive.engineCommand(bodies: names, profilePoints: []), "no joint to drive")
+        drive.dynamicOptions["joint"] = ["Hinge"]
+        XCTAssertEqual(drive.options(for: "joint").map(\.0), ["Hinge"])
+        drive.values["Value"] = 90
+        (name, p) = try XCTUnwrap(drive.engineCommand(bodies: names, profilePoints: []))
+        XCTAssertEqual(name, "joint.drive"); XCTAssertEqual(p["joint"] as? String, "Hinge"); XCTAssertEqual(p["value"] as? Double, 90)
+        XCTAssertEqual(ModelCommand.assembleTools, [.componentsFromBodies, .joint, .driveJoint])
+    }
 }

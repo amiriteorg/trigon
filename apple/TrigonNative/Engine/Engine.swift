@@ -18,6 +18,8 @@ struct Feature: Identifiable, Sendable, Equatable {
 struct BodyState: Identifiable, Sendable, Equatable {
     let name: String
     let visible: Bool
+    /// The component instance it is in, if any (joints tie occurrences).
+    var occurrence: String?
     var id: String { name }
 }
 
@@ -149,10 +151,18 @@ actor Engine {
         (try? execute("parameters.list") as? [String: Any]).map(Parameter.rows) ?? []
     }
 
+    /// The design's joints, by name.
+    func joints() -> [String] {
+        let list = (try? execute("joint.list") as? [String: Any])?["joints"] as? [[String: Any]] ?? []
+        return list.compactMap { $0["name"] as? String }
+    }
+
     /// Every body, shown or hidden.
     func bodies() -> [BodyState] {
         guard let value = try? result(tc_bodies(core)) as? [String: Any], let list = value["bodies"] as? [[String: Any]] else { return [] }
-        return list.compactMap { b in (b["name"] as? String).map { BodyState(name: $0, visible: b["visible"] as? Bool ?? true) } }
+        return list.compactMap { b in
+            (b["name"] as? String).map { BodyState(name: $0, visible: b["visible"] as? Bool ?? true, occurrence: b["occurrence"] as? String) }
+        }
     }
 
     /// The visible bodies, copied into Swift arrays.

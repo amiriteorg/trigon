@@ -165,11 +165,21 @@ impl Core {
     /// Every body of the design, shown or hidden, for the Browser: `{"bodies": [{name, visible}]}`.
     pub fn bodies(&self) -> Value {
         let world = self.session.world_state();
+        // Each body's occurrence (the innermost on its path), for joints: none outside one.
+        let doc = &self.session.doc;
+        let occurrence: std::collections::HashMap<String, String> = doc
+            .body_frames(&self.session.model.state())
+            .into_iter()
+            .filter_map(|(name, _, path, _)| {
+                let id = path.last()?;
+                doc.occurrences.iter().find(|o| o.id == *id).map(|o| (name, o.name.clone()))
+            })
+            .collect();
         let bodies: Vec<Value> = world
             .bodies
             .iter()
             .filter(|b| !self.session.body_removed_later(&b.name))
-            .map(|b| json!({ "name": b.name, "visible": self.session.body_visible(&b.name) }))
+            .map(|b| json!({ "name": b.name, "visible": self.session.body_visible(&b.name), "occurrence": occurrence.get(&b.name) }))
             .collect();
         json!({ "bodies": bodies })
     }
@@ -1586,6 +1596,49 @@ mod tests {
         }
         core.execute("sheet.refold", &json!({ "body": body }))?;
         Ok(())
+    }
+
+    /// Assembly as the app does it: two bodies made components, each body reports its
+    /// occurrence, a revolute joint between a face of each (a tap on the pin's foot and on the
+    /// base's top), then driven a quarter turn: the pin stands on the base and turns.
+    #[test]
+    fn the_apps_joint_runs() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 40, "width": 40, "height": 10, "operation": "new", "body_name": "Base" }))?;
+        core.execute("solid.box", &json!({ "length": 20, "width": 4, "height": 4, "operation": "new", "body_name": "Arm" }))?;
+        core.execute("component.from_bodies", &json!({ "bodies": ["Base", "Arm"] }))?;
+        let bodies = core.bodies();
+        let occ = |name: &str| -> Result<String, String> {
+            bodies["bodies"]
+                .as_array()
+                .and_then(|b| b.iter().find(|b| b["name"] == name))
+                .and_then(|b| b["occurrence"].as_str().map(str::to_owned))
+                .ok_or_else(|| format!("{name} has no occurrence: {bodies}"))
+        };
+        let (base, arm) = (occ("Base")?, occ("Arm")?);
+        core.execute(
+            "joint.create",
+            &json!({ "type": "revolute",
+            "a": { "occurrence": base, "face": [20.0, 20.0, 10.0] }, "b": { "occurrence": arm, "face": [10.0, 2.0, 0.0] }, "name": "Hinge" }),
+        )?;
+        if (core.scene().max[2] - 14.0).abs() > 1e-6 {
+            return Err(format!("the arm does not stand on the base: top at {}", core.scene().max[2]));
+        }
+        // The arm's extent along X: 20 lying along it, 4 once turned a quarter about Z.
+        let arm_x = |core: &Core| -> f32 {
+            let scene = core.scene();
+            let xs: Vec<f32> =
+                scene.bodies.iter().filter(|b| b.name == "Arm").flat_map(|b| b.positions.chunks(3).map(|p| p[0]).collect::<Vec<_>>()).collect();
+            xs.iter().copied().fold(f32::MIN, f32::max) - xs.iter().copied().fold(f32::MAX, f32::min)
+        };
+        let list = core.execute("joint.list", &json!({}))?;
+        if !list["joints"].as_array().is_some_and(|j| j.iter().any(|j| j["name"] == "Hinge")) {
+            return Err(format!("the joint list names Hinge: {list}"));
+        }
+        let before = arm_x(&core);
+        let drive = core.execute("joint.drive", &json!({ "joint": "Hinge", "value": 90.0 }))?;
+        let after = arm_x(&core);
+        if (before - after).abs() < 10.0 { Err(format!("the arm spans {before} then {after} along X: {drive}")) } else { Ok(()) }
     }
 
     /// Loft as the app sends it: the sections are sketches, by name, in the order tapped.

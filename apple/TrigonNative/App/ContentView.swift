@@ -294,6 +294,7 @@ struct ContentView: View {
         if command == .parameters { dialog = nil; return }
         var d = CommandDialog(command, sketch: offeredSketch ?? document.timeline.last(where: { $0.kind == "Sketch" })?.name)
         d.planes = document.timeline.filter { $0.kind.contains("Plane") && !$0.rolledBack && !$0.suppressed }.map(\.name)
+        if command == .driveJoint { d.dynamicOptions["joint"] = document.joints }
         if let pick = viewport.selection, d.takes(pick) { d.toggle(pick) }
         dialog = d
     }
@@ -327,7 +328,10 @@ struct ContentView: View {
     private func pendingCommand(_ d: CommandDialog) -> (String, [String: Any])? {
         var d = d
         d.profiles = viewport.pickedProfiles
-        return d.engineCommand(bodies: bodyNames, profilePoints: viewport.profiles.map(\.point))
+        // Each shown body's occurrence, by the scene's body index.
+        let occurrence = Dictionary(document.bodies.compactMap { b in b.occurrence.map { (b.name, $0) } }, uniquingKeysWith: { a, _ in a })
+        let occurrences = bodyNames.compactMapValues { occurrence[$0] }
+        return d.engineCommand(bodies: bodyNames, profilePoints: viewport.profiles.map(\.point), occurrences: occurrences)
     }
 
     private func confirm() {

@@ -97,8 +97,11 @@ Each phase is ordered by how often people need the command.
 - [ ] Plastic: boss, snap fit, lip, rules.
 
 ### 7. Assemble
-- [ ] Components: new, from bodies, insert design, library parts and fasteners.
-- [ ] Joints: rigid, revolute, slider and the rest, plus as-built, gear, screw, cam and limits.
+- [x] Components from bodies; Joint (rigid, revolute, slider, cylindrical, ball, planar) between a
+      tapped face of each part, with angle and offset; Drive Joint to an angle or distance.
+- [ ] Components: new, insert design, library parts and fasteners; the component tree in the
+      Browser.
+- [ ] Joints: as-built, gear, screw, cam, limits, rigid group; grounding.
 - [ ] Motion: drive, motion link, motion study, trace; exploded views.
 - [ ] Contact sets and interference.
 

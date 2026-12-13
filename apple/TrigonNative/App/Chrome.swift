@@ -311,6 +311,7 @@ struct Ribbon: View {
             if !modify.filter(match).isEmpty { RibbonGroup(title: "Modify", commands: modify.filter(match), shown: search.isEmpty ? 8 : .max, run: run) }
             let construct: [ModelCommand] = [.offsetPlane, .planeAngle, .midplane]
             if !construct.filter(match).isEmpty { RibbonGroup(title: "Construct", commands: construct.filter(match), run: run) }
+            if !ModelCommand.assembleTools.filter(match).isEmpty { RibbonGroup(title: "Assemble", commands: ModelCommand.assembleTools.filter(match), run: run) }
             ForEach(toolGroups, id: \.0) { title, items in
                 let shown = items.filter { search.isEmpty || $0.label.lowercased().contains(search) }
                 if !shown.isEmpty { RibbonGroup(title: title, items: shown) }
@@ -500,6 +501,8 @@ enum FeatureIcon {
         case "Combine": "sc_combine"
         case "Emboss": "sc_emboss"
         case "Loft": "sc_loft"
+        case let k where k.contains("Transfer") || k.contains("Component"): "sc_component"
+        case let k where k.contains("Joint"): "sc_joint"
         case let k where k.contains("Flange"): "sc_flange"
         case let k where k.contains("Hem"): "sc_hem"
         case let k where k.contains("Unfold"): "sc_unfold"

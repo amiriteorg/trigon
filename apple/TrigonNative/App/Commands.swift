@@ -71,9 +71,11 @@ struct CommandInputs {
     let dialog: CommandDialog
     let bodies: [Int: String]
     let profilePoints: [SIMD2<Double>]
+    /// Each body's occurrence (the component instance it is in), for joints.
+    var occurrences: [Int: String] = [:]
 
     func v(_ key: String) -> Double { dialog.values[key] ?? 0 }
-    func choice(_ key: String) -> String { dialog.choices[key] ?? "" }
+    func choice(_ key: String) -> String { dialog.choices[key] ?? dialog.options(for: key).first?.0 ?? "" }
     func picks(_ key: String) -> [Pick] { dialog.fields[key] ?? [] }
     /// The bodies a field's picks are on, by name, each once.
     func names(_ key: String) -> [String] {
@@ -105,6 +107,10 @@ enum ModelCommand: String, CaseIterable, Identifiable {
     case offsetSurface = "Offset Surface"
     case baseFlange = "Base Flange", edgeFlange = "Edge Flange", hem = "Hem", fold = "Fold"
     case unfold = "Unfold", refold = "Refold", convertSheet = "Convert to Sheet Metal", sheetRules = "Sheet Metal Rule"
+    case componentsFromBodies = "Components from Bodies", joint = "Joint", driveJoint = "Drive Joint"
+
+    /// The Solid tab's Assemble group.
+    static let assembleTools: [ModelCommand] = [.componentsFromBodies, .joint, .driveJoint]
 
     /// The Sheet Metal tab's groups.
     static let sheetCreate: [ModelCommand] = [.baseFlange, .edgeFlange, .hem, .fold]
@@ -183,6 +189,32 @@ enum ModelCommand: String, CaseIterable, Identifiable {
                 let names = i.names("bodies")
                 guard names.count >= 2 else { return nil }
                 return ("surface.stitch", ["bodies": names])
+            }
+        case .componentsFromBodies:
+            return CommandSpec(icon: "sc_component", picks: [Self.bodies()]) { i in
+                let names = i.names("bodies")
+                return names.isEmpty ? nil : ("component.from_bodies", ["bodies": names])
+            }
+        case .joint:
+            // A face of each part: b moves to meet a, then turns or slides as the type lets it.
+            let types = [("rigid", "Rigid"), ("revolute", "Revolute"), ("slider", "Slider"), ("cylindrical", "Cylindrical"),
+                         ("ball", "Ball"), ("planar", "Planar")]
+            return CommandSpec(icon: "sc_joint", picks: [PickField(key: "a", label: "Part A face", accepts: .faces, single: true),
+                                                         PickField(key: "b", label: "Part B face", accepts: .faces, single: true)],
+                               values: [("Angle", 0, "deg"), ("Offset", 0, "mm")], choices: [("type", "Type", types)]) { i in
+                guard let a = i.picks("a").first, let b = i.picks("b").first, a.body != b.body,
+                      let oa = i.occurrences[a.body], let ob = i.occurrences[b.body] else { return nil }
+                var p: [String: Any] = ["type": i.choice("type"), "a": ["occurrence": oa, "face": CommandInputs.point(a)],
+                                        "b": ["occurrence": ob, "face": CommandInputs.point(b)]]
+                if i.v("Angle") != 0 { p["angle"] = i.v("Angle") }
+                if i.v("Offset") != 0 { p["offset"] = i.v("Offset") }
+                return ("joint.create", p)
+            }
+        case .driveJoint:
+            // The joint from the design's (its menu's options come from it), to an angle or distance.
+            return CommandSpec(icon: "sc_drive", values: [("Value", 45, "deg or mm")], choices: [("joint", "Joint", [])]) { i in
+                let joint = i.choice("joint")
+                return joint.isEmpty ? nil : ("joint.drive", ["joint": joint, "value": i.v("Value")])
             }
         case .sheetRules:
             // Trigon's own rule, made active: the thickness and bend radius every sheet takes.
@@ -429,6 +461,8 @@ struct CommandDialog: Equatable {
     var sketch: String?
     /// The design's construction planes, offered wherever the origin planes are.
     var planes: [String] = []
+    /// Options a menu takes from the design (Drive's joints), after its own.
+    var dynamicOptions: [String: [String]] = [:]
 
     init(_ command: ModelCommand, sketch: String? = nil) {
         self.command = command
@@ -442,7 +476,8 @@ struct CommandDialog: Equatable {
     /// A choice's options: a menu of the origin planes also offers the construction planes.
     func options(for key: String) -> [(String, String)] {
         guard let options = command.choices.first(where: { $0.0 == key })?.2 else { return [] }
-        return options.map(\.0) == ["XY", "XZ", "YZ"] ? options + planes.map { ($0, $0) } : options
+        let extra = (dynamicOptions[key] ?? []).map { ($0, $0) }
+        return (options.map(\.0) == ["XY", "XZ", "YZ"] ? options + planes.map { ($0, $0) } : options) + extra
     }
 
     /// Every pick of every field (what the viewport highlights).
@@ -492,8 +527,8 @@ struct CommandDialog: Equatable {
     }
 
     /// The engine command OK runs, or nil while something it needs is missing.
-    func engineCommand(bodies: [Int: String], profilePoints: [SIMD2<Double>]) -> (String, [String: Any])? {
-        command.spec.build(CommandInputs(dialog: self, bodies: bodies, profilePoints: profilePoints))
+    func engineCommand(bodies: [Int: String], profilePoints: [SIMD2<Double>], occurrences: [Int: String] = [:]) -> (String, [String: Any])? {
+        command.spec.build(CommandInputs(dialog: self, bodies: bodies, profilePoints: profilePoints, occurrences: occurrences))
     }
 }
 
