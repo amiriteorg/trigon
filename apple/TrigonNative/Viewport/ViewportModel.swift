@@ -113,7 +113,10 @@ final class ViewportModel: ObservableObject {
         guard abs(denom) > 1e-9 else { return nil }
         let t = simd_dot(s.origin - o, s.normal) / denom
         guard t > 0 else { return nil }
-        return s.local(o + d * t)
+        // A free point lands on a grid that suits the zoom, so sizes come out round.
+        let hit = o + d * t
+        drawing.step = SketchDrawing.gridStep(mmPerPoint: cam.scale(atDepth: cam.depth(of: hit), height: size.y))
+        return SketchDrawing.onGrid(s.local(hit), step: drawing.step)
     }
 
     func sketchDown(_ p: SIMD2<Double>) {

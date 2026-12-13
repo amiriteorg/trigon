@@ -105,4 +105,22 @@ final class SketchingTests: XCTestCase {
         d.tool = .rectangle
         XCTAssertEqual(d.squared(SIMD2(20, 1)), SIMD2(20, 1), "only lines square up")
     }
+
+    /// Free points land on a grid that suits the zoom: a 1-2-5 step about eight points across
+    /// on screen, so a rectangle drawn by finger comes out 40 × 25 mm, not 38.73 × 24.91.
+    func testFreePointsLandOnARoundGrid() {
+        XCTAssertEqual(SketchDrawing.gridStep(mmPerPoint: 0.1), 1)
+        XCTAssertEqual(SketchDrawing.gridStep(mmPerPoint: 0.3), 5)
+        XCTAssertEqual(SketchDrawing.gridStep(mmPerPoint: 0.02), 0.2)
+        XCTAssertEqual(SketchDrawing.gridStep(mmPerPoint: 3), 50)
+        let p = SketchDrawing.onGrid(SIMD2(38.73, -24.91), step: 5)
+        XCTAssertEqual(p.x, 40, accuracy: 1e-9)
+        XCTAssertEqual(p.y, -25, accuracy: 1e-9)
+        var d = SketchDrawing()
+        d.tool = .circle
+        d.anchor = SIMD2(0, 0)
+        d.step = 1
+        let radius = d.command(to: SIMD2(3.1, 4.2))?.params["radius"] as? Double
+        XCTAssertEqual(radius ?? 0, 5, accuracy: 1e-9, "a circle's radius rounds to the grid too")
+    }
 }

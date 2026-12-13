@@ -77,6 +77,22 @@ struct SketchDrawing {
     var anchor: SIMD2<Double>?
     /// Where the finger or pointer is now (for the rubber band), in sketch coordinates.
     var cursor: SIMD2<Double>?
+    /// The grid free points land on (millimetres; 0: none), set from the zoom.
+    var step = 0.0
+
+    /// The grid for a zoom: the 1-2-5 step (mm) at least eight screen points across.
+    static func gridStep(mmPerPoint: Double) -> Double {
+        let raw = max(mmPerPoint * 8, 1e-6)
+        let base = pow(10, floor(log10(raw)))
+        for m in [1.0, 2, 5, 10] where m * base >= raw * (1 - 1e-9) { return (m * base * 1e9).rounded() / 1e9 }
+        return base * 10
+    }
+
+    /// `p` on the grid of `step`.
+    static func onGrid(_ p: SIMD2<Double>, step: Double) -> SIMD2<Double> {
+        guard step > 0 else { return p }
+        return SIMD2((p.x / step).rounded() * step, (p.y / step).rounded() * step)
+    }
 
     /// Snap radius on screen, points: a tap this close to a sketch point lands on it.
     static let snap = 12.0
@@ -105,7 +121,9 @@ struct SketchDrawing {
         case .rectangle:
             return ("sketch.rectangle.two_point", ["p0": [a.x, a.y], "p1": [end.x, end.y]])
         case .circle:
-            return ("sketch.circle.center", ["center": [a.x, a.y], "radius": simd_distance(a, end)])
+            let r = simd_distance(a, end)
+            let radius = step > 0 ? max((r / step).rounded(), 1) * step : r
+            return ("sketch.circle.center", ["center": [a.x, a.y], "radius": radius])
         }
     }
 
