@@ -1740,6 +1740,29 @@ mod tests {
         if curves(&core).len() != n + 5 { Err(format!("six round: {} → {} curves", n, curves(&core).len())) } else { Ok(()) }
     }
 
+    /// Tangent arc and centerline as the app sends them: an arc on from a line's end, and the
+    /// line made an axis (no longer part of a profile).
+    #[test]
+    fn the_apps_tangent_arc_and_centerline_run() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("sketch.create", &json!({ "plane": "XY" }))?;
+        let curves = |core: &Core| core.sketch()["curves"].as_array().cloned().unwrap_or_default();
+        let last_id = |core: &Core| curves(core).last().and_then(|c| c["id"].as_str().map(str::to_owned)).ok_or("no curve".to_string());
+        core.execute("sketch.line", &json!({ "points": [[0.0, 0.0], [20.0, 0.0]] }))?;
+        let line = last_id(&core)?;
+        core.execute("sketch.arc.tangent", &json!({ "start": format!("{line}.end"), "end": [30.0, 10.0] }))?;
+        let arc = curves(&core).last().cloned().unwrap_or_default();
+        if arc["kind"] != "arc" {
+            return Err(format!("no arc: {arc}"));
+        }
+        core.execute("sketch.centerline", &json!({ "curves": [line], "value": true }))?;
+        let shown = curves(&core).into_iter().find(|c| c["id"] == line.as_str()).unwrap_or_default();
+        if shown["construction"] != true && shown["centerline"] != true {
+            return Err(format!("the line is no axis: {shown}"));
+        }
+        Ok(())
+    }
+
     /// More sketch tools as the app sends them: a chamfer where two lines meet, an ellipse,
     /// a mirror of a circle about a line, and the concentric, symmetry and fix constraints.
     #[test]

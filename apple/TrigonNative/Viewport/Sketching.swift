@@ -57,6 +57,16 @@ struct SketchInfo: Equatable, Sendable {
     }
 
     func world(_ q: SIMD2<Double>) -> SIMD3<Double> { origin + xAxis * q.x + yAxis * q.y }
+
+    /// The end of a line or arc at sketch point `q` (within `tol` mm), as the engine names it:
+    /// "<id>.start" or "<id>.end".
+    func end(near q: SIMD2<Double>, within tol: Double) -> String? {
+        for c in curves where (c.kind == "line" || c.kind == "arc") && !c.id.isEmpty && !c.reference {
+            if let p = c.points.last, simd_distance(local(p), q) <= tol { return "\(c.id).end" }
+            if let p = c.points.first, simd_distance(local(p), q) <= tol { return "\(c.id).start" }
+        }
+        return nil
+    }
 }
 
 /// The sketch tools. A drag draws (press at one end, release at the other) and taps work too,
@@ -64,7 +74,7 @@ struct SketchInfo: Equatable, Sendable {
 enum SketchTool: String, CaseIterable, Identifiable {
     case line = "Line", rectangle = "Rectangle", centerRectangle = "Center Rectangle"
     case circle = "Circle", threePointCircle = "3-Point Circle"
-    case threePointArc = "3-Point Arc", centerArc = "Center Arc"
+    case threePointArc = "3-Point Arc", centerArc = "Center Arc", tangentArc = "Tangent Arc"
     case polygon = "Polygon", slot = "Slot", ellipse = "Ellipse", spline = "Spline", text = "Text", point = "Point"
     /// Picks curves to constrain, dimension or delete.
     case select = "Select"
@@ -87,6 +97,7 @@ enum SketchTool: String, CaseIterable, Identifiable {
         case .threePointCircle: "sc_circle3"
         case .threePointArc: "sc_arc3"
         case .centerArc: "sc_arc_center"
+        case .tangentArc: "sc_arc_tangent"
         case .polygon: "sc_polygon"
         case .slot: "sc_slot_overall"
         case .point: "sc_point"
@@ -123,6 +134,7 @@ enum SketchTool: String, CaseIterable, Identifiable {
         case .threePointCircle: ["a point", "a second point", "a third point"]
         case .threePointArc: ["the start", "the end", "a point the arc passes through"]
         case .centerArc: ["the centre", "the start", "the end (counter-clockwise)"]
+        case .tangentArc: ["the end of a line or arc", "where the arc ends"]
         case .polygon: ["the centre", "a corner"]
         case .slot: ["one end", "the other end"]
         case .point: ["the point"]
@@ -189,6 +201,14 @@ struct SketchDrawing {
         }
     }
 
+    /// The arc on from the curve end at the anchor, tangent to that curve, to `end`; nil when
+    /// no line or arc ends there.
+    func tangentArc(to end: SIMD2<Double>, on sketch: SketchInfo) -> (name: String, params: [String: Any])? {
+        guard let a = anchor, simd_distance(a, end) > 1e-6,
+              let start = sketch.end(near: a, within: max(step * 0.6, 0.5)) else { return nil }
+        return ("sketch.arc.tangent", ["start": start, "end": [end.x, end.y]])
+    }
+
     /// The spline through the points tapped (open, or `closed` round to the first), or nil while
     /// there are too few.
     func spline(closed: Bool) -> (name: String, params: [String: Any])? {
@@ -247,7 +267,7 @@ struct SketchDrawing {
         guard simd_distance(a, end) > 1e-6, !wantsMore(after: end) else { return nil }
         let mid = through.first ?? end
         switch tool {
-        case .point, .text, .select, .trim, .extend, .offset, .fillet, .chamfer, .spline:
+        case .point, .text, .select, .trim, .extend, .offset, .fillet, .chamfer, .spline, .tangentArc:
             return nil
         case .ellipse:
             return ("sketch.ellipse", ["center": p(a), "major": p(mid), "minor": p(end)])
@@ -286,6 +306,8 @@ struct SketchDrawing {
         switch tool {
         case .point, .text, .select, .trim, .extend, .offset, .fillet, .chamfer:
             return []
+        case .tangentArc:
+            return [[sketch.world(a), sketch.world(c)]]
         case .spline:
             // Straight between the points so far, on to the finger.
             return [([a] + through + [c]).map(sketch.world)]

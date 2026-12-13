@@ -299,4 +299,22 @@ final class SketchingTests: XCTestCase {
         p.count = 1
         XCTAssertNil(p.command(["c1"]), "one is no pattern")
     }
+
+    /// A tangent arc starts from the end of a line or arc tapped first (its point named as the
+    /// engine names it) and ends at the second tap; with no curve end there, nothing.
+    func testTangentArcStartsFromACurveEnd() throws {
+        var s = SketchInfo()
+        s.curves = [SketchInfo.Curve(points: [SIMD3(0, 0, 0), SIMD3(20, 0, 0)], construction: false, reference: false, id: "l1", kind: "line"),
+                    SketchInfo.Curve(points: [SIMD3(0, 5, 0), SIMD3(5, 5, 0)], construction: false, reference: false, id: "c1", kind: "circle")]
+        XCTAssertEqual(s.end(near: SIMD2(20, 0), within: 0.5), "l1.end")
+        XCTAssertEqual(s.end(near: SIMD2(0.2, 0.1), within: 0.5), "l1.start")
+        XCTAssertNil(s.end(near: SIMD2(10, 0), within: 0.5), "the middle of a line is no end")
+        XCTAssertNil(s.end(near: SIMD2(5, 5), within: 0.5), "a circle has no ends")
+        let d = SketchDrawing(tool: .tangentArc, anchor: SIMD2(20, 0))
+        XCTAssertNil(d.command(to: SIMD2(30, 10)), "it needs the sketch to find its start")
+        let c = try XCTUnwrap(d.tangentArc(to: SIMD2(30, 10), on: s))
+        XCTAssertEqual(c.name, "sketch.arc.tangent"); XCTAssertEqual(c.params["start"] as? String, "l1.end")
+        XCTAssertEqual(c.params["end"] as? [Double], [30, 10])
+        XCTAssertNil(SketchDrawing(tool: .tangentArc, anchor: SIMD2(10, 0)).tangentArc(to: SIMD2(30, 10), on: s))
+    }
 }

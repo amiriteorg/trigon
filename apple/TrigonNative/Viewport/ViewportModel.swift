@@ -228,6 +228,10 @@ final class ViewportModel: ObservableObject {
         } else if let a = drawing.anchor, !dragged, simd_distance(a, q) < 1e-6 {
             drawing.anchor = nil
             drawing.through = []
+        } else if drawing.tool == .tangentArc, drawing.anchor != nil, !dragged, let s = sketch {
+            // On from the end tapped first, if a line or arc ends there.
+            if let command = drawing.tangentArc(to: q, on: s) { onCommand?(command.name, command.params) }
+            drawing.anchor = nil
         } else if drawing.wantsMore(after: q) {
             // A middle point of a three-point shape.
             drawing.through.append(q)

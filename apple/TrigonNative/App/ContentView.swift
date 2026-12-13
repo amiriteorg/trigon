@@ -276,6 +276,9 @@ struct ContentView: View {
             sketchPatternControls(picked.map(\.id))
             HStack(spacing: 8) {
                 Button("Construction") { applyToSketch("sketch.construction", ["curves": picked.map(\.id)]) }
+                if picked.allSatisfy({ $0.kind == "line" }) {
+                    Button("Centerline") { applyToSketch("sketch.centerline", ["curves": picked.map(\.id)]) }
+                }
                 Button("Delete", role: .destructive) { applyToSketch("sketch.delete", ["entities": picked.map(\.id)]) }
             }
             .font(.system(size: 12, weight: .semibold)).buttonStyle(.plain)
