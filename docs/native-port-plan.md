@@ -156,4 +156,6 @@ Each phase is ordered by how often people need the command.
       neighbouring view.
 - [x] Drawing: balloons on the isometric view, one per parts list row, numbered as the list,
       clear of the part and of each other, a leader to a dot on the part.
-- [ ] Drawing: offset and half sections, detail views, hole tables, more sheets.
+- [x] Drawing: a hole table (the top view's holes tagged A1… clear of the part's lines, listed
+      with X, Y from the view's corner and size, on the parts list or title block).
+- [ ] Drawing: offset and half sections, detail views, more sheets.

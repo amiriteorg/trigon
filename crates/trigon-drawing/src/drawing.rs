@@ -220,6 +220,10 @@ pub struct DrawingOptions {
     /// One of the views drawn cut (SECTION A-A), its cutting plane shown on another view.
     #[serde(default)]
     pub section: Option<Section>,
+    /// A principal view whose holes are tagged (A1…) and listed in a table on the title block,
+    /// each at its position from the view's lower left corner, with its size.
+    #[serde(default)]
+    pub hole_table: Option<ViewKind>,
 }
 
 /// A row of the parts list.
@@ -256,6 +260,7 @@ impl Default for DrawingOptions {
             edges: EdgeOptions::default(),
             parts_list: Vec::new(),
             section: None,
+            hole_table: None,
         }
     }
 }
@@ -281,6 +286,8 @@ pub struct Drawing {
     pub title_block: Rect,
     /// The parts list on the title block; empty when there is none.
     pub parts_list: Rect,
+    /// The hole table on the parts list or the title block; empty when there is none.
+    pub hole_table: Rect,
     /// The views as placed.
     pub views: Vec<PlacedView>,
     /// Everything to draw.
@@ -318,6 +325,7 @@ const FRAME_OTHER: f64 = 10.0;
 const TITLE_W: f64 = 180.0;
 const TITLE_ROW: f64 = 12.0;
 const PARTS_ROW: f64 = 7.0;
+const HOLE_TAG: f64 = 2.5;
 const AREA_MARGIN: f64 = 5.0;
 const VIEW_GAP: f64 = 6.0;
 // Dimensions (ISO 129-1 style).
@@ -386,7 +394,23 @@ pub fn make_drawing(bodies: &[Mesh], opts: &DrawingOptions) -> Result<Drawing, D
         let rows = opts.parts_list.len() + 1;
         Rect::new([title_block.min[0], title_block.max[1]], [title_block.max[0], title_block.max[1] + rows as f64 * PARTS_ROW])
     };
-    let above = if parts_list.is_empty() { title_block.max[1] } else { parts_list.max[1] };
+    let below_table = if parts_list.is_empty() { title_block.max[1] } else { parts_list.max[1] };
+    // The hole table's rows and the tags on its view, from that view's circles.
+    let (hole_rows, hole_tags) = match opts.hole_table {
+        Some(v) => {
+            let Some(p) = views.iter().position(|x| *x == v).and_then(|i| projections.get(i)).filter(|_| v.is_principal()) else {
+                return Err(DrawingError::InvalidOption(format!("the hole table's view, {}, is not a principal view on the sheet", v.name())));
+            };
+            hole_table_rows(p)
+        }
+        None => (Vec::new(), Vec::new()),
+    };
+    let hole_table = if opts.hole_table.is_none() {
+        Rect::empty()
+    } else {
+        Rect::new([title_block.min[0], below_table], [title_block.max[0], below_table + (hole_rows.len() + 1) as f64 * PARTS_ROW])
+    };
+    let above = if hole_table.is_empty() { below_table } else { hole_table.max[1] };
     let area = Rect::new([frame.min[0] + AREA_MARGIN, above + AREA_MARGIN], [frame.max[0] - AREA_MARGIN, frame.max[1] - AREA_MARGIN]);
     let sheet_name = format!("{} {}", opts.sheet.name(), if opts.orientation == Orientation::Landscape { "landscape" } else { "portrait" });
     if area.is_empty() {
@@ -404,7 +428,8 @@ pub fn make_drawing(bodies: &[Mesh], opts: &DrawingOptions) -> Result<Drawing, D
             .enumerate()
             .map(|(i, p)| {
                 let here = if i == balloon_view { balloons.as_slice() } else { &[] };
-                view_block(p, k, dims.get(i).map(Vec::as_slice).unwrap_or(&[]), cut_lines.get(i).copied().flatten(), here, opts)
+                let tags = if opts.hole_table == Some(p.view) { Some(hole_tags.as_slice()) } else { None };
+                view_block(p, k, dims.get(i).map(Vec::as_slice).unwrap_or(&[]), cut_lines.get(i).copied().flatten(), here, tags, opts)
             })
             .collect();
         let Some(origins) = arrangements.iter().find_map(|cells| layout(&blocks, cells, &area)) else { continue };
@@ -414,6 +439,9 @@ pub fn make_drawing(bodies: &[Mesh], opts: &DrawingOptions) -> Result<Drawing, D
         entities.extend(title_block_entities(&title_block, opts, scale, &date));
         if !parts_list.is_empty() {
             entities.extend(parts_list_entities(&parts_list, &opts.parts_list));
+        }
+        if !hole_table.is_empty() {
+            entities.extend(table_entities(&hole_table, &HOLE_COLUMNS, ["TAG", "X", "Y", "SIZE"], &hole_rows));
         }
         let mut placed = Vec::new();
         for ((block, origin), proj) in blocks.into_iter().zip(origins).zip(projections) {
@@ -436,6 +464,7 @@ pub fn make_drawing(bodies: &[Mesh], opts: &DrawingOptions) -> Result<Drawing, D
             frame,
             title_block,
             parts_list,
+            hole_table,
             views: placed,
             entities,
         });
@@ -679,7 +708,16 @@ fn balloon_entities(anchors: &[(String, V2)], geometry: &Rect) -> Vec<Entity> {
     v
 }
 
-fn view_block(p: &ViewProjection, k: f64, dims: &[DimDir], cut_line: Option<CutLine>, balloons: &[(String, V2)], opts: &DrawingOptions) -> Block {
+/// `tags`: the view's holes tagged for the hole table (its diameters are not labelled then).
+fn view_block(
+    p: &ViewProjection,
+    k: f64,
+    dims: &[DimDir],
+    cut_line: Option<CutLine>,
+    balloons: &[(String, V2)],
+    tags: Option<&[HoleTag]>,
+    opts: &DrawingOptions,
+) -> Block {
     let mut entities = Vec::new();
     for (segs, layer) in [(&p.hidden, Layer::Hidden), (&p.visible, Layer::Visible)] {
         for s in segs {
@@ -705,7 +743,11 @@ fn view_block(p: &ViewProjection, k: f64, dims: &[DimDir], cut_line: Option<CutL
             }
         }
     }
-    if opts.hole_diameters && p.view.is_principal() {
+    if let Some(tags) = tags {
+        let placed = hole_tags(tags, k, &entities);
+        entities.extend(placed);
+    }
+    if opts.hole_diameters && p.view.is_principal() && tags.is_none() {
         // Holes of one size are labelled once, "12× ⌀3.5", on the one furthest up and right
         // (a label per hole piles up on a pattern).
         // Grouped by the size the label prints: a hole whose rim was fitted from two
@@ -1047,16 +1089,24 @@ fn title_block_entities(tb: &Rect, opts: &DrawingOptions, scale: Scale, date: &s
 /// The parts list in `r`: the header row on the bottom, item 1 above it and on upwards (ISO
 /// 7573), with the title block's columns scaled as it is.
 fn parts_list_entities(r: &Rect, rows: &[PartsRow]) -> Vec<Entity> {
+    let cells: Vec<[String; 4]> = rows.iter().map(|p| [p.item.clone(), p.part.clone(), p.description.clone(), p.quantity.to_string()]).collect();
+    table_entities(r, &PARTS_COLUMNS, ["ITEM", "PART", "DESCRIPTION", "QTY"], &cells)
+}
+
+/// Columns (x from, x to) in a 180 mm table: a parts list's item, part, description, quantity.
+const PARTS_COLUMNS: [(f64, f64); 4] = [(0.0, 15.0), (15.0, 75.0), (75.0, 160.0), (160.0, 180.0)];
+/// A hole table's tag, x, y, size.
+const HOLE_COLUMNS: [(f64, f64); 4] = [(0.0, 25.0), (25.0, 75.0), (75.0, 125.0), (125.0, 180.0)];
+
+/// A table in `r` of four columns (x in a 180 mm table, scaled to `r`): the header row on the
+/// bottom, the rows above it in order.
+fn table_entities(r: &Rect, columns: &[(f64, f64); 4], header: [&str; 4], rows: &[[String; 4]]) -> Vec<Entity> {
     let mut v: Vec<Entity> = rect_lines(r, Layer::Border).to_vec();
     let f = r.width() / TITLE_W;
-    // (x from, x to) in a 180 mm list: item, part, description, quantity.
-    let columns = [(0.0, 15.0), (15.0, 75.0), (75.0, 160.0), (160.0, 180.0)];
     for &(x0, _) in &columns[1..] {
         v.push(Entity::Line { layer: Layer::Border, a: [r.min[0] + x0 * f, r.min[1]], b: [r.min[0] + x0 * f, r.max[1]] });
     }
-    let header = ["ITEM", "PART", "DESCRIPTION", "QTY"];
-    let lines = std::iter::once(header.map(String::from))
-        .chain(rows.iter().map(|p| [p.item.clone(), p.part.clone(), p.description.clone(), p.quantity.to_string()]));
+    let lines = std::iter::once(header.map(String::from)).chain(rows.iter().cloned());
     for (i, cells) in lines.enumerate() {
         let y0 = r.min[1] + i as f64 * PARTS_ROW;
         if i > 0 {
@@ -1079,6 +1129,87 @@ fn parts_list_entities(r: &Rect, rows: &[PartsRow]) -> Vec<Entity> {
         }
     }
     v
+}
+
+/// A hole's tag in the hole table, its centre and radius on its view (model units).
+type HoleTag = (String, V2, f64);
+
+/// Each hole's tag beside it (sheet millimetres): on the first diagonal, nearest first, where
+/// it crosses none of the view's lines and circles nor another tag (else up and right).
+fn hole_tags(tags: &[HoleTag], k: f64, view: &[Entity]) -> Vec<Entity> {
+    let lines: Vec<(V2, V2)> = view
+        .iter()
+        .filter_map(|e| match e {
+            Entity::Line { layer: Layer::Visible | Layer::Hidden, a, b } => Some((*a, *b)),
+            _ => None,
+        })
+        .collect();
+    let circles: Vec<(V2, f64)> = view
+        .iter()
+        .filter_map(|e| match e {
+            Entity::Circle { center, radius, .. } => Some((*center, *radius)),
+            _ => None,
+        })
+        .collect();
+    let blocked = |r: &Rect, taken: &[Rect]| {
+        taken.iter().any(|t| t.overlaps(r))
+            || lines.iter().any(|l| r.crossed_by(*l))
+            || circles.iter().any(|(c, radius)| {
+                let near = [c[0].clamp(r.min[0], r.max[0]), c[1].clamp(r.min[1], r.max[1])];
+                let far = [
+                    if c[0] < (r.min[0] + r.max[0]) / 2.0 { r.max[0] } else { r.min[0] },
+                    if c[1] < (r.min[1] + r.max[1]) / 2.0 { r.max[1] } else { r.min[1] },
+                ];
+                len2(sub2(near, *c)) < *radius && len2(sub2(far, *c)) > *radius
+            })
+    };
+    let mut out: Vec<Entity> = Vec::new();
+    let mut taken: Vec<Rect> = Vec::new();
+    for (tag, c, r) in tags {
+        let centre = scale2(*c, k);
+        let text = |dir: V2, d: f64| {
+            let anchor = if dir[0] > 0.0 { Anchor::Left } else { Anchor::Right };
+            // Below the hole the text hangs down from its corner; above it stands on it.
+            let pos = add2(centre, [dir[0] * d, dir[1] * d - if dir[1] < 0.0 { HOLE_TAG } else { 0.0 }]);
+            Entity::Text { layer: Layer::Dim, pos, height: HOLE_TAG, rotation_deg: 0.0, anchor, text: tag.clone() }
+        };
+        let start = r * k * 0.75 + 0.8;
+        let chosen = (0..12)
+            .flat_map(|i| [[1.0, 1.0], [-1.0, 1.0], [1.0, -1.0], [-1.0, -1.0]].map(|dir| text(dir, start + i as f64 * 1.5)))
+            .find(|e| !blocked(&e.bounds(), &taken))
+            .unwrap_or_else(|| text([1.0, 1.0], start));
+        taken.push(chosen.bounds());
+        out.push(chosen);
+    }
+    out
+}
+
+/// A view's holes for the hole table: the rows (tag, x, y, size) and each hole's tag, centre
+/// and radius on the view (model units). Tagged A1, A2… from the top left, row by row;
+/// positions from the view's lower left corner.
+fn hole_table_rows(p: &ViewProjection) -> (Vec<[String; 4]>, Vec<HoleTag>) {
+    let mut circles = p.visible_circles.clone();
+    let tol = p.bounds.width().max(p.bounds.height()) * 1e-6;
+    circles.sort_by(
+        |a, b| {
+            if (a.center[1] - b.center[1]).abs() > tol { b.center[1].total_cmp(&a.center[1]) } else { a.center[0].total_cmp(&b.center[0]) }
+        },
+    );
+    circles.dedup_by(|a, b| len2(sub2(a.center, b.center)) < tol && (a.radius - b.radius).abs() < tol);
+    let origin = p.bounds.min;
+    let mut rows = Vec::new();
+    let mut tags = Vec::new();
+    for (i, c) in circles.iter().enumerate() {
+        let tag = format!("A{}", i + 1);
+        rows.push([
+            tag.clone(),
+            format_mm(c.center[0] - origin[0]),
+            format_mm(c.center[1] - origin[1]),
+            format!("{DIAMETER}{}", format_mm(2.0 * c.radius)),
+        ]);
+        tags.push((tag, c.center, c.radius));
+    }
+    (rows, tags)
 }
 
 /// The projection-method symbol of ISO 5456-2 (a truncated cone: its side view and its end

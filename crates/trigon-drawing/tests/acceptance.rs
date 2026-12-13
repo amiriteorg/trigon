@@ -293,6 +293,7 @@ fn check_layout(d: &trigon_drawing::Drawing) -> Result<(), String> {
         check(d.frame.contains(&v.extent), || format!("{:?} extent {:?} leaves the frame {:?}", v.view, v.extent, d.frame))?;
         check(!v.extent.overlaps(&d.title_block), || format!("{:?} overlaps the title block", v.view))?;
         check(d.parts_list.is_empty() || !v.extent.overlaps(&d.parts_list), || format!("{:?} overlaps the parts list", v.view))?;
+        check(d.hole_table.is_empty() || !v.extent.overlaps(&d.hole_table), || format!("{:?} overlaps the hole table", v.view))?;
         check(v.extent.contains(&v.geometry), || format!("{:?} geometry outside its extent", v.view))?;
         for w in d.views.iter().skip(i + 1) {
             check(!v.extent.overlaps(&w.extent), || format!("{:?} overlaps {:?}", v.view, w.view))?;
@@ -514,6 +515,61 @@ fn balloons_point_at_their_parts() -> Result<(), String> {
     let d = make_drawing(&bodies, &plain).got()?;
     let any = d.entities.iter().any(|e| matches!(e, Entity::Circle { layer: trigon_drawing::Layer::Dim, radius, .. } if *radius > 3.0));
     check(!any, || "balloons with no bodies to point at".into())
+}
+
+/// A hole table for the top view: each hole tagged on the view (A1…) and listed with its
+/// position from the view's lower left corner and its size; the view's own diameter labels
+/// give way to the tags.
+#[test]
+fn a_hole_table_lists_the_holes() -> Result<(), String> {
+    let opts = DrawingOptions { hole_table: Some(ViewKind::Top), ..DrawingOptions::default() };
+    let d = make_drawing(&[block_with_hole(40.0, 25.0, 10.0, 4.0, 32)], &opts).got()?;
+    check_layout(&d)?;
+    let t = &d.hole_table;
+    check(!t.is_empty() && near(t.min[1], d.title_block.max[1]) && near(t.max[0], d.title_block.max[0]), || format!("hole table {t:?}"))?;
+    let in_table = |text: &str| d.entities.iter().any(|e| matches!(e, Entity::Text { text: x, .. } if x == text) && t.contains(&e.bounds()));
+    for want in ["TAG", "X", "Y", "SIZE", "A1", "20", "12.5", "\u{2300}8"] {
+        check(in_table(want), || format!("the table lacks {want:?}: {:?}", d.texts()))?;
+    }
+    let tags = d.texts().iter().filter(|x| **x == "A1").count();
+    check(tags == 2, || format!("A1 in the table and on the view: {tags}"))?;
+    let sizes = d.texts().iter().filter(|x| **x == "\u{2300}8").count();
+    check(sizes == 1, || format!("the size only in the table: {sizes}"))?;
+    // A bore through a boss standing on the plate: the tag is clear of the boss's outline.
+    let plate = block_with_hole(40.0, 25.0, 10.0, 1.5, 32);
+    let mut boss = block_with_hole(6.0, 6.0, 6.0, 1.5, 32);
+    for p in &mut boss.positions {
+        p[2] += 10.0;
+    }
+    let d = make_drawing(&[plate, boss], &opts).got()?;
+    let tag = d
+        .entities
+        .iter()
+        .find(|e| matches!(e, Entity::Text { text, .. } if text == "A1") && !d.hole_table.contains(&e.bounds()))
+        .map(Entity::bounds)
+        .got()?;
+    let crossing = d.entities.iter().find(|e| match e {
+        Entity::Line { layer: trigon_drawing::Layer::Visible | trigon_drawing::Layer::Hidden, a, b } => crosses(*a, *b, &tag),
+        Entity::Circle { center, radius, .. } => {
+            let near = [center[0].clamp(tag.min[0], tag.max[0]), center[1].clamp(tag.min[1], tag.max[1])];
+            let far = [
+                if center[0] < (tag.min[0] + tag.max[0]) / 2.0 { tag.max[0] } else { tag.min[0] },
+                if center[1] < (tag.min[1] + tag.max[1]) / 2.0 { tag.max[1] } else { tag.min[1] },
+            ];
+            (near[0] - center[0]).hypot(near[1] - center[1]) < *radius && (far[0] - center[0]).hypot(far[1] - center[1]) > *radius
+        }
+        _ => false,
+    });
+    check(crossing.is_none(), || format!("the tag at {tag:?} sits on {crossing:?}"))?;
+    // With a parts list too, the hole table sits on it.
+    let both = DrawingOptions {
+        hole_table: Some(ViewKind::Top),
+        parts_list: vec![PartsRow { item: "1".into(), part: "Block".into(), quantity: 1, ..PartsRow::default() }],
+        ..DrawingOptions::default()
+    };
+    let d = make_drawing(&[block_with_hole(40.0, 25.0, 10.0, 4.0, 32)], &both).got()?;
+    check_layout(&d)?;
+    check(near(d.hole_table.min[1], d.parts_list.max[1]), || format!("hole table {:?} on parts list {:?}", d.hole_table, d.parts_list))
 }
 
 // ---------------------------------------------------------------- 5. file formats

@@ -10,6 +10,8 @@ struct SheetOptions: Equatable {
     var dimensions = true
     var holes = true
     var partsList = false
+    /// The top view's holes tagged and listed in a table.
+    var holeTable = false
     /// The view drawn cut through the part's middle (SECTION A-A); empty for none.
     var section = ""
 
@@ -23,6 +25,7 @@ struct SheetOptions: Equatable {
                                 "projection": thirdAngle ? "ThirdAngle" : "FirstAngle",
                                 "dimensions": dimensions, "hole_diameters": holes, "parts_list": partsList]
         if !section.isEmpty { j["section"] = ["view": section, "offset": 0.0] }
+        if holeTable { j["hole_table"] = "Top" }
         return j
     }
 }
@@ -88,6 +91,7 @@ struct SheetPanel: View {
             Toggle("Overall dimensions", isOn: $options.dimensions).font(.system(size: 12)).tint(Theme.accent)
             Toggle("Hole diameters", isOn: $options.holes).font(.system(size: 12)).tint(Theme.accent)
             Toggle("Parts list", isOn: $options.partsList).font(.system(size: 12)).tint(Theme.accent)
+            Toggle("Hole table", isOn: $options.holeTable).font(.system(size: 12)).tint(Theme.accent)
             Rectangle().fill(Theme.border).frame(height: 1)
             HStack(spacing: 10) {
                 if let pdf { ShareLink(item: pdf) { Label("PDF", systemImage: "square.and.arrow.up") } }
