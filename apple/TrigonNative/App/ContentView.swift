@@ -36,6 +36,9 @@ struct ContentView: View {
     @State private var animPanel = true
     @State private var preview: Task<Void, Never>?
     @State private var previewStart: Camera?
+    /// The Animation clip's kind, and its motion study.
+    @State private var clipKind = ClipKind.turntable
+    @State private var motion = MotionSetup()
     @State private var clipProgress: (done: Int, total: Int)?
     @State private var clipTask: Task<Void, Never>?
     @State private var movie: URL?
@@ -369,6 +372,21 @@ struct ContentView: View {
             p.cancel()
             preview = nil
             if let s = previewStart { viewport.setCamera(s) }
+            // A motion study's design comes back once its last pose is done.
+            if clipKind == .motion { Task { await p.value; await document.rest() } }
+            return
+        }
+        if clipKind == .motion {
+            let c = clip, m = motion, steps = clip.motionSteps
+            preview = Task { @MainActor in
+                guard await document.saveMotion(m, steps: steps, undo: undo) else { preview = nil; return }
+                var frame = 0
+                while !Task.isCancelled {
+                    await document.pose(frame)
+                    frame = (frame + 1) % max(c.frames, 1)
+                    try? await Task.sleep(nanoseconds: UInt64(1_000_000_000 / max(c.fps, 1)))
+                }
+            }
             return
         }
         guard let start = viewport.camera else { return }
@@ -398,7 +416,7 @@ struct ContentView: View {
     private func renderClip() {
         if preview != nil { togglePreview() }
         guard let start = viewport.camera else { return }
-        let c = clip
+        let c = clip, kind = clipKind, m = motion
         let pivot = turntablePivot(start)
         let aspect = viewport.size.x / max(viewport.size.y, 1)
         let width = 1280, height = Int((1280 / max(aspect, 0.1)).rounded()) & ~1
@@ -407,11 +425,21 @@ struct ContentView: View {
         clipProgress = (0, c.frames)
         clipTask = Task {
             defer { clipProgress = nil; clipTask = nil }
+            // A motion study is posed frame by frame before the camera, still; the design comes
+            // back after.
+            if kind == .motion {
+                guard await document.saveMotion(m, steps: c.motionSteps, undo: undo) else { return }
+            }
+            defer { if kind == .motion { Task { await document.rest() } } }
             var frames: [URL] = []
             for f in 0..<c.frames {
                 if Task.isCancelled { return }
                 var cam = start
-                cam.rotate(by: simd_quatd(angle: c.angle(at: f), axis: Camera.up), about: pivot)
+                if kind == .motion {
+                    await document.pose(f)
+                } else {
+                    cam.rotate(by: simd_quatd(angle: c.angle(at: f), axis: Camera.up), about: pivot)
+                }
                 do {
                     frames.append(try await document.engine.render(camera: cam, width: width, height: max(height, 2), samples: RenderQuality.draft.rawValue).url)
                 } catch {
@@ -420,7 +448,7 @@ struct ContentView: View {
                 }
                 clipProgress = (f + 1, c.frames)
             }
-            let out = FileManager.default.temporaryDirectory.appendingPathComponent("\(title) turntable.mov")
+            let out = FileManager.default.temporaryDirectory.appendingPathComponent("\(title) \(kind == .motion ? "motion" : "turntable").mov")
             do {
                 try await MovieWriter.write(frames: frames, fps: c.fps, to: out)
                 movie = out
@@ -538,9 +566,11 @@ struct ContentView: View {
         if workspace == .animation {
             if animPanel {
                 AnimationPanel(clip: clip, set: { c in setLook(["scene": ["animation": c.json]], name: "Animation") },
+                               kind: $clipKind, motion: $motion, joints: document.joints,
                                playing: preview != nil, play: togglePreview,
                                progress: clipProgress, render: renderClip, cancel: { clipTask?.cancel() },
                                movie: movie, error: clipError, close: { animPanel = false })
+                    .onAppear { if !document.joints.contains(motion.joint) { motion.joint = document.joints.first ?? "" } }
             }
         } else if workspace == .simulation {
             if stressPanel {

@@ -221,6 +221,7 @@ targets:
       - path: TrigonNative/App/StressStudy.swift
       - path: TrigonNative/App/Measure.swift
       - path: TrigonNative/App/Parameters.swift
+      - path: TrigonNative/App/Motion.swift
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES

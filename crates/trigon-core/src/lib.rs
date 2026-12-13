@@ -20,6 +20,16 @@ pub struct Core {
     sim: Option<SimResults>,
     /// What the viewport shows of them: `stress`, `displacement`, or nothing.
     sim_field: Option<String>,
+    /// While a motion study is posed: the design as it was, and how far back undo went and
+    /// what redo held, for `trigon.motion_rest`.
+    motion_rest: Option<MotionRest>,
+}
+
+/// The design before a motion study was posed.
+struct MotionRest {
+    before: solidcraft_engine::Snapshot,
+    undo: usize,
+    redo: Vec<solidcraft_engine::Snapshot>,
 }
 
 /// A study's results carried onto a body's scene vertices.
@@ -87,12 +97,23 @@ impl Core {
         self.session = session;
         self.session.path = Some(path.to_owned());
         self.studio = studio;
+        self.motion_rest = None;
         self.path = Some(path.to_owned());
         Ok(json!({ "path": path, "features": self.session.doc.features.len(), "bodies": self.session.world_state().bodies.len() }))
     }
 
-    /// Saves to `path`: a Trigon document (with its looks) for `.trigon`, else a design.
+    /// Saves to `path`: a Trigon document (with its looks) for `.trigon`, else a design. While a
+    /// motion study is posed, the design is saved as it rests.
     pub fn save(&mut self, path: &str) -> Result<Value, String> {
+        let posed = self.motion_rest.as_ref().map(|r| std::mem::replace(&mut self.session.doc, r.before.doc.clone()));
+        let saved = self.save_as_is(path);
+        if let Some(doc) = posed {
+            self.session.doc = doc;
+        }
+        saved
+    }
+
+    fn save_as_is(&mut self, path: &str) -> Result<Value, String> {
         if path.ends_with(".trigon") {
             // The design as the engine saves it: its document with what the session shows and
             // hides (visibility lives on the session, not in `doc`).
@@ -113,8 +134,48 @@ impl Core {
             // Trigon's own commands, built on the engine's.
             "trigon.sketch_on_face" => self.sketch_on_face(params),
             "trigon.convert_mesh" => self.convert_mesh(params),
+            "trigon.motion_pose" => self.motion_pose(params),
+            "trigon.motion_rest" => Ok(self.motion_rest()),
             _ => self.session.execute(command, params).map_err(|e| e.to_string()),
         }
+    }
+
+    /// A motion study at one step, `{study, step}`, for the Animation workspace's preview and
+    /// clip: the joints take the study's values there and no undo step is left. The design as
+    /// it was before the first pose comes back with `trigon.motion_rest`.
+    fn motion_pose(&mut self, p: &Value) -> Result<Value, String> {
+        if self.motion_rest.is_none() {
+            let redo = std::mem::take(&mut self.session.redo);
+            let s = &self.session;
+            let before = solidcraft_engine::Snapshot {
+                label: "Motion".into(),
+                doc: s.doc.clone(),
+                active_sketch: s.active_sketch,
+                pending_moves: s.pending_moves.clone(),
+            };
+            self.motion_rest = Some(MotionRest { before, undo: s.undo.len(), redo });
+        }
+        let study = p.get("study").cloned().ok_or("a pose needs `study`")?;
+        let step = p.get("step").cloned().ok_or("a pose needs `step`")?;
+        let result = self.session.execute("motion.play", &json!({ "study": study, "step": step, "quiet": true }));
+        if let Some(rest) = &self.motion_rest {
+            self.session.undo.truncate(rest.undo);
+            self.session.redo.clear();
+        }
+        result.map_err(|e| e.to_string())
+    }
+
+    /// Puts the design back as it was before the first `trigon.motion_pose`, its undo and redo
+    /// too; nothing to do when nothing is posed.
+    fn motion_rest(&mut self) -> Value {
+        let Some(rest) = self.motion_rest.take() else { return json!({ "rested": false }) };
+        self.session.doc = rest.before.doc;
+        self.session.active_sketch = rest.before.active_sketch;
+        self.session.pending_moves = rest.before.pending_moves;
+        self.session.undo.truncate(rest.undo);
+        self.session.redo = rest.redo;
+        self.session.refresh();
+        json!({ "rested": true })
     }
 
     /// New Sketch on a face, `{face: [x, y, z]}` (a point on it): a flat face is the sketch's
@@ -1850,6 +1911,55 @@ mod tests {
             return Err(format!("as-built: {joints} joints, moved: {:?} → {:?}", before, core2.scene().max));
         }
         Ok(())
+    }
+
+    /// A motion study played for the Animation workspace: each pose sets the joints to the
+    /// study's values at a step and leaves no undo step; rest puts the design back as it was
+    /// before the first pose, its undo and redo too.
+    #[test]
+    fn a_motion_study_poses_and_rests() -> Result<(), String> {
+        let mut core = two_hinges()?;
+        core.execute("motion.study", &json!({ "name": "Swing", "steps": 10, "keys": [{ "joint": "A", "points": [[0, 0.0], [10, 90.0]] }] }))?;
+        // Something to redo, which posing must not lose.
+        core.execute("solid.box", &json!({ "length": 5, "width": 5, "height": 5, "operation": "new", "body_name": "Spare" }))?;
+        core.execute("edit.undo", &json!({}))?;
+        let (undo, redo) = (core.session.undo.len(), core.session.redo.len());
+        let start = joint_value(&mut core, "A")?;
+        for (step, want) in [(5, 45.0), (10, 90.0)] {
+            core.execute("trigon.motion_pose", &json!({ "study": "Swing", "step": step }))?;
+            let a = joint_value(&mut core, "A")?;
+            if (a - want).abs() > 1e-3 {
+                return Err(format!("at step {step} A is {a}, not {want}"));
+            }
+            if core.session.undo.len() != undo {
+                return Err(format!("a pose left an undo step ({} → {})", undo, core.session.undo.len()));
+            }
+        }
+        // Saved while posed, the design is saved at rest.
+        let dir = std::env::temp_dir().join(format!("trigon-core-motion-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).got()?;
+        let file = dir.join("posed.trigon").display().to_string();
+        core.save(&file)?;
+        let mut reopened = Core::default();
+        reopened.open(&file)?;
+        let _ = std::fs::remove_dir_all(&dir);
+        let saved = joint_value(&mut reopened, "A")?;
+        if (saved - start).abs() > 1e-6 || (joint_value(&mut core, "A")? - 90.0).abs() > 1e-3 {
+            return Err(format!("saved posed: A {saved} in the file (rest {start}); the pose kept?"));
+        }
+        let posed = core.revision();
+        core.execute("trigon.motion_rest", &json!({}))?;
+        let a = joint_value(&mut core, "A")?;
+        if (a - start).abs() > 1e-6 || core.revision() == posed {
+            return Err(format!("rest leaves A at {a} (was {start}), revision {posed} → {}", core.revision()));
+        }
+        if (core.session.undo.len(), core.session.redo.len()) != (undo, redo) {
+            return Err(format!("undo/redo {undo}/{redo} → {}/{}", core.session.undo.len(), core.session.redo.len()));
+        }
+        // Resting when nothing is posed changes nothing.
+        let r = core.revision();
+        core.execute("trigon.motion_rest", &json!({}))?;
+        if core.revision() != r { Err("an idle rest refreshed the design".into()) } else { Ok(()) }
     }
 
     /// The Plastic tab as the app sends it, on a box shelled open at the top: the rule's wall

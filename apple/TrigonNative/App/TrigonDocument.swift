@@ -179,6 +179,32 @@ final class TrigonDocument: ReferenceFileDocument {
         undo.setActionName(name)
     }
 
+    /// Saves the Animation workspace's motion study for a clip of `steps` (one undo step), when
+    /// it differs from what the design has. False when it could not.
+    func saveMotion(_ m: MotionSetup, steps: Int, undo: UndoManager?) async -> Bool {
+        let existing = MotionSetup.exists(in: try? await engine.execute("motion.list"))
+        guard let (command, params) = m.command(steps: steps, existing: existing) else { return false }
+        await run(command, params, undo: undo)
+        return message == nil
+    }
+
+    /// The motion study at `step`, shown: only the scene is read again, and nothing is saved or
+    /// put on the undo stack (`rest` puts the design back).
+    func pose(_ step: Int) async {
+        do {
+            try await engine.execute("trigon.motion_pose", ["study": MotionSetup.study, "step": step])
+            scene = await engine.scene()
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
+    /// The design as it was before the first pose.
+    func rest() async {
+        _ = try? await engine.execute("trigon.motion_rest")
+        await refresh()
+    }
+
     private func step(_ command: String) async {
         do {
             try await engine.execute(command)

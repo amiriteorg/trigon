@@ -3,11 +3,20 @@ import CoreGraphics
 import ImageIO
 import SwiftUI
 
-/// The Animation panel: the clip (frames, rate, turn), a live preview in the viewport, and
-/// the clip rendered frame by frame with Trigon's path tracer into a movie.
+/// What the Animation workspace's clip shows.
+enum ClipKind: String, CaseIterable {
+    case turntable = "Turntable", motion = "Motion"
+}
+
+/// The Animation panel: the clip (frames, rate; a turntable's turn, or a motion study's joint
+/// and its travel), a live preview in the viewport, and the clip rendered frame by frame with
+/// Trigon's path tracer into a movie.
 struct AnimationPanel: View {
     let clip: Clip
     var set: (Clip) -> Void
+    @Binding var kind: ClipKind
+    @Binding var motion: MotionSetup
+    let joints: [String]
     let playing: Bool
     var play: () -> Void
     let progress: (done: Int, total: Int)?
@@ -19,7 +28,9 @@ struct AnimationPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            PanelHeader(icon: "sc_ws_animate", title: "Turntable", close: close)
+            PanelHeader(icon: "sc_ws_animate", title: "Animation", close: close)
+            Picker("Clip", selection: $kind) { ForEach(ClipKind.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
+                .labelsHidden().pickerStyle(.segmented).disabled(playing || progress != nil)
             row("Length") {
                 Picker("Length", selection: Binding(get: { clip.frames }, set: { var c = clip; c.frames = $0; set(c) })) {
                     ForEach([2, 3, 5, 8], id: \.self) { s in Text("\(s) s").tag(s * clip.fps) }
@@ -34,11 +45,26 @@ struct AnimationPanel: View {
                 }
                 .labelsHidden().pickerStyle(.segmented)
             }
-            row("Turn") {
-                Picker("Turn", selection: Binding(get: { clip.turn }, set: { var c = clip; c.turn = $0; set(c) })) {
-                    Text("90°").tag(90.0); Text("180°").tag(180.0); Text("360°").tag(360.0); Text("720°").tag(720.0)
+            if kind == .turntable {
+                row("Turn") {
+                    Picker("Turn", selection: Binding(get: { clip.turn }, set: { var c = clip; c.turn = $0; set(c) })) {
+                        Text("90°").tag(90.0); Text("180°").tag(180.0); Text("360°").tag(360.0); Text("720°").tag(720.0)
+                    }
+                    .labelsHidden().pickerStyle(.segmented)
                 }
-                .labelsHidden().pickerStyle(.segmented)
+            } else if joints.isEmpty {
+                Text("No joints yet: make components and join them (Solid ▸ Assemble), then drive one here.")
+                    .font(.system(size: 11)).foregroundStyle(Theme.dim)
+            } else {
+                row("Joint") {
+                    Picker("Joint", selection: $motion.joint) { ForEach(joints, id: \.self) { Text($0).tag($0) } }
+                        .labelsHidden().pickerStyle(.menu).tint(Theme.text)
+                }
+                HStack(spacing: 10) {
+                    number("From", $motion.from)
+                    number("To", $motion.to)
+                }
+                Text("Degrees for a turn, millimetres for a slide.").font(.system(size: 10)).foregroundStyle(Theme.dim)
             }
             Text(String(format: "%d frames, %.1f s", clip.frames, clip.seconds)).font(.system(size: 11)).foregroundStyle(Theme.dim)
             HStack(spacing: 8) {
@@ -47,13 +73,14 @@ struct AnimationPanel: View {
                         .font(.system(size: 13, weight: .semibold)).frame(maxWidth: .infinity).padding(.vertical, 8)
                         .background(Theme.field, in: RoundedRectangle(cornerRadius: 8))
                 }
-                .disabled(progress != nil)
+                .disabled(progress != nil || !ready)
                 Button(action: progress == nil ? render : cancel) {
                     Text(progress.map { "Cancel \($0.done)/\($0.total)" } ?? "Render Clip")
                         .font(.system(size: 13, weight: .semibold)).frame(maxWidth: .infinity).padding(.vertical, 8)
                         .foregroundStyle(Theme.graphite)
                         .background(Theme.accent, in: RoundedRectangle(cornerRadius: 8))
                 }
+                .disabled(progress == nil && !ready)
             }
             .buttonStyle(.plain)
             if let p = progress {
@@ -69,6 +96,21 @@ struct AnimationPanel: View {
         .frame(width: 300)
         .foregroundStyle(Theme.text)
         .glassPane()
+    }
+
+    /// A turntable is always ready; a motion study once it has a joint.
+    private var ready: Bool { kind == .turntable || joints.contains(motion.joint) }
+
+    private func number(_ label: String, _ value: Binding<Double>) -> some View {
+        row(label) {
+            TextField(label, value: value, format: .number)
+                .textFieldStyle(.plain).font(.system(size: 12).monospacedDigit())
+                #if os(iOS)
+                .keyboardType(.numbersAndPunctuation)
+                #endif
+                .padding(.horizontal, 7).padding(.vertical, 5)
+                .background(Theme.field, in: RoundedRectangle(cornerRadius: 5))
+        }
     }
 
     private func row<C: View>(_ label: String, @ViewBuilder _ content: () -> C) -> some View {

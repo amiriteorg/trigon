@@ -35,6 +35,9 @@ struct Clip: Equatable, Sendable {
     var seconds: Double { Double(frames) / Double(max(fps, 1)) }
     var json: [String: Any] { ["frames": frames, "fps": fps, "turn_degrees": turn] }
 
+    /// A motion study's steps: its last frame is its last step, so the clip ends at the end.
+    var motionSteps: Int { max(frames - 1, 1) }
+
     /// The camera's turn at `frame`, radians; frames are spaced so the clip loops.
     func angle(at frame: Int) -> Double { turn * .pi / 180 * Double(min(frame, frames - 1)) / Double(max(frames, 1)) }
 }

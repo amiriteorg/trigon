@@ -131,7 +131,10 @@ Each phase is ordered by how often people need the command.
       a force or pressure; results to three significant figures.
 - [ ] Simulation: several load cases, more materials; the wind tunnel (trigon-flow).
 - [ ] Render: face materials, decals, environment preview in the viewport.
-- [ ] Animation: exploded views and motion studies in the clip.
+- [x] Animation: a motion study clip (Turntable | Motion): a joint driven from one value to
+      another over the clip, saved as the study Motion; preview poses it live and puts the
+      design back after (no undo steps, saved at rest); Render Clip poses each frame.
+- [ ] Animation: exploded views, several keyed joints, camera moves.
 - [x] Drawing: a parts list (bill of materials) on the title block, from the components (a
       design without components lists its bodies), switched in the Sheet panel.
 - [x] Drawing: a section view (Front, Top or Right cut through the middle): what is behind
