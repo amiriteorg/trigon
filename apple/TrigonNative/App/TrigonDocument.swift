@@ -128,19 +128,29 @@ final class TrigonDocument: ReferenceFileDocument {
     /// the system to save them with the design.
     func setLook(_ change: [String: Any], undo: UndoManager?, name: String = "Appearance") async {
         let back = looks.inverse(of: change)
+        // Registered before the design is read again, so the redraw sees Undo available.
+        if await changeLooks(change), let undo, let back {
+            UndoStep.register(on: undo, target: self, name: name, undo: back, redo: change) { [weak self] c in
+                Task { @MainActor in
+                    guard let self else { return }
+                    _ = await self.changeLooks(c)
+                    await self.refresh()
+                }
+            }
+        }
+        await refresh()
+    }
+
+    /// Changes the looks in the engine; false (and says why) when refused.
+    private func changeLooks(_ change: [String: Any]) async -> Bool {
         do {
             looks = try await engine.setLook(change)
             message = nil
-            if let undo, let back {
-                undo.registerUndo(withTarget: self) { doc in
-                    Task { @MainActor in await doc.setLook(back, undo: undo, name: name) }
-                }
-                undo.setActionName(name)
-            }
+            return true
         } catch {
             message = error.localizedDescription
+            return false
         }
-        await refresh()
     }
 
     /// Runs a stress study and shows its result on the body. Not an undo step: it changes
