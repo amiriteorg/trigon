@@ -437,6 +437,49 @@ final class CommandTests: XCTestCase {
         XCTAssertEqual(ModelCommand.surfaceTools.count, 8)
     }
 
+    /// Trim, extend, blend and the other surface edits send what trigon-core's surface-modify
+    /// test runs: the tapped point says which side to keep, edges are named by points on them.
+    func testSurfaceEditsSendWhatTheEngineRuns() throws {
+        let names = [0: "Floor", 1: "Roof"]
+        let tap = { (kind: Pick.Kind, body: Int, p: SIMD3<Double>) in Pick(kind: kind, body: body, index: 0, point: p) }
+        func send(_ c: ModelCommand, _ fill: (inout CommandDialog) -> Void) throws -> (String, [String: Any]) {
+            var d = CommandDialog(c)
+            fill(&d)
+            return try XCTUnwrap(d.engineCommand(bodies: names, profilePoints: []), c.rawValue)
+        }
+        var (name, p) = try send(.surfaceTrim) { $0.toggle(tap(.face, 0, SIMD3(2, 0, 0))); $0.choices["plane"] = "YZ" }
+        XCTAssertEqual(name, "surface.trim"); XCTAssertEqual(p["body"] as? String, "Floor")
+        XCTAssertEqual(p["keep"] as? [Double], [2, 0, 0]); XCTAssertEqual(p["plane"] as? String, "YZ"); XCTAssertNil(p["tool"])
+        (name, p) = try send(.surfaceTrim) { $0.toggle(tap(.face, 0, SIMD3(2, 0, 0))); $0.toggle(tap(.face, 1, SIMD3(0, 0, 10))) }
+        XCTAssertNil(p["plane"], "a tapped face cuts instead of the plane")
+        XCTAssertEqual((p["tool"] as? [String: Any])?["body"] as? String, "Roof")
+        XCTAssertEqual((p["tool"] as? [String: Any])?["point"] as? [Double], [0, 0, 10])
+
+        (name, p) = try send(.surfaceExtend) { $0.toggle(tap(.edge, 0, SIMD3(5, 0, 0))); $0.values["Distance"] = 3 }
+        XCTAssertEqual(name, "surface.extend"); XCTAssertEqual(p["body"] as? String, "Floor")
+        XCTAssertEqual(p["edges"] as? [[Double]], [[5, 0, 0]]); XCTAssertEqual(p["distance"] as? Double, 3)
+        XCTAssertEqual(p["mode"] as? String, "natural")
+        XCTAssertNil(CommandDialog(.surfaceExtend).engineCommand(bodies: names, profilePoints: []), "no edge")
+
+        (name, p) = try send(.ruledSurface) { $0.toggle(tap(.edge, 0, SIMD3(2, 5, 0))); $0.values["Distance"] = 4 }
+        XCTAssertEqual(name, "surface.ruled"); XCTAssertEqual(p["edges"] as? [[Double]], [[2, 5, 0]]); XCTAssertEqual(p["mode"] as? String, "normal")
+
+        (name, p) = try send(.blendSurface) { $0.toggle(tap(.edge, 0, SIMD3(2, -5, 0))); $0.toggle(tap(.edge, 1, SIMD3(2, -5, 10))) }
+        XCTAssertEqual(name, "surface.blend")
+        XCTAssertEqual((p["from"] as? [String: Any])?["body"] as? String, "Floor")
+        XCTAssertEqual((p["to"] as? [String: Any])?["edges"] as? [[Double]], [[2, -5, 10]])
+        XCTAssertEqual(p["continuity"] as? [String], ["g1", "g1"])
+
+        (name, p) = try send(.untrim) { $0.toggle(tap(.face, 0, SIMD3(1, 1, 0))) }
+        XCTAssertEqual(name, "surface.untrim"); XCTAssertEqual((p["face"] as? [String: Any])?["point"] as? [Double], [1, 1, 0])
+        (name, p) = try send(.reverseNormal) { $0.toggle(tap(.face, 1, .zero)) }
+        XCTAssertEqual(name, "surface.reverse_normal"); XCTAssertEqual(p["body"] as? String, "Roof")
+        (name, p) = try send(.unstitch) { $0.toggle(tap(.face, 0, .zero)) }
+        XCTAssertEqual(name, "surface.unstitch"); XCTAssertEqual(p["body"] as? String, "Floor")
+
+        XCTAssertEqual(ModelCommand.surfaceEdits, [.surfaceTrim, .untrim, .surfaceExtend, .blendSurface, .ruledSurface, .reverseNormal, .unstitch])
+    }
+
     /// The Sheet Metal tab's commands send what trigon-core's sheet metal test runs.
     func testSheetMetalCommandsSendWhatTheEngineRuns() throws {
         func send(_ c: ModelCommand, _ fill: (inout CommandDialog) -> Void = { _ in }) throws -> (String, [String: Any]) {

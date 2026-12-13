@@ -323,8 +323,9 @@ struct Ribbon: View {
             }
             actionGroups(.solid, search)
         case .surface:
-            let tools = ModelCommand.surfaceTools.filter(match)
-            if !tools.isEmpty { RibbonGroup(title: "Surface", commands: tools, run: run) }
+            let tools = ModelCommand.surfaceTools.filter(match), edits = ModelCommand.surfaceEdits.filter(match)
+            if !tools.isEmpty { RibbonGroup(title: "Create", commands: tools, run: run) }
+            if !edits.isEmpty { RibbonGroup(title: "Modify", commands: edits, run: run) }
         case .plastic:
             let tools = ModelCommand.plasticTools.filter(match)
             if !tools.isEmpty { RibbonGroup(title: "Plastic", commands: tools, run: run) }
@@ -548,6 +549,13 @@ enum FeatureIcon {
         case let k where k.contains("Refold"): "sc_refold"
         case let k where k.contains("Fold"): "sc_fold"
         case let k where k.contains("Convert"): "sc_convert_sheet"
+        case let k where k.contains("Untrim"): "sc_untrim"
+        case let k where k.contains("Trim"): "sc_trim"
+        case let k where k.contains("Unstitch"): "sc_unstitch"
+        case let k where k.contains("Extend"): "sc_extend"
+        case let k where k.contains("Blend"): "sc_blend_surface"
+        case let k where k.contains("Ruled"): "sc_ruled"
+        case let k where k.contains("Reverse"): "sc_reverse_normal"
         case let k where k.contains("Patch"): "sc_patch"
         case let k where k.contains("Thicken"): "sc_thicken"
         case let k where k.contains("Stitch"): "sc_stitch"

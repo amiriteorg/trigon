@@ -1788,6 +1788,58 @@ mod tests {
         Ok(())
     }
 
+    /// The rest of the Surface tab as the app sends it, on a 10 mm square sheet at z = 0 and
+    /// another at z = 10: trim by a plane keeping the tapped side, extend a tapped edge, a
+    /// ruled strip off an edge, a blend between the two sheets' edges, reverse normal, and
+    /// unstitch a four-walled surface into its walls.
+    #[test]
+    fn the_apps_surface_modify_runs() -> Result<(), String> {
+        let mut core = Core::default();
+        let names = |core: &Core| -> Vec<String> {
+            core.bodies()["bodies"].as_array().into_iter().flatten().filter_map(|b| b["name"].as_str().map(str::to_owned)).collect()
+        };
+        let span = |core: &Core, name: &str, axis: usize| -> (f32, f32) {
+            let scene = core.scene();
+            let v: Vec<f32> =
+                scene.bodies.iter().filter(|b| b.name == name).flat_map(|b| b.positions.chunks(3).map(|p| p[axis]).collect::<Vec<_>>()).collect();
+            (v.iter().copied().fold(f32::MAX, f32::min), v.iter().copied().fold(f32::MIN, f32::max))
+        };
+        for (name, offset) in [("Floor", 0.0), ("Roof", 10.0)] {
+            core.execute("sketch.create", &json!({ "plane": "XY", "offset": offset, "name": name }))?;
+            core.execute("sketch.rectangle.center", &json!({ "center": [0.0, 0.0], "corner": [5.0, 5.0] }))?;
+            core.execute("sketch.finish", &json!({}))?;
+        }
+        core.execute("surface.patch", &json!({ "sketch": "Floor" }))?;
+        let floor = names(&core).last().cloned().ok_or("no floor")?;
+        core.execute("surface.trim", &json!({ "body": floor, "plane": "YZ", "keep": [2.0, 0.0, 0.0] }))?;
+        let (lo, hi) = span(&core, &floor, 0);
+        if lo.abs() > 1e-3 || (hi - 5.0).abs() > 1e-3 {
+            return Err(format!("trimmed at x = 0 keeping +x: spans {lo}…{hi}"));
+        }
+        core.execute("surface.extend", &json!({ "body": floor, "edges": [[5.0, 0.0, 0.0]], "distance": 3.0, "mode": "natural" }))?;
+        let (_, hi) = span(&core, &floor, 0);
+        if (hi - 8.0).abs() > 1e-3 {
+            return Err(format!("extended 3 mm past x = 5: reaches {hi}"));
+        }
+        let before = names(&core).len();
+        core.execute("surface.ruled", &json!({ "body": floor, "edges": [[2.0, 5.0, 0.0]], "distance": 4.0, "mode": "normal" }))?;
+        core.execute("surface.reverse_normal", &json!({ "body": floor }))?;
+        core.execute("surface.patch", &json!({ "sketch": "Roof" }))?;
+        let roof = names(&core).last().cloned().ok_or("no roof")?;
+        core.execute(
+            "surface.blend",
+            &json!({ "from": { "body": floor, "edges": [[2.0, -5.0, 0.0]] }, "to": { "body": roof, "edges": [[2.0, -5.0, 10.0]] }, "continuity": ["g1", "g1"] }),
+        )?;
+        if names(&core).len() < before + 3 {
+            return Err(format!("a ruled strip, a roof and a blend: {:?}", names(&core)));
+        }
+        core.execute("surface.extrude", &json!({ "sketch": "Floor", "distance": 5.0 }))?;
+        let walls = names(&core).last().cloned().ok_or("no walls")?;
+        let count = names(&core).len();
+        core.execute("surface.unstitch", &json!({ "body": walls }))?;
+        if names(&core).len() != count + 3 { Err(format!("four walls unstitched: {:?}", names(&core))) } else { Ok(()) }
+    }
+
     /// The Sheet Metal tab as the app sends it: the active rule made 2 mm, a base flange from a
     /// sketch, a fold along a sketch line (a fold may not cross a flange's bend yet), an edge
     /// flange and a hem on tapped edges, unfold, the flat pattern out as DXF, refold.

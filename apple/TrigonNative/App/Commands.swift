@@ -107,6 +107,8 @@ enum ModelCommand: String, CaseIterable, Identifiable {
     case surfaceExtrude = "Surface Extrude", surfaceRevolve = "Surface Revolve", surfaceLoft = "Surface Loft"
     case surfaceSweep = "Surface Sweep", patch = "Patch", thicken = "Thicken", stitch = "Stitch"
     case offsetSurface = "Offset Surface"
+    case surfaceTrim = "Trim", untrim = "Untrim", surfaceExtend = "Extend", blendSurface = "Blend Surface"
+    case ruledSurface = "Ruled Surface", reverseNormal = "Reverse Normal", unstitch = "Unstitch"
     case baseFlange = "Base Flange", edgeFlange = "Edge Flange", hem = "Hem", fold = "Fold"
     case unfold = "Unfold", refold = "Refold", convertSheet = "Convert to Sheet Metal", sheetRules = "Sheet Metal Rule"
     case componentsFromBodies = "Components from Bodies", joint = "Joint", driveJoint = "Drive Joint"
@@ -129,6 +131,8 @@ enum ModelCommand: String, CaseIterable, Identifiable {
 
     /// The Surface tab, in its order.
     static let surfaceTools: [ModelCommand] = [.surfaceExtrude, .surfaceRevolve, .surfaceSweep, .surfaceLoft, .patch, .offsetSurface, .thicken, .stitch]
+    /// The Surface tab's Modify group.
+    static let surfaceEdits: [ModelCommand] = [.surfaceTrim, .untrim, .surfaceExtend, .blendSurface, .ruledSurface, .reverseNormal, .unstitch]
 
     var id: String { rawValue }
 
@@ -149,6 +153,13 @@ enum ModelCommand: String, CaseIterable, Identifiable {
                                      ("ball", "Ball"), ("planar", "Planar")]
     /// A driving and a driven joint, from the design's joints.
     private static let twoJoints: [(String, String, [(String, String)])] = [("a", "Driving joint", []), ("b", "Driven joint", [])]
+    /// The picked edges of one body (the first pick's), as points on them, with that body.
+    private static func edgesOfOne(_ i: CommandInputs, _ key: String) -> (String, [[Double]])? {
+        let picks = i.picks(key)
+        guard let first = picks.first, let body = i.bodies[first.body] else { return nil }
+        return (body, picks.filter { $0.body == first.body }.map(CommandInputs.point))
+    }
+
     /// Two different joints as `a` and `b`, or nil.
     private static func jointPair(_ i: CommandInputs) -> [String: Any]? {
         let (a, b) = (i.choice("a"), i.choice("b"))
@@ -384,6 +395,56 @@ enum ModelCommand: String, CaseIterable, Identifiable {
             return CommandSpec(icon: "sc_convert_sheet", picks: [PickField(key: "face", label: "Flat face", accepts: .faces, single: true)]) { i in
                 guard let f = i.picks("face").first, let body = i.bodies[f.body] else { return nil }
                 return ("sheet.convert", ["body": body, "face": CommandInputs.point(f)])
+            }
+        case .surfaceTrim:
+            // The tap on the surface says which side stays; a tapped face cuts, else a plane.
+            return CommandSpec(icon: "sc_trim", picks: [PickField(key: "keep", label: "Side to keep", accepts: .faces, single: true),
+                                                                PickField(key: "tool", label: "Cutting face", accepts: .faceOrPlane, single: true,
+                                                                          empty: "Or the plane below")],
+                               choices: [("plane", "Plane", Self.planes)]) { i in
+                guard let keep = i.picks("keep").first, let body = i.bodies[keep.body] else { return nil }
+                var p: [String: Any] = ["body": body, "keep": CommandInputs.point(keep)]
+                if let t = i.picks("tool").first, let tool = i.bodies[t.body] {
+                    p["tool"] = ["body": tool, "point": CommandInputs.point(t)]
+                } else {
+                    p["plane"] = i.choice("plane")
+                }
+                return ("surface.trim", p)
+            }
+        case .untrim:
+            return CommandSpec(icon: "sc_untrim", picks: [PickField(key: "face", label: "Face", accepts: .faces, single: true)]) { i in
+                guard let f = i.picks("face").first, let body = i.bodies[f.body] else { return nil }
+                return ("surface.untrim", ["face": ["body": body, "point": CommandInputs.point(f)]])
+            }
+        case .surfaceExtend:
+            return CommandSpec(icon: "sc_extend", picks: [PickField(key: "edges", label: "Edges", accepts: .edges)],
+                               values: [("Distance", 5, "mm")],
+                               choices: [("mode", "Extension", [("natural", "Natural"), ("tangent", "Tangent"), ("curvature", "Curvature")])]) { i in
+                guard let (body, edges) = Self.edgesOfOne(i, "edges") else { return nil }
+                return ("surface.extend", ["body": body, "edges": edges, "distance": i.v("Distance"), "mode": i.choice("mode")])
+            }
+        case .blendSurface:
+            let continuity = [("g1", "Tangent"), ("g2", "Curvature"), ("g0", "Position")]
+            return CommandSpec(icon: "sc_blend_surface", picks: [PickField(key: "from", label: "From edge", accepts: .edges, single: true),
+                                                                 PickField(key: "to", label: "To edge", accepts: .edges, single: true)],
+                               choices: [("continuity", "Continuity", continuity)]) { i in
+                guard let (a, ea) = Self.edgesOfOne(i, "from"), let (b, eb) = Self.edgesOfOne(i, "to") else { return nil }
+                let g = i.choice("continuity")
+                return ("surface.blend", ["from": ["body": a, "edges": ea], "to": ["body": b, "edges": eb], "continuity": [g, g]])
+            }
+        case .ruledSurface:
+            return CommandSpec(icon: "sc_ruled", picks: [PickField(key: "edges", label: "Edges", accepts: .edges)],
+                               values: [("Distance", 5, "mm")], choices: [("mode", "Direction", [("normal", "Normal"), ("tangent", "Tangent")])]) { i in
+                guard let (body, edges) = Self.edgesOfOne(i, "edges") else { return nil }
+                return ("surface.ruled", ["body": body, "edges": edges, "distance": i.v("Distance"), "mode": i.choice("mode")])
+            }
+        case .reverseNormal:
+            return CommandSpec(icon: "sc_reverse_normal", picks: [PickField(key: "body", label: "Surface", accepts: .bodies, single: true)]) { i in
+                i.names("body").first.map { ("surface.reverse_normal", ["body": $0]) }
+            }
+        case .unstitch:
+            return CommandSpec(icon: "sc_unstitch", picks: [PickField(key: "body", label: "Surface", accepts: .bodies, single: true)]) { i in
+                i.names("body").first.map { ("surface.unstitch", ["body": $0]) }
             }
         case .offsetSurface:
             return CommandSpec(icon: "sc_offset_surface", picks: [PickField(key: "faces", label: "Faces", accepts: .faces)],
