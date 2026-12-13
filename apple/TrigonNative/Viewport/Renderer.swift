@@ -33,6 +33,9 @@ final class Renderer: NSObject, MTKViewDelegate {
     private let depthState: MTLDepthStencilState
     private let linePipeline: MTLRenderPipelineState
     private let overState: MTLDepthStencilState
+    /// The ground grid (on the XY plane, behind the model): minor and major lines.
+    var grid: (minor: [Float], major: [Float]) = ([], [])
+    private let gridState: MTLDepthStencilState
     /// Lines drawn over the model, each set in its colour and width (points).
     var overlays: [(points: [Float], color: SIMD4<Float>, width: Float)] = []
 
@@ -71,7 +74,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         view.depthStencilPixelFormat = .depth32Float
         view.sampleCount = 4
         view.clearDepth = 0 // reverse Z
-        view.clearColor = MTLClearColor(red: 0.105, green: 0.11, blue: 0.12, alpha: 1)
+        view.clearColor = MTLClearColor(red: 40.0 / 255, green: 40.0 / 255, blue: 45.0 / 255, alpha: 1)  // graphite #28282D
 
         let vertexDescriptor = MTLVertexDescriptor()
         vertexDescriptor.attributes[0].format = .float3
@@ -111,6 +114,11 @@ final class Renderer: NSObject, MTKViewDelegate {
         let depth = MTLDepthStencilDescriptor()
         depth.depthCompareFunction = .greaterEqual
         depth.isDepthWriteEnabled = true
+        let gridDepth = MTLDepthStencilDescriptor()
+        gridDepth.depthCompareFunction = .greaterEqual
+        gridDepth.isDepthWriteEnabled = false
+        guard let gridState = device.makeDepthStencilState(descriptor: gridDepth) else { return nil }
+        self.gridState = gridState
         let over = MTLDepthStencilDescriptor()
         over.depthCompareFunction = .always
         over.isDepthWriteEnabled = false
@@ -200,6 +208,8 @@ final class Renderer: NSObject, MTKViewDelegate {
         var u = uniforms(size: size)
         u.edgeWidth = Float(1.25 * scale)
         encode(enc, u, pick: false)
+        drawLines(enc, [(grid.minor, SIMD4(0.205, 0.205, 0.225, 1), 1), (grid.major, SIMD4(0.27, 0.27, 0.29, 1), 1)],
+                  state: gridState, viewProj: u.viewProj, size: size)
         drawOverlays(enc, viewProj: u.viewProj, size: size)
         enc.endEncoding()
         cmd.present(drawable)
@@ -215,9 +225,14 @@ final class Renderer: NSObject, MTKViewDelegate {
     }
 
     private func drawOverlays(_ enc: MTLRenderCommandEncoder, viewProj: simd_float4x4, size: SIMD2<Double>) {
-        enc.setDepthStencilState(overState)
+        drawLines(enc, overlays, state: overState, viewProj: viewProj, size: size)
+    }
+
+    private func drawLines(_ enc: MTLRenderCommandEncoder, _ sets: [(points: [Float], color: SIMD4<Float>, width: Float)],
+                           state: MTLDepthStencilState, viewProj: simd_float4x4, size: SIMD2<Double>) {
+        enc.setDepthStencilState(state)
         enc.setRenderPipelineState(linePipeline)
-        for o in overlays where o.points.count >= 6 {
+        for o in sets where o.points.count >= 6 {
             var lu = LineUniforms(viewProj: viewProj, viewport: SIMD2<Float>(size), width: o.width * Float(scale), color: o.color)
             if o.points.count * 4 <= 4096 {
                 enc.setVertexBytes(o.points, length: o.points.count * 4, index: 0)

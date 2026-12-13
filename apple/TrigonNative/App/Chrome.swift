@@ -24,7 +24,7 @@ struct TopBar: View {
     var body: some View {
         HStack(spacing: 14) {
             HStack(spacing: 6) {
-                Image("sc_ws_design").resizable().frame(width: 18, height: 18)
+                Image("TrigonLogo").resizable().interpolation(.high).frame(width: 22, height: 22)
                 Text("Trigon").font(.system(size: 13, weight: .semibold))
             }
             Button { dismiss() } label: { SCIcon(name: "sc_home", size: 18) }.help("Home")
@@ -42,7 +42,6 @@ struct TopBar: View {
         .foregroundStyle(Theme.text)
         .padding(.horizontal, 12)
         .frame(height: 34)
-        .background(Theme.bar)
     }
 }
 
@@ -134,8 +133,7 @@ struct Ribbon: View {
             }
         }
         .foregroundStyle(Theme.text)
-        .background(Theme.ribbon)
-        .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1) }
+
     }
 
     private func tabButton(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
@@ -242,8 +240,7 @@ struct BrowserPanel: View {
         }
         .frame(width: 240)
         .foregroundStyle(Theme.text)
-        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.border))
+        .glassPane()
     }
 
     private func row(_ title: String, icon: String, depth: Int, dim: Bool = false) -> some View {
@@ -316,8 +313,7 @@ struct NavBar: View {
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 16).padding(.vertical, 8)
-        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.border))
+        .glassPane()
     }
 }
 
@@ -356,8 +352,7 @@ struct HistoryBar: View {
         .buttonStyle(.plain)
         .foregroundStyle(Theme.text)
         .padding(.horizontal, 12).padding(.vertical, 6)
-        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.border))
+        .glassPane()
     }
 }
 
@@ -429,6 +424,7 @@ struct DialogPanel: View {
                     .background(Theme.field, in: RoundedRectangle(cornerRadius: 6))
                 Button("OK", action: ok)
                     .padding(.horizontal, 18).padding(.vertical, 6)
+                    .foregroundStyle(canOK ? Theme.graphite : Theme.dim)
                     .background(canOK ? Theme.accent : Theme.field, in: RoundedRectangle(cornerRadius: 6))
                     .disabled(!canOK)
                     .keyboardShortcut(.return, modifiers: [])
@@ -439,8 +435,7 @@ struct DialogPanel: View {
         .padding(14)
         .frame(width: 280)
         .foregroundStyle(Theme.text)
-        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.border))
+        .glassPane()
     }
 
     private func field<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
@@ -448,5 +443,40 @@ struct DialogPanel: View {
             Text(label).font(.system(size: 12)).foregroundStyle(Theme.dim).frame(width: 84, alignment: .leading)
             content()
         }
+    }
+}
+
+// MARK: Axis triad
+
+/// The world's axes as the view shows them (X red, Y green, Z blue), over the viewport's top
+/// right; tapping an axis looks along it.
+struct AxisTriad: View {
+    let axes: [(SIMD2<Double>, Double)]
+    var look: (Int) -> Void
+    private let colors: [Color] = [Color(red: 0.92, green: 0.32, blue: 0.30), Color(red: 0.36, green: 0.78, blue: 0.36), Color(red: 0.30, green: 0.55, blue: 0.95)]
+    private let names = ["X", "Y", "Z"]
+
+    var body: some View {
+        let r: Double = 30
+        ZStack {
+            Color.clear.glassPane(40)
+            // Far axes first, so the near ones draw over them.
+            ForEach(axes.indices.sorted { axes[$0].1 < axes[$1].1 }, id: \.self) { i in
+                let tip = axes[i].0 * r
+                Path { p in p.move(to: .zero); p.addLine(to: CGPoint(x: tip.x, y: tip.y)) }
+                    .stroke(colors[i], lineWidth: 2.5)
+                    .offset(x: 40, y: 40)
+                Button { look(i) } label: {
+                    Text(names[i])
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 20, height: 20)
+                        .background(colors[i].opacity(axes[i].1 >= 0 ? 1 : 0.55), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .offset(x: tip.x, y: tip.y)
+            }
+        }
+        .frame(width: 80, height: 80)
     }
 }

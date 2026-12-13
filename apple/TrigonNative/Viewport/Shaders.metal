@@ -80,9 +80,9 @@ fragment float4 mesh_fragment(VOut in [[stage_in]], uint prim [[primitive_id]], 
     float3 c = base * (hemi + diffuse) * (1.0 - u.metallic * 0.85) + mirror + spec + rim;
     uint face = triFace[prim];
     if (isSelected(u, selected, pickID(KIND_FACE, u.body, face))) {
-        c = mix(c, float3(0.20, 0.55, 1.00), 0.55);
+        c = mix(c, float3(0.92, 0.94, 0.97), 0.42);
     } else if (u.hoverKind == 1 && u.hoverBody == u.body && u.hoverIndex == face) {
-        c = mix(c, float3(0.20, 0.55, 1.00), 0.22);
+        c = mix(c, float3(0.92, 0.94, 0.97), 0.16);
     }
     return float4(c, 1);
 }
@@ -120,8 +120,8 @@ vertex EOut edge_vertex(uint vid [[vertex_id]], uint seg [[instance_id]], consta
 }
 
 fragment float4 edge_fragment(EOut in [[stage_in]], constant Uniforms &u [[buffer(1)]], device const uint *selected [[buffer(3)]]) {
-    if (isSelected(u, selected, pickID(KIND_EDGE, u.body, in.edge))) return float4(0.25, 0.62, 1.0, 1);
-    if (u.hoverKind == 2 && u.hoverBody == u.body && u.hoverIndex == in.edge) return float4(0.45, 0.72, 1.0, 1);
+    if (isSelected(u, selected, pickID(KIND_EDGE, u.body, in.edge))) return float4(0.97, 0.98, 1.0, 1);
+    if (u.hoverKind == 2 && u.hoverBody == u.body && u.hoverIndex == in.edge) return float4(0.80, 0.82, 0.86, 1);
     return float4(0.07, 0.08, 0.09, 1);
 }
 

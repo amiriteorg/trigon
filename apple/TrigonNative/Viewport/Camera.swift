@@ -34,13 +34,20 @@ struct Camera: Equatable {
     }
 
     /// Frames a box: the whole of it in view, from the current direction.
-    mutating func fit(min lo: SIMD3<Double>, max hi: SIMD3<Double>, aspect: Double) {
+    mutating func fit(min lo: SIMD3<Double>, max hi: SIMD3<Double>, aspect: Double, shift: Double = 0) {
         let centre = (lo + hi) / 2
         let radius = max(simd_length(hi - lo) / 2, 1)
         let halfFov = min(fov, fov * max(aspect, 1e-3)) / 2
         let distance = radius / sin(halfFov) * 1.25
         focus = centre
         eye = centre + back * distance
+        // Moved down the screen by `shift` (a fraction of its height): the glass chrome covers
+        // the top, so the design sits in the clear part below it.
+        if shift != 0 {
+            let k = scale(atDepth: distance, height: 1)
+            focus += upward * (shift * k)
+            eye += upward * (shift * k)
+        }
     }
 
     // MARK: Projection

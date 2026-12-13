@@ -1,17 +1,33 @@
 import SwiftUI
 import simd
 
-/// SolidCraft's dark slate, as the earlier Trigon (and SolidCraft) draw their chrome.
+/// Graphite and liquid glass, as trigon.sh: neutral greys with no colour cast, the chrome
+/// as glass panes over the model, and a silver accent instead of a hue.
 enum Theme {
-    static let bar = Color(red: 0.11, green: 0.12, blue: 0.14)
-    static let ribbon = Color(red: 0.14, green: 0.15, blue: 0.18)
-    static let panel = Color(red: 0.13, green: 0.145, blue: 0.17).opacity(0.96)
-    static let field = Color(red: 0.18, green: 0.195, blue: 0.225)
-    static let border = Color.white.opacity(0.08)
-    static let text = Color(red: 0.90, green: 0.92, blue: 0.94)
-    static let dim = Color(red: 0.60, green: 0.64, blue: 0.69)
-    static let accent = Color(red: 0.23, green: 0.56, blue: 0.88)
-    static let ok = Color(red: 0.27, green: 0.68, blue: 0.40)
+    /// The graphite of Trigon's icon tile, #28282D.
+    static let graphite = Color(red: 40 / 255, green: 40 / 255, blue: 45 / 255)
+    static let bar = graphite
+    static let ribbon = Color.clear
+    static let panel = Color.clear
+    static let field = Color.white.opacity(0.08)
+    static let border = Color.white.opacity(0.12)
+    static let text = Color(white: 0.93)
+    static let dim = Color(white: 0.60)
+    static let accent = Color(white: 0.82)
+    static let ok = Color(white: 0.88)
+}
+
+extension View {
+    /// A pane of Liquid Glass (a graphite material before iPadOS and macOS 26).
+    @ViewBuilder func glassPane(_ radius: CGFloat = 14) -> some View {
+        if #available(iOS 26, macOS 26, *) {
+            self.glassEffect(.regular.tint(Theme.graphite.opacity(0.45)), in: RoundedRectangle(cornerRadius: radius))
+        } else {
+            self.background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: radius))
+                .background(Theme.graphite.opacity(0.55), in: RoundedRectangle(cornerRadius: radius))
+                .overlay(RoundedRectangle(cornerRadius: radius).stroke(Color.white.opacity(0.12)))
+        }
+    }
 }
 
 /// What a command's selection field takes.

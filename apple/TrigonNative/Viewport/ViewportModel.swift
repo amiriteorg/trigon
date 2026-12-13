@@ -8,6 +8,9 @@ import simd
 final class ViewportModel: ObservableObject {
     @Published private(set) var selection: Pick?
     @Published private(set) var sceneRevision: UInt64 = 0
+    /// The world's X, Y and Z axes as the camera sees them: screen directions (y down) and
+    /// how much each points toward the viewer, for the axis triad.
+    @Published private(set) var triad: [(SIMD2<Double>, Double)] = []
     /// The sketch being edited (nil outside one), and the tool drawing on it.
     @Published private(set) var sketch: SketchInfo?
     @Published var drawing = SketchDrawing()
@@ -46,9 +49,10 @@ final class ViewportModel: ObservableObject {
     func show(_ scene: SceneSnapshot) {
         guard let renderer else { return }
         renderer.load(scene)
+        renderer.grid = Self.grid(for: scene)
         sceneRevision = scene.revision
         if !hasFramed, !scene.isEmpty {
-            renderer.camera.fit(min: scene.min, max: scene.max, aspect: size.x / max(size.y, 1))
+            renderer.camera.fit(min: scene.min, max: scene.max, aspect: size.x / max(size.y, 1), shift: Self.chromeShift)
             hasFramed = true
         }
         redraw()
@@ -57,9 +61,13 @@ final class ViewportModel: ObservableObject {
     func fit(_ scene: SceneSnapshot) {
         guard let renderer, !scene.isEmpty else { return }
         navigation.stop()
-        renderer.camera.fit(min: scene.min, max: scene.max, aspect: size.x / max(size.y, 1))
+        renderer.camera.fit(min: scene.min, max: scene.max, aspect: size.x / max(size.y, 1), shift: Self.chromeShift)
         redraw()
     }
+
+    /// How far up the screen the glass chrome reaches, as a fraction: fitted designs centre in
+    /// the space below it.
+    static let chromeShift = 0.12
 
     // MARK: Sketching
 
@@ -160,7 +168,7 @@ final class ViewportModel: ObservableObject {
             let rings = { (p: SketchProfile) in [closed(p.outline)] + p.holes.map(closed) }
             renderer.overlays = [
                 (segments(profiles.indices.filter { !pickedProfiles.contains($0) }.flatMap { rings(profiles[$0]) }), SIMD4(0.75, 0.78, 0.82, 0.8), 1.25),
-                (segments(pickedProfiles.sorted().flatMap { rings(profiles[$0]) }), SIMD4(0.25, 0.62, 1.0, 1), 3),
+                (segments(pickedProfiles.sorted().flatMap { rings(profiles[$0]) }), SIMD4(0.97, 0.98, 1.0, 1), 3),
 
             ]
             return
@@ -169,7 +177,7 @@ final class ViewportModel: ObservableObject {
             (segments(s.curves.filter(\.reference).map(\.points)), SIMD4(0.55, 0.58, 0.62, 0.7), 1),
             (segments(s.curves.filter { $0.construction && !$0.reference }.map(\.points)), SIMD4(0.95, 0.62, 0.25, 1), 1.25),
             (segments(s.curves.filter { !$0.construction && !$0.reference }.map(\.points)), SIMD4(0.93, 0.95, 0.97, 1), 2),
-            (segments(drawing.preview(on: s)), SIMD4(0.25, 0.62, 1.0, 1), 2),
+            (segments(drawing.preview(on: s)), SIMD4(0.97, 0.98, 1.0, 1), 2),
         ]
     }
 
@@ -187,11 +195,38 @@ final class ViewportModel: ObservableObject {
         var next = Camera.looking(at: cam.focus, distance: distance, yaw: yaw, pitch: pitch)
         next.fov = cam.fov
         renderer.camera = next
-        if !scene.isEmpty { renderer.camera.fit(min: scene.min, max: scene.max, aspect: size.x / max(size.y, 1)) }
+        if !scene.isEmpty { renderer.camera.fit(min: scene.min, max: scene.max, aspect: size.x / max(size.y, 1), shift: Self.chromeShift) }
         redraw()
     }
 
+    /// A ground grid suited to the design: a 1-2-5 step about a tenth of its size, twenty steps
+    /// each way from the origin, every fifth line major.
+    static func grid(for scene: SceneSnapshot) -> (minor: [Float], major: [Float]) {
+        let size = scene.isEmpty ? 100 : max(simd_reduce_max(scene.max - scene.min), 1)
+        let raw = size / 10
+        let base = pow(10, floor(log10(raw)))
+        let step = [1.0, 2, 5, 10].map { $0 * base }.first { $0 >= raw } ?? base * 10
+        let n = 20
+        var minor: [Float] = [], major: [Float] = []
+        for i in -n...n {
+            let t = Float(Double(i) * step), e = Float(Double(n) * step)
+            let lines: [Float] = [t, -e, 0, t, e, 0, -e, t, 0, e, t, 0]
+            if i % 5 == 0 { major += lines } else { minor += lines }
+        }
+        return (minor, major)
+    }
+
+    /// Turns the view to look along a world axis (0 X, 1 Y, 2 Z), from its positive side.
+    func look(along axis: Int, scene: SceneSnapshot) {
+        setView(["Right", "Back", "Top"][max(0, min(2, axis))], scene: scene)
+    }
+
     func redraw() {
+        if let cam = renderer?.camera {
+            triad = [SIMD3<Double>(1, 0, 0), SIMD3(0, 1, 0), SIMD3(0, 0, 1)].map { a in
+                (SIMD2(simd_dot(a, cam.right), -simd_dot(a, cam.upward)), simd_dot(a, cam.back))
+            }
+        }
         view?.setNeedsDisplayCompat()
     }
 

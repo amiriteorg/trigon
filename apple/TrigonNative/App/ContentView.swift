@@ -17,45 +17,53 @@ struct ContentView: View {
     @State private var drawing: DrawingResult?
 
     var body: some View {
-        VStack(spacing: 0) {
-            TopBar(title: title, onUndo: { undo?.undo() }, onRedo: { undo?.redo() },
-                   canUndo: undo?.canUndo ?? false, canRedo: undo?.canRedo ?? false, fileMenu: AnyView(fileMenu))
-            Ribbon(tab: $tab, sketching: viewport.isSketching, tool: $viewport.drawing.tool, run: open,
-                   finishSketch: { run("sketch.finish") }, endShape: { viewport.endShape() })
-            ZStack {
-                ViewportView(model: viewport)
+        ZStack(alignment: .top) {
+            // The model runs full-bleed; everything else floats over it as glass.
+            ViewportView(model: viewport)
+                .ignoresSafeArea()
+            VStack(spacing: 10) {
                 VStack(spacing: 0) {
-                    HStack(alignment: .top) {
-                        BrowserPanel(name: title, bodies: document.scene.bodies,
-                                     sketches: document.timeline.filter { $0.kind == "Sketch" },
-                                     features: document.timeline.filter { $0.kind != "Sketch" },
-                                     select: { f in dialog = nil; feature = f.id })
-                        Spacer()
+                    TopBar(title: title, onUndo: { undo?.undo() }, onRedo: { undo?.redo() },
+                           canUndo: undo?.canUndo ?? false, canRedo: undo?.canRedo ?? false, fileMenu: AnyView(fileMenu))
+                    Divider().overlay(Theme.border)
+                    Ribbon(tab: $tab, sketching: viewport.isSketching, tool: $viewport.drawing.tool, run: open,
+                           finishSketch: { run("sketch.finish") }, endShape: { viewport.endShape() })
+                }
+                .glassPane(16)
+                HStack(alignment: .top) {
+                    BrowserPanel(name: title, bodies: document.scene.bodies,
+                                 sketches: document.timeline.filter { $0.kind == "Sketch" },
+                                 features: document.timeline.filter { $0.kind != "Sketch" },
+                                 select: { f in dialog = nil; feature = f.id })
+                    Spacer()
+                    VStack(alignment: .trailing, spacing: 10) {
+                        AxisTriad(axes: viewport.triad) { viewport.look(along: $0, scene: document.scene) }
                         rightPanel
                     }
-                    Spacer()
-                    VStack(spacing: 8) {
-                        NavBar(fit: { viewport.fit(document.scene) }, home: { viewport.setView("Isometric", scene: document.scene) },
-                               view: { viewport.setView($0, scene: document.scene) })
-                        HStack {
-                            HistoryBar(features: document.timeline, select: { f in dialog = nil; feature = f.id },
-                                       roll: { position in run("timeline.rollback", ["position": position]) })
-                            Spacer(minLength: 0)
-                        }
+                }
+                Spacer()
+                VStack(spacing: 8) {
+                    NavBar(fit: { viewport.fit(document.scene) }, home: { viewport.setView("Isometric", scene: document.scene) },
+                           view: { viewport.setView($0, scene: document.scene) })
+                    HStack {
+                        HistoryBar(features: document.timeline, select: { f in dialog = nil; feature = f.id },
+                                   roll: { position in run("timeline.rollback", ["position": position]) })
+                        Spacer(minLength: 0)
                     }
                 }
-                .padding(10)
-                if let message = document.message {
-                    Text(message)
-                        .font(.callout)
-                        .padding(.horizontal, 14).padding(.vertical, 8)
-                        .glass()
-                        .frame(maxHeight: .infinity, alignment: .bottom)
-                        .padding(.bottom, 110)
-                }
+            }
+            .padding(10)
+            if let message = document.message {
+                Text(message)
+                    .font(.callout)
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .glass()
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+                    .padding(.bottom, 110)
             }
         }
         .background(Theme.bar)
+        .preferredColorScheme(.dark)
         #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)
         #endif
@@ -173,8 +181,7 @@ struct ContentView: View {
             .frame(width: 290)
             .frame(maxHeight: 420)
             .foregroundStyle(Theme.text)
-            .background(Theme.panel, in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.border))
+            .glassPane()
     }
 
     private var fileMenu: some View {
