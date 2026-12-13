@@ -569,6 +569,7 @@ struct DialogPanel: View {
                 Button("Cancel", action: cancel)
                     .padding(.horizontal, 14).padding(.vertical, 6)
                     .background(Theme.field, in: RoundedRectangle(cornerRadius: 6))
+                    .keyboardShortcut(.cancelAction)
                 Button("OK", action: ok)
                     .padding(.horizontal, 18).padding(.vertical, 6)
                     .foregroundStyle(canOK ? Theme.graphite : Theme.dim)
