@@ -22,14 +22,7 @@ struct ContentView: View {
             ViewportView(model: viewport)
                 .ignoresSafeArea()
             VStack(spacing: 10) {
-                VStack(spacing: 0) {
-                    TopBar(title: title, onUndo: { undo?.undo() }, onRedo: { undo?.redo() },
-                           canUndo: undo?.canUndo ?? false, canRedo: undo?.canRedo ?? false, fileMenu: AnyView(fileMenu))
-                    Divider().overlay(Theme.border)
-                    Ribbon(tab: $tab, sketching: viewport.isSketching, tool: $viewport.drawing.tool, run: open,
-                           finishSketch: { run("sketch.finish") }, endShape: { viewport.endShape() })
-                }
-                .glassPane(16)
+                ribbon.glassPane(16)
                 HStack(alignment: .top) {
                     BrowserPanel(name: title, bodies: document.scene.bodies,
                                  sketches: document.timeline.filter { $0.kind == "Sketch" },
@@ -65,7 +58,17 @@ struct ContentView: View {
         .background(Theme.bar)
         .preferredColorScheme(.dark)
         #if os(iOS)
-        .toolbar(.hidden, for: .navigationBar)
+        // iPadOS keeps DocumentGroup's bar (Back and the document's title, with its rename
+        // and move menu), so the tabs and the document's controls go in it, as Apple has it.
+        .toolbar {
+            ToolbarItem(placement: .principal) { RibbonTabs(tab: $tab, sketching: viewport.isSketching) }
+            ToolbarItemGroup(placement: .primaryAction) {
+                fileMenu
+                Button { undo?.undo() } label: { SCIcon(name: "sc_undo", size: 17) }.disabled(!(undo?.canUndo ?? false))
+                Button { undo?.redo() } label: { SCIcon(name: "sc_redo", size: 17) }.disabled(!(undo?.canRedo ?? false))
+            }
+        }
+        .toolbarRole(.editor)
         #endif
         .sheet(item: $render) { r in RenderSheet(result: r) }
         .sheet(item: $drawing) { d in DrawingSheet(result: d) }
@@ -182,6 +185,21 @@ struct ContentView: View {
             .frame(maxHeight: 420)
             .foregroundStyle(Theme.text)
             .glassPane()
+    }
+
+    /// The ribbon: on iPad its tabs are in the system bar above; on the Mac its first row holds
+    /// the app's controls and the tabs.
+    @ViewBuilder private var ribbon: some View {
+        #if os(iOS)
+        Ribbon(tab: $tab, sketching: viewport.isSketching, tool: $viewport.drawing.tool, run: open,
+               finishSketch: { run("sketch.finish") }, endShape: { viewport.endShape() }, showsTabs: false)
+        #else
+        Ribbon(tab: $tab, sketching: viewport.isSketching, tool: $viewport.drawing.tool, run: open,
+               finishSketch: { run("sketch.finish") }, endShape: { viewport.endShape() },
+               controls: AnyView(AppControls(onUndo: { undo?.undo() }, onRedo: { undo?.redo() },
+                                             canUndo: undo?.canUndo ?? false, canRedo: undo?.canRedo ?? false,
+                                             fileMenu: AnyView(fileMenu))))
+        #endif
     }
 
     private var fileMenu: some View {
@@ -357,3 +375,4 @@ extension View {
         }
     }
 }
+

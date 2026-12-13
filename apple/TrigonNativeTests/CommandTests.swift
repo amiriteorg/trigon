@@ -62,8 +62,72 @@ final class CommandTests: XCTestCase {
 
     /// Commands the native app does not run yet are offered dimmed, not hidden.
     func testUnportedCommandsAreMarked() {
-        XCTAssertFalse(ModelCommand.mirror.available)
+        XCTAssertFalse(ModelCommand.parameters.available)
         XCTAssertTrue(ModelCommand.fillet.available)
-        XCTAssertNil(CommandDialog(.mirror).engineCommand(bodies: bodies, profilePoints: []))
+        XCTAssertTrue(ModelCommand.mirror.available)
+        XCTAssertNil(CommandDialog(.parameters).engineCommand(bodies: bodies, profilePoints: []))
+    }
+
+    /// Mirror, Pattern and Move take bodies: any face or edge of one picks it, picking it again
+    /// leaves it out, and OK names the bodies.
+    func testBodyCommandsPickWholeBodies() throws {
+        let two = [0: "Body1", 1: "Body2"]
+        var d = CommandDialog(.pattern)
+        d.toggle(face(1)); d.toggle(edge(2))
+        XCTAssertTrue(d.picks.isEmpty, "the second pick of the same body leaves it out")
+        d.toggle(face(1)); d.toggle(Pick(kind: .face, body: 1, index: 0, point: .zero))
+        d.values["Spacing"] = 50
+        d.choices["axis"] = "Y"
+        var (command, params) = try XCTUnwrap(d.engineCommand(bodies: two, profilePoints: []))
+        XCTAssertEqual(command, "solid.pattern.rectangular")
+        XCTAssertEqual(params["bodies"] as? [String], ["Body1", "Body2"])
+        XCTAssertEqual(params["dir1"] as? [Double], [0, 1, 0])
+        XCTAssertEqual(params["count1"] as? Int, 4)
+        XCTAssertEqual(params["spacing1"] as? Double, 50)
+        d.choices["type"] = "circular"; d.choices["axis"] = "Z"
+        (command, params) = try XCTUnwrap(d.engineCommand(bodies: two, profilePoints: []))
+        XCTAssertEqual(command, "solid.pattern.circular")
+        XCTAssertEqual(params["axis"] as? String, "Z")
+        XCTAssertEqual(params["angle"] as? String, "360.0 deg")
+        d.values["Count"] = 1
+        XCTAssertNil(d.engineCommand(bodies: two, profilePoints: []), "a pattern of one is nothing")
+
+        var m = CommandDialog(.mirror)
+        XCTAssertNil(m.engineCommand(bodies: two, profilePoints: []))
+        m.toggle(face(3)); m.choices["plane"] = "YZ"
+        (command, params) = try XCTUnwrap(m.engineCommand(bodies: two, profilePoints: []))
+        XCTAssertEqual(command, "solid.mirror")
+        XCTAssertEqual(params["plane"] as? String, "YZ")
+
+        var mv = CommandDialog(.move)
+        mv.toggle(edge(1)); mv.choices["mode"] = "copy"; mv.values["Turn"] = 90
+        (command, params) = try XCTUnwrap(mv.engineCommand(bodies: two, profilePoints: []))
+        XCTAssertEqual(command, "solid.move")
+        XCTAssertEqual(params["translate"] as? [Double], [0, 0, 10])
+        XCTAssertEqual(params["copy"] as? Bool, true)
+        XCTAssertEqual(params["axis"] as? [Double], [0, 0, 1])
+        XCTAssertEqual(params["angle"] as? String, "90.0 deg")
+    }
+
+    /// Revolve turns the sketch's profiles about the axis chosen; Offset Plane offsets a face
+    /// picked, else the base plane chosen.
+    func testRevolveAndOffsetPlane() throws {
+        var r = CommandDialog(.revolve, sketch: "Sketch1")
+        r.choices["axis"] = "y"; r.values["Angle"] = 180
+        var (command, params) = try XCTUnwrap(r.engineCommand(bodies: bodies, profilePoints: []))
+        XCTAssertEqual(command, "solid.revolve")
+        XCTAssertEqual(params["sketch"] as? String, "Sketch1")
+        XCTAssertEqual(params["axis"] as? String, "y")
+        XCTAssertEqual(params["angle"] as? String, "180.0 deg")
+        XCTAssertNil(CommandDialog(.revolve).engineCommand(bodies: bodies, profilePoints: []), "no sketch")
+
+        var o = CommandDialog(.offsetPlane)
+        (command, params) = try XCTUnwrap(o.engineCommand(bodies: bodies, profilePoints: []))
+        XCTAssertEqual(command, "construct.plane.offset")
+        XCTAssertEqual(params["base"] as? String, "XY")
+        o.toggle(face(4))
+        (_, params) = try XCTUnwrap(o.engineCommand(bodies: bodies, profilePoints: []))
+        XCTAssertEqual((params["base"] as? [String: Any])?["face"] as? [Double], [0, 0, 4])
+        XCTAssertEqual(params["offset"] as? Double, 10)
     }
 }

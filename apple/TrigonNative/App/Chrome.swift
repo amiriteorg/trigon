@@ -9,11 +9,11 @@ struct SCIcon: View {
     }
 }
 
-// MARK: Top bar
+// MARK: App controls
 
-/// The bar above the ribbon: the app's mark, Home, File, Save, Undo and Redo, and the document.
-struct TopBar: View {
-    let title: String
+/// The app's controls at the start of the ribbon's tab row: the mark, Home, File, Undo and
+/// Redo. (The document's name is the window's or the system bar's title.)
+struct AppControls: View {
     var onUndo: () -> Void
     var onRedo: () -> Void
     var canUndo: Bool
@@ -22,26 +22,18 @@ struct TopBar: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        HStack(spacing: 14) {
-            HStack(spacing: 6) {
-                Image("TrigonLogo").resizable().interpolation(.high).frame(width: 22, height: 22)
-                Text("Trigon").font(.system(size: 13, weight: .semibold))
-            }
-            Button { dismiss() } label: { SCIcon(name: "sc_home", size: 18) }.help("Home")
+        HStack(spacing: 12) {
+            Image("TrigonLogo").resizable().interpolation(.high).frame(width: 22, height: 22)
+                .accessibilityLabel("Trigon")
+            Button { dismiss() } label: { SCIcon(name: "sc_home", size: 17) }.help("Home")
             fileMenu
-            Button(action: onUndo) { SCIcon(name: "sc_undo", size: 18) }.disabled(!canUndo).help("Undo")
-            Button(action: onRedo) { SCIcon(name: "sc_redo", size: 18) }.disabled(!canRedo).help("Redo")
-            Text(title)
-                .font(.system(size: 12, weight: .medium))
-                .padding(.horizontal, 12).padding(.vertical, 4)
-                .background(Theme.field, in: RoundedRectangle(cornerRadius: 6))
-            Spacer()
-            Text("v0.2").font(.system(size: 11)).foregroundStyle(Theme.dim)
+            Button(action: onUndo) { SCIcon(name: "sc_undo", size: 17) }.disabled(!canUndo).help("Undo")
+            Button(action: onRedo) { SCIcon(name: "sc_redo", size: 17) }.disabled(!canRedo).help("Redo")
+            Rectangle().fill(Theme.border).frame(width: 1, height: 18)
         }
         .buttonStyle(.plain)
         .foregroundStyle(Theme.text)
-        .padding(.horizontal, 12)
-        .frame(height: 34)
+        .padding(.leading, 4).padding(.trailing, 6)
     }
 }
 
@@ -85,6 +77,30 @@ struct RibbonGroup: View {
     }
 }
 
+/// The ribbon's tabs (Sketch first while a sketch is open).
+struct RibbonTabs: View {
+    @Binding var tab: RibbonTab
+    let sketching: Bool
+    var body: some View {
+        HStack(spacing: 2) {
+            if sketching { tabButton("Sketch", selected: true) {} }
+            ForEach(RibbonTab.allCases) { t in tabButton(t.rawValue, selected: !sketching && tab == t) { tab = t } }
+        }
+        .foregroundStyle(Theme.text)
+    }
+
+    private func tabButton(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 12, weight: selected ? .semibold : .regular))
+                .lineLimit(1).fixedSize()
+                .padding(.horizontal, 10).padding(.vertical, 4)
+                .background(selected ? Theme.field : .clear, in: RoundedRectangle(cornerRadius: 6))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
 /// The ribbon: the workspace switcher on the left, the tabs, and the open tab's groups; while
 /// a sketch is open, its tools.
 struct Ribbon: View {
@@ -94,6 +110,9 @@ struct Ribbon: View {
     var run: (ModelCommand) -> Void
     var finishSketch: () -> Void
     var endShape: () -> Void
+    var controls: AnyView = AnyView(EmptyView())
+    /// Whether the tab row shows here; on iPad the tabs are in the system's document bar.
+    var showsTabs = true
     @State private var search = ""
 
     var body: some View {
@@ -109,26 +128,24 @@ struct Ribbon: View {
             .overlay(alignment: .top) { Rectangle().fill(Theme.accent).frame(height: 2) }
             .overlay(alignment: .trailing) { Rectangle().fill(Theme.border).frame(width: 1) }
             VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 2) {
-                    if sketching {
-                        tabButton("Sketch", selected: true) {}
+                if showsTabs {
+                    HStack(spacing: 2) {
+                        controls
+                        // A narrow window scrolls the tabs rather than squeezing them.
+                        ScrollView(.horizontal, showsIndicators: false) { RibbonTabs(tab: $tab, sketching: sketching) }
+                        Spacer(minLength: 8)
+                        searchField.padding(.trailing, 8)
                     }
-                    ForEach(RibbonTab.allCases) { t in tabButton(t.rawValue, selected: !sketching && tab == t) { tab = t } }
-                    Spacer()
-                    HStack(spacing: 4) {
-                        Image(systemName: "magnifyingglass").font(.system(size: 11))
-                        TextField("Search commands", text: $search).textFieldStyle(.plain).font(.system(size: 11)).frame(width: 130)
-                    }
-                    .padding(.horizontal, 8).padding(.vertical, 3)
-                    .background(Theme.field, in: RoundedRectangle(cornerRadius: 6))
-                    .padding(.trailing, 8)
+                    .padding(.top, 4)
                 }
-                .padding(.top, 4)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(alignment: .top, spacing: 0) {
-                        if sketching { sketchGroups } else { groups }
+                HStack(alignment: .center, spacing: 0) {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(alignment: .top, spacing: 0) {
+                            if sketching { sketchGroups } else { groups }
+                        }
+                        .padding(.vertical, 4)
                     }
-                    .padding(.vertical, 4)
+                    if !showsTabs && !sketching { searchField.padding(.horizontal, 8) }
                 }
             }
         }
@@ -136,14 +153,13 @@ struct Ribbon: View {
 
     }
 
-    private func tabButton(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: 12, weight: selected ? .semibold : .regular))
-                .padding(.horizontal, 10).padding(.vertical, 4)
-                .background(selected ? Theme.field : .clear, in: RoundedRectangle(cornerRadius: 6))
+    private var searchField: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "magnifyingglass").font(.system(size: 11))
+            TextField("Search", text: $search).textFieldStyle(.plain).font(.system(size: 11)).frame(width: 96)
         }
-        .buttonStyle(.plain)
+        .padding(.horizontal, 8).padding(.vertical, 3)
+        .background(Theme.field, in: RoundedRectangle(cornerRadius: 6))
     }
 
     @ViewBuilder private var groups: some View {
@@ -378,7 +394,7 @@ struct DialogPanel: View {
             if dialog.command.accepts != nil {
                 field(dialog.command.selectionLabel) {
                     let n = dialog.command.accepts == .profiles ? dialog.profiles.count : dialog.picks.count
-                    Text(n == 0 ? (dialog.command == .sketch ? "XY plane" : "Select") : "\(n) selected")
+                    Text(n == 0 ? (dialog.command == .sketch ? "XY plane" : dialog.command == .offsetPlane ? "Base plane" : "Select") : "\(n) selected")
                         .font(.system(size: 12))
                         .foregroundStyle(n == 0 ? Theme.dim : Theme.text)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -387,7 +403,7 @@ struct DialogPanel: View {
                         .overlay(RoundedRectangle(cornerRadius: 5).stroke(Theme.accent.opacity(0.7)))
                 }
                 if dialog.command.accepts == .profiles {
-                    Text(profileCount == 0 ? "Finish a sketch with a closed profile first." : "Tap the profiles to extrude; none picked takes them all.")
+                    Text(profileCount == 0 ? "Finish a sketch with a closed profile first." : "Tap the profiles to \(dialog.command.rawValue.lowercased()); none picked takes them all.")
                         .font(.system(size: 11)).foregroundStyle(Theme.dim)
                 }
             }
@@ -406,7 +422,10 @@ struct DialogPanel: View {
                     .background(Theme.field, in: RoundedRectangle(cornerRadius: 5))
                 }
             }
-            if [.extrude, .box, .cylinder, .sphere].contains(dialog.command) {
+            ForEach(dialog.command.choices, id: \.0) { key, label, options in
+                field(label) { choicePicker(key, label, options) }
+            }
+            if dialog.command.hasOperation {
                 field("Operation") {
                     Picker("Operation", selection: $dialog.operation) {
                         Text("New Body").tag("new")
@@ -436,6 +455,16 @@ struct DialogPanel: View {
         .frame(width: 280)
         .foregroundStyle(Theme.text)
         .glassPane()
+    }
+
+    /// A choice: segments for up to three options, else a menu.
+    @ViewBuilder private func choicePicker(_ key: String, _ label: String, _ options: [(String, String)]) -> some View {
+        let selection = Binding<String>(get: { dialog.choices[key] ?? options.first?.0 ?? "" }, set: { dialog.choices[key] = $0 })
+        let picker = Picker(label, selection: selection) {
+            ForEach(options, id: \.0) { option in Text(option.1).tag(option.0) }
+        }
+        .labelsHidden()
+        if options.count <= 3 { picker.pickerStyle(.segmented) } else { picker.pickerStyle(.menu) }
     }
 
     private func field<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {

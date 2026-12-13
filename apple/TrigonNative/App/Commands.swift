@@ -32,7 +32,7 @@ extension View {
 
 /// What a command's selection field takes.
 enum Accepts: Equatable {
-    case faces, edges, profiles, faceOrPlane
+    case faces, edges, profiles, faceOrPlane, bodies
 }
 
 /// A modelling command as SolidCraft runs it: chosen from the ribbon, it opens its dialog on the
@@ -75,6 +75,8 @@ enum ModelCommand: String, CaseIterable, Identifiable {
         case .extrude, .revolve: .profiles
         case .fillet, .chamfer: .edges
         case .shell, .pressPull, .hole: .faces
+        case .mirror, .pattern, .move: .bodies
+        case .offsetPlane: .faceOrPlane
         default: nil
         }
     }
@@ -84,7 +86,8 @@ enum ModelCommand: String, CaseIterable, Identifiable {
         case .faces: self == .shell ? "Faces to remove" : "Face"
         case .edges: "Edges"
         case .profiles: "Profiles"
-        case .faceOrPlane: "Plane or face"
+        case .faceOrPlane: self == .offsetPlane ? "Face" : "Plane or face"
+        case .bodies: "Bodies"
         case nil: ""
         }
     }
@@ -92,7 +95,7 @@ enum ModelCommand: String, CaseIterable, Identifiable {
     /// Whether the native app runs it yet (the rest show in the ribbon, dimmed).
     var available: Bool {
         switch self {
-        case .move, .mirror, .pattern, .parameters, .offsetPlane, .revolve: false
+        case .parameters: false
         default: true
         }
     }
@@ -109,9 +112,30 @@ enum ModelCommand: String, CaseIterable, Identifiable {
         case .chamfer: [("Distance", 1, "mm")]
         case .shell: [("Thickness", 2, "mm")]
         case .pressPull: [("Distance", 5, "mm")]
+        case .revolve: [("Angle", 360, "deg")]
+        case .pattern: [("Count", 4, ""), ("Spacing", 20, "mm"), ("Angle", 360, "deg")]
+        case .move: [("X", 0, "mm"), ("Y", 0, "mm"), ("Z", 10, "mm"), ("Turn", 0, "deg")]
+        case .offsetPlane: [("Offset", 10, "mm")]
         default: []
         }
     }
+
+    /// The dialog's choices: key, label, options (tag, title); the first option is the default.
+    var choices: [(String, String, [(String, String)])] {
+        let world = [("X", "X"), ("Y", "Y"), ("Z", "Z")]
+        let planes = [("XY", "XY"), ("XZ", "XZ"), ("YZ", "YZ")]
+        switch self {
+        case .revolve: return [("axis", "Axis", [("x", "Sketch X"), ("y", "Sketch Y")] + world)]
+        case .mirror: return [("plane", "Plane", planes)]
+        case .pattern: return [("type", "Type", [("rectangular", "Linear"), ("circular", "Circular")]), ("axis", "Axis", world)]
+        case .move: return [("mode", "Mode", [("move", "Move"), ("copy", "Copy")])]
+        case .offsetPlane: return [("base", "Base", planes)]
+        default: return []
+        }
+    }
+
+    /// Whether the dialog offers New Body / Join / Cut.
+    var hasOperation: Bool { [.extrude, .revolve, .box, .cylinder, .sphere].contains(self) }
 }
 
 /// A command's dialog in progress: its picks and values, and the engine command OK runs.
@@ -121,6 +145,7 @@ struct CommandDialog: Equatable {
     var profiles: Set<Int> = []
     var values: [String: Double]
     var operation = "new"
+    var choices: [String: String]
     /// The sketch an Extrude takes its profiles from.
     var sketch: String?
 
@@ -128,6 +153,7 @@ struct CommandDialog: Equatable {
         self.command = command
         self.sketch = sketch
         values = Dictionary(uniqueKeysWithValues: command.values.map { ($0.0, $0.1) })
+        choices = Dictionary(uniqueKeysWithValues: command.choices.compactMap { c in c.2.first.map { (c.0, $0.0) } })
     }
 
     /// Whether a pick goes into this dialog's selection field.
@@ -135,6 +161,7 @@ struct CommandDialog: Equatable {
         switch command.accepts {
         case .faces, .faceOrPlane: pick.kind == .face
         case .edges: pick.kind == .edge
+        case .bodies: pick.kind == .face || pick.kind == .edge
         default: false
         }
     }
@@ -143,9 +170,14 @@ struct CommandDialog: Equatable {
     /// single-pick field (one face) takes the new one instead.
     mutating func toggle(_ pick: Pick) {
         guard takes(pick) else { return }
+        if command.accepts == .bodies {
+            // A body is picked by any of its faces or edges; picking it again leaves it out.
+            if let i = picks.firstIndex(where: { $0.body == pick.body }) { picks.remove(at: i) } else { picks.append(pick) }
+            return
+        }
         if let i = picks.firstIndex(where: { $0.kind == pick.kind && $0.body == pick.body && $0.index == pick.index }) {
             picks.remove(at: i)
-        } else if command == .pressPull || command == .hole || command == .sketch {
+        } else if [.pressPull, .hole, .sketch, .offsetPlane].contains(command) {
             picks = [pick]
         } else {
             picks.append(pick)
@@ -155,6 +187,8 @@ struct CommandDialog: Equatable {
     /// The engine command OK runs, or nil while something it needs is missing.
     func engineCommand(bodies: [Int: String], profilePoints: [SIMD2<Double>]) -> (String, [String: Any])? {
         let v = { (k: String) in values[k] ?? 0 }
+        let choice = { (k: String) in choices[k] ?? "" }
+        let names = picks.compactMap { bodies[$0.body] }
         func point(_ p: Pick) -> [Double] { [p.point.x, p.point.y, p.point.z] }
         func edge(_ p: Pick) -> [String: Any]? { bodies[p.body].map { ["body": $0, "index": p.index] } }
         switch command {
@@ -170,6 +204,31 @@ struct CommandDialog: Equatable {
         case .hole:
             guard let f = picks.first else { return nil }
             return ("solid.hole", ["position": point(f), "diameter": v("Diameter"), "depth": v("Depth")])
+        case .revolve:
+            guard let sketch else { return nil }
+            var p: [String: Any] = ["sketch": sketch, "axis": choice("axis"), "angle": "\(v("Angle")) deg", "operation": operation]
+            let chosen = profiles.sorted().filter { $0 < profilePoints.count }.map { profilePoints[$0] }
+            if !chosen.isEmpty { p["profiles"] = chosen.map { ["point": [$0.x, $0.y]] } }
+            return ("solid.revolve", p)
+        case .mirror:
+            guard !names.isEmpty else { return nil }
+            return ("solid.mirror", ["bodies": names, "plane": choice("plane")])
+        case .pattern:
+            let count = Int(v("Count").rounded())
+            guard !names.isEmpty, count >= 2 else { return nil }
+            if choice("type") == "circular" {
+                return ("solid.pattern.circular", ["bodies": names, "axis": choice("axis"), "count": count, "angle": "\(v("Angle")) deg"])
+            }
+            let dir: [Double] = switch choice("axis") { case "Y": [0, 1, 0]; case "Z": [0, 0, 1]; default: [1, 0, 0] }
+            return ("solid.pattern.rectangular", ["bodies": names, "dir1": dir, "count1": count, "spacing1": v("Spacing")])
+        case .move:
+            guard !names.isEmpty else { return nil }
+            var p: [String: Any] = ["bodies": names, "translate": [v("X"), v("Y"), v("Z")], "copy": choice("mode") == "copy"]
+            if v("Turn") != 0 { p["axis"] = [0.0, 0.0, 1.0]; p["angle"] = "\(v("Turn")) deg" }
+            return ("solid.move", p)
+        case .offsetPlane:
+            let base: Any = picks.first.map { ["face": point($0)] } ?? choice("base")
+            return ("construct.plane.offset", ["base": base, "offset": v("Offset")])
         case .box:
             return ("solid.box", ["length": v("Length"), "width": v("Width"), "height": v("Height"), "operation": operation])
         case .cylinder:
