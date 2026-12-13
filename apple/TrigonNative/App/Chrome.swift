@@ -363,7 +363,9 @@ struct BrowserPanel: View {
     var select: (Feature) -> Void
     /// Shows or hides: `browser.visibility`'s parameters.
     var setVisible: ([String: Any]) -> Void
-    var suppress: (Feature) -> Void
+    /// The whole history, in order (where a feature can move to).
+    var timeline: [Feature] = []
+    var act: (Feature, FeatureAction) -> Void = { _, _ in }
     /// Opens a sketch to change it.
     var editSketch: (Feature) -> Void = { _ in }
     @State private var open: Set<String> = ["Bodies"]
@@ -418,9 +420,7 @@ struct BrowserPanel: View {
     }
 
     @ViewBuilder private func featureMenu(_ f: Feature) -> some View {
-        if f.kind == "Sketch" { Button("Edit Sketch", systemImage: "pencil") { editSketch(f) } }
-        Button("Edit", systemImage: "slider.horizontal.3") { select(f) }
-        Button(f.suppressed ? "Unsuppress" : "Suppress", systemImage: f.suppressed ? "eye" : "eye.slash") { suppress(f) }
+        FeatureMenu(feature: f, timeline: timeline, select: select, editSketch: editSketch, act: act)
     }
 
     private func row(_ title: String, icon: String, depth: Int, dim: Bool = false, strike: Bool = false,
@@ -528,13 +528,34 @@ struct NavBar: View {
     }
 }
 
+/// A feature's menu, alike in the Browser and the History bar: edit it (a sketch: open it),
+/// suppress it, move it a step earlier or later, delete it.
+struct FeatureMenu: View {
+    let feature: Feature
+    let timeline: [Feature]
+    var select: (Feature) -> Void
+    var editSketch: (Feature) -> Void
+    var act: (Feature, FeatureAction) -> Void
+
+    var body: some View {
+        let index = timeline.firstIndex { $0.id == feature.id } ?? 0
+        if feature.kind == "Sketch" { Button("Edit Sketch", systemImage: "pencil") { editSketch(feature) } }
+        Button("Edit", systemImage: "slider.horizontal.3") { select(feature) }
+        ForEach(FeatureAction.allCases) { a in
+            Button(a.title(suppressed: feature.suppressed), systemImage: a.icon(suppressed: feature.suppressed),
+                   role: a == .delete ? .destructive : nil) { act(feature, a) }
+                .disabled(a.command(name: feature.name, suppressed: feature.suppressed, index: index, count: timeline.count) == nil)
+        }
+    }
+}
+
 /// The History bar: the design's steps in order as icons, the marker after the active ones,
 /// and the controls that move it.
 struct HistoryBar: View {
     let features: [Feature]
     var select: (Feature) -> Void
     var roll: (Any) -> Void
-    var suppress: (Feature) -> Void = { _ in }
+    var act: (Feature, FeatureAction) -> Void = { _, _ in }
     var editSketch: (Feature) -> Void = { _ in }
     var body: some View {
         let active = features.filter { !$0.rolledBack }.count
@@ -557,9 +578,7 @@ struct HistoryBar: View {
                         }
                         .help(f.name)
                         .contextMenu {
-                            if f.kind == "Sketch" { Button("Edit Sketch", systemImage: "pencil") { editSketch(f) } }
-                            Button("Edit", systemImage: "slider.horizontal.3") { select(f) }
-                            Button(f.suppressed ? "Unsuppress" : "Suppress", systemImage: f.suppressed ? "eye" : "eye.slash") { suppress(f) }
+                            FeatureMenu(feature: f, timeline: features, select: select, editSketch: editSketch, act: act)
                             Button("Roll History Here", systemImage: "arrow.uturn.backward") { roll(i + 1) }
                         }
                         if i + 1 == active { Rectangle().fill(Theme.text).frame(width: 2, height: 24) }

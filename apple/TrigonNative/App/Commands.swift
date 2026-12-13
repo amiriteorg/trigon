@@ -401,3 +401,31 @@ struct CommandDialog: Equatable {
         command.spec.build(CommandInputs(dialog: self, bodies: bodies, profilePoints: profilePoints))
     }
 }
+
+/// What a feature's menu (in the Browser and the History bar) does to it, as engine commands.
+enum FeatureAction: String, CaseIterable, Identifiable {
+    case suppress = "Suppress", moveEarlier = "Move Earlier", moveLater = "Move Later", delete = "Delete"
+    var id: String { rawValue }
+
+    func title(suppressed: Bool) -> String { self == .suppress && suppressed ? "Unsuppress" : rawValue }
+
+    func icon(suppressed: Bool) -> String {
+        switch self {
+        case .suppress: suppressed ? "eye" : "eye.slash"
+        case .moveEarlier: "arrow.left"
+        case .moveLater: "arrow.right"
+        case .delete: "trash"
+        }
+    }
+
+    /// The command for feature `name`, at `index` of the history's `count`; nil when it cannot
+    /// (the first feature moves no earlier, the last no later).
+    func command(name: String, suppressed: Bool, index: Int, count: Int) -> (String, [String: Any])? {
+        switch self {
+        case .suppress: ("timeline.suppress", ["feature": name, "suppressed": !suppressed])
+        case .moveEarlier: index > 0 ? ("timeline.reorder", ["feature": name, "position": index - 1]) : nil
+        case .moveLater: index + 1 < count ? ("timeline.reorder", ["feature": name, "position": index + 1]) : nil
+        case .delete: ("timeline.delete", ["feature": name])
+        }
+    }
+}

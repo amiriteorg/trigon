@@ -349,4 +349,20 @@ final class CommandTests: XCTestCase {
         XCTAssertEqual(hit?.kind, .curve)
         XCTAssertNil(ShownSketch.curve(in: shown, near: SIMD2(5, 10), radius: 3, project: flat))
     }
+
+    /// A feature's menu: suppress or unsuppress, move a step earlier or later (not past either
+    /// end), delete; each as trigon-core's test runs it.
+    func testFeatureActionsSendTimelineCommands() throws {
+        var c = try XCTUnwrap(FeatureAction.moveEarlier.command(name: "S", suppressed: false, index: 2, count: 3))
+        XCTAssertEqual(c.0, "timeline.reorder"); XCTAssertEqual(c.1["feature"] as? String, "S"); XCTAssertEqual(c.1["position"] as? Int, 1)
+        XCTAssertNil(FeatureAction.moveEarlier.command(name: "A", suppressed: false, index: 0, count: 3))
+        c = try XCTUnwrap(FeatureAction.moveLater.command(name: "A", suppressed: false, index: 0, count: 3))
+        XCTAssertEqual(c.1["position"] as? Int, 1)
+        XCTAssertNil(FeatureAction.moveLater.command(name: "C", suppressed: false, index: 2, count: 3))
+        c = try XCTUnwrap(FeatureAction.delete.command(name: "C", suppressed: false, index: 2, count: 3))
+        XCTAssertEqual(c.0, "timeline.delete"); XCTAssertEqual(c.1["feature"] as? String, "C")
+        c = try XCTUnwrap(FeatureAction.suppress.command(name: "C", suppressed: true, index: 2, count: 3))
+        XCTAssertEqual(c.0, "timeline.suppress"); XCTAssertEqual(c.1["suppressed"] as? Bool, false)
+        XCTAssertEqual(FeatureAction.suppress.title(suppressed: true), "Unsuppress")
+    }
 }

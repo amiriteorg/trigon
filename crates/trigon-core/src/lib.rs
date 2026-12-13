@@ -1434,6 +1434,33 @@ mod tests {
         }
     }
 
+    /// History as the app edits it: move a feature earlier or later by its new index (refused
+    /// when that would break it), delete one (undoable).
+    #[test]
+    fn the_apps_history_edits_run() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 10, "width": 10, "height": 10, "name": "A" }))?;
+        core.execute("solid.cylinder", &json!({ "radius": 3, "height": 20, "name": "C" }))?;
+        core.execute("solid.sphere", &json!({ "radius": 2, "name": "S" }))?;
+        let names = |core: &Core| -> Vec<String> {
+            core.timeline()["features"].as_array().into_iter().flatten().filter_map(|f| f["name"].as_str().map(str::to_owned)).collect()
+        };
+        core.execute("timeline.reorder", &json!({ "feature": "S", "position": 0 }))?;
+        if names(&core) != ["S", "A", "C"] {
+            return Err(format!("after moving S first: {:?}", names(&core)));
+        }
+        core.execute("timeline.reorder", &json!({ "feature": "S", "position": 1 }))?;
+        if names(&core) != ["A", "S", "C"] {
+            return Err(format!("after moving S later: {:?}", names(&core)));
+        }
+        core.execute("timeline.delete", &json!({ "feature": "C" }))?;
+        if names(&core) != ["A", "S"] {
+            return Err(format!("after deleting C: {:?}", names(&core)));
+        }
+        core.execute("edit.undo", &json!({}))?;
+        if names(&core) != ["A", "S", "C"] { Err(format!("undo did not bring C back: {:?}", names(&core))) } else { Ok(()) }
+    }
+
     /// Loft as the app sends it: the sections are sketches, by name, in the order tapped.
     #[test]
     fn the_apps_loft_runs() -> Result<(), String> {

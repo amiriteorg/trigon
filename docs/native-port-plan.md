@@ -66,8 +66,10 @@ Each phase is ordered by how often people need the command.
 - [ ] Construct: planes through 3 points, 2 edges, perpendicular, along path; axes; points.
 
 ### 4. History and parameters
-- [ ] Edit any feature in its dialog (the inspector exists today), delete, reorder, roll back
-      (exists), suppress (exists).
+- [x] One feature menu in the Browser and History: edit, suppress, move earlier or later,
+      delete (each one undo step), roll history here.
+- [ ] Edit any feature in its own command dialog (today: the inspector); drag to reorder;
+      folders.
 - [x] Parameters table: user parameters (add, delete while unused) and every feature's and
       dimension's input as an expression that can use them; Return applies (one undo step).
 - [ ] Parameters: favourites, comments, rename, import and export.

@@ -88,7 +88,7 @@ struct ContentView: View {
                                      select: { f in dialog = nil; feature = f.id },
                                      // Showing and hiding is an undo step (Undo Hide), and saved with the design.
                                      setVisible: { params in Task { await document.setVisibility(params, undo: undo) } },
-                                     suppress: { f in run("timeline.suppress", ["feature": f.name, "suppressed": !f.suppressed]) },
+                                     timeline: document.timeline, act: act,
                                      editSketch: { f in editSketch(f) })
                         Spacer()
                         VStack(alignment: .trailing, spacing: 10) {
@@ -103,8 +103,7 @@ struct ContentView: View {
                         if workspace == .design { HStack {
                             HistoryBar(features: document.timeline, select: { f in dialog = nil; feature = f.id },
                                        roll: { position in run("timeline.rollback", ["position": position]) },
-                                       suppress: { f in run("timeline.suppress", ["feature": f.name, "suppressed": !f.suppressed]) },
-                                       editSketch: { f in editSketch(f) })
+                                       act: act, editSketch: { f in editSketch(f) })
                             Spacer(minLength: 0)
                         } }
                     }
@@ -190,6 +189,14 @@ struct ContentView: View {
 
     private func run(_ command: String, _ params: [String: Any] = [:]) {
         Task { await document.run(command, params, undo: undo) }
+    }
+
+    /// A feature's menu item: suppress, move or delete it (one undo step each).
+    private func act(_ f: Feature, _ action: FeatureAction) {
+        let index = document.timeline.firstIndex { $0.id == f.id } ?? 0
+        guard let (command, params) = action.command(name: f.name, suppressed: f.suppressed, index: index, count: document.timeline.count) else { return }
+        if action == .delete, feature == f.id { feature = nil }
+        run(command, params)
     }
 
     /// With the Select tool: what is picked, the constraints it can take, its dimension, and
