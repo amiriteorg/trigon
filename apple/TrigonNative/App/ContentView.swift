@@ -278,23 +278,17 @@ struct RenderResult: Identifiable {
 /// The render, how long it took, and the system's share sheet to save or send it.
 struct RenderSheet: View {
     let result: RenderResult
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        NavigationStack {
-            Group {
-                if let url = result.url, let image = loadImage(url) {
-                    image.resizable().scaledToFit().padding()
-                } else {
-                    ContentUnavailableView("No render", systemImage: "camera.aperture", description: Text(result.error ?? "The render did not finish."))
-                }
-            }
-            .navigationTitle(result.url == nil ? "Render" : String(format: "Rendered in %.1f s", result.ms / 1000))
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
-                if let url = result.url {
-                    ToolbarItem(placement: .primaryAction) { ShareLink(item: url) }
-                }
+        SheetFrame(title: "Render", detail: result.url == nil ? nil : String(format: "Path traced in %.1f s", result.ms / 1000)) {
+            if let url = result.url { ShareLink(item: url) { Image(systemName: "square.and.arrow.up") } }
+        } content: {
+            if let url = result.url, let image = loadImage(url) {
+                image.resizable().scaledToFit()
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .padding(16)
+            } else {
+                ContentUnavailableView("No render", systemImage: "camera.aperture", description: Text(result.error ?? "The render did not finish."))
             }
         }
         .frame(minWidth: 480, minHeight: 360)
@@ -432,5 +426,40 @@ struct TopBarGlass: View {
             }
         }
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1) }
+    }
+}
+
+/// A sheet as the app's panels are: graphite, a compact header with its title, what it
+/// offers (Share) and Done, then its content.
+struct SheetFrame<Actions: View, Content: View>: View {
+    let title: String
+    var detail: String?
+    @ViewBuilder var actions: () -> Actions
+    @ViewBuilder var content: () -> Content
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 14) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).font(.system(size: 15, weight: .semibold))
+                    if let detail { Text(detail).font(.system(size: 11)).foregroundStyle(Theme.dim) }
+                }
+                Spacer()
+                actions().font(.system(size: 14))
+                Button("Done") { dismiss() }
+                    .font(.system(size: 13, weight: .semibold))
+                    .padding(.horizontal, 14).padding(.vertical, 6)
+                    .background(Theme.field, in: Capsule())
+                    .keyboardShortcut(.cancelAction)
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 18).frame(height: 56)
+            Rectangle().fill(Theme.border).frame(height: 1)
+            content().frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .foregroundStyle(Theme.text)
+        .background(Theme.graphite)
+        .preferredColorScheme(.dark)
     }
 }

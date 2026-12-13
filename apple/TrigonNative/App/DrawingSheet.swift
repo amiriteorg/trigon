@@ -14,22 +14,16 @@ struct DrawingResult: Identifiable {
 /// for a DXF other CAD tools read.
 struct DrawingSheet: View {
     let result: DrawingResult
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        NavigationStack {
-            Group {
-                if let pdf = result.pdf, let doc = PDFDocument(url: pdf) {
-                    PDFPreview(document: doc)
-                } else {
-                    ContentUnavailableView("No drawing", systemImage: "doc.richtext", description: Text(result.error ?? "The drawing was not made."))
-                }
-            }
-            .navigationTitle(result.note.isEmpty ? "Drawing" : "Drawing, \(result.note)")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
-                if let pdf = result.pdf { ToolbarItem(placement: .primaryAction) { ShareLink("PDF", item: pdf) } }
-                if let dxf = result.dxf { ToolbarItem(placement: .primaryAction) { ShareLink("DXF", item: dxf) } }
+        SheetFrame(title: "Drawing", detail: result.note.isEmpty ? nil : result.note) {
+            if let pdf = result.pdf { ShareLink("PDF", item: pdf) }
+            if let dxf = result.dxf { ShareLink("DXF", item: dxf) }
+        } content: {
+            if let pdf = result.pdf, let doc = PDFDocument(url: pdf) {
+                PDFPreview(document: doc)
+            } else {
+                ContentUnavailableView("No drawing", systemImage: "doc.richtext", description: Text(result.error ?? "The drawing was not made."))
             }
         }
         .frame(minWidth: 640, minHeight: 480)
