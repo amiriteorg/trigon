@@ -5,8 +5,11 @@ import simd
 struct StressPanel: View {
     @Binding var study: StressStudy
     let bodyName: String?
-    let result: StressResult?
+    /// Each solved case's result, by its name.
+    let results: [String: StressResult]
     let solving: Bool
+    /// Shows a solved case's field in the viewport.
+    var showCase: (Int) -> Void
     @Binding var field: String?
     var solve: () -> Void
     var close: () -> Void
@@ -23,6 +26,17 @@ struct StressPanel: View {
                 .labelsHidden().pickerStyle(.menu).tint(Theme.text)
             }
             pickField("Fixed", .fixed, count: study.fixed.count)
+            row("Case") {
+                HStack(spacing: 6) {
+                    Picker("Case", selection: $study.current) {
+                        ForEach(study.cases.indices, id: \.self) { i in Text(study.cases[i].name).tag(i) }
+                    }
+                    .labelsHidden().pickerStyle(.menu).tint(Theme.text).fixedSize()
+                    Spacer(minLength: 0)
+                    caseButton("plus", "Add load case") { study.addCase() }
+                    caseButton("minus", "Remove load case") { study.removeCase() }.disabled(study.cases.count < 2)
+                }
+            }
             pickField("Loaded", .load, count: study.loaded.count)
             row("Load") {
                 Picker("Load", selection: $study.loadKind) {
@@ -79,7 +93,8 @@ struct StressPanel: View {
             }
             .buttonStyle(.plain)
             .disabled(!canSolve)
-            if let r = result { results(r) }
+            if let r = results[study.shown.name] { self.results(r) }
+            if results.count > 1 { caseTable }
         }
         .padding(14)
         .frame(width: 300)
@@ -88,6 +103,40 @@ struct StressPanel: View {
     }
 
     private var canSolve: Bool { !solving && study.json(bodies: [study.body ?? -1: "body"]) != nil }
+
+    private func caseButton(_ icon: String, _ label: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.system(size: 11, weight: .semibold)).frame(width: 26, height: 24)
+                .background(Theme.field, in: RoundedRectangle(cornerRadius: 5))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+
+    /// Every solved case side by side, the worst marked; a tap shows that case.
+    private var caseTable: some View {
+        let worst = StressResult.worst(results)
+        return VStack(alignment: .leading, spacing: 4) {
+            Text("CASES").font(.system(size: 10, weight: .medium)).tracking(0.6).foregroundStyle(Theme.dim)
+            ForEach(study.cases.indices, id: \.self) { i in
+                let c = study.cases[i]
+                if let r = results[c.name] {
+                    Button { showCase(i) } label: {
+                        HStack(spacing: 6) {
+                            Text(c.name).font(.system(size: 12, weight: i == study.current ? .semibold : .regular))
+                            if c.name == worst { Text("worst").font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.dim) }
+                            Spacer()
+                            Text(r.error == nil ? StressResult.figures(r.maxStress, "MPa") : "failed").font(.system(size: 11).monospacedDigit())
+                            if let f = r.safetyFactor { Text("SF " + StressResult.figures(f)).font(.system(size: 11).monospacedDigit()).foregroundStyle(Theme.dim) }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(solving)
+                }
+            }
+        }
+    }
 
     @ViewBuilder private func results(_ r: StressResult) -> some View {
         Rectangle().fill(Theme.border).frame(height: 1)

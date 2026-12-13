@@ -138,7 +138,10 @@ Each phase is ordered by how often people need the command.
 - [x] Simulation: pressure loads.
 - [x] Simulation: gravity (the body's own weight from its material's density), alone or with
       a force or pressure; results to three significant figures.
-- [ ] Simulation: several load cases, more materials; the wind tunnel (trigon-flow).
+- [x] Simulation: load cases (each its own loads over the study's fixed faces and material; a
+      new case copies the one shown); Solve runs them all, a table of each case's stress and
+      safety factor with the worst marked, a tap shows that case's field.
+- [ ] Simulation: more materials; the wind tunnel (trigon-flow).
 - [x] Render: a material on one face (Appearance: This face | Whole body), drawn in the
       viewport over the body's, path traced, saved, undone.
 - [ ] Render: decals, environment preview in the viewport.

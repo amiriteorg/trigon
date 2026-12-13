@@ -213,6 +213,42 @@ final class CommandTests: XCTestCase {
         XCTAssertNil(load["force"])
     }
 
+    /// Load cases: each its own loads over the study's fixed faces and material; a new case
+    /// starts as a copy of the one shown; every case is sent, named; one case always remains;
+    /// the worst is the one with the smallest safety factor (or the largest stress).
+    func testLoadCases() throws {
+        let one = [0: "Beam"]
+        var s = StressStudy()
+        s.toggle(Pick(kind: .face, body: 0, index: 2, point: .zero))
+        s.picking = .load
+        s.toggle(Pick(kind: .face, body: 0, index: 5, point: .zero))
+        s.force = 100
+        XCTAssertEqual(s.cases.map(\.name), ["Case 1"])
+        s.addCase()
+        XCTAssertEqual(s.cases.map(\.name), ["Case 1", "Case 2"]); XCTAssertEqual(s.current, 1)
+        XCTAssertEqual(s.force, 100, "a copy of the case shown")
+        s.force = 400; s.direction = "+X"
+        s.toggle(Pick(kind: .face, body: 0, index: 7, point: .zero))
+        let all = s.allJSON(bodies: one)
+        XCTAssertEqual(all.map(\.name), ["Case 1", "Case 2"])
+        let force = { (j: [String: Any]) in ((j["loads"] as? [[String: Any]])?.first?["force"] as? [Double]) ?? [] }
+        XCTAssertEqual(force(all[0].json), [0, 0, -100])
+        XCTAssertEqual(force(all[1].json), [400, 0, 0])
+        XCTAssertEqual((all[1].json["loads"] as? [[String: Any]])?.first?["faces"] as? [Int], [5, 7])
+        XCTAssertEqual((all[0].json["loads"] as? [[String: Any]])?.first?["faces"] as? [Int], [5], "the first case keeps its faces")
+        XCTAssertEqual(all[1].json["fixed"] as? [Int], [2], "the fixed faces are the study's")
+        s.removeCase()
+        XCTAssertEqual(s.cases.map(\.name), ["Case 1"]); XCTAssertEqual(s.current, 0)
+        s.removeCase()
+        XCTAssertEqual(s.cases.count, 1, "one case always remains")
+
+        var weak = StressResult(json: ["max_von_mises": 300.0, "safety_factor": 0.8], seconds: 1)
+        let strong = StressResult(json: ["max_von_mises": 100.0, "safety_factor": 2.5], seconds: 1)
+        XCTAssertEqual(StressResult.worst(["Case 1": strong, "Case 2": weak]), "Case 2")
+        weak.safetyFactor = nil; var plain = strong; plain.safetyFactor = nil
+        XCTAssertEqual(StressResult.worst(["A": plain, "B": weak]), "B", "without safety factors: the largest stress")
+    }
+
     /// A study's numbers keep three significant figures, however small.
     func testStudyNumbersKeepThreeFigures() {
         XCTAssertEqual(StressResult.figures(0.0255, "MPa"), "0.0255 MPa")

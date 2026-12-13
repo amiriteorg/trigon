@@ -21,7 +21,9 @@ struct ContentView: View {
     @State private var renderPanel: RenderPanel? = .appearance
     @State private var quality = RenderQuality.final
     @State private var study = StressStudy()
+    /// The result the viewport shows (the case solved last), and every case's by name.
     @State private var stressResult: StressResult?
+    @State private var stressResults: [String: StressResult] = [:]
     @State private var solving = false
     @State private var simField: String? = "stress"
     @State private var stressPanel = true
@@ -495,20 +497,47 @@ struct ContentView: View {
         ]
     }
 
+    /// Solves every load case, the one shown last so the viewport shows its field.
     private func solve() {
-        guard let json = study.json(bodies: bodyNames) else { return }
+        let all = study.allJSON(bodies: bodyNames)
+        let shown = study.shown.name
+        let ordered = all.filter { $0.name != shown } + all.filter { $0.name == shown }
+        guard !ordered.isEmpty else { return }
         solving = true
-        let started = Date()
+        stressResults = [:]
         Task {
             defer { solving = false }
-            do {
-                await document.setSimField(simField ?? "stress")
-                let r = try await document.simulate(json)
-                stressResult = StressResult(json: r, seconds: Date().timeIntervalSince(started))
-                if simField == nil { simField = "stress" }
-            } catch {
-                stressResult = StressResult(error: error.localizedDescription)
+            await document.setSimField(simField ?? "stress")
+            for (name, json) in ordered {
+                let started = Date()
+                do {
+                    let r = try await document.simulate(json)
+                    stressResults[name] = StressResult(json: r, seconds: Date().timeIntervalSince(started))
+                } catch {
+                    stressResults[name] = StressResult(error: error.localizedDescription)
+                }
             }
+            stressResult = stressResults[shown]
+            if simField == nil, stressResult?.error == nil { simField = "stress" }
+        }
+    }
+
+    /// Shows load case `index`: solved again so the viewport shows its field.
+    private func showCase(_ index: Int) {
+        study.current = index
+        guard let json = study.json(bodies: bodyNames) else { return }
+        let name = study.shown.name
+        solving = true
+        Task {
+            defer { solving = false }
+            let started = Date()
+            do {
+                let r = try await document.simulate(json)
+                stressResults[name] = StressResult(json: r, seconds: Date().timeIntervalSince(started))
+            } catch {
+                stressResults[name] = StressResult(error: error.localizedDescription)
+            }
+            stressResult = stressResults[name]
         }
     }
 
@@ -576,7 +605,8 @@ struct ContentView: View {
             }
         } else if workspace == .simulation {
             if stressPanel {
-                StressPanel(study: $study, bodyName: study.body.flatMap { bodyNames[$0] }, result: stressResult, solving: solving,
+                StressPanel(study: $study, bodyName: study.body.flatMap { bodyNames[$0] }, results: stressResults, solving: solving,
+                            showCase: showCase,
                             field: $simField, solve: solve, close: { stressPanel = false })
             }
         } else if workspace == .render {

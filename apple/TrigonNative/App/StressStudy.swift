@@ -1,16 +1,11 @@
 import Foundation
 import simd
 
-/// A static stress study being set up: the body (from the first face picked), the faces held
-/// fixed and the faces loaded, the force and its direction, the material.
-struct StressStudy: Equatable {
-    enum Field: String { case fixed, load }
-
-    var material = "steel"
-    var fixed: [Pick] = []
+/// One load case of a study: the faces it loads and how, and whether the body's own weight
+/// counts.
+struct LoadCase: Equatable {
+    var name: String
     var loaded: [Pick] = []
-    /// Which list a tap on a face goes into.
-    var picking: Field = .fixed
     var force = 1000.0
     var direction = "-Z"
     /// `force` (newtons, in `direction`) or `pressure` (MPa, pushing into the faces).
@@ -18,13 +13,65 @@ struct StressStudy: Equatable {
     var pressure = 1.0
     /// The body's own weight, pulling down Z (the engine's up).
     var gravity = false
+
+    var vector: [Double] {
+        let sign: Double = direction.hasPrefix("-") ? -1 : 1
+        switch direction.last {
+        case "X": return [sign * force, 0, 0]
+        case "Y": return [0, sign * force, 0]
+        default: return [0, 0, sign * force]
+        }
+    }
+
+    /// The case's loads as `tc_simulate` takes them, or nil while it loads nothing (or a zero).
+    var loads: [[String: Any]]? {
+        var loads: [[String: Any]] = []
+        if !loaded.isEmpty {
+            if loadKind == "pressure" {
+                guard pressure != 0 else { return nil }
+                loads.append(["faces": loaded.map(\.index), "pressure": pressure])
+            } else {
+                guard force > 0 else { return nil }
+                loads.append(["faces": loaded.map(\.index), "force": vector])
+            }
+        }
+        if gravity { loads.append(["gravity": [0, 0, -9.81]]) }
+        return loads.isEmpty ? nil : loads
+    }
+}
+
+/// A static stress study being set up: the body (from the first face picked), the faces held
+/// fixed, the material, and its load cases (the one shown is `current`; the load's settings
+/// below are that case's).
+struct StressStudy: Equatable {
+    enum Field: String { case fixed, load }
+
+    var material = "steel"
+    var fixed: [Pick] = []
+    var cases = [LoadCase(name: "Case 1")]
+    var current = 0
+    /// Which list a tap on a face goes into.
+    var picking: Field = .fixed
     var elements = 20000
 
     static let materials = ["steel", "stainless", "aluminium", "titanium", "abs", "pla", "nylon"]
     static let directions = ["+X", "-X", "+Y", "-Y", "+Z", "-Z"]
 
+    /// The case shown.
+    var shown: LoadCase {
+        get { cases[min(current, cases.count - 1)] }
+        set { cases[min(current, cases.count - 1)] = newValue }
+    }
+    var loaded: [Pick] { get { shown.loaded } set { shown.loaded = newValue } }
+    var force: Double { get { shown.force } set { shown.force = newValue } }
+    var direction: String { get { shown.direction } set { shown.direction = newValue } }
+    var loadKind: String { get { shown.loadKind } set { shown.loadKind = newValue } }
+    var pressure: Double { get { shown.pressure } set { shown.pressure = newValue } }
+    var gravity: Bool { get { shown.gravity } set { shown.gravity = newValue } }
+    var vector: [Double] { shown.vector }
+
     /// The body the study is on: the first face picked's.
-    var body: Int? { (fixed + loaded).first?.body }
+    var body: Int? { (fixed + cases.flatMap(\.loaded)).first?.body }
 
     /// Whether a tap goes into the study: a face, of the study's body once there is one.
     func takes(_ pick: Pick) -> Bool { pick.kind == .face && (body == nil || body == pick.body) }
@@ -41,30 +88,33 @@ struct StressStudy: Equatable {
         }
     }
 
-    var vector: [Double] {
-        let sign: Double = direction.hasPrefix("-") ? -1 : 1
-        switch direction.last {
-        case "X": return [sign * force, 0, 0]
-        case "Y": return [0, sign * force, 0]
-        default: return [0, 0, sign * force]
-        }
+    /// A new case, a copy of the one shown, and shown.
+    mutating func addCase() {
+        var c = shown
+        var n = cases.count + 1
+        while cases.contains(where: { $0.name == "Case \(n)" }) { n += 1 }
+        c.name = "Case \(n)"
+        cases.append(c)
+        current = cases.count - 1
     }
 
-    /// The study as `tc_simulate` takes it, or nil while something is missing.
-    func json(bodies: [Int: String]) -> [String: Any]? {
-        guard let b = body, let name = bodies[b], !fixed.isEmpty else { return nil }
-        var loads: [[String: Any]] = []
-        if !loaded.isEmpty {
-            if loadKind == "pressure" {
-                guard pressure != 0 else { return nil }
-                loads.append(["faces": loaded.map(\.index), "pressure": pressure])
-            } else {
-                guard force > 0 else { return nil }
-                loads.append(["faces": loaded.map(\.index), "force": vector])
-            }
-        }
-        if gravity { loads.append(["gravity": [0, 0, -9.81]]) }
-        guard !loads.isEmpty else { return nil }
+    /// Takes the case shown out (one always remains).
+    mutating func removeCase() {
+        guard cases.count > 1 else { return }
+        cases.remove(at: min(current, cases.count - 1))
+        current = min(current, cases.count - 1)
+    }
+
+    /// The case shown as `tc_simulate` takes it, or nil while something is missing.
+    func json(bodies: [Int: String]) -> [String: Any]? { json(of: shown, bodies: bodies) }
+
+    /// Every case that can run, named, in order.
+    func allJSON(bodies: [Int: String]) -> [(name: String, json: [String: Any])] {
+        cases.compactMap { c in json(of: c, bodies: bodies).map { (c.name, $0) } }
+    }
+
+    private func json(of c: LoadCase, bodies: [Int: String]) -> [String: Any]? {
+        guard let b = body, let name = bodies[b], !fixed.isEmpty, let loads = c.loads else { return nil }
         return ["body": name, "material": material, "fixed": fixed.map(\.index), "loads": loads, "elements": elements]
     }
 }
@@ -87,6 +137,14 @@ struct StressResult: Equatable {
         let decimals = value == 0 || !value.isFinite ? 0 : min(10, max(0, 2 - Int(floor(log10(abs(value))))))
         let number = String(format: "%.\(decimals)f", value)
         return unit.isEmpty ? number : "\(number) \(unit)"
+    }
+
+    /// The worst of several cases' results, by name: the smallest safety factor, or the largest
+    /// stress when there are none.
+    static func worst(_ results: [String: StressResult]) -> String? {
+        let ok = results.filter { $0.value.error == nil }
+        if let byFactor = ok.compactMap({ k, r in r.safetyFactor.map { (k, $0) } }).min(by: { $0.1 < $1.1 }) { return byFactor.0 }
+        return ok.max { $0.value.maxStress < $1.value.maxStress }?.key
     }
 
     init(json: [String: Any], seconds: Double) {
