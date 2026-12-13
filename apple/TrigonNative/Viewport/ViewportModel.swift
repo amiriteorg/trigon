@@ -114,7 +114,7 @@ final class ViewportModel: ObservableObject {
         let entering = sketch == nil && next != nil
         sketch = next
         if entering, let next { face(next) }
-        if next == nil { drawing.anchor = nil; drawing.cursor = nil; drawing.through = []; drawn = nil }
+        if next == nil { drawing.anchor = nil; drawing.cursor = nil; drawing.through = []; drawing.selected = []; drawn = nil }
         updateOverlays()
         redraw()
     }
@@ -153,6 +153,7 @@ final class ViewportModel: ObservableObject {
     }
 
     func sketchDown(_ p: SIMD2<Double>) {
+        if drawing.tool == .select { return }
         guard let q = sketchPoint(p) else { return }
         shapeStartedThisTouch = drawing.anchor == nil
         if drawing.anchor == nil { drawing.anchor = q }
@@ -162,6 +163,7 @@ final class ViewportModel: ObservableObject {
     }
 
     func sketchMove(_ p: SIMD2<Double>) {
+        if drawing.tool == .select { return }
         guard let q = sketchPoint(p) else { return }
         drawing.cursor = drawing.squared(q)
         updateOverlays()
@@ -171,6 +173,18 @@ final class ViewportModel: ObservableObject {
     /// The end of a touch: a drag draws from where it began to here; a tap adds a point, and
     /// a tap on the line's last point ends the line.
     func sketchUp(_ p: SIMD2<Double>, dragged: Bool) {
+        if drawing.tool == .select {
+            // A tap picks the curve under it, or takes it out again; a tap on nothing clears.
+            guard !dragged, let s = sketch, let cam = renderer?.camera else { return }
+            if let id = s.curve(near: p, radius: 16, project: { cam.project($0, size: size) }) {
+                if let i = drawing.selected.firstIndex(of: id) { drawing.selected.remove(at: i) } else { drawing.selected.append(id) }
+            } else {
+                drawing.selected = []
+            }
+            updateOverlays()
+            redraw()
+            return
+        }
         guard let raw = sketchPoint(p) else { return }
         let q = drawing.squared(raw)
         if drawing.tool == .point, let command = drawing.command(to: q) {
@@ -228,6 +242,7 @@ final class ViewportModel: ObservableObject {
             (segments(s.curves.filter { $0.construction && !$0.reference }.map(\.points)), SIMD4(0.95, 0.62, 0.25, 1), 1.25),
             (segments(s.curves.filter { !$0.construction && !$0.reference }.map(\.points)), SIMD4(0.93, 0.95, 0.97, 1), 2),
             (segments(drawing.preview(on: s)), SIMD4(0.97, 0.98, 1.0, 1), 2),
+            (segments(s.curves.filter { drawing.selected.contains($0.id) }.map(\.points)), SIMD4(1.0, 1.0, 1.0, 1), 5),
         ]
     }
 

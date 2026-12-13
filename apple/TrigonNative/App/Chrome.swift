@@ -317,7 +317,7 @@ struct Ribbon: View {
     @ViewBuilder private var sketchGroups: some View {
         VStack(spacing: 2) {
             HStack(spacing: 1) {
-                ForEach(SketchTool.allCases) { t in
+                ForEach([SketchTool.select] + SketchTool.allCases.filter { $0 != .select }) { t in
                     Button { tool = t; endShape() } label: {
                         SCIcon(name: t.icon, size: 25)
                             .frame(width: 40, height: 36)
@@ -359,6 +359,8 @@ struct BrowserPanel: View {
     /// Shows or hides: `browser.visibility`'s parameters.
     var setVisible: ([String: Any]) -> Void
     var suppress: (Feature) -> Void
+    /// Opens a sketch to change it.
+    var editSketch: (Feature) -> Void = { _ in }
     @State private var open: Set<String> = ["Bodies"]
 
     var body: some View {
@@ -411,6 +413,7 @@ struct BrowserPanel: View {
     }
 
     @ViewBuilder private func featureMenu(_ f: Feature) -> some View {
+        if f.kind == "Sketch" { Button("Edit Sketch", systemImage: "pencil") { editSketch(f) } }
         Button("Edit", systemImage: "slider.horizontal.3") { select(f) }
         Button(f.suppressed ? "Unsuppress" : "Suppress", systemImage: f.suppressed ? "eye" : "eye.slash") { suppress(f) }
     }
@@ -525,6 +528,7 @@ struct HistoryBar: View {
     var select: (Feature) -> Void
     var roll: (Any) -> Void
     var suppress: (Feature) -> Void = { _ in }
+    var editSketch: (Feature) -> Void = { _ in }
     var body: some View {
         let active = features.filter { !$0.rolledBack }.count
         HStack(spacing: 10) {
@@ -546,6 +550,7 @@ struct HistoryBar: View {
                         }
                         .help(f.name)
                         .contextMenu {
+                            if f.kind == "Sketch" { Button("Edit Sketch", systemImage: "pencil") { editSketch(f) } }
                             Button("Edit", systemImage: "slider.horizontal.3") { select(f) }
                             Button(f.suppressed ? "Unsuppress" : "Suppress", systemImage: f.suppressed ? "eye" : "eye.slash") { suppress(f) }
                             Button("Roll History Here", systemImage: "arrow.uturn.backward") { roll(i + 1) }

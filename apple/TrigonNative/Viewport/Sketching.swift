@@ -7,6 +7,9 @@ struct SketchInfo: Equatable, Sendable {
         var points: [SIMD3<Double>]
         var construction: Bool
         var reference: Bool
+        var id = ""
+        /// line, circle, arc, ellipse, spline.
+        var kind = "line"
     }
     var name = ""
     var origin = SIMD3<Double>()
@@ -37,7 +40,7 @@ struct SketchInfo: Equatable, Sendable {
         yAxis = v3(plane["y"]) ?? SIMD3(0, 1, 0)
         curves = (json["curves"] as? [[String: Any]] ?? []).map { c in
             Curve(points: (c["points"] as? [Any] ?? []).compactMap(v3), construction: c["construction"] as? Bool ?? false,
-                  reference: c["reference"] as? Bool ?? false)
+                  reference: c["reference"] as? Bool ?? false, id: c["id"] as? String ?? "", kind: c["kind"] as? String ?? "line")
         }
         points = (json["points"] as? [[String: Any]] ?? []).compactMap { p in
             guard let w = v3(p["at"]), let l = p["local"] as? [NSNumber], l.count == 2 else { return nil }
@@ -63,6 +66,8 @@ enum SketchTool: String, CaseIterable, Identifiable {
     case circle = "Circle", threePointCircle = "3-Point Circle"
     case threePointArc = "3-Point Arc", centerArc = "Center Arc"
     case polygon = "Polygon", slot = "Slot", point = "Point"
+    /// Picks curves to constrain, dimension or delete.
+    case select = "Select"
     var id: String { rawValue }
 
     /// SolidCraft's icon.
@@ -78,13 +83,14 @@ enum SketchTool: String, CaseIterable, Identifiable {
         case .polygon: "sc_polygon"
         case .slot: "sc_slot_overall"
         case .point: "sc_point"
+        case .select: "sc_select"
         }
     }
 
     /// How many points the shape takes (a drag gives the first two).
     var clicks: Int {
         switch self {
-        case .point: 1
+        case .point, .select: 1
         case .threePointCircle, .threePointArc, .centerArc: 3
         default: 2
         }
@@ -103,6 +109,7 @@ enum SketchTool: String, CaseIterable, Identifiable {
         case .polygon: ["the centre", "a corner"]
         case .slot: ["one end", "the other end"]
         case .point: ["the point"]
+        case .select: ["curves to constrain"]
         }
     }
 }
@@ -118,6 +125,8 @@ struct SketchDrawing {
     var step = 0.0
     /// Points tapped after the first, for shapes of three points.
     var through: [SIMD2<Double>] = []
+    /// The curves picked with the Select tool, by id, in the order picked.
+    var selected: [String] = []
     /// A slot's width (mm) and a polygon's sides.
     var width = 5.0
     var sides = 6
@@ -163,10 +172,11 @@ struct SketchDrawing {
         guard let a = anchor else { return nil }
         let p = { (q: SIMD2<Double>) in [q.x, q.y] }
         if tool == .point { return ("sketch.point", ["point": p(a)]) }
+        if tool == .select { return nil }
         guard simd_distance(a, end) > 1e-6, !wantsMore(after: end) else { return nil }
         let mid = through.first ?? end
         switch tool {
-        case .point:
+        case .point, .select:
             return nil
         case .centerRectangle:
             return ("sketch.rectangle.center", ["center": p(a), "corner": p(end)])
@@ -201,7 +211,7 @@ struct SketchDrawing {
             (0...64).map { i in sketch.world(center + SIMD2(cos(from + sweep * Double(i) / 64), sin(from + sweep * Double(i) / 64)) * r) }
         }
         switch tool {
-        case .point:
+        case .point, .select:
             return []
         case .centerRectangle:
             let d = c - a
@@ -244,6 +254,71 @@ struct SketchDrawing {
                 return sketch.world(a + SIMD2(cos(t), sin(t)) * r)
             }]
         }
+    }
+}
+
+extension SketchInfo {
+    /// The curve nearest screen point `s` within `radius` points, by its id.
+    func curve(near s: SIMD2<Double>, radius: Double, project: (SIMD3<Double>) -> SIMD2<Double>?) -> String? {
+        var best: (String, Double)?
+        for c in curves where !c.id.isEmpty && !c.reference {
+            let pts = c.points.compactMap(project)
+            for (a, b) in zip(pts, pts.dropFirst()) {
+                let d = b - a, len2 = simd_length_squared(d)
+                let t = len2 > 1e-12 ? min(max(simd_dot(s - a, d) / len2, 0), 1) : 0
+                let dist = simd_distance(s, a + d * t)
+                if dist <= radius, dist < (best?.1 ?? .infinity) { best = (c.id, dist) }
+            }
+        }
+        return best?.0
+    }
+}
+
+/// A sketch constraint, offered when what is selected can take it.
+enum SketchConstraint: String, CaseIterable, Identifiable {
+    case horizontalVertical = "Horizontal / Vertical", parallel = "Parallel", perpendicular = "Perpendicular"
+    case equal = "Equal", tangent = "Tangent", coincident = "Coincident"
+    var id: String { rawValue }
+
+    var icon: String {
+        switch self {
+        case .horizontalVertical: "sc_c_hv"
+        case .parallel: "sc_c_parallel"
+        case .perpendicular: "sc_c_perpendicular"
+        case .equal: "sc_c_equal"
+        case .tangent: "sc_c_tangent"
+        case .coincident: "sc_c_coincident"
+        }
+    }
+
+    /// The engine command for the selected curves (ids and kinds, in order), or nil when they
+    /// cannot take this constraint.
+    func command(_ picked: [(id: String, kind: String)]) -> (String, [String: Any])? {
+        let round = { (k: String) in k == "circle" || k == "arc" }
+        switch (self, picked.count) {
+        case (.horizontalVertical, 1) where picked[0].kind == "line":
+            return ("sketch.constraint.horizontal_vertical", ["line": picked[0].id])
+        case (.parallel, 2) where picked.allSatisfy({ $0.kind == "line" }):
+            return ("sketch.constraint.parallel", ["a": picked[0].id, "b": picked[1].id])
+        case (.perpendicular, 2) where picked.allSatisfy({ $0.kind == "line" }):
+            return ("sketch.constraint.perpendicular", ["a": picked[0].id, "b": picked[1].id])
+        case (.equal, 2) where picked.allSatisfy({ $0.kind == "line" }) || picked.allSatisfy({ round($0.kind) }):
+            return ("sketch.constraint.equal", ["a": picked[0].id, "b": picked[1].id])
+        case (.tangent, 2) where picked.contains(where: { round($0.kind) }):
+            return ("sketch.constraint.tangent", ["a": picked[0].id, "b": picked[1].id])
+        case (.coincident, 2) where picked.allSatisfy({ $0.kind == "line" }):
+            return ("sketch.constraint.coincident", ["a": picked[0].id, "b": picked[1].id])
+        default:
+            return nil
+        }
+    }
+
+    /// The dimension a single curve takes: a line's length, a circle's diameter, an arc's radius.
+    static func dimension(_ picked: [(id: String, kind: String)], value: Double) -> (String, [String: Any])? {
+        guard picked.count == 1, value > 0 else { return nil }
+        let type = switch picked[0].kind { case "line": "length"; case "circle": "diameter"; case "arc": "radius"; default: "" }
+        guard !type.isEmpty else { return nil }
+        return ("sketch.dimension", ["entities": [picked[0].id], "type": type, "value": "\(value) mm"])
     }
 }
 

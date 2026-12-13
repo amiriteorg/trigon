@@ -43,6 +43,7 @@ struct ContentView: View {
     @State private var measureRows: [(String, String)] = []
     @State private var sectioning = false
     @State private var section = SectionCut()
+    @State private var sketchDimension = 10.0
     @State private var drawing: DrawingResult?
 
     var body: some View {
@@ -86,7 +87,8 @@ struct ContentView: View {
                                      select: { f in dialog = nil; feature = f.id },
                                      // Showing and hiding is an undo step (Undo Hide), and saved with the design.
                                      setVisible: { params in Task { await document.setVisibility(params, undo: undo) } },
-                                     suppress: { f in run("timeline.suppress", ["feature": f.name, "suppressed": !f.suppressed]) })
+                                     suppress: { f in run("timeline.suppress", ["feature": f.name, "suppressed": !f.suppressed]) },
+                                     editSketch: { f in editSketch(f) })
                         Spacer()
                         VStack(alignment: .trailing, spacing: 10) {
                             AxisTriad(axes: viewport.triad) { viewport.look(along: $0, scene: document.scene) }
@@ -100,7 +102,8 @@ struct ContentView: View {
                         if workspace == .design { HStack {
                             HistoryBar(features: document.timeline, select: { f in dialog = nil; feature = f.id },
                                        roll: { position in run("timeline.rollback", ["position": position]) },
-                                       suppress: { f in run("timeline.suppress", ["feature": f.name, "suppressed": !f.suppressed]) })
+                                       suppress: { f in run("timeline.suppress", ["feature": f.name, "suppressed": !f.suppressed]) },
+                                       editSketch: { f in editSketch(f) })
                             Spacer(minLength: 0)
                         } }
                     }
@@ -188,9 +191,63 @@ struct ContentView: View {
         Task { await document.run(command, params, undo: undo) }
     }
 
+    /// With the Select tool: what is picked, the constraints it can take, its dimension, and
+    /// Delete and Construction.
+    @ViewBuilder private func sketchSelectionControls(_ s: SketchInfo) -> some View {
+        let picked: [(id: String, kind: String)] = viewport.drawing.selected.compactMap { id in
+            s.curves.first { $0.id == id }.map { (id, $0.kind) }
+        }
+        Text(picked.isEmpty ? "Tap curves to constrain or dimension them." : "\(picked.count) selected")
+            .font(.system(size: 12, weight: .semibold))
+        if !picked.isEmpty {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
+                ForEach(SketchConstraint.allCases) { c in
+                    let command = c.command(picked)
+                    Button { if let (name, params) = command { applyToSketch(name, params) } } label: {
+                        VStack(spacing: 3) {
+                            SCIcon(name: c.icon, size: 22)
+                            Text(c.rawValue).font(.system(size: 9)).lineLimit(1).minimumScaleFactor(0.7)
+                        }
+                        .frame(maxWidth: .infinity).padding(.vertical, 5)
+                        .background(Theme.field.opacity(command == nil ? 0 : 1), in: RoundedRectangle(cornerRadius: 6))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(command == nil)
+                    .opacity(command == nil ? 0.3 : 1)
+                }
+            }
+            if picked.count == 1, SketchConstraint.dimension(picked, value: 1) != nil {
+                HStack(spacing: 6) {
+                    Text(picked[0].kind == "line" ? "Length" : picked[0].kind == "circle" ? "Diameter" : "Radius")
+                        .font(.system(size: 12)).foregroundStyle(Theme.dim)
+                    TextField("mm", value: $sketchDimension, format: .number)
+                        .textFieldStyle(.plain).font(.system(size: 12).monospacedDigit())
+                        .padding(.horizontal, 8).padding(.vertical, 5)
+                        .background(Theme.field, in: RoundedRectangle(cornerRadius: 5))
+                        .onSubmit {
+                            if let (name, params) = SketchConstraint.dimension(picked, value: sketchDimension) { applyToSketch(name, params) }
+                        }
+                    Text("mm").font(.system(size: 11)).foregroundStyle(Theme.dim)
+                }
+            }
+            HStack(spacing: 8) {
+                Button("Construction") { applyToSketch("sketch.construction", ["curves": picked.map(\.id)]) }
+                Button("Delete", role: .destructive) { applyToSketch("sketch.delete", ["entities": picked.map(\.id)]) }
+            }
+            .font(.system(size: 12, weight: .semibold)).buttonStyle(.plain)
+        }
+    }
+
+    /// Runs a constraint, dimension or edit on the selected curves, then clears the selection.
+    private func applyToSketch(_ command: String, _ params: [String: Any]) {
+        viewport.drawing.selected = []
+        run(command, params)
+    }
+
     /// What to do next with the sketch tool: tap its next point.
     private var sketchPrompt: String {
         let d = viewport.drawing, steps = d.tool.steps
+        if d.tool == .select { return "Tap a curve to pick it, again to let it go." }
         let next = d.anchor == nil ? 0 : 1 + d.through.count
         let what = steps[min(next, steps.count - 1)]
         return next == 0 ? "\(d.tool.rawValue): tap \(what)\(d.tool.clicks == 2 ? ", or drag" : "")." : "Tap \(what)."
@@ -414,6 +471,12 @@ struct ContentView: View {
         viewport.setSection(section.plane(lo: lo, hi: hi))
     }
 
+    /// Opens a finished sketch to change it (Finish Sketch closes it again).
+    private func editSketch(_ f: Feature) {
+        dialog = nil; feature = nil; measuring = false
+        run("sketch.edit", ["sketch": f.name])
+    }
+
     /// Opens Measure: with nothing picked it shows the design's volume, area and mass.
     private func startMeasuring() {
         dialog = nil; feature = nil
@@ -476,7 +539,9 @@ struct ContentView: View {
                     Text(sketchPrompt)
                         .font(.system(size: 11)).foregroundStyle(Theme.dim)
                     Text("Closed profiles: \(s.profiles)").font(.system(size: 11)).foregroundStyle(Theme.dim)
-                    if viewport.drawing.tool == .slot {
+                    if viewport.drawing.tool == .select {
+                        sketchSelectionControls(s)
+                    } else if viewport.drawing.tool == .slot {
                         Stepper(value: $viewport.drawing.width, in: 0.5...500, step: 0.5) {
                             Text(String(format: "Width %.1f mm", viewport.drawing.width)).font(.system(size: 12))
                         }

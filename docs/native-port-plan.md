@@ -43,8 +43,11 @@ Each phase is ordered by how often people need the command.
 - [ ] More tools: tangent arc, ellipse, spline, text, construction line, 3-point rectangle.
 - [ ] Modify: trim, extend, offset, fillet, chamfer, mirror, rectangular and circular pattern,
       move, scale, copy and paste.
-- [ ] Constraints: horizontal/vertical, coincident, tangent, equal, parallel, perpendicular,
-      concentric, midpoint, symmetric, fix. Dimensions: tap a curve and type a value.
+- [x] Select tool: tap curves; constraints offered for what fits (horizontal/vertical,
+      parallel, perpendicular, equal, tangent, coincident); a curve's dimension (length,
+      diameter, radius); construction; delete. Edit Sketch from the Browser or History.
+- [ ] Constraints: concentric, midpoint, symmetric, fix; dimensions between two curves; showing
+      constraints and dimensions on the sketch.
 - [ ] 3D sketch: line, spline, point.
 
 ### 3. Solid

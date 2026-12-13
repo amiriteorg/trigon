@@ -160,4 +160,29 @@ final class SketchingTests: XCTestCase {
         XCTAssertEqual(c.1, 1, accuracy: 1e-12)
         XCTAssertNil(SketchDrawing.circle(through: SIMD2(0, 0), SIMD2(1, 1), SIMD2(2, 2)), "points in a line have no circle")
     }
+
+    /// The Select tool picks the curve nearest the tap; constraints are offered only for what
+    /// can take them; a single curve's dimension is its length, diameter or radius.
+    func testSelectionConstraintsAndDimensions() throws {
+        var s = SketchInfo()
+        s.curves = [SketchInfo.Curve(points: [SIMD3(0, 0, 0), SIMD3(10, 0, 0)], construction: false, reference: false, id: "l1", kind: "line"),
+                    SketchInfo.Curve(points: [SIMD3(0, 5, 0), SIMD3(10, 5, 0)], construction: false, reference: false, id: "l2", kind: "line")]
+        let screen = { (p: SIMD3<Double>) -> SIMD2<Double>? in SIMD2(p.x * 10, p.y * 10) }
+        XCTAssertEqual(s.curve(near: SIMD2(50, 3), radius: 16, project: screen), "l1")
+        XCTAssertEqual(s.curve(near: SIMD2(50, 47), radius: 16, project: screen), "l2")
+        XCTAssertNil(s.curve(near: SIMD2(50, 25), radius: 16, project: screen), "nothing near")
+
+        let lines: [(id: String, kind: String)] = [("l1", "line"), ("l2", "line")]
+        XCTAssertEqual(SketchConstraint.parallel.command(lines)?.0, "sketch.constraint.parallel")
+        XCTAssertNil(SketchConstraint.tangent.command(lines), "two lines are not tangent")
+        XCTAssertNil(SketchConstraint.horizontalVertical.command(lines), "one line at a time")
+        XCTAssertEqual(SketchConstraint.horizontalVertical.command([("l1", "line")])?.1["line"] as? String, "l1")
+        XCTAssertEqual(SketchConstraint.tangent.command([("l1", "line"), ("c1", "circle")])?.0, "sketch.constraint.tangent")
+        XCTAssertNil(SketchConstraint.equal.command([("l1", "line"), ("c1", "circle")]))
+
+        let d = try XCTUnwrap(SketchConstraint.dimension([("c1", "circle")], value: 12))
+        XCTAssertEqual(d.1["type"] as? String, "diameter")
+        XCTAssertEqual(d.1["value"] as? String, "12.0 mm")
+        XCTAssertNil(SketchConstraint.dimension(lines, value: 5), "one curve at a time")
+    }
 }

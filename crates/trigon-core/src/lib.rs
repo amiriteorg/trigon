@@ -307,8 +307,20 @@ impl Core {
             .iter()
             .enumerate()
             .map(|(i, c)| {
+                use solidcraft_engine::sketch::CurveKind;
+                let kind = match c.kind {
+                    CurveKind::Line { .. } => "line",
+                    CurveKind::Circle { .. } => "circle",
+                    CurveKind::Arc { .. } => "arc",
+                    CurveKind::Ellipse { .. } => "ellipse",
+                    CurveKind::Spline { .. } => "spline",
+                    #[allow(unreachable_patterns)]
+                    _ => "curve",
+                };
                 json!({
                     "id": c.id,
+                    // What the curve is, for the constraints it can take.
+                    "kind": kind,
                     "construction": c.construction || c.centerline,
                     // Projected from the model (a face's edges): reference only, drawn dimmer.
                     "reference": c.link.is_some(),
@@ -1364,5 +1376,66 @@ mod tests {
             return Err(format!("top to bottom: {two}"));
         }
         if (all["bodies"][0]["volume_mm3"].as_f64().unwrap_or(0.0) - 24000.0).abs() > 1e-3 { Err(format!("{all}")) } else { Ok(()) }
+    }
+
+    /// Edit Sketch as the app asks (`sketch.edit` by name) opens a finished sketch again, with
+    /// what was drawn in it.
+    #[test]
+    fn a_finished_sketch_opens_again_to_edit() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("sketch.create", &json!({ "plane": "XY" }))?;
+        let name = core.sketch()["name"].as_str().ok_or("no sketch")?.to_owned();
+        core.execute("sketch.rectangle.two_point", &json!({ "p0": [0.0, 0.0], "p1": [10.0, 5.0] }))?;
+        core.execute("sketch.finish", &json!({}))?;
+        if core.sketch()["active"] != json!(false) {
+            return Err("still open".into());
+        }
+        core.execute("sketch.edit", &json!({ "sketch": name }))?;
+        let s = core.sketch();
+        if s["active"] != json!(true) || s["curves"].as_array().map_or(0, Vec::len) < 4 { Err(format!("{s}")) } else { Ok(()) }
+    }
+
+    /// The sketch being edited says what each curve is (line, circle, arc), which the app's
+    /// constraints need.
+    #[test]
+    fn sketch_curves_say_what_they_are() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("sketch.create", &json!({ "plane": "XY" }))?;
+        core.execute("sketch.line", &json!({ "points": [[0.0, 0.0], [10.0, 0.0]] }))?;
+        core.execute("sketch.circle.center", &json!({ "center": [20.0, 0.0], "radius": 3.0 }))?;
+        core.execute("sketch.arc.three_point", &json!({ "start": [30.0, 0.0], "end": [40.0, 0.0], "through": [35.0, 4.0] }))?;
+        let kinds: Vec<String> =
+            core.sketch()["curves"].as_array().ok_or("no curves")?.iter().filter_map(|c| c["kind"].as_str().map(str::to_owned)).collect();
+        if kinds != ["line", "circle", "arc"] { Err(format!("{kinds:?}")) } else { Ok(()) }
+    }
+
+    /// The Select tool's constraints, dimension, construction and delete, as the app sends
+    /// them, all run: two sloping lines made level and parallel, a circle dimensioned.
+    #[test]
+    fn the_apps_constraints_run() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("sketch.create", &json!({ "plane": "XY" }))?;
+        core.execute("sketch.line", &json!({ "points": [[0.0, 0.0], [10.0, 1.0]] }))?;
+        core.execute("sketch.line", &json!({ "points": [[0.0, 5.0], [10.0, 7.0]] }))?;
+        core.execute("sketch.circle.center", &json!({ "center": [20.0, 0.0], "radius": 3.0 }))?;
+        let ids: Vec<String> =
+            core.sketch()["curves"].as_array().ok_or("no curves")?.iter().filter_map(|c| c["id"].as_str().map(str::to_owned)).collect();
+        let [a, b, c] = &ids[..] else { return Err(format!("{ids:?}")) };
+        let steps = [
+            ("sketch.constraint.horizontal_vertical", json!({ "line": a })),
+            ("sketch.constraint.parallel", json!({ "a": a, "b": b })),
+            ("sketch.dimension", json!({ "entities": [c], "type": "diameter", "value": "12.0 mm" })),
+            ("sketch.construction", json!({ "curves": [b] })),
+            ("sketch.delete", json!({ "entities": [b] })),
+        ];
+        for (command, params) in steps {
+            core.execute(command, &params).map_err(|e| format!("{command}: {e}"))?;
+        }
+        let curves = core.sketch()["curves"].clone();
+        let level = curves[0]["points"].as_array().and_then(|p| Some((p.first()?[1].as_f64()?, p.last()?[1].as_f64()?)));
+        match level {
+            Some((y0, y1)) if (y0 - y1).abs() < 1e-6 && curves.as_array().map_or(0, Vec::len) == 2 => Ok(()),
+            _ => Err(format!("{curves}")),
+        }
     }
 }
