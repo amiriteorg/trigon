@@ -1599,6 +1599,32 @@ mod tests {
     }
 
     /// The sketch modify tools as the app sends them: trim the piece around a tap, extend the
+    /// Insert as the app sends it for a drawing file: an SVG outline into the sketch being
+    /// edited, and a DXF with no sketch open becomes a new sketch on XY; each closes a profile.
+    #[test]
+    fn the_apps_insert_dxf_and_svg_run() -> Result<(), String> {
+        let dir = std::env::temp_dir().join(format!("trigon-core-dxf-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).got()?;
+        let svg = dir.join("plate.svg");
+        std::fs::write(&svg, r#"<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="20mm" viewBox="0 0 40 20"><rect x="0" y="0" width="40" height="20"/></svg>"#).got()?;
+        let dxf = dir.join("square.dxf");
+        let line = |a: (f64, f64), b: (f64, f64)| format!("0\nLINE\n8\n0\n10\n{}\n20\n{}\n11\n{}\n21\n{}\n", a.0, a.1, b.0, b.1);
+        let body: String = [((0.0, 0.0), (10.0, 0.0)), ((10.0, 0.0), (10.0, 10.0)), ((10.0, 10.0), (0.0, 10.0)), ((0.0, 10.0), (0.0, 0.0))]
+            .iter()
+            .map(|(a, b)| line(*a, *b))
+            .collect();
+        std::fs::write(&dxf, format!("0\nSECTION\n2\nENTITIES\n{body}0\nENDSEC\n0\nEOF\n")).got()?;
+        let mut core = Core::default();
+        core.execute("sketch.create", &json!({ "plane": "XY" }))?;
+        core.execute("sketch.insert_svg", &json!({ "path": svg.display().to_string() }))?;
+        let curves = core.sketch()["curves"].as_array().map_or(0, Vec::len);
+        core.execute("sketch.finish", &json!({}))?;
+        core.execute("sketch.insert_dxf", &json!({ "path": dxf.display().to_string() }))?;
+        let sketches = core.timeline()["features"].as_array().map_or(0, |f| f.iter().filter(|f| f["kind"] == "Sketch").count());
+        let _ = std::fs::remove_dir_all(&dir);
+        if curves < 4 || sketches != 2 { Err(format!("SVG curves {curves}, sketches {sketches}")) } else { Ok(()) }
+    }
+
     /// More sketch tools as the app sends them: a chamfer where two lines meet, an ellipse,
     /// a mirror of a circle about a line, and the concentric, symmetry and fix constraints.
     #[test]

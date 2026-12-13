@@ -125,7 +125,9 @@ Each phase is ordered by how often people need the command.
 - [x] Mesh tab: Insert Mesh, Convert Mesh (a constant-section mesh to editable faces; engine
       limit: other meshes are refused with the reason), export STL, 3MF, OBJ. Utilities tab:
       Parameters, Insert, every export, the inspection tools.
-- [ ] Insert DXF and SVG into a sketch; canvases and decals.
+- [x] Insert DXF and SVG (File ▸ Insert): into the sketch being edited, or a new sketch on XY.
+      Engine limits: an SVG's rounded corners (rx) come in square; SVG y runs down.
+- [ ] Canvases and decals.
 - [ ] Units, materials, checkpoints, saved views.
 
 ### 9. Workspaces, deeper

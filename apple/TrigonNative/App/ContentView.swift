@@ -136,7 +136,7 @@ struct ContentView: View {
         .statusBarHidden()
         #endif
         .fileImporter(isPresented: $importing,
-                      allowedContentTypes: (Interchange.cadExtensions + Interchange.meshExtensions).compactMap { UTType(filenameExtension: $0) },
+                      allowedContentTypes: Interchange.allExtensions.compactMap { UTType(filenameExtension: $0) },
                       onCompletion: { insert($0.map { [$0] }) })
         .sheet(item: $render) { r in RenderSheet(result: r) }
         .sheet(item: $drawing) { d in DrawingSheet(result: d) }

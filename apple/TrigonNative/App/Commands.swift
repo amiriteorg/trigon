@@ -749,20 +749,25 @@ enum FeatureAction: String, CaseIterable, Identifiable {
     }
 }
 
-/// Files in and out of a design: the engine's CAD and mesh imports, by the file's kind, and
-/// its exports.
+/// Files in and out of a design: the engine's CAD, mesh and drawing imports, by the file's
+/// kind, and its exports.
 enum Interchange {
     /// Solid CAD: STEP, IGES, FreeCAD and Rhino.
     static let cadExtensions = ["step", "stp", "iges", "igs", "fcstd", "3dm"]
     /// Meshes: 3MF, STL, OBJ and glTF.
     static let meshExtensions = ["3mf", "stl", "obj", "glb", "gltf"]
+    /// Drawings: DXF and SVG, as sketch curves.
+    static let sketchExtensions = ["dxf", "svg"]
+    /// Everything Insert takes.
+    static var allExtensions: [String] { cadExtensions + meshExtensions + sketchExtensions }
     /// What Export offers: (extension, title).
     static let exports = [("step", "STEP"), ("stl", "STL"), ("3mf", "3MF"), ("obj", "OBJ")]
 
     /// The command that inserts the file at `url`, or nil for a kind the engine does not take.
     static func insert(_ url: URL) -> (String, [String: Any])? {
         let ext = url.pathExtension.lowercased()
-        let command = cadExtensions.contains(ext) ? "file.insert_step" : meshExtensions.contains(ext) ? "file.insert_mesh" : nil
+        let command = cadExtensions.contains(ext) ? "file.insert_step" : meshExtensions.contains(ext) ? "file.insert_mesh"
+            : sketchExtensions.contains(ext) ? "sketch.insert_\(ext)" : nil
         return command.map { ($0, ["path": url.path]) }
     }
 

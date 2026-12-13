@@ -366,8 +366,8 @@ final class CommandTests: XCTestCase {
         XCTAssertEqual(FeatureAction.suppress.title(suppressed: true), "Unsuppress")
     }
 
-    /// A picked file goes in by its kind: CAD as solid bodies, meshes as mesh bodies; anything
-    /// else is refused. Export names the file after the design.
+    /// A picked file goes in by its kind: CAD as solid bodies, meshes as mesh bodies, DXF and SVG
+    /// as sketch curves; anything else is refused. Export names the file after the design.
     func testInsertAndExportByFileKind() throws {
         let step = try XCTUnwrap(Interchange.insert(URL(fileURLWithPath: "/tmp/Bracket.STEP")))
         XCTAssertEqual(step.0, "file.insert_step"); XCTAssertEqual(step.1["path"] as? String, "/tmp/Bracket.STEP")
@@ -376,6 +376,11 @@ final class CommandTests: XCTestCase {
         XCTAssertEqual(Interchange.insert(URL(fileURLWithPath: "/tmp/a.stl"))?.0, "file.insert_mesh")
         XCTAssertEqual(Interchange.insert(URL(fileURLWithPath: "/tmp/a.glb"))?.0, "file.insert_mesh")
         XCTAssertNil(Interchange.insert(URL(fileURLWithPath: "/tmp/a.pdf")))
+        // Drawings go into the sketch being edited, or a new one on XY.
+        XCTAssertEqual(Interchange.insert(URL(fileURLWithPath: "/tmp/Plate.DXF"))?.0, "sketch.insert_dxf")
+        let svg = try XCTUnwrap(Interchange.insert(URL(fileURLWithPath: "/tmp/logo.svg")))
+        XCTAssertEqual(svg.0, "sketch.insert_svg"); XCTAssertEqual(svg.1["path"] as? String, "/tmp/logo.svg")
+        XCTAssertEqual(Interchange.allExtensions.count, Interchange.cadExtensions.count + Interchange.meshExtensions.count + 2)
         XCTAssertTrue(Interchange.cadExtensions.contains("step") && Interchange.meshExtensions.contains("3mf"))
         let out = Interchange.export("step", name: "My Part", in: URL(fileURLWithPath: "/tmp"))
         XCTAssertEqual(out.0, "file.export"); XCTAssertEqual(out.1["path"] as? String, "/tmp/My Part.step")
