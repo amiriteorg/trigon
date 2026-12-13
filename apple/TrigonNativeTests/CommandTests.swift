@@ -130,4 +130,29 @@ final class CommandTests: XCTestCase {
         XCTAssertEqual((params["base"] as? [String: Any])?["face"] as? [Double], [0, 0, 4])
         XCTAssertEqual(params["offset"] as? Double, 10)
     }
+
+    /// Combine: the first body tapped is the target, and the dialog moves on to the tools;
+    /// the target is never its own tool; OK sends the operation and whether tools are kept.
+    func testCombineJoinsToolsIntoTheTarget() throws {
+        let three = [0: "Body1", 1: "Body2", 2: "Body3"]
+        func on(_ body: Int) -> Pick { Pick(kind: .face, body: body, index: 0, point: .zero) }
+        var d = CommandDialog(.combine)
+        XCTAssertEqual(d.active, "target")
+        d.toggle(on(0))
+        XCTAssertEqual(d.active, "tools", "a single field hands on to the next")
+        d.toggle(on(1)); d.toggle(on(2)); d.toggle(on(0))
+        var (command, params) = try XCTUnwrap(d.engineCommand(bodies: three, profilePoints: []))
+        XCTAssertEqual(command, "solid.combine")
+        XCTAssertEqual(params["target"] as? String, "Body1")
+        XCTAssertEqual(params["tools"] as? [String], ["Body2", "Body3"], "the target is not its own tool")
+        XCTAssertEqual(params["operation"] as? String, "join")
+        XCTAssertEqual(params["keep_tools"] as? Bool, false)
+        d.choices["operation"] = "cut"; d.choices["keep"] = "yes"
+        (_, params) = try XCTUnwrap(d.engineCommand(bodies: three, profilePoints: []))
+        XCTAssertEqual(params["operation"] as? String, "cut")
+        XCTAssertEqual(params["keep_tools"] as? Bool, true)
+        var none = CommandDialog(.combine)
+        none.toggle(on(0))
+        XCTAssertNil(none.engineCommand(bodies: three, profilePoints: []), "no tools yet")
+    }
 }

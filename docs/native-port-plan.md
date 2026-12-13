@@ -1,0 +1,89 @@
+# Trigon native: porting SolidCraft's features
+
+Goal: the native iPad and Mac app does everything SolidCraft does (and Fusion 360 and Inventor
+users expect), in Trigon's own interface. The engine already has the features. Each one needs
+three things in the app: a ribbon button where SolidCraft puts it, a dialog for its inputs, and
+picking in the viewport that fills that dialog.
+
+## How: one command spec, one dialog
+
+Writing a Swift dialog for each of 200 commands would be 200 copies of the same code. Instead,
+each command is **data**: a `CommandSpec` holds its engine id, label, icon, its inputs
+(selections of faces, edges, bodies, profiles, a plane, an axis, a point; numbers with units;
+choices; toggles), and how they become engine parameters. One `DialogPanel` shows any spec, and
+one routine fills its selections from viewport picks. Porting a command means adding one spec
+entry and a test of the parameters it sends. A command that needs more than that, such as sketch
+tools or joints, gets its own small piece and still reuses the spec's fields.
+
+Rules for every step:
+
+- Each step ships on its own: a spec and its test, checked in the simulator, committed.
+- Engine work goes in `crates/trigon-core`, with a Rust test that fails first. The app only
+  calls the C API.
+- Nothing ships greyed out without saying "coming".
+
+## Order
+
+Each phase is ordered by how often people need the command.
+
+### 1. Foundation
+- [ ] Data-driven `CommandSpec` and generic dialog. Existing commands move onto it, with no
+      change in behaviour (the existing tests stay green).
+- [ ] **Combine**: join, cut, intersect bodies (`solid.combine`); keep tools.
+
+### 2. Sketching
+- [ ] Sketch on a planar face (exists), on an origin plane or construction plane, and edit an
+      existing sketch (`sketch.edit`).
+- [ ] Project to a curved surface (`sketch.project_to_surface`) and project edges (`sketch.project`).
+- [ ] Tools: arc (3-point, centre, tangent), slot, polygon, ellipse, spline, point, text,
+      construction line.
+- [ ] Modify: trim, extend, offset, fillet, chamfer, mirror, rectangular and circular pattern,
+      move, scale, copy and paste.
+- [ ] Constraints: horizontal/vertical, coincident, tangent, equal, parallel, perpendicular,
+      concentric, midpoint, symmetric, fix. Dimensions: tap a curve and type a value.
+- [ ] 3D sketch: line, spline, point.
+
+### 3. Solid
+- [ ] Revolve, extrude to object, two sides and taper (options on the existing commands).
+- [ ] Sweep, loft, rib, web, thread, coil, emboss.
+- [ ] Draft, split body, split face, offset face, replace face, delete face, scale, thicken.
+- [ ] Align, pattern on path, mirror features.
+- [ ] Construct: planes (at angle, midplane, tangent, 3 points, 2 edges, perpendicular, along
+      path), axes, points.
+
+### 4. History and parameters
+- [ ] Edit any feature in its dialog (the inspector exists today), delete, reorder, roll back
+      (exists), suppress (exists).
+- [ ] Parameters table: user parameters and expressions (`parameters.*`).
+- [ ] Configurations (`config.*`).
+
+### 5. Inspect
+- [ ] Measure (distance, angle, area, volume), centre of mass, properties.
+- [ ] Section view.
+- [ ] Interference, draft analysis, zebra, curvature map, curvature comb.
+
+### 6. Surface, sheet metal, plastic
+- [ ] Surface: extrude, revolve, sweep, loft, patch, trim, untrim, extend, stitch, thicken.
+- [ ] Sheet metal: convert, flange, hem, fold, unfold and refold, flat pattern, DXF and bend table.
+- [ ] Plastic: boss, snap fit, lip, rules.
+
+### 7. Assemble
+- [ ] Components: new, from bodies, insert design, library parts and fasteners.
+- [ ] Joints: rigid, revolute, slider and the rest, plus as-built, gear, screw, cam and limits.
+- [ ] Motion: drive, motion link, motion study, trace; exploded views.
+- [ ] Contact sets and interference.
+
+### 8. Insert and manage
+- [ ] Insert STEP, mesh, DXF and SVG; canvases and decals.
+- [ ] Units, materials, checkpoints, saved views.
+
+### 9. Workspaces, deeper
+- [x] Render: materials, lighting, path traced images.
+- [x] Simulation: static stress (fixed faces, forces).
+- [x] Drawing: views, sheet, PDF and DXF.
+- [x] Animation: turntable clip to movie.
+- [ ] Simulation: pressure, several load cases, gravity, more materials; the wind tunnel
+      (trigon-flow).
+- [ ] Render: face materials, decals, environment preview in the viewport.
+- [ ] Animation: exploded views and motion studies in the clip.
+- [ ] Drawing: section and detail views, BOM, hole tables, more sheets.

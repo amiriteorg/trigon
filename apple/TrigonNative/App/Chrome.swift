@@ -297,7 +297,7 @@ struct Ribbon: View {
         switch tab {
         case .solid:
             let create: [ModelCommand] = [.sketch, .extrude, .revolve, .hole, .box, .cylinder, .sphere, .pattern, .mirror]
-            let modify: [ModelCommand] = [.pressPull, .fillet, .chamfer, .shell, .move, .parameters]
+            let modify: [ModelCommand] = [.pressPull, .fillet, .chamfer, .shell, .combine, .move, .parameters]
             if !create.filter(match).isEmpty { RibbonGroup(title: "Create", commands: create.filter(match), run: run) }
             if !modify.filter(match).isEmpty { RibbonGroup(title: "Modify", commands: modify.filter(match), run: run) }
             if match(.offsetPlane) { RibbonGroup(title: "Construct", commands: [.offsetPlane], run: run) }
@@ -465,6 +465,7 @@ enum FeatureIcon {
         case "Fillet": "sc_fillet"
         case "Chamfer": "sc_chamfer"
         case "Box": "sc_box"
+        case "Combine": "sc_combine"
         case "Cylinder": "sc_cylinder"
         case "Sphere": "sc_sphere"
         case "Hole": "sc_hole"
@@ -574,18 +575,23 @@ struct DialogPanel: View {
                 Spacer()
                 Button(action: cancel) { Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)) }.buttonStyle(.plain)
             }
-            if dialog.command.accepts != nil {
-                field(dialog.command.selectionLabel) {
-                    let n = dialog.command.accepts == .profiles ? dialog.profiles.count : dialog.picks.count
-                    Text(n == 0 ? (dialog.command == .sketch ? "XY plane" : dialog.command == .offsetPlane ? "Base plane" : "Select") : "\(n) selected")
-                        .font(.system(size: 12))
-                        .foregroundStyle(n == 0 ? Theme.dim : Theme.text)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 8).padding(.vertical, 5)
-                        .background(Theme.accent.opacity(n == 0 ? 0.0 : 0.25), in: RoundedRectangle(cornerRadius: 5))
-                        .overlay(RoundedRectangle(cornerRadius: 5).stroke(Theme.accent.opacity(0.7)))
+            ForEach(dialog.command.spec.picks, id: \.key) { pick in
+                field(pick.label) {
+                    let n = pick.accepts == .profiles ? dialog.profiles.count : (dialog.fields[pick.key] ?? []).count
+                    let active = pick.accepts == .profiles || dialog.active == pick.key
+                    Button { if pick.accepts != .profiles { dialog.active = pick.key } } label: {
+                        Text(n == 0 ? pick.empty : "\(n) selected")
+                            .font(.system(size: 12))
+                            .foregroundStyle(n == 0 ? Theme.dim : Theme.text)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 8).padding(.vertical, 5)
+                            .background(Theme.accent.opacity(active ? 0.22 : 0), in: RoundedRectangle(cornerRadius: 5))
+                            .overlay(RoundedRectangle(cornerRadius: 5).stroke(active ? Theme.accent : Theme.border))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                 }
-                if dialog.command.accepts == .profiles {
+                if pick.accepts == .profiles {
                     Text(profileCount == 0 ? "Finish a sketch with a closed profile first." : "Tap the profiles to \(dialog.command.rawValue.lowercased()); none picked takes them all.")
                         .font(.system(size: 11)).foregroundStyle(Theme.dim)
                 }
@@ -636,7 +642,7 @@ struct DialogPanel: View {
             .font(.system(size: 12, weight: .semibold))
         }
         .padding(14)
-        .frame(width: 280)
+        .frame(width: 312)
         .foregroundStyle(Theme.text)
         .glassPane()
     }
