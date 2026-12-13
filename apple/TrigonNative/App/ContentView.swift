@@ -720,6 +720,10 @@ struct ContentView: View {
         Task {
             let answer = (try? await document.engine.execute("inspect.measure", params)) as? [String: Any] ?? [:]
             measureRows = Measurement.rows(answer)
+            // Nothing picked: the design's centre of mass marked, a cross a twentieth its size.
+            let scene = document.scene
+            let size = max(simd_reduce_max(scene.max - scene.min), 1) / 20
+            viewport.pointMarkers = Measurement.centreOfMass(answer).map { Measurement.cross(at: $0, size: size) } ?? []
         }
     }
 
@@ -775,7 +779,7 @@ struct ContentView: View {
             AnalysisPanel(analysis: Binding(get: { analysis ?? SurfaceAnalysis(kind: .zebra) }, set: { analysis = $0 }), close: { analysis = nil })
         } else if measuring {
             MeasurePanel(count: measurement.picks.count, rows: measureRows,
-                         clear: { measurement = Measurement(); remeasure() }, close: { measuring = false })
+                         clear: { measurement = Measurement(); remeasure() }, close: { measuring = false; viewport.pointMarkers = [] })
         } else if let d = dialog {
             DialogPanel(dialog: Binding(get: { dialog ?? d }, set: { dialog = $0 }), profileCount: viewport.profiles.count,
                         ok: confirm, cancel: { dialog = nil }, canOK: pendingCommand(d) != nil)

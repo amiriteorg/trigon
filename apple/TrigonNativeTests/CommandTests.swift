@@ -354,6 +354,23 @@ final class CommandTests: XCTestCase {
         XCTAssertEqual(design.first?.1, "24000.0 mm³")
     }
 
+    /// The design's centre of mass: each body's centre weighted by its mass (a 30 g body at
+    /// x = 0 and a 10 g one at x = 40 balance at x = 10), listed and marked by a cross.
+    func testTheCentreOfMassWeighsTheBodies() throws {
+        let answer: [String: Any] = ["bodies": [["name": "A", "mass_g": 30.0, "center_of_mass": [0.0, 0.0, 5.0]],
+                                                ["name": "B", "mass_g": 10.0, "center_of_mass": [40.0, 8.0, 5.0]]]]
+        let c = try XCTUnwrap(Measurement.centreOfMass(answer))
+        XCTAssertEqual(c.x, 10, accuracy: 1e-9); XCTAssertEqual(c.y, 2, accuracy: 1e-9); XCTAssertEqual(c.z, 5, accuracy: 1e-9)
+        XCTAssertEqual(Measurement.rows(answer).last?.0, "Centre of mass")
+        XCTAssertEqual(Measurement.rows(answer).last?.1, "10.000, 2.000, 5.000 mm")
+        XCTAssertNil(Measurement.centreOfMass(["items": [["area_mm2": 1.0]]]), "a pick has no centre of mass")
+        let centred = Measurement.rows(["bodies": [["mass_g": 1.0, "center_of_mass": [-1e-9, 0.0, 3.0]]]])
+        XCTAssertEqual(centred.last?.1, "0.000, 0.000, 3.000 mm", "no minus zero")
+        let cross = Measurement.cross(at: c, size: 3)
+        XCTAssertEqual(cross.count, 3)
+        XCTAssertTrue(cross.allSatisfy { $0.count == 2 && simd_distance($0[0], $0[1]) == 6 && simd_distance(($0[0] + $0[1]) / 2, c) < 1e-12 })
+    }
+
     /// A section across Y at 25% of a design spanning y = 0…40 cuts at y = 10, keeping the low
     /// side (beyond the plane is cut away); flipped, it keeps the high side.
     func testASectionPlaneCutsWhereItSays() {

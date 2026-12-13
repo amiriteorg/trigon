@@ -1,4 +1,5 @@
 import Foundation
+import simd
 
 /// The Measure tool: up to two picks (faces or edges), and what the engine measured of them
 /// (or of the whole design, with none) as readable rows.
@@ -24,6 +25,24 @@ struct Measurement: Equatable {
         return items.isEmpty ? [:] : ["items": items]
     }
 
+    /// The design's centre of mass (the whole-design answer: each body's centre weighted by its
+    /// mass), or nil.
+    static func centreOfMass(_ answer: [String: Any]) -> SIMD3<Double>? {
+        guard answer["items"] == nil, let bodies = answer["bodies"] as? [[String: Any]] else { return nil }
+        var moment = SIMD3<Double>(), mass = 0.0
+        for b in bodies {
+            guard let g = (b["mass_g"] as? NSNumber)?.doubleValue, let c = (b["center_of_mass"] as? [NSNumber])?.map(\.doubleValue), c.count == 3 else { continue }
+            moment += SIMD3(c[0], c[1], c[2]) * g
+            mass += g
+        }
+        return mass > 0 ? moment / mass : nil
+    }
+
+    /// A cross marking a point in the viewport: three lines `size` each way along the axes.
+    static func cross(at c: SIMD3<Double>, size: Double) -> [[SIMD3<Double>]] {
+        [SIMD3<Double>(1, 0, 0), SIMD3(0, 1, 0), SIMD3(0, 0, 1)].map { [c - $0 * size, c + $0 * size] }
+    }
+
     /// The answer as label and value rows, the most useful first.
     static func rows(_ answer: [String: Any]) -> [(String, String)] {
         func d(_ any: Any?) -> Double? { (any as? NSNumber)?.doubleValue }
@@ -36,6 +55,11 @@ struct Measurement: Equatable {
                 if let v = d(b["volume_mm3"]) { rows.append(("\(name) volume", String(format: "%.1f mm³", v))) }
                 if let a = d(b["area_mm2"]) { rows.append(("\(name) area", String(format: "%.1f mm²", a))) }
                 if let m = d(b["mass_g"]) { rows.append(("\(name) mass", String(format: "%.1f g", m))) }
+            }
+            if let c = centreOfMass(answer) {
+                // A hair either side of zero reads 0.000, not -0.000.
+                let at = [c.x, c.y, c.z].map { abs($0) < 5e-4 ? 0 : $0 }
+                rows.append(("Centre of mass", String(format: "%.3f, %.3f, %.3f mm", at[0], at[1], at[2])))
             }
             return rows
         }

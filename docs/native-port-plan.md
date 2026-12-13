@@ -96,7 +96,9 @@ Each phase is ordered by how often people need the command.
 ### 5. Inspect
 - [x] Measure: area, length, diameter, distance and angle of one or two faces or edges; the
       design's volume, area and mass with nothing picked.
-- [ ] Centre of mass shown in the viewport, component properties.
+- [x] Centre of mass (Measure with nothing picked): the bodies' centres weighted by mass, listed
+      and marked by a cross drawn through the part.
+- [ ] Component properties (per component, not per body).
 - [x] Section analysis: a clip plane across X, Y or Z at any depth, either side, with
       hatched caps; picking ignores the cut-away part.
 - [x] Interference: every pair of bodies that overlaps, the overlap's volume, outlined in the

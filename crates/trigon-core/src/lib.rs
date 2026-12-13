@@ -1556,6 +1556,20 @@ mod tests {
         if svg.contains(">SECTION A-A<") && letters == 1 { Ok(()) } else { Err(format!("a half section with {letters} letters")) }
     }
 
+    /// Measure with nothing picked gives each body's centre of mass and mass, which the app
+    /// combines: a 40 × 20 × 10 box from the origin balances at its middle.
+    #[test]
+    fn measure_gives_each_bodys_centre_of_mass() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 40, "width": 20, "height": 10 }))?;
+        let m = core.execute("inspect.measure", &json!({}))?;
+        let c: Vec<f64> = m["bodies"][0]["center_of_mass"].as_array().into_iter().flatten().filter_map(Value::as_f64).collect();
+        let ok = c.len() == 3
+            && c.iter().zip([20.0, 10.0, 5.0]).all(|(x, y)| (x - y).abs() < 1e-6)
+            && m["bodies"][0]["mass_g"].as_f64().is_some_and(|g| g > 0.0);
+        if ok { Ok(()) } else { Err(format!("centre {c:?}; {m}")) }
+    }
+
     /// A hole table as the app asks for it: the top view's hole tagged and listed.
     #[test]
     fn a_drawing_lists_the_holes() -> Result<(), String> {

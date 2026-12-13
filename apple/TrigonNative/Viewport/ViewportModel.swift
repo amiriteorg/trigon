@@ -21,6 +21,8 @@ final class ViewportModel: ObservableObject {
     var shownSketches: [ShownSketch] = [] { didSet { updateOverlays(); redraw() } }
     /// Lines an inspection draws over the model (Interference's overlap boxes).
     var markers: [[SIMD3<Double>]] = [] { didSet { updateOverlays(); redraw() } }
+    /// Marks drawn over the model, seen through it (the centre of mass, inside the part).
+    var pointMarkers: [[SIMD3<Double>]] = [] { didSet { updateOverlays(); redraw() } }
     /// Where finished sketch shapes go: the document runs them in the engine.
     var onCommand: ((String, [String: Any]) -> Void)?
     /// While a command's dialog is open, picks go to it (it says which it takes) instead of
@@ -284,7 +286,7 @@ final class ViewportModel: ObservableObject {
             renderer.overlays = [
                 (segments(profiles.indices.filter { !pickedProfiles.contains($0) }.flatMap { rings(profiles[$0]) }), SIMD4(0.75, 0.78, 0.82, 0.8), 1.25),
                 (segments(pickedProfiles.sorted().flatMap { rings(profiles[$0]) }), SIMD4(0.97, 0.98, 1.0, 1), 3),
-
+                (segments(pointMarkers), SIMD4(1, 1, 1, 1), 3),
             ]
             return
         }
@@ -294,6 +296,7 @@ final class ViewportModel: ObservableObject {
             (segments(s.curves.filter { !$0.construction && !$0.reference }.map(\.points)), SIMD4(0.93, 0.95, 0.97, 1), 2),
             (segments(drawing.preview(on: s)), SIMD4(0.97, 0.98, 1.0, 1), 2),
             (segments(s.curves.filter { drawing.selected.contains($0.id) }.map(\.points)), SIMD4(1.0, 1.0, 1.0, 1), 5),
+            (segments(pointMarkers), SIMD4(1, 1, 1, 1), 3),
         ]
     }
 
