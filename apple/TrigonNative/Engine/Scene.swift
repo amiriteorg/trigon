@@ -1,3 +1,4 @@
+import Foundation
 import simd
 
 /// One body of the design, copied out of the engine for the GPU.
@@ -52,5 +53,24 @@ struct ShownSketch: Equatable, Sendable {
             }
         }
         return best?.0
+    }
+}
+
+/// A placed component (`component.list`'s occurrences), as the Browser lists it.
+struct Occurrence: Identifiable, Equatable, Sendable {
+    let id: Int
+    let name: String
+    let grounded: Bool
+
+    /// Grounds it, or frees it again.
+    var groundCommand: (String, [String: Any]) { ("occurrence.ground", ["occurrence": name, "grounded": !grounded]) }
+
+    /// Every occurrence in `component.list`'s answer, nested ones too, in order, each once.
+    static func all(_ json: [String: Any]) -> [Occurrence] {
+        var seen = Set<Int>()
+        return (json["components"] as? [[String: Any]] ?? []).flatMap { ($0["children"] as? [[String: Any]]) ?? [] }.compactMap { o in
+            guard let id = (o["id"] as? NSNumber)?.intValue, let name = o["name"] as? String, seen.insert(id).inserted else { return nil }
+            return Occurrence(id: id, name: name, grounded: o["grounded"] as? Bool ?? false)
+        }
     }
 }

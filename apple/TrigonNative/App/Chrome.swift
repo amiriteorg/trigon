@@ -397,6 +397,9 @@ struct BrowserPanel: View {
     var setVisible: ([String: Any]) -> Void
     /// The whole history, in order (where a feature can move to).
     var timeline: [Feature] = []
+    /// The placed components, and grounding one (or freeing it).
+    var components: [Occurrence] = []
+    var ground: (Occurrence) -> Void = { _ in }
     var act: (Feature, FeatureAction) -> Void = { _, _ in }
     /// Opens a sketch to change it.
     var editSketch: (Feature) -> Void = { _ in }
@@ -420,6 +423,22 @@ struct BrowserPanel: View {
                         ForEach(bodies) { b in
                             row(b.name, icon: "sc_body", depth: 2, dim: !b.visible,
                                 eye: (b.visible, { setVisible(["visible": !b.visible, "items": [b.name]]) }))
+                        }
+                    }
+                    if !components.isEmpty {
+                        folder("Components", count: components.count) {
+                            ForEach(components) { o in
+                                row(o.name, icon: "sc_component", depth: 2)
+                                    .overlay(alignment: .trailing) {
+                                        if o.grounded {
+                                            Image(systemName: "pin.fill").font(.system(size: 10)).foregroundStyle(Theme.dim).padding(.trailing, 12)
+                                                .accessibilityLabel("Grounded")
+                                        }
+                                    }
+                                    .contextMenu {
+                                        Button(o.grounded ? "Unground" : "Ground", systemImage: o.grounded ? "pin.slash" : "pin") { ground(o) }
+                                    }
+                            }
                         }
                     }
                     if !sketches.isEmpty {

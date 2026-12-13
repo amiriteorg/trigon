@@ -29,6 +29,8 @@ final class TrigonDocument: ReferenceFileDocument {
     @Published private(set) var parameters: [Parameter] = []
     /// The design's joints, by name (Drive Joint's menu).
     @Published private(set) var joints: [String] = []
+    /// The design's placed components (the Browser's Components).
+    @Published private(set) var occurrences: [Occurrence] = []
     @Published private(set) var sketch: SketchInfo?
     @Published private(set) var message: String?
     /// What the file held, until the window opens it; and the bytes the next save writes.
@@ -194,6 +196,7 @@ final class TrigonDocument: ReferenceFileDocument {
         shownSketches = await engine.shownSketches()
         parameters = await engine.parameters()
         joints = await engine.joints()
+        occurrences = await engine.occurrences()
         looks = await engine.looks()
         sketch = await engine.sketch()
         let url = Self.temporary("trigon")

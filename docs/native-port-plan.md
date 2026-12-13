@@ -101,9 +101,11 @@ Each phase is ordered by how often people need the command.
 ### 7. Assemble
 - [x] Components from bodies; Joint (rigid, revolute, slider, cylindrical, ball, planar) between a
       tapped face of each part, with angle and offset; Drive Joint to an angle or distance.
-- [ ] Components: new, insert design, library parts and fasteners; the component tree in the
-      Browser.
-- [ ] Joints: as-built, gear, screw, cam, limits, rigid group; grounding.
+- [x] The Browser's Components: every placed component, a pin on grounded ones, Ground and
+      Unground in its menu.
+- [ ] Components: new, insert design, library parts and fasteners; activate, rename, nesting
+      shown as a tree.
+- [ ] Joints: as-built, gear, screw, cam, limits, rigid group.
 - [ ] Motion: drive, motion link, motion study, trace; exploded views.
 - [ ] Contact sets and interference.
 

@@ -1722,6 +1722,38 @@ mod tests {
         if faces != 6 || (volume - 6000.0).abs() > 1.0 { Err(format!("converted: {faces} faces, {volume} mm³: {m}")) } else { Ok(()) }
     }
 
+    /// Grounding as the Browser's component menu sends it: an occurrence grounded shows so in
+    /// the component list, and stays put when a joint moves the other part to it.
+    #[test]
+    fn grounding_an_occurrence_holds_it() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 40, "width": 40, "height": 10, "operation": "new", "body_name": "Base" }))?;
+        core.execute("solid.box", &json!({ "length": 20, "width": 4, "height": 4, "operation": "new", "body_name": "Arm" }))?;
+        core.execute("component.from_bodies", &json!({ "bodies": ["Base", "Arm"] }))?;
+        core.execute("occurrence.ground", &json!({ "occurrence": "Arm:1", "grounded": true }))?;
+        let list = core.execute("component.list", &json!({}))?;
+        let grounded = |list: &Value, name: &str| {
+            list["components"][0]["children"].as_array().and_then(|c| c.iter().find(|o| o["name"] == name)).and_then(|o| o["grounded"].as_bool())
+        };
+        if grounded(&list, "Arm:1") != Some(true) || grounded(&list, "Base:1") != Some(false) {
+            return Err(format!("grounding shows in the list: {list}"));
+        }
+        // The joint moves the base to the grounded arm, not the arm.
+        let arm_before = core.scene().bodies.iter().find(|b| b.name == "Arm").map(|b| b.positions.clone()).unwrap_or_default();
+        core.execute(
+            "joint.create",
+            &json!({ "type": "rigid", "a": { "occurrence": "Arm:1", "face": [10.0, 2.0, 4.0] },
+            "b": { "occurrence": "Base:1", "face": [20.0, 20.0, 0.0] } }),
+        )?;
+        let arm_after = core.scene().bodies.iter().find(|b| b.name == "Arm").map(|b| b.positions.clone()).unwrap_or_default();
+        if arm_before != arm_after {
+            return Err("the grounded arm moved".into());
+        }
+        core.execute("occurrence.ground", &json!({ "occurrence": "Arm:1", "grounded": false }))?;
+        let list = core.execute("component.list", &json!({}))?;
+        if grounded(&list, "Arm:1") != Some(false) { Err("ungrounding shows in the list".into()) } else { Ok(()) }
+    }
+
     /// Loft as the app sends it: the sections are sketches, by name, in the order tapped.
     #[test]
     fn the_apps_loft_runs() -> Result<(), String> {

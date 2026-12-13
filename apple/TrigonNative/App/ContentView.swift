@@ -86,14 +86,7 @@ struct ContentView: View {
                 } else {
                 VStack(spacing: 10) {
                     HStack(alignment: .top) {
-                        BrowserPanel(name: title, bodies: document.bodies,
-                                     sketches: document.timeline.filter { $0.kind == "Sketch" },
-                                     features: document.timeline.filter { $0.kind != "Sketch" },
-                                     select: { f in dialog = nil; feature = f.id },
-                                     // Showing and hiding is an undo step (Undo Hide), and saved with the design.
-                                     setVisible: { params in Task { await document.setVisibility(params, undo: undo) } },
-                                     timeline: document.timeline, act: act,
-                                     editSketch: { f in editSketch(f) })
+                        browser
                         Spacer()
                         VStack(alignment: .trailing, spacing: 10) {
                             AxisTriad(axes: viewport.triad) { viewport.look(along: $0, scene: document.scene) }
@@ -673,6 +666,19 @@ struct ContentView: View {
               (try? FileManager.default.copyItem(at: picked, to: copy)) != nil,
               let (command, params) = Interchange.insert(copy) else { return }
         run(command, params)
+    }
+
+    /// The Browser: the document's tree, with its menus.
+    private var browser: some View {
+        BrowserPanel(name: title, bodies: document.bodies,
+                     sketches: document.timeline.filter { $0.kind == "Sketch" },
+                     features: document.timeline.filter { $0.kind != "Sketch" },
+                     select: { f in dialog = nil; feature = f.id },
+                     // Showing and hiding is an undo step (Undo Hide), and saved with the design.
+                     setVisible: { params in Task { await document.setVisibility(params, undo: undo) } },
+                     timeline: document.timeline,
+                     components: document.occurrences, ground: { o in run(o.groundCommand.0, o.groundCommand.1) }, act: act,
+                     editSketch: { f in editSketch(f) })
     }
 
     /// The ribbon's app actions, by tab: inspection, files in and out, the parameters.

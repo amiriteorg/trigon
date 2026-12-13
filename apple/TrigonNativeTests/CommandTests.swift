@@ -530,4 +530,20 @@ final class CommandTests: XCTestCase {
         XCTAssertEqual(name, "trigon.convert_mesh"); XCTAssertEqual(p["body"] as? String, "Body1")
         XCTAssertEqual(p["tolerance"] as? String, "0.05 mm")
     }
+
+    /// The Browser's components: every occurrence in `component.list`, nested ones too, each
+    /// once, with whether it is grounded; Ground toggles it.
+    func testOccurrencesFromTheComponentList() throws {
+        let json: [String: Any] = ["components": [
+            ["id": 0, "name": "Design", "children": [["id": 4, "name": "Base:1", "grounded": true], ["id": 6, "name": "Arm:1", "grounded": false]]],
+            ["id": 3, "name": "Base", "children": [["id": 9, "name": "Screw:1", "grounded": false]], "occurrences": [["id": 4, "name": "Base:1"]]],
+            ["id": 5, "name": "Arm", "children": [Any]()],
+        ]]
+        let all = Occurrence.all(json)
+        XCTAssertEqual(all.map(\.name), ["Base:1", "Arm:1", "Screw:1"])
+        XCTAssertEqual(all.map(\.grounded), [true, false, false])
+        let (name, p) = all[1].groundCommand
+        XCTAssertEqual(name, "occurrence.ground"); XCTAssertEqual(p["occurrence"] as? String, "Arm:1"); XCTAssertEqual(p["grounded"] as? Bool, true)
+        XCTAssertEqual(all[0].groundCommand.1["grounded"] as? Bool, false)
+    }
 }

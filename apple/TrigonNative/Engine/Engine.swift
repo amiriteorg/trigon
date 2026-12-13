@@ -151,6 +151,11 @@ actor Engine {
         (try? execute("parameters.list") as? [String: Any]).map(Parameter.rows) ?? []
     }
 
+    /// The design's placed components, nested ones too.
+    func occurrences() -> [Occurrence] {
+        (try? execute("component.list") as? [String: Any]).map(Occurrence.all) ?? []
+    }
+
     /// The design's joints, by name.
     func joints() -> [String] {
         let list = (try? execute("joint.list") as? [String: Any])?["joints"] as? [[String: Any]] ?? []
