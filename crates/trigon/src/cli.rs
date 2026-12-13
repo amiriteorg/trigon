@@ -93,7 +93,12 @@ pub use crate::batch::{load, load_document};
 pub fn look(args: &[String]) -> Result<(), String> {
     let input = args.first().filter(|p| !p.starts_with('-')).ok_or("look needs a design or document")?;
     let out = flag(args, "--out").ok_or("look needs --out FILE.trigon")?;
-    let bytes = solidcraft_engine::io::vfs::read(input, solidcraft_engine::io::MAX_DESIGN_BYTES).map_err(|e| format!("{input}: {e}"))?;
+    let mut bytes = solidcraft_engine::io::vfs::read(input, solidcraft_engine::io::MAX_DESIGN_BYTES).map_err(|e| format!("{input}: {e}"))?;
+    // A script (or any file `render` opens that is neither a document nor a design) is built
+    // first, and the document keeps the built design.
+    if !trigon_studio::Document::is_trigon(&bytes) && !solidcraft_engine::io::is_design_container(&bytes) {
+        bytes = solidcraft_engine::io::write_design(&load(input)?.doc);
+    }
     let mut doc = trigon_studio::Document::open(&bytes).map_err(|e| format!("{input}: {e}"))?;
     let library = trigon_studio::material::library();
     let mut put = |target: trigon_studio::Target, id: &str| -> Result<(), String> {
@@ -651,6 +656,8 @@ mod tests {
     /// back as that design with those materials; a material not in the library is an error.
     #[test]
     fn look_makes_a_document_that_opens_with_its_materials() {
+        // Building a design clears the process's looks; take turns with the tests that set them.
+        let _turn = crate::document::LOOKS_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = std::env::temp_dir().join(format!("trigon-look-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         let script = dir.join("box.json");
@@ -680,6 +687,29 @@ mod tests {
         assert!(look(&args(&format!("{} --out {} --lighting softbox", path(&design), path(&doc)))).is_ok());
         let lit = load_document(&path(&doc)).map(|(_, s)| s.unwrap_or_default());
         assert_eq!(lit.ok().and_then(|s| s.scene().map(|sc| sc.lighting.preset.clone())), Some("softbox".to_string()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// `trigon-cli look` on a design script builds the design and keeps that, as `render` reads a
+    /// script: the document opens as the built design, not the script's text.
+    #[test]
+    fn look_builds_a_script_before_keeping_it() {
+        // Building a design clears the process's looks; take turns with the tests that set them.
+        let _turn = crate::document::LOOKS_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("trigon-look-script-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let script = dir.join("box.json");
+        let doc = dir.join("box.trigon");
+        let path = |p: &std::path::Path| p.display().to_string();
+        let box_script = json!({"commands": [{"command": "solid.box", "params": {"length": 20, "width": 10, "height": 5}}]});
+        assert!(std::fs::write(&script, box_script.to_string()).is_ok());
+        let made = look(&args(&format!("{} --out {} --body Body1=chrome", path(&script), path(&doc))));
+        assert!(made.is_ok(), "{made:?}");
+        let opened = load_document(&path(&doc));
+        assert!(opened.is_ok(), "{:?}", opened.as_ref().err());
+        let Ok((session, studio)) = opened else { return };
+        assert_eq!(session.world_state().bodies.len(), 1, "the built box");
+        assert_eq!(studio.unwrap_or_default().material_for("Body1", 0).map(|m| m.id.as_str()), Some("chrome"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

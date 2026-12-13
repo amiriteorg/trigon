@@ -108,7 +108,7 @@ pub fn render(
         None => vec![Vec3::ZERO; assembled.meshes.len()],
     };
     // One camera for the whole clip, framing the parts at their furthest out.
-    let start = match session.camera {
+    let start = match crate::batch::saved_camera(session, studio.as_ref()) {
         Some(c) => c,
         None => {
             let mut c = RenderSetup::default().camera;

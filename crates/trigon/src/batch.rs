@@ -49,6 +49,26 @@ fn opened(bytes: Vec<u8>) -> Result<Session, String> {
     Ok(Session::opened(doc, saved.as_ref()))
 }
 
+/// The camera a render takes before framing the parts itself: the document's scene camera (its
+/// look's own view) first, then the view saved with the design.
+pub fn saved_camera(session: &Session, studio: Option<&trigon_studio::Studio>) -> Option<solidcraft_engine::render::Camera> {
+    let scene = studio.and_then(|s| s.scene()).and_then(|sc| sc.camera.as_ref());
+    match scene {
+        Some(c) => {
+            let mut camera = solidcraft_engine::render::Camera {
+                target: solidcraft_engine::geom::Vec3::new(c.target[0], c.target[1], c.target[2]),
+                ..Default::default()
+            };
+            camera.yaw = c.yaw;
+            camera.pitch = c.pitch;
+            camera.distance = c.distance;
+            camera.fov = c.fov;
+            Some(camera)
+        }
+        None => session.camera,
+    }
+}
+
 /// What to render; unset sizes and samples take the render settings' defaults.
 #[derive(Clone, Debug, Default)]
 pub struct Render {
@@ -70,7 +90,7 @@ pub fn render(input: &str, out: &str, r: &Render) -> Result<Value, String> {
     let started = std::time::Instant::now();
     session.execute("render.scene", &json!({})).map_err(|e| e.to_string())?;
     let mut setup = RenderSetup::default();
-    match session.camera {
+    match saved_camera(&session, studio.as_ref()) {
         Some(camera) => setup.camera = camera,
         None => setup.camera.fit(&solidcraft_engine::product_scene::extract(&session).map_err(|e| e.to_string())?.bounds),
     }
@@ -105,4 +125,25 @@ pub fn render(input: &str, out: &str, r: &Render) -> Result<Value, String> {
     exported["width"] = json!(setup.width);
     exported["height"] = json!(setup.height);
     Ok(exported)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A document's scene camera wins over the design's saved view, which wins over framing.
+    #[test]
+    fn the_scene_camera_comes_first() {
+        let mut session = Session::default();
+        assert!(saved_camera(&session, None).is_none(), "nothing saved: the render frames the parts");
+        let design_view = solidcraft_engine::render::Camera { yaw: 0.1, ..Default::default() };
+        session.camera = Some(design_view);
+        assert_eq!(saved_camera(&session, None).map(|c| c.yaw), Some(0.1));
+        let mut studio = trigon_studio::Studio::default();
+        let mut scene = trigon_studio::Scene::default();
+        scene.camera = Some(trigon_studio::scene::Camera { target: [1.0, 2.0, 3.0], yaw: -0.6, pitch: 0.5, distance: 300.0, fov: 0.45 });
+        studio.scenes.push(scene);
+        let c = saved_camera(&session, Some(&studio));
+        assert_eq!(c.map(|c| (c.target.x, c.target.y, c.target.z, c.yaw, c.pitch, c.distance, c.fov)), Some((1.0, 2.0, 3.0, -0.6, 0.5, 300.0, 0.45)));
+    }
 }
