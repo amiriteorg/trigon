@@ -100,37 +100,45 @@ pub struct Material {
     pub yield_strength: Option<f64>,
 }
 
+/// Typical engineering materials, from handbooks: name, Young's modulus (MPa), Poisson ratio,
+/// yield strength (MPa; grey cast iron's tensile strength, as it does not yield), density
+/// (kg/m³).
+const MATERIALS: [(&str, f64, f64, f64, f64); 14] = [
+    ("steel", 210_000.0, 0.30, 250.0, 7850.0),
+    ("stainless", 193_000.0, 0.29, 215.0, 8000.0),
+    ("aluminium", 69_000.0, 0.33, 276.0, 2700.0),
+    ("aluminium_7075", 71_700.0, 0.33, 503.0, 2810.0),
+    ("titanium", 114_000.0, 0.34, 880.0, 4430.0),
+    ("brass", 97_000.0, 0.31, 310.0, 8500.0),
+    ("copper", 117_000.0, 0.34, 70.0, 8960.0),
+    ("cast_iron", 110_000.0, 0.26, 200.0, 7200.0),
+    ("abs", 2_300.0, 0.35, 40.0, 1050.0),
+    ("pla", 3_500.0, 0.36, 60.0, 1240.0),
+    ("petg", 2_100.0, 0.38, 50.0, 1270.0),
+    ("nylon", 2_700.0, 0.39, 70.0, 1140.0),
+    ("polycarbonate", 2_400.0, 0.37, 62.0, 1200.0),
+    ("acetal", 2_900.0, 0.35, 65.0, 1410.0),
+];
+
 impl Material {
     /// The engineering materials a study can name, as [`Material::named`] takes them.
-    pub const NAMES: [&'static str; 7] = ["steel", "stainless", "aluminium", "titanium", "abs", "pla", "nylon"];
+    pub fn names() -> Vec<&'static str> {
+        MATERIALS.iter().map(|m| m.0).collect()
+    }
+
+    fn entry(name: &str) -> Option<&'static (&'static str, f64, f64, f64, f64)> {
+        let name = if name == "aluminum" { "aluminium" } else { name };
+        MATERIALS.iter().find(|m| m.0 == name)
+    }
 
     /// A typical engineering material by name (handbook modulus, Poisson ratio and yield).
     pub fn named(name: &str) -> Option<Material> {
-        let (e, nu, yield_strength) = match name {
-            "steel" => (210_000.0, 0.30, 250.0),
-            "stainless" => (193_000.0, 0.29, 215.0),
-            "aluminium" | "aluminum" => (69_000.0, 0.33, 276.0),
-            "titanium" => (114_000.0, 0.34, 880.0),
-            "abs" => (2_300.0, 0.35, 40.0),
-            "pla" => (3_500.0, 0.36, 60.0),
-            "nylon" => (2_700.0, 0.39, 70.0),
-            _ => return None,
-        };
-        Some(Material { youngs_modulus: e, poisson_ratio: nu, yield_strength: Some(yield_strength) })
+        Self::entry(name).map(|&(_, e, nu, y, _)| Material { youngs_modulus: e, poisson_ratio: nu, yield_strength: Some(y) })
     }
 
     /// The density, kg/m³, of a material [`Material::named`] knows.
     pub fn density(name: &str) -> Option<f64> {
-        Some(match name {
-            "steel" => 7850.0,
-            "stainless" => 8000.0,
-            "aluminium" | "aluminum" => 2700.0,
-            "titanium" => 4430.0,
-            "abs" => 1050.0,
-            "pla" => 1240.0,
-            "nylon" => 1140.0,
-            _ => return None,
-        })
+        Self::entry(name).map(|m| m.4)
     }
 }
 

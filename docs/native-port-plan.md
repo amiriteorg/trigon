@@ -150,7 +150,10 @@ Each phase is ordered by how often people need the command.
 - [x] Simulation: load cases (each its own loads over the study's fixed faces and material; a
       new case copies the one shown); Solve runs them all, a table of each case's stress and
       safety factor with the worst marked, a tap shows that case's field.
-- [ ] Simulation: more materials; the wind tunnel (trigon-flow).
+- [x] Simulation materials: steel, stainless, aluminium 6061 and 7075, titanium, brass, copper,
+      grey cast iron, ABS, PLA, PETG, nylon, polycarbonate, acetal (one handbook table:
+      stiffness, Poisson ratio, yield, density).
+- [ ] Simulation: the wind tunnel (trigon-flow); custom materials.
 - [x] Render: a material on one face (Appearance: This face | Whole body), drawn in the
       viewport over the body's, path traced, saved, undone.
 - [ ] Render: decals, environment preview in the viewport.

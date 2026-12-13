@@ -82,7 +82,7 @@ pub fn faces(part: &Part) -> Vec<FaceInfo> {
 
 /// A material for stress analysis, by name.
 pub fn sim_material(name: &str) -> Result<trigon_sim::Material, String> {
-    trigon_sim::Material::named(name).ok_or_else(|| format!("no material `{name}` ({})", trigon_sim::Material::NAMES.join(", ")))
+    trigon_sim::Material::named(name).ok_or_else(|| format!("no material `{name}` ({})", trigon_sim::Material::names().join(", ")))
 }
 
 /// Static stress of `part` under `study`.

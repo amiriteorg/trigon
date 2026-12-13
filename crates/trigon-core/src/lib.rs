@@ -766,7 +766,7 @@ impl Core {
         let name = p["body"].as_str().ok_or("a study needs `body`")?;
         let material_name = p["material"].as_str().unwrap_or("steel");
         let material = trigon_sim::Material::named(material_name)
-            .ok_or_else(|| format!("no material `{material_name}` ({})", trigon_sim::Material::NAMES.join(", ")))?;
+            .ok_or_else(|| format!("no material `{material_name}` ({})", trigon_sim::Material::names().join(", ")))?;
         let faces =
             |v: &Value| -> Vec<u32> { v.as_array().into_iter().flatten().filter_map(Value::as_u64).filter_map(|f| u32::try_from(f).ok()).collect() };
         let fixed = faces(&p["fixed"]);
@@ -1461,6 +1461,33 @@ mod tests {
         }
         again.set_look(&json!({ "unassign": name }))?;
         if again.scene().bodies[0].metallic > 0.01 { Err("unassigned body kept its metal".into()) } else { Ok(()) }
+    }
+
+    /// A study in one of the newer materials: the same bar pulled the same way in brass and
+    /// in steel carries about the same stress (statics), stretches by their stiffnesses' ratio,
+    /// and is as safe as brass's yield allows.
+    #[test]
+    fn a_stress_study_takes_the_newer_materials() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 60, "width": 10, "height": 10 }))?;
+        let name = core.bodies()["bodies"][0]["name"].as_str().ok_or("no body")?.to_string();
+        let faces = core.sim_faces(&name)?;
+        let along = |x: f64| -> Option<u64> {
+            faces["faces"].as_array()?.iter().find(|f| f["normal"][0].as_f64().is_some_and(|n| (n - x).abs() < 1e-6))?["face"].as_u64()
+        };
+        let (fixed, pulled) = (along(-1.0).ok_or("no fixed face")?, along(1.0).ok_or("no pulled face")?);
+        let mut run = |material: &str| {
+            core.simulate(&json!({ "body": name, "material": material, "fixed": [fixed],
+                "loads": [{ "faces": [pulled], "force": [1000.0, 0.0, 0.0] }], "elements": 3000 }))
+        };
+        let (steel, brass) = (run("steel")?, run("brass")?);
+        let f = |r: &Value, k: &str| r[k].as_f64().unwrap_or(f64::NAN);
+        let stretch = f(&brass, "max_displacement") / f(&steel, "max_displacement");
+        let safety = f(&brass, "safety_factor") * f(&brass, "max_von_mises");
+        if (stretch - 210.0 / 97.0).abs() > 0.2 || (safety - 310.0).abs() > 1.0 {
+            return Err(format!("brass stretches {stretch}× steel (want {}), yield {safety} (want 310)", 210.0 / 97.0));
+        }
+        Ok(())
     }
 
     /// The Simulation workspace: a bar held at one end and pulled at the other carries stress,

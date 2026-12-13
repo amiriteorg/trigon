@@ -21,7 +21,7 @@ struct StressPanel: View {
                 .font(.system(size: 11)).foregroundStyle(Theme.dim)
             row("Material") {
                 Picker("Material", selection: $study.material) {
-                    ForEach(StressStudy.materials, id: \.self) { Text($0 == "abs" || $0 == "pla" ? $0.uppercased() : $0.capitalized).tag($0) }
+                    ForEach(StressStudy.materials, id: \.self) { Text(StressStudy.title($0)).tag($0) }
                 }
                 .labelsHidden().pickerStyle(.menu).tint(Theme.text)
             }

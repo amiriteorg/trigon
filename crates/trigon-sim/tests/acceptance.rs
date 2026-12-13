@@ -410,3 +410,31 @@ fn perf_50k_elements() -> Result<(), String> {
     );
     Ok(())
 }
+
+/// Every material a study can name has its stiffness, Poisson ratio, yield and density, each
+/// within what engineering materials have; the newer ones read their handbook values.
+#[test]
+fn every_named_material_is_complete() -> Result<(), String> {
+    let names = Material::names();
+    for want in ["steel", "brass", "copper", "cast_iron", "aluminium_7075", "polycarbonate", "petg", "acetal"] {
+        if !names.contains(&want) {
+            return Err(format!("{want} is not offered: {names:?}"));
+        }
+    }
+    for name in &names {
+        let m = Material::named(name).ok_or_else(|| format!("{name} is offered but not known"))?;
+        let rho = Material::density(name).ok_or_else(|| format!("{name} has no density"))?;
+        let ok = (500.0..=500_000.0).contains(&m.youngs_modulus)
+            && (0.1..0.5).contains(&m.poisson_ratio)
+            && m.yield_strength.is_some_and(|y| (10.0..=2_000.0).contains(&y))
+            && (800.0..=20_000.0).contains(&rho);
+        if !ok {
+            return Err(format!("{name}: {m:?}, {rho} kg/m³"));
+        }
+    }
+    let brass = Material::named("brass").ok_or("no brass")?;
+    if brass.youngs_modulus != 97_000.0 || Material::density("brass") != Some(8_500.0) {
+        return Err(format!("brass: {brass:?}"));
+    }
+    Ok(())
+}

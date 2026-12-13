@@ -54,7 +54,17 @@ struct StressStudy: Equatable {
     var picking: Field = .fixed
     var elements = 20000
 
-    static let materials = ["steel", "stainless", "aluminium", "titanium", "abs", "pla", "nylon"]
+    /// The solver's materials (trigon-sim's table), metals first.
+    static let materials = ["steel", "stainless", "aluminium", "aluminium_7075", "titanium", "brass", "copper", "cast_iron",
+                            "abs", "pla", "petg", "nylon", "polycarbonate", "acetal"]
+
+    /// A material as the menu shows it: "Aluminium 7075", "Cast iron", "PETG".
+    static func title(_ material: String) -> String {
+        if ["abs", "pla", "petg"].contains(material) { return material.uppercased() }
+        if material == "acetal" { return "Acetal (POM)" }
+        let words = material.split(separator: "_").map(String.init)
+        return ([words.first?.capitalized ?? ""] + words.dropFirst()).joined(separator: " ")
+    }
     static let directions = ["+X", "-X", "+Y", "-Y", "+Z", "-Z"]
 
     /// The case shown.

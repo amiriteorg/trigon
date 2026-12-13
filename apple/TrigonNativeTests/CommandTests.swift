@@ -249,6 +249,16 @@ final class CommandTests: XCTestCase {
         XCTAssertEqual(StressResult.worst(["A": plain, "B": weak]), "B", "without safety factors: the largest stress")
     }
 
+    /// The material menu: the solver's names, shown readably.
+    func testMaterialTitles() {
+        XCTAssertEqual(StressStudy.title("aluminium_7075"), "Aluminium 7075")
+        XCTAssertEqual(StressStudy.title("cast_iron"), "Cast iron")
+        XCTAssertEqual(StressStudy.title("petg"), "PETG")
+        XCTAssertEqual(StressStudy.title("steel"), "Steel")
+        XCTAssertEqual(StressStudy.title("acetal"), "Acetal (POM)")
+        XCTAssertEqual(StressStudy.materials.count, 14)
+    }
+
     /// A study's numbers keep three significant figures, however small.
     func testStudyNumbersKeepThreeFigures() {
         XCTAssertEqual(StressResult.figures(0.0255, "MPa"), "0.0255 MPa")
