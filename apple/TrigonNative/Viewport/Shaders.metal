@@ -95,7 +95,7 @@ struct EOut {
     uint edge [[flat]];
 };
 
-inline EOut edge_quad(uint vid, uint seg, constant Uniforms &u, device const float *points, device const uint *ids) {
+inline EOut edge_quad(uint vid, uint seg, constant Uniforms &u, device const float *points, device const uint *ids, float width) {
     float3 a = float3(points[seg * 6 + 0], points[seg * 6 + 1], points[seg * 6 + 2]);
     float3 b = float3(points[seg * 6 + 3], points[seg * 6 + 4], points[seg * 6 + 5]);
     float4 pa = u.viewProj * float4(a, 1), pb = u.viewProj * float4(b, 1);
@@ -103,11 +103,11 @@ inline EOut edge_quad(uint vid, uint seg, constant Uniforms &u, device const flo
     float2 dir = sb - sa;
     float len = length(dir);
     dir = len > 1e-5 ? dir / len : float2(1, 0);
-    float2 side = float2(-dir.y, dir.x) * (u.edgeWidth * 0.5);
+    float2 side = float2(-dir.y, dir.x) * (width * 0.5);
     bool atB = (vid & 1u) != 0;
     float s = (vid & 2u) != 0 ? 1.0 : -1.0;
     float4 p = atB ? pb : pa;
-    float2 offset = (side * s + (atB ? dir : -dir) * u.edgeWidth * 0.5) / (u.viewport * 0.5) * p.w;
+    float2 offset = (side * s + (atB ? dir : -dir) * width * 0.5) / (u.viewport * 0.5) * p.w;
     EOut o;
     o.position = float4(p.xy + offset, p.z, p.w);
     // Lift toward the eye (reverse Z: larger is nearer) so an edge wins over its own faces: by
@@ -118,8 +118,14 @@ inline EOut edge_quad(uint vid, uint seg, constant Uniforms &u, device const flo
 }
 
 vertex EOut edge_vertex(uint vid [[vertex_id]], uint seg [[instance_id]], constant Uniforms &u [[buffer(1)]],
-                        device const float *points [[buffer(0)]], device const uint *ids [[buffer(2)]]) {
-    return edge_quad(vid, seg, u, points, ids);
+                        device const float *points [[buffer(0)]], device const uint *ids [[buffer(2)]],
+                        device const uint *selected [[buffer(3)]]) {
+    // A picked edge is drawn thick enough to see at a glance; a hovered one a little wider.
+    uint id = pickID(KIND_EDGE, u.body, ids[seg]);
+    float width = u.edgeWidth;
+    if (isSelected(u, selected, id)) width *= 2.6;
+    else if (u.hoverKind == 2 && u.hoverBody == u.body && u.hoverIndex == ids[seg]) width *= 1.8;
+    return edge_quad(vid, seg, u, points, ids, width);
 }
 
 fragment float4 edge_fragment(EOut in [[stage_in]], constant Uniforms &u [[buffer(1)]], device const uint *selected [[buffer(3)]]) {
@@ -150,7 +156,7 @@ struct EPickOut {
 
 vertex EPickOut edge_pick_vertex(uint vid [[vertex_id]], uint seg [[instance_id]], constant Uniforms &u [[buffer(1)]],
                                  device const float *points [[buffer(0)]], device const uint *ids [[buffer(2)]]) {
-    EOut e = edge_quad(vid, seg, u, points, ids);
+    EOut e = edge_quad(vid, seg, u, points, ids, u.edgeWidth);
     float3 a = float3(points[seg * 6 + 0], points[seg * 6 + 1], points[seg * 6 + 2]);
     EPickOut o;
     o.position = e.position;

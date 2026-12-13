@@ -176,6 +176,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         enc.setDepthStencilState(depthState)
         let ids = selectedIDs
         enc.setFragmentBytes(ids, length: ids.count * 4, index: 3)
+        enc.setVertexBytes(ids, length: ids.count * 4, index: 3)
         enc.setCullMode(.none)
         // The engine's triangles wind counter-clockwise seen from outside; Metal's default is
         // clockwise, which would light every face from behind.

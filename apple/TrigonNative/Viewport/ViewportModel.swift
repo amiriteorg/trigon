@@ -61,10 +61,18 @@ final class ViewportModel: ObservableObject {
     }
 
     func fit(_ scene: SceneSnapshot) {
-        guard let renderer, !scene.isEmpty else { return }
+        guard let renderer, let (lo, hi) = framed(scene) else { return }
         navigation.stop()
-        renderer.camera.fit(min: scene.min, max: scene.max, aspect: size.x / max(size.y, 1), shift: Self.chromeShift)
+        renderer.camera.fit(min: lo, max: hi, aspect: size.x / max(size.y, 1), shift: Self.chromeShift)
         redraw()
+    }
+
+    /// What Fit and the standard views frame: the bodies and the sketches shown with them.
+    func framed(_ scene: SceneSnapshot) -> (SIMD3<Double>, SIMD3<Double>)? {
+        var points = shownSketches.flatMap { $0 }
+        if !scene.isEmpty { points += [scene.min, scene.max] }
+        guard let first = points.first else { return nil }
+        return points.dropFirst().reduce((first, first)) { (simd_min($0.0, $1), simd_max($0.1, $1)) }
     }
 
     /// How much more of the screen the glass chrome covers at the top (the ribbon) than at the
@@ -202,7 +210,7 @@ final class ViewportModel: ObservableObject {
         var next = Camera.looking(at: cam.focus, distance: distance, yaw: yaw, pitch: pitch)
         next.fov = cam.fov
         renderer.camera = next
-        if !scene.isEmpty { renderer.camera.fit(min: scene.min, max: scene.max, aspect: size.x / max(size.y, 1), shift: Self.chromeShift) }
+        if let (lo, hi) = framed(scene) { renderer.camera.fit(min: lo, max: hi, aspect: size.x / max(size.y, 1), shift: Self.chromeShift) }
         redraw()
     }
 
