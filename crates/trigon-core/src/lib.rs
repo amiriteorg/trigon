@@ -27,6 +27,8 @@ pub struct Core {
     motion_rest: Option<MotionRest>,
     /// Undo steps commands have recorded, for `trigon.history`.
     undo_steps: u64,
+    /// The curvature map's radius, mm, while it is shown.
+    curvature: Option<f64>,
 }
 
 /// The design before a motion study was posed.
@@ -162,6 +164,7 @@ impl Core {
             "trigon.motion_rest" => Ok(self.motion_rest()),
             "trigon.explode" => self.explode(params),
             "trigon.wind_tunnel" => self.wind_tunnel(params),
+            "trigon.curvature_map" => self.curvature_map(params),
             // How deep undo and redo go, and how many undo steps commands have recorded: the app
             // adds an undo step only for a command that made one.
             "trigon.history" => Ok(json!({ "undo": self.session.undo.len(), "redo": self.session.redo.len(), "steps": self.undo_steps })),
@@ -723,7 +726,9 @@ impl Core {
                 }
                 _ => None,
             };
-            if let Some(v) = shown
+            if let Some(radius) = self.curvature {
+                out.values = curvature_values(&out.positions, &out.normals, &out.indices, radius);
+            } else if let Some(v) = shown
                 && v.len() == out.positions.len() / 3
             {
                 // Pressure is on one scale over every body in the tunnel already; a study's
@@ -954,6 +959,17 @@ impl Core {
         })
     }
 
+    /// Shows the curvature map at `radius` mm (1 / radius reads as the tightest), or hides it
+    /// with `radius: null`.
+    fn curvature_map(&mut self, p: &Value) -> Result<Value, String> {
+        self.curvature = match &p["radius"] {
+            Value::Null => None,
+            r => Some(r.as_f64().filter(|r| *r > 0.0 && r.is_finite()).ok_or("the radius must be above 0 mm")?),
+        };
+        self.looks_revision += 1;
+        Ok(json!({ "radius": self.curvature }))
+    }
+
     /// What the viewport shows of the last study: `stress`, `displacement`, or none.
     pub fn set_sim_field(&mut self, field: Option<&str>) -> Result<Value, String> {
         if let Some(f) = field
@@ -965,6 +981,71 @@ impl Core {
         self.looks_revision += 1;
         Ok(json!({ "field": field }))
     }
+}
+
+/// How sharply the surface bends at each vertex in its tightest direction, 1 at `radius` (mm)
+/// or tighter. Each triangle's normals give its shape operator (fitted to how the normal turns
+/// along its three edges, after Rusinkiewicz); its larger principal curvature goes to its
+/// corners, and a vertex keeps the largest. A face's mesh keeps its own vertices, so a crease
+/// between faces counts for nothing.
+fn curvature_values(positions: &[f32], normals: &[f32], indices: &[u32], radius: f64) -> Vec<f32> {
+    type V = [f64; 3];
+    let at = |v: &[f32], i: u32| -> V {
+        let k = i as usize * 3;
+        v.get(k..k + 3).map_or([0.0; 3], |c| [f64::from(c[0]), f64::from(c[1]), f64::from(c[2])])
+    };
+    let sub = |a: V, b: V| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    let dot = |a: V, b: V| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let cross = |a: V, b: V| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    let unit = |a: V| {
+        let l = dot(a, a).sqrt();
+        (l > 1e-12).then(|| a.map(|c| c / l))
+    };
+    let mut most = vec![0.0_f64; positions.len() / 3];
+    for t in indices.as_chunks::<3>().0 {
+        let p = [at(positions, t[0]), at(positions, t[1]), at(positions, t[2])];
+        let n = [at(normals, t[0]), at(normals, t[1]), at(normals, t[2])];
+        let (Some(u), Some(face)) = (unit(sub(p[1], p[0])), unit(cross(sub(p[1], p[0]), sub(p[2], p[0])))) else { continue };
+        let w = cross(face, u);
+        // Least squares for the symmetric operator [[a, b], [b, c]] taking each edge (eu, ew) to
+        // its normal's turn (du, dw): du = a eu + b ew, dw = b eu + c ew.
+        let (mut m, mut r) = ([[0.0_f64; 3]; 3], [0.0_f64; 3]);
+        for k in 0..3 {
+            let (e, d) = (sub(p[(k + 2) % 3], p[(k + 1) % 3]), sub(n[(k + 2) % 3], n[(k + 1) % 3]));
+            let (eu, ew) = (dot(e, u), dot(e, w));
+            for (row, rhs) in [([eu, ew, 0.0], dot(d, u)), ([0.0, eu, ew], dot(d, w))] {
+                for i in 0..3 {
+                    for j in 0..3 {
+                        m[i][j] += row[i] * row[j];
+                    }
+                    r[i] += row[i] * rhs;
+                }
+            }
+        }
+        let det = |m: [[f64; 3]; 3]| {
+            m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
+                + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0])
+        };
+        let d = det(m);
+        if d.abs() < 1e-18 {
+            continue;
+        }
+        // Cramer's rule.
+        let [a, b, c] = [0, 1, 2].map(|col| {
+            let mut mc = m;
+            for (row, rhs) in mc.iter_mut().zip(r) {
+                row[col] = rhs;
+            }
+            det(mc) / d
+        });
+        let k = ((a + c) / 2.0).abs() + (((a - c) / 2.0).powi(2) + b * b).sqrt();
+        for i in t {
+            if let Some(v) = most.get_mut(*i as usize) {
+                *v = v.max(k);
+            }
+        }
+    }
+    most.iter().map(|m| (m * radius).clamp(0.0, 1.0) as f32).collect()
 }
 
 /// Each B-rep face's vertex normals by position, to tell a crease from a tangent join.
@@ -1672,6 +1753,40 @@ mod tests {
             v.iter().sum::<f32>() / v.len().max(1) as f32
         };
         if mean(0.0) <= mean(20.0) { Err(format!("front {} not above back {}", mean(0.0), mean(20.0))) } else { Ok(()) }
+    }
+
+    /// The curvature map: each vertex's value is how sharply its face bends there, 1 at the
+    /// map's radius or tighter. A cylinder of that radius reads 1 on its side and 0 on its flat
+    /// caps; switched off, nothing is shown.
+    #[test]
+    fn the_curvature_map_reads_a_cylinder() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("solid.cylinder", &json!({ "radius": 20, "height": 30 }))?;
+        core.execute("trigon.curvature_map", &json!({ "radius": 10 }))?;
+        let scene = core.scene();
+        let body = scene.bodies.first().ok_or("no body")?;
+        if body.values.len() * 3 != body.positions.len() {
+            return Err(format!("{} values for {} vertices", body.values.len(), body.positions.len() / 3));
+        }
+        // Side vertices have a normal across the axis (Z), cap vertices along it.
+        let (mut side, mut cap) = (Vec::new(), Vec::new());
+        for (v, n) in body.values.iter().zip(body.normals.chunks(3)) {
+            if n[2].abs() > 0.99 {
+                cap.push(*v)
+            } else if n[2].abs() < 0.01 {
+                side.push(*v)
+            }
+        }
+        let mean = |v: &[f32]| v.iter().sum::<f32>() / v.len().max(1) as f32;
+        // A radius of 20 against the map's 10: half way.
+        if side.is_empty() || cap.is_empty() || (mean(&side) - 0.5).abs() > 0.06 || mean(&cap) > 0.01 {
+            return Err(format!("side {:.3} over {}, caps {:.3} over {}", mean(&side), side.len(), mean(&cap), cap.len()));
+        }
+        core.execute("trigon.curvature_map", &json!({ "radius": null }))?;
+        if !core.scene().bodies[0].values.is_empty() {
+            return Err("the map stays after it is switched off".into());
+        }
+        Ok(())
     }
 
     /// The flow on a slice: a vertical plane along the flow through the part's middle, sampled

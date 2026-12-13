@@ -170,7 +170,11 @@ struct ContentView: View {
         .onChange(of: measurement) { syncDialog() }
         .onChange(of: measuring) { syncDialog() }
         .onChange(of: sectioning) { applySection() }
-        .onChange(of: analysis) { viewport.setAnalysis(analysis) }
+        .onChange(of: analysis) { old, new in
+            viewport.setAnalysis(new)
+            let radius = SurfaceAnalysis.curvatureRadius(new)
+            if radius != SurfaceAnalysis.curvatureRadius(old) { Task { await document.curvatureMap(radius) } }
+        }
         .onChange(of: interference) { viewport.markers = (interference ?? nil)?.flatMap(\.edges) ?? [] }
         .onChange(of: document.scene.revision) { if interference != nil { checkInterference() } }
         .onChange(of: section) { applySection() }
@@ -696,7 +700,7 @@ struct ContentView: View {
         }
     }
 
-    /// Draws Zebra or Draft on the model (a view only: the design is unchanged).
+    /// Draws Zebra, Draft or the Curvature Map on the model (a view only: the design is unchanged).
     private func analyse(_ kind: SurfaceAnalysis.Kind) {
         dialog = nil; feature = nil; measuring = false; sectioning = false; interference = nil
         analysis = SurfaceAnalysis(kind: kind)
@@ -914,6 +918,7 @@ struct ContentView: View {
             RibbonItem(id: "interference", icon: "sc_interference", label: "Interference") { checkInterference() },
             RibbonItem(id: "zebra", icon: "sc_zebra", label: "Zebra Analysis") { analyse(.zebra) },
             RibbonItem(id: "draft", icon: "sc_draft_analysis", label: "Draft Analysis") { analyse(.draft) },
+            RibbonItem(id: "curvature", icon: "sc_curvature_map", label: "Curvature Map") { analyse(.curvature) },
         ]
         let exports = Interchange.exports.map { ext, label in
             RibbonItem(id: "export-\(ext)", icon: "sc_export", label: "Export \(label)", badge: label) { export(ext) }
@@ -1275,7 +1280,7 @@ struct InterferencePanel: View {
     }
 }
 
-/// Zebra's stripes, or Draft's pull direction and angle.
+/// Zebra's stripes, Draft's pull direction and angle, or the Curvature Map's radius.
 struct AnalysisPanel: View {
     @Binding var analysis: SurfaceAnalysis
     var close: () -> Void
@@ -1288,6 +1293,21 @@ struct AnalysisPanel: View {
                     Text("\(analysis.stripes) stripes").font(.system(size: 12))
                 }
                 Text("Stripes that run on across an edge mean the faces join smoothly; a step or a kink means they do not.")
+                    .font(.system(size: 11)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+            } else if analysis.kind == .curvature {
+                PanelHeader(icon: "sc_curvature_map", title: "Curvature Map", close: close)
+                HStack(spacing: 8) {
+                    Text("Radius").font(.system(size: 12)).foregroundStyle(Theme.dim)
+                    TextField("Radius", value: $analysis.radius, format: .number)
+                        .textFieldStyle(.plain).font(.system(size: 12).monospacedDigit())
+                        #if os(iOS)
+                        .keyboardType(.decimalPad)
+                        #endif
+                    Text("mm").font(.system(size: 11)).foregroundStyle(Theme.dim)
+                }
+                .padding(.horizontal, 8).padding(.vertical, 5)
+                .background(Theme.field, in: RoundedRectangle(cornerRadius: 5))
+                Text("Blue is flat; the colour runs through green and yellow to red where a face bends as tightly as this radius or more.")
                     .font(.system(size: 11)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
             } else {
                 PanelHeader(icon: "sc_draft_analysis", title: "Draft Analysis", close: close)

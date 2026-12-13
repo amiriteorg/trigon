@@ -476,6 +476,18 @@ final class CommandTests: XCTestCase {
         XCTAssertEqual(SurfaceAnalysis.directions, ["+X", "-X", "+Y", "-Y", "+Z", "-Z"])
     }
 
+    /// The Curvature Map is the engine's (`trigon.curvature_map`), drawn on the results ramp,
+    /// not a shader mode; any other analysis, or none, switches it off.
+    func testTheCurvatureMapAsksTheEngine() {
+        var map = SurfaceAnalysis(kind: .curvature)
+        XCTAssertEqual(map.mode, 0)
+        XCTAssertEqual(SurfaceAnalysis.curvatureRadius(map), 10)
+        map.radius = 25
+        XCTAssertEqual(SurfaceAnalysis.curvatureRadius(map), 25)
+        XCTAssertNil(SurfaceAnalysis.curvatureRadius(SurfaceAnalysis(kind: .zebra)))
+        XCTAssertNil(SurfaceAnalysis.curvatureRadius(nil))
+    }
+
     /// The Surface tab's commands send what trigon-core's surface test runs.
     func testSurfaceCommandsSendWhatTheEngineRuns() throws {
         func send(_ c: ModelCommand, sketch: String? = "Floor", _ fill: (inout CommandDialog) -> Void = { _ in }) throws -> (String, [String: Any]) {

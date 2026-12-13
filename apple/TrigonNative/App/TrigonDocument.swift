@@ -169,6 +169,12 @@ final class TrigonDocument: ReferenceFileDocument {
         return answer
     }
 
+    /// Shows the curvature map at `radius` mm, or hides it (nil).
+    func curvatureMap(_ radius: Double?) async {
+        _ = try? await engine.execute("trigon.curvature_map", ["radius": radius.map { $0 as Any } ?? NSNull()])
+        scene = await engine.scene().dressed(looks.faceLooks)
+    }
+
     /// What the viewport shows of the last study (`stress`, `displacement`, nil for none).
     func setSimField(_ field: String?) async {
         await engine.setSimField(field)

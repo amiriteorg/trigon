@@ -107,19 +107,33 @@ struct Clash: Equatable, Identifiable {
 
 /// A surface analysis drawn on the model by the viewport's shader: zebra stripes (a mirrored
 /// stripe light: smooth where the stripes flow on across an edge) or draft (green and red where
-/// a face releases along the pull, yellow where it is steeper than the draft angle).
+/// a face releases along the pull, yellow where it is steeper than the draft angle), or the
+/// curvature map (the engine's: blue flat to red at the radius or tighter).
 struct SurfaceAnalysis: Equatable {
-    enum Kind { case zebra, draft }
+    enum Kind { case zebra, draft, curvature }
     var kind: Kind
     var stripes = 12
     var direction = "+Z"
     /// Degrees.
     var angle = 1.0
+    /// The curvature map's tightest radius, mm.
+    var radius = 10.0
 
     static let directions = ["+X", "-X", "+Y", "-Y", "+Z", "-Z"]
 
-    /// The shader's mode: 1 zebra, 2 draft.
-    var mode: UInt32 { kind == .zebra ? 1 : 2 }
+    /// The shader's mode: 1 zebra, 2 draft; the curvature map comes as the scene's values.
+    var mode: UInt32 {
+        switch kind {
+        case .zebra: 1
+        case .draft: 2
+        case .curvature: 0
+        }
+    }
+
+    /// The radius `trigon.curvature_map` shows the map at, or nil to hide it.
+    static func curvatureRadius(_ analysis: SurfaceAnalysis?) -> Double? {
+        analysis?.kind == .curvature ? analysis?.radius : nil
+    }
     var stripeCount: Float { Float(stripes) }
 
     /// The pull direction, and the sine of the draft angle in w.

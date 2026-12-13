@@ -99,7 +99,10 @@ Each phase is ordered by how often people need the command.
       viewport; checked again after each change.
 - [x] Zebra (stripe count) and draft analysis (pull direction, angle), drawn by Trigon's
       shader.
-- [ ] Curvature map, curvature comb.
+- [x] Curvature map (Inspect): each face coloured by how tightly it bends, blue flat to red at
+      the panel's radius or tighter (trigon-core fits each triangle's shape operator to its
+      normals); shown while the panel is open, following every change.
+- [ ] Curvature comb.
 
 ### 6. Surface, sheet metal, plastic
 - [x] Surface tab: extrude, revolve, sweep, loft, patch, offset, thicken, stitch.
