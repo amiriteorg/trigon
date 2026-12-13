@@ -1286,4 +1286,30 @@ mod tests {
         let reach = scene.max[0].max(-scene.min[0]);
         if (reach - 11.0).abs() > 0.05 { Err(format!("the emboss reaches x = {reach}, not 11")) } else { Ok(()) }
     }
+
+    /// A pressure load: 1 MPa on a 60 × 10 mm top face is 600 N, balanced by the reactions.
+    #[test]
+    fn a_pressure_study_balances() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 60, "width": 10, "height": 10 }))?;
+        let name = core.bodies()["bodies"][0]["name"].as_str().ok_or("no body")?.to_string();
+        let faces = core.sim_faces(&name)?;
+        let facing = |axis: usize, sign: f64| -> Result<u64, String> {
+            faces["faces"]
+                .as_array()
+                .ok_or("no faces")?
+                .iter()
+                .find(|f| f["normal"][axis].as_f64().is_some_and(|n| (n - sign).abs() < 1e-6))
+                .and_then(|f| f["face"].as_u64())
+                .ok_or_else(|| "no such face".to_string())
+        };
+        let r = core.simulate(&json!({ "body": name, "material": "aluminium", "fixed": [facing(0, -1.0)?],
+            "loads": [{ "faces": [facing(2, 1.0)?], "pressure": 1.0 }], "elements": 3000 }))?;
+        let applied = r["applied_force"][2].as_f64().ok_or("no applied force")?;
+        let reaction = r["reaction_force"][2].as_f64().ok_or("no reaction")?;
+        if (applied + 600.0).abs() > 15.0 || (applied + reaction).abs() > 15.0 {
+            return Err(format!("applied {applied} N, reaction {reaction} N"));
+        }
+        Ok(())
+    }
 }

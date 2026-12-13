@@ -1,81 +1,6 @@
 import SwiftUI
 import simd
 
-/// A static stress study being set up: the body (from the first face picked), the faces held
-/// fixed and the faces loaded, the force and its direction, the material.
-struct StressStudy: Equatable {
-    enum Field: String { case fixed, load }
-
-    var material = "steel"
-    var fixed: [Pick] = []
-    var loaded: [Pick] = []
-    /// Which list a tap on a face goes into.
-    var picking: Field = .fixed
-    var force = 1000.0
-    var direction = "-Z"
-    var elements = 20000
-
-    static let materials = ["steel", "stainless", "aluminium", "titanium", "abs", "pla", "nylon"]
-    static let directions = ["+X", "-X", "+Y", "-Y", "+Z", "-Z"]
-
-    /// The body the study is on: the first face picked's.
-    var body: Int? { (fixed + loaded).first?.body }
-
-    /// Whether a tap goes into the study: a face, of the study's body once there is one.
-    func takes(_ pick: Pick) -> Bool { pick.kind == .face && (body == nil || body == pick.body) }
-
-    /// A tap adds the face to the list being picked, or takes it out when it is in already.
-    mutating func toggle(_ pick: Pick) {
-        guard takes(pick) else { return }
-        let same = { (p: Pick) in p.body == pick.body && p.index == pick.index }
-        switch picking {
-        case .fixed:
-            if let i = fixed.firstIndex(where: same) { fixed.remove(at: i) } else { fixed.append(pick); loaded.removeAll(where: same) }
-        case .load:
-            if let i = loaded.firstIndex(where: same) { loaded.remove(at: i) } else { loaded.append(pick); fixed.removeAll(where: same) }
-        }
-    }
-
-    var vector: [Double] {
-        let sign: Double = direction.hasPrefix("-") ? -1 : 1
-        switch direction.last {
-        case "X": return [sign * force, 0, 0]
-        case "Y": return [0, sign * force, 0]
-        default: return [0, 0, sign * force]
-        }
-    }
-
-    /// The study as `tc_simulate` takes it, or nil while something is missing.
-    func json(bodies: [Int: String]) -> [String: Any]? {
-        guard let b = body, let name = bodies[b], !fixed.isEmpty, !loaded.isEmpty, force > 0 else { return nil }
-        return ["body": name, "material": material, "fixed": fixed.map(\.index),
-                "loads": [["faces": loaded.map(\.index), "force": vector]], "elements": elements]
-    }
-}
-
-/// A finished study's numbers.
-struct StressResult: Equatable {
-    var maxStress = 0.0
-    var maxDisplacement = 0.0
-    var safetyFactor: Double?
-    var yield: Double?
-    var elements = 0
-    var seconds = 0.0
-    var error: String?
-
-    init(error: String) { self.error = error }
-
-    init(json: [String: Any], seconds: Double) {
-        func d(_ k: String) -> Double? { (json[k] as? NSNumber)?.doubleValue }
-        maxStress = d("max_von_mises") ?? 0
-        maxDisplacement = d("max_displacement") ?? 0
-        safetyFactor = d("safety_factor")
-        yield = d("yield_strength")
-        elements = (json["elements"] as? NSNumber)?.intValue ?? 0
-        self.seconds = seconds
-    }
-}
-
 /// The Static Stress panel: set the study up, solve, read the results.
 struct StressPanel: View {
     @Binding var study: StressStudy
@@ -98,7 +23,28 @@ struct StressPanel: View {
                 .labelsHidden().pickerStyle(.menu).tint(Theme.text)
             }
             pickField("Fixed", .fixed, count: study.fixed.count)
-            pickField("Load", .load, count: study.loaded.count)
+            pickField("Loaded", .load, count: study.loaded.count)
+            row("Load") {
+                Picker("Load", selection: $study.loadKind) {
+                    Text("Force").tag("force")
+                    Text("Pressure").tag("pressure")
+                }
+                .labelsHidden().pickerStyle(.segmented)
+            }
+            if study.loadKind == "pressure" {
+                row("Pressure") {
+                    HStack(spacing: 4) {
+                        TextField("Pressure", value: $study.pressure, format: .number)
+                            .textFieldStyle(.plain).font(.system(size: 12).monospacedDigit())
+                            #if os(iOS)
+                            .keyboardType(.decimalPad)
+                            #endif
+                        Text("MPa").font(.system(size: 11)).foregroundStyle(Theme.dim)
+                    }
+                    .padding(.horizontal, 8).padding(.vertical, 5)
+                    .background(Theme.field, in: RoundedRectangle(cornerRadius: 5))
+                }
+            } else {
             row("Force") {
                 HStack(spacing: 4) {
                     TextField("Force", value: $study.force, format: .number)
@@ -116,6 +62,7 @@ struct StressPanel: View {
                     ForEach(StressStudy.directions, id: \.self) { Text($0).tag($0) }
                 }
                 .labelsHidden().pickerStyle(.segmented)
+            }
             }
             Button(action: solve) {
                 HStack(spacing: 6) {
@@ -136,7 +83,7 @@ struct StressPanel: View {
         .glassPane()
     }
 
-    private var canSolve: Bool { !solving && study.body != nil && !study.fixed.isEmpty && !study.loaded.isEmpty && study.force > 0 }
+    private var canSolve: Bool { !solving && study.json(bodies: [study.body ?? -1: "body"]) != nil }
 
     @ViewBuilder private func results(_ r: StressResult) -> some View {
         Rectangle().fill(Theme.border).frame(height: 1)

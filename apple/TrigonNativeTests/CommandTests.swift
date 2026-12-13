@@ -173,4 +173,28 @@ final class CommandTests: XCTestCase {
         none.toggle(on(0))
         XCTAssertNil(none.engineCommand(bodies: three, profilePoints: []), "no tools yet")
     }
+
+    /// A stress study: faces of one body only; a force goes in its direction, a pressure into
+    /// the faces; nothing is sent until there are fixed and loaded faces.
+    func testAStressStudySendsItsLoad() throws {
+        let two = [0: "Beam", 1: "Other"]
+        var s = StressStudy()
+        XCTAssertNil(s.json(bodies: two))
+        s.toggle(Pick(kind: .face, body: 0, index: 2, point: .zero))
+        XCTAssertFalse(s.takes(Pick(kind: .face, body: 1, index: 0, point: .zero)), "one body per study")
+        s.picking = .load
+        s.toggle(Pick(kind: .face, body: 0, index: 5, point: .zero))
+        s.force = 250; s.direction = "+Y"
+        var json = try XCTUnwrap(s.json(bodies: two))
+        XCTAssertEqual(json["body"] as? String, "Beam")
+        XCTAssertEqual(json["fixed"] as? [Int], [2])
+        var load = try XCTUnwrap((json["loads"] as? [[String: Any]])?.first)
+        XCTAssertEqual(load["faces"] as? [Int], [5])
+        XCTAssertEqual(load["force"] as? [Double], [0, 250, 0])
+        s.loadKind = "pressure"; s.pressure = 2.5
+        json = try XCTUnwrap(s.json(bodies: two))
+        load = try XCTUnwrap((json["loads"] as? [[String: Any]])?.first)
+        XCTAssertEqual(load["pressure"] as? Double, 2.5)
+        XCTAssertNil(load["force"])
+    }
 }

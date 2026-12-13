@@ -218,6 +218,7 @@ targets:
       - path: TrigonNative/Viewport/Sketching.swift
       - path: TrigonNative/Engine/Scene.swift
       - path: TrigonNative/App/Commands.swift
+      - path: TrigonNative/App/StressStudy.swift
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
