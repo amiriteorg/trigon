@@ -1482,6 +1482,30 @@ mod tests {
         std::fs::remove_dir_all(&dir).map_err(|e| e.to_string())
     }
 
+    /// Interference as the Inspect panel asks for it: of three bodies, the box and the
+    /// cylinder standing in it clash, with the overlap's volume and box; the sphere apart does not.
+    #[test]
+    fn interference_finds_the_overlap() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 10, "width": 10, "height": 10, "operation": "new" }))?;
+        core.execute("solid.cylinder", &json!({ "radius": 3, "height": 20, "operation": "new" }))?;
+        core.execute("solid.sphere", &json!({ "radius": 2, "center": [40, 0, 0], "operation": "new" }))?;
+        let r = core.execute("inspect.interference", &json!({}))?;
+        let clashes = r["interferences"].as_array().ok_or("no list")?;
+        let [c] = &clashes[..] else { return Err(format!("{} clashes: {r}", clashes.len())) };
+        // A quarter of the cylinder (r 3) is in the box, 10 high: π 9 10 / 4.
+        let volume = c["volume_mm3"].as_f64().ok_or("no volume")?;
+        let want = std::f64::consts::PI * 9.0 * 10.0 / 4.0;
+        let top = c["bbox"]["max"][2].as_f64().ok_or("no box")?;
+        if (volume - want).abs() > 0.02 * want || (top - 10.0).abs() > 1e-6 {
+            return Err(format!("overlap {volume} mm³, not {want}: {c}"));
+        }
+        if c["a"].as_str().is_none() || c["b"].as_str().is_none() || c["center"].as_array().map_or(0, Vec::len) != 3 {
+            return Err(format!("a clash names its bodies and centre: {c}"));
+        }
+        Ok(())
+    }
+
     /// Loft as the app sends it: the sections are sketches, by name, in the order tapped.
     #[test]
     fn the_apps_loft_runs() -> Result<(), String> {

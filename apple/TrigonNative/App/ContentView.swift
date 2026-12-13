@@ -45,6 +45,8 @@ struct ContentView: View {
     @State private var measurement = Measurement()
     @State private var measureRows: [(String, String)] = []
     @State private var sectioning = false
+    /// Interference's findings while its panel is open (nil: closed); nil inside while checking.
+    @State private var interference: [Clash]??
     @State private var section = SectionCut()
     @State private var sketchDimension = 10.0
     @State private var drawing: DrawingResult?
@@ -69,6 +71,7 @@ struct ContentView: View {
                            toolGroups: [("Inspect", [
                                RibbonItem(id: "measure", icon: "sc_measure", label: "Measure") { startMeasuring() },
                                RibbonItem(id: "section", icon: "sc_section", label: "Section Analysis") { sectioning = true },
+                               RibbonItem(id: "interference", icon: "sc_interference", label: "Interference") { checkInterference() },
                            ])], sketching: viewport.isSketching, tool: $viewport.drawing.tool, search: search, run: open,
                            finishSketch: { run("sketch.finish") }, endShape: { viewport.endShape() })
                         .padding(.horizontal, 4)
@@ -159,6 +162,8 @@ struct ContentView: View {
         .onChange(of: measurement) { syncDialog() }
         .onChange(of: measuring) { syncDialog() }
         .onChange(of: sectioning) { applySection() }
+        .onChange(of: interference) { viewport.markers = (interference ?? nil)?.flatMap(\.edges) ?? [] }
+        .onChange(of: document.scene.revision) { if interference != nil { checkInterference() } }
         .onChange(of: section) { applySection() }
         .onChange(of: sheetOptions) { makeSheet() }
         .onChange(of: document.scene.revision) {
@@ -493,6 +498,18 @@ struct ContentView: View {
         run("sketch.edit", ["sketch": f.name])
     }
 
+    /// Checks every pair of bodies for overlap (not a step in the history); the panel lists
+    /// what clashes and the viewport outlines each overlap.
+    private func checkInterference() {
+        dialog = nil; feature = nil; measuring = false; sectioning = false
+        interference = .some(nil)
+        Task {
+            let answer = try? await document.engine.execute("inspect.interference") as? [String: Any]
+            let found = answer.map(Clash.all) ?? []
+            if interference != nil { interference = .some(found) }
+        }
+    }
+
     /// Opens Measure: with nothing picked it shows the design's volume, area and mass.
     private func startMeasuring() {
         dialog = nil; feature = nil
@@ -540,6 +557,8 @@ struct ContentView: View {
             }
         } else if sectioning {
             SectionPanel(section: $section, close: { sectioning = false })
+        } else if let found = interference {
+            InterferencePanel(clashes: found, close: { interference = nil })
         } else if measuring {
             MeasurePanel(count: measurement.picks.count, rows: measureRows,
                          clear: { measurement = Measurement(); remeasure() }, close: { measuring = false })
@@ -942,6 +961,45 @@ struct MeasurePanel: View {
 }
 
 /// The Section Analysis panel: the plane across X, Y or Z, where along the design, which side.
+/// Interference: the pairs of bodies that overlap, and how much (checked again after each change).
+struct InterferencePanel: View {
+    /// nil while checking.
+    let clashes: [Clash]?
+    var close: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            PanelHeader(icon: "sc_interference", title: "Interference", close: close)
+            if let clashes {
+                if clashes.isEmpty {
+                    Text("No bodies overlap.").font(.system(size: 12))
+                } else {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 8) {
+                            ForEach(clashes) { c in
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(c.title).font(.system(size: 12, weight: .semibold))
+                                    Text(c.detail).font(.system(size: 11).monospacedDigit()).foregroundStyle(Theme.dim)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
+                    }
+                    .frame(maxHeight: 380)
+                    .fixedSize(horizontal: false, vertical: true)
+                    Text("Each overlap is outlined in the viewport.").font(.system(size: 11)).foregroundStyle(Theme.dim)
+                }
+            } else {
+                HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Checking every pair…").font(.system(size: 12)) }
+            }
+        }
+        .padding(14)
+        .frame(width: 300, alignment: .leading)
+        .foregroundStyle(Theme.text)
+        .glassPane()
+    }
+}
+
 struct SectionPanel: View {
     @Binding var section: SectionCut
     var close: () -> Void

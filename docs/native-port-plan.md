@@ -81,7 +81,9 @@ Each phase is ordered by how often people need the command.
 - [ ] Centre of mass shown in the viewport, component properties.
 - [x] Section analysis: a clip plane across X, Y or Z at any depth, either side, with
       hatched caps; picking ignores the cut-away part.
-- [ ] Interference, draft analysis, zebra, curvature map, curvature comb.
+- [x] Interference: every pair of bodies that overlaps, the overlap's volume, outlined in the
+      viewport; checked again after each change.
+- [ ] Draft analysis, zebra, curvature map, curvature comb.
 
 ### 6. Surface, sheet metal, plastic
 - [ ] Surface: extrude, revolve, sweep, loft, patch, trim, untrim, extend, stitch, thicken.

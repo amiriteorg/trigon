@@ -380,4 +380,17 @@ final class CommandTests: XCTestCase {
         let out = Interchange.export("step", name: "My Part", in: URL(fileURLWithPath: "/tmp"))
         XCTAssertEqual(out.0, "file.export"); XCTAssertEqual(out.1["path"] as? String, "/tmp/My Part.step")
     }
+
+    /// Interference's answer as rows: the two bodies, the overlap's volume, its box (drawn in
+    /// the viewport); none says so.
+    func testClashesFromTheInterferenceAnswer() throws {
+        let json: [String: Any] = ["interferences": [["a": "Body1", "b": "Body2", "volume_mm3": 70.677,
+                                                      "bbox": ["min": [0.0, 0, 0], "max": [3.0, 3, 10]], "center": [1.27, 1.27, 5]]]]
+        let c = try XCTUnwrap(Clash.all(json).first)
+        XCTAssertEqual(c.title, "Body1 and Body2")
+        XCTAssertEqual(c.detail, "70.7 mm³ overlap")
+        XCTAssertEqual(c.max, SIMD3(3, 3, 10))
+        XCTAssertEqual(c.edges.count, 12, "a box outline")
+        XCTAssertEqual(Clash.all(["interferences": [Any]()]), [])
+    }
 }

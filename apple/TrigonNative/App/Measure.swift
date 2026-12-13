@@ -72,3 +72,35 @@ struct SectionCut: Equatable {
         return SIMD4<Float>(Float(n.x), Float(n.y), Float(n.z), Float(n[k] * x))
     }
 }
+
+/// Two bodies that overlap (`inspect.interference`): who, how much, and where.
+struct Clash: Equatable, Identifiable {
+    let a: String
+    let b: String
+    let volume: Double
+    let min: SIMD3<Double>
+    let max: SIMD3<Double>
+
+    var id: String { "\(a)|\(b)" }
+    var title: String { "\(a) and \(b)" }
+    var detail: String { String(format: "%.1f mm³ overlap", volume) }
+
+    /// The overlap's box as 12 edges, for the viewport.
+    var edges: [[SIMD3<Double>]] {
+        let c = (0..<8).map { i in SIMD3(i & 1 == 0 ? min.x : max.x, i & 2 == 0 ? min.y : max.y, i & 4 == 0 ? min.z : max.z) }
+        return [(0, 1), (2, 3), (4, 5), (6, 7), (0, 2), (1, 3), (4, 6), (5, 7), (0, 4), (1, 5), (2, 6), (3, 7)].map { [c[$0.0], c[$0.1]] }
+    }
+
+    /// The clashes in `inspect.interference`'s answer.
+    static func all(_ json: [String: Any]) -> [Clash] {
+        func v3(_ any: Any?) -> SIMD3<Double>? {
+            guard let a = any as? [NSNumber], a.count == 3 else { return nil }
+            return SIMD3(a[0].doubleValue, a[1].doubleValue, a[2].doubleValue)
+        }
+        return (json["interferences"] as? [[String: Any]] ?? []).compactMap { c in
+            guard let a = c["a"] as? String, let b = c["b"] as? String, let box = c["bbox"] as? [String: Any],
+                  let lo = v3(box["min"]), let hi = v3(box["max"]) else { return nil }
+            return Clash(a: a, b: b, volume: (c["volume_mm3"] as? NSNumber)?.doubleValue ?? 0, min: lo, max: hi)
+        }
+    }
+}

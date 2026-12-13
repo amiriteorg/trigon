@@ -19,6 +19,8 @@ final class ViewportModel: ObservableObject {
     @Published var pickedProfiles: Set<Int> = []
     /// The finished sketches shown in the Browser, drawn as lines on their planes.
     var shownSketches: [ShownSketch] = [] { didSet { updateOverlays(); redraw() } }
+    /// Lines an inspection draws over the model (Interference's overlap boxes).
+    var markers: [[SIMD3<Double>]] = [] { didSet { updateOverlays(); redraw() } }
     /// Where finished sketch shapes go: the document runs them in the engine.
     var onCommand: ((String, [String: Any]) -> Void)?
     /// While a command's dialog is open, picks go to it (it says which it takes) instead of
@@ -251,6 +253,7 @@ final class ViewportModel: ObservableObject {
         renderer.sceneLines = [
             (segments(all.filter { !isLit($0.0, $0.1) }.map(\.1.points)), SIMD4(0.80, 0.82, 0.86, sketch == nil ? 0.95 : 0.6), 1.5),
             (segments(all.filter { isLit($0.0, $0.1) }.map(\.1.points)), SIMD4(1, 1, 1, 1), 3.5),
+            (segments(markers), SIMD4(1, 1, 1, 1), 2.5),
         ]
         guard let s = sketch else {
             // Outside a sketch: the profiles offered for Extrude, picked ones bright.

@@ -127,22 +127,26 @@ struct RibbonItem: Identifiable {
 struct RibbonGroup: View {
     let title: String
     let items: [RibbonItem]
+    /// How many of the items show as icons; the menu under the title has them all (as Fusion
+    /// keeps the less common ones in the dropdown, so the ribbon fits).
+    var shown = Int.max
 
-    init(title: String, items: [RibbonItem]) {
+    init(title: String, items: [RibbonItem], shown: Int = .max) {
         self.title = title
         self.items = items
+        self.shown = shown
     }
 
-    init(title: String, commands: [ModelCommand], run: @escaping (ModelCommand) -> Void) {
+    init(title: String, commands: [ModelCommand], shown: Int = .max, run: @escaping (ModelCommand) -> Void) {
         self.init(title: title, items: commands.map { c in
             RibbonItem(id: c.id, icon: c.icon, label: c.rawValue, enabled: c.available) { run(c) }
-        })
+        }, shown: shown)
     }
 
     var body: some View {
         VStack(spacing: 2) {
             HStack(spacing: 1) {
-                ForEach(items) { item in
+                ForEach(items.prefix(shown)) { item in
                     Button(action: item.action) {
                         SCIcon(name: item.icon, size: 25)
                             .frame(width: 40, height: 36)
@@ -300,8 +304,9 @@ struct Ribbon: View {
         case .solid:
             let create: [ModelCommand] = [.sketch, .extrude, .revolve, .sweep, .loft, .hole, .box, .cylinder, .sphere, .torus, .thread, .emboss, .pattern, .mirror]
             let modify: [ModelCommand] = [.pressPull, .fillet, .chamfer, .shell, .draft, .offsetFace, .scale, .combine, .splitBody, .move, .parameters]
-            if !create.filter(match).isEmpty { RibbonGroup(title: "Create", commands: create.filter(match), run: run) }
-            if !modify.filter(match).isEmpty { RibbonGroup(title: "Modify", commands: modify.filter(match), run: run) }
+            // The most used as icons, the rest in the group's menu; a search shows every match.
+            if !create.filter(match).isEmpty { RibbonGroup(title: "Create", commands: create.filter(match), shown: search.isEmpty ? 9 : .max, run: run) }
+            if !modify.filter(match).isEmpty { RibbonGroup(title: "Modify", commands: modify.filter(match), shown: search.isEmpty ? 8 : .max, run: run) }
             let construct: [ModelCommand] = [.offsetPlane, .planeAngle, .midplane]
             if !construct.filter(match).isEmpty { RibbonGroup(title: "Construct", commands: construct.filter(match), run: run) }
             ForEach(toolGroups, id: \.0) { title, items in
