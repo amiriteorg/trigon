@@ -181,6 +181,7 @@ impl Core {
                 "preset": scene.lighting.preset, "intensity": scene.lighting.intensity,
                 "rotation_deg": scene.lighting.rotation_deg, "exposure_ev": scene.exposure_ev,
                 "background": scene.background,
+                "animation": scene.animation,
             },
             "presets": trigon_render::env::Environment::PRESETS,
         })
@@ -218,6 +219,20 @@ impl Core {
             }
             if let Some(b) = sc.get("background") {
                 scene.background = serde_json::from_value(b.clone()).map_err(|e| format!("background: {e}"))?;
+            }
+            // The scene's clip: {name?, frames, fps, turn_degrees, explode?, ease?}, or null for none.
+            if let Some(a) = sc.get("animation") {
+                scene.animation = if a.is_null() {
+                    None
+                } else {
+                    let mut clip = serde_json::to_value(trigon_studio::Animation::turntable()).map_err(|e| e.to_string())?;
+                    if let (Some(m), Some(given)) = (clip.as_object_mut(), a.as_object()) {
+                        for (k, v) in given {
+                            m.insert(k.clone(), v.clone());
+                        }
+                    }
+                    Some(serde_json::from_value(clip).map_err(|e| format!("animation: {e}"))?)
+                };
             }
         } else {
             return Err("a look change is `assign`, `unassign` or `scene`".into());
@@ -1156,5 +1171,33 @@ mod tests {
             return Err(format!("options not taken: {r}"));
         }
         if bad.is_ok() { Err("an unknown sheet was taken".into()) } else { Ok(()) }
+    }
+
+    /// The Animation workspace's clip is part of the scene: set, checked (a clip of no frames
+    /// is refused), listed and saved with the design; null takes it away.
+    #[test]
+    fn a_clip_is_set_checked_and_saved() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 20, "width": 10, "height": 5 }))?;
+        core.set_look(&json!({ "scene": { "animation": { "frames": 48, "fps": 24, "turn_degrees": 180.0 } } }))?;
+        let clip = core.looks()["scene"]["animation"].clone();
+        if clip["frames"] != json!(48) || clip["turn_degrees"] != json!(180.0) {
+            return Err(format!("{clip}"));
+        }
+        if core.set_look(&json!({ "scene": { "animation": { "frames": 0 } } })).is_ok() || core.looks()["scene"]["animation"]["frames"] != json!(48) {
+            return Err("a clip of no frames was taken".into());
+        }
+        let dir = std::env::temp_dir().join(format!("trigon-core-clip-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).got()?;
+        let path = dir.join("c.trigon").display().to_string();
+        core.save(&path)?;
+        let mut again = Core::default();
+        again.open(&path)?;
+        let _ = std::fs::remove_dir_all(&dir);
+        if again.looks()["scene"]["animation"]["frames"] != json!(48) {
+            return Err("not saved".into());
+        }
+        again.set_look(&json!({ "scene": { "animation": null } }))?;
+        if again.looks()["scene"]["animation"].is_null() { Ok(()) } else { Err("not taken away".into()) }
     }
 }
