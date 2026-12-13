@@ -281,7 +281,13 @@ impl Core {
         if meshes.is_empty() {
             return Err("nothing to draw: the design has no visible bodies".into());
         }
-        let name = self.session.doc.name.clone();
+        // Named as the file is (the app writes `<document name>.pdf`); the engine's own name
+        // otherwise.
+        let name = std::path::Path::new(out)
+            .file_stem()
+            .map(|n| n.to_string_lossy().into_owned())
+            .filter(|n| !n.is_empty())
+            .unwrap_or_else(|| self.session.doc.name.clone());
         let mut options = trigon_drawing::DrawingOptions { title: name.clone(), part_name: name, ..Default::default() };
         options.edges.tangent_angle_deg = 12.0;
         let d = trigon_drawing::make_drawing(&meshes, &options).map_err(|e| e.to_string())?;
@@ -802,5 +808,20 @@ mod tests {
         let listed = again.bodies();
         let _ = std::fs::remove_dir_all(&dir);
         if listed["bodies"][0]["visible"] != json!(false) { Err(format!("after opening: {listed}")) } else { Ok(()) }
+    }
+
+    /// A drawing's title block names the design as its file does (the app writes the drawing
+    /// as `<document name>.pdf`), not the engine's default name.
+    #[test]
+    fn a_drawing_is_titled_after_its_file() -> Result<(), String> {
+        let dir = std::env::temp_dir().join(format!("trigon-core-title-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).got()?;
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 20, "width": 10, "height": 5 }))?;
+        let out = dir.join("Bracket 7.svg");
+        core.drawing(&out.display().to_string())?;
+        let svg = std::fs::read_to_string(&out).got()?;
+        let _ = std::fs::remove_dir_all(&dir);
+        if svg.contains("Bracket 7") { Ok(()) } else { Err("the title block does not name the design".into()) }
     }
 }
