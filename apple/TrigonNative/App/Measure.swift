@@ -54,3 +54,21 @@ struct Measurement: Equatable {
         return rows
     }
 }
+
+/// A section analysis: a plane across X, Y or Z, at a fraction of the design's extent along it,
+/// keeping one side or the other.
+struct SectionCut: Equatable {
+    var axis = "X"
+    /// 0: at the design's low end, 1: at its high end.
+    var at = 0.5
+    var flip = false
+
+    /// The plane as the renderer takes it (normal, offset), for a design spanning `lo`…`hi`.
+    func plane(lo: SIMD3<Double>, hi: SIMD3<Double>) -> SIMD4<Float> {
+        let k = axis == "Y" ? 1 : axis == "Z" ? 2 : 0
+        var n = SIMD3<Double>(0, 0, 0)
+        n[k] = flip ? -1 : 1
+        let x = lo[k] + (hi[k] - lo[k]) * min(max(at, 0), 1)
+        return SIMD4<Float>(Float(n.x), Float(n.y), Float(n.z), Float(n[k] * x))
+    }
+}

@@ -11,14 +11,17 @@ struct Uniforms {
     uint body;            // the body being drawn
     uint selectedCount;   // pick ids in the selection buffer (buffer 3)
     uint hasValues;       // a result per vertex in buffer 4, drawn as a colour map
-    uint pad1;
+    uint sectioned;       // 1: cut by the section plane `clip`
     uint hoverKind;
     uint hoverBody;
     uint hoverIndex;
     float3 color;
     float metallic;
     float roughness;
+    float4 clip;          // section plane: normal xyz, offset w; the side dot(p, n) > w is cut away
 };
+
+inline bool cutAway(constant Uniforms &u, float3 p) { return u.sectioned != 0 && dot(p, u.clip.xyz) > u.clip.w; }
 
 // Pick ids: kind in the top two bits, body in the next ten, index in the last twenty.
 constant uint KIND_FACE = 1u << 30;
@@ -61,6 +64,12 @@ vertex VOut mesh_vertex(VIn in [[stage_in]], uint vid [[vertex_id]], constant Un
 fragment float4 mesh_fragment(VOut in [[stage_in]], uint prim [[primitive_id]], bool front [[front_facing]],
                               constant Uniforms &u [[buffer(1)]], device const uint *triFace [[buffer(2)]],
                               device const uint *selected [[buffer(3)]]) {
+    if (cutAway(u, in.world)) discard_fragment();
+    if (u.sectioned != 0 && !front) {
+        // Inside the body, seen through the cut: the section, flat and hatched as a drawing shows it.
+        float hatch = fmod(in.position.x + in.position.y, 9.0) < 1.6 ? 0.62 : 0.78;
+        return float4(float3(hatch), 1);
+    }
     float3 base = pow(max(u.color, float3(0)), float3(1.0 / 2.2)); // linear material → display
     float3 nw = normalize(front ? in.normal : -in.normal);
     float3 n = normalize((u.view * float4(nw, 0)).xyz);
@@ -108,6 +117,7 @@ fragment float4 mesh_fragment(VOut in [[stage_in]], uint prim [[primitive_id]], 
 struct EOut {
     float4 position [[position]];
     uint edge [[flat]];
+    float3 world;
 };
 
 inline EOut edge_quad(uint vid, uint seg, constant Uniforms &u, device const float *points, device const uint *ids, float width) {
@@ -129,6 +139,7 @@ inline EOut edge_quad(uint vid, uint seg, constant Uniforms &u, device const flo
     // a fraction of its depth, so hidden edges just behind a corner stay hidden.
     o.position.z *= 1.0008;
     o.edge = ids[seg];
+    o.world = atB ? b : a;
     return o;
 }
 
@@ -144,6 +155,7 @@ vertex EOut edge_vertex(uint vid [[vertex_id]], uint seg [[instance_id]], consta
 }
 
 fragment float4 edge_fragment(EOut in [[stage_in]], constant Uniforms &u [[buffer(1)]], device const uint *selected [[buffer(3)]]) {
+    if (cutAway(u, in.world)) discard_fragment();
     if (isSelected(u, selected, pickID(KIND_EDGE, u.body, in.edge))) return float4(0.97, 0.98, 1.0, 1);
     if (u.hoverKind == 2 && u.hoverBody == u.body && u.hoverIndex == in.edge) return float4(0.80, 0.82, 0.86, 1);
     return float4(0.07, 0.08, 0.09, 1);
@@ -157,6 +169,7 @@ struct PickOut {
 
 fragment PickOut mesh_pick(VOut in [[stage_in]], uint prim [[primitive_id]], constant Uniforms &u [[buffer(1)]],
                            device const uint *triFace [[buffer(2)]]) {
+    if (cutAway(u, in.world)) discard_fragment();
     PickOut o;
     o.id = pickID(KIND_FACE, u.body, triFace[prim]);
     o.depth = in.viewDepth;
@@ -167,6 +180,7 @@ struct EPickOut {
     float4 position [[position]];
     uint edge [[flat]];
     float viewDepth;
+    float3 world;
 };
 
 vertex EPickOut edge_pick_vertex(uint vid [[vertex_id]], uint seg [[instance_id]], constant Uniforms &u [[buffer(1)]],
@@ -177,10 +191,12 @@ vertex EPickOut edge_pick_vertex(uint vid [[vertex_id]], uint seg [[instance_id]
     o.position = e.position;
     o.edge = e.edge;
     o.viewDepth = -(u.view * float4(a, 1)).z;
+    o.world = e.world;
     return o;
 }
 
 fragment PickOut edge_pick(EPickOut in [[stage_in]], constant Uniforms &u [[buffer(1)]]) {
+    if (cutAway(u, in.world)) discard_fragment();
     PickOut o;
     o.id = pickID(KIND_EDGE, u.body, in.edge);
     o.depth = in.viewDepth;

@@ -246,4 +246,16 @@ final class CommandTests: XCTestCase {
         let design = Measurement.rows(["bodies": [["name": "Body1", "volume_mm3": 24000.0, "mass_g": 31.0]]])
         XCTAssertEqual(design.first?.1, "24000.0 mm³")
     }
+
+    /// A section across Y at 25% of a design spanning y = 0…40 cuts at y = 10, keeping the low
+    /// side (beyond the plane is cut away); flipped, it keeps the high side.
+    func testASectionPlaneCutsWhereItSays() {
+        var s = SectionCut(axis: "Y", at: 0.25, flip: false)
+        let lo = SIMD3<Double>(0, 0, 0), hi = SIMD3<Double>(10, 40, 5)
+        XCTAssertEqual(s.plane(lo: lo, hi: hi), SIMD4<Float>(0, 1, 0, 10))
+        s.flip = true
+        XCTAssertEqual(s.plane(lo: lo, hi: hi), SIMD4<Float>(0, -1, 0, -10))
+        s.at = 7
+        XCTAssertEqual(s.plane(lo: lo, hi: hi).w, -40, "held within the design")
+    }
 }

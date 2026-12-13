@@ -41,6 +41,8 @@ struct ContentView: View {
     @State private var measuring = false
     @State private var measurement = Measurement()
     @State private var measureRows: [(String, String)] = []
+    @State private var sectioning = false
+    @State private var section = SectionCut()
     @State private var drawing: DrawingResult?
 
     var body: some View {
@@ -60,7 +62,10 @@ struct ContentView: View {
                         #endif
                     Rectangle().fill(Theme.border).frame(height: 1)
                     Ribbon(tab: $tab, workspace: $workspace, renderGroups: workspaceGroups,
-                           toolGroups: [("Inspect", [RibbonItem(id: "measure", icon: "sc_measure", label: "Measure") { startMeasuring() }])], sketching: viewport.isSketching, tool: $viewport.drawing.tool, search: search, run: open,
+                           toolGroups: [("Inspect", [
+                               RibbonItem(id: "measure", icon: "sc_measure", label: "Measure") { startMeasuring() },
+                               RibbonItem(id: "section", icon: "sc_section", label: "Section Analysis") { sectioning = true },
+                           ])], sketching: viewport.isSketching, tool: $viewport.drawing.tool, search: search, run: open,
                            finishSketch: { run("sketch.finish") }, endShape: { viewport.endShape() })
                         .padding(.horizontal, 4)
                 }
@@ -145,8 +150,13 @@ struct ContentView: View {
         .onChange(of: study) { syncDialog() }
         .onChange(of: measurement) { syncDialog() }
         .onChange(of: measuring) { syncDialog() }
+        .onChange(of: sectioning) { applySection() }
+        .onChange(of: section) { applySection() }
         .onChange(of: sheetOptions) { makeSheet() }
-        .onChange(of: document.scene.revision) { if workspace == .drawing { makeSheet() } }
+        .onChange(of: document.scene.revision) {
+            if workspace == .drawing { makeSheet() }
+            applySection()
+        }
         .sheet(item: Binding(get: { shareSheet.map(SharedFile.init) }, set: { shareSheet = $0?.url })) { f in
             ShareSheetView(url: f.url)
         }
@@ -398,6 +408,12 @@ struct ContentView: View {
         }
     }
 
+    /// Cuts the view as the Section panel says, across what is framed; nothing when it is closed.
+    private func applySection() {
+        guard sectioning, let (lo, hi) = viewport.framed(document.scene) else { viewport.setSection(nil); return }
+        viewport.setSection(section.plane(lo: lo, hi: hi))
+    }
+
     /// Opens Measure: with nothing picked it shows the design's volume, area and mass.
     private func startMeasuring() {
         dialog = nil; feature = nil
@@ -443,6 +459,8 @@ struct ContentView: View {
             case nil:
                 EmptyView()
             }
+        } else if sectioning {
+            SectionPanel(section: $section, close: { sectioning = false })
         } else if measuring {
             MeasurePanel(count: measurement.picks.count, rows: measureRows,
                          clear: { measurement = Measurement(); remeasure() }, close: { measuring = false })
@@ -800,6 +818,33 @@ struct MeasurePanel: View {
                 Button("Clear", action: clear).font(.system(size: 12, weight: .semibold)).buttonStyle(.plain)
                     .padding(.horizontal, 12).padding(.vertical, 5).background(Theme.field, in: Capsule())
             }
+        }
+        .padding(14)
+        .frame(width: 300, alignment: .leading)
+        .foregroundStyle(Theme.text)
+        .glassPane()
+    }
+}
+
+/// The Section Analysis panel: the plane across X, Y or Z, where along the design, which side.
+struct SectionPanel: View {
+    @Binding var section: SectionCut
+    var close: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            PanelHeader(icon: "sc_section", title: "Section Analysis", close: close)
+            Picker("Across", selection: $section.axis) {
+                Text("X").tag("X"); Text("Y").tag("Y"); Text("Z").tag("Z")
+            }
+            .labelsHidden().pickerStyle(.segmented)
+            HStack(spacing: 8) {
+                Text("Where").font(.system(size: 12)).foregroundStyle(Theme.dim)
+                Slider(value: $section.at, in: 0...1).tint(Theme.accent)
+                Text(String(format: "%.0f%%", section.at * 100)).font(.system(size: 11).monospacedDigit()).foregroundStyle(Theme.dim).frame(width: 38)
+            }
+            Toggle("Flip side", isOn: $section.flip).font(.system(size: 12)).tint(Theme.accent)
+            Text("A view of the inside: the design itself is unchanged.").font(.system(size: 11)).foregroundStyle(Theme.dim)
         }
         .padding(14)
         .frame(width: 300, alignment: .leading)

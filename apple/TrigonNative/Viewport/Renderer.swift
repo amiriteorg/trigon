@@ -12,13 +12,15 @@ struct Uniforms {
     var selectedCount: UInt32 = 0
     /// 1 when the body carries a result per vertex (buffer 4), drawn as a colour map.
     var hasValues: UInt32 = 0
-    var pad1: UInt32 = 0
+    var sectioned: UInt32 = 0
     var hoverKind: UInt32 = 0
     var hoverBody: UInt32 = 0
     var hoverIndex: UInt32 = 0
     var color = SIMD3<Float>()
     var metallic: Float = 0
     var roughness: Float = 0.5
+    /// The section plane: normal and offset; the side beyond it is cut away.
+    var clip = SIMD4<Float>()
 }
 
 /// Draws the design with Metal. Built for Apple silicon: reverse-Z depth, 4× MSAA resolved in
@@ -41,6 +43,8 @@ final class Renderer: NSObject, MTKViewDelegate {
     var overlays: [(points: [Float], color: SIMD4<Float>, width: Float)] = []
     /// Lines that bodies hide (finished sketches shown in the Browser), unlike `overlays`.
     var sceneLines: [(points: [Float], color: SIMD4<Float>, width: Float)] = []
+    /// A section through the design (normal, offset), or nil for none.
+    var section: SIMD4<Float>?
 
     private struct GPUBody {
         let vertices: MTLBuffer
@@ -165,6 +169,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         u.eye = SIMD3<Float>(camera.eye)
         u.viewport = SIMD2<Float>(size)
         u.selectedCount = UInt32(min(selection.count, 256))
+        if let s = section { u.sectioned = 1; u.clip = s }
         if let h = hover { u.hoverKind = h.kind.rawValue; u.hoverBody = UInt32(h.body); u.hoverIndex = UInt32(h.index) }
         return u
     }

@@ -66,7 +66,8 @@ Each phase is ordered by how often people need the command.
 - [x] Measure: area, length, diameter, distance and angle of one or two faces or edges; the
       design's volume, area and mass with nothing picked.
 - [ ] Centre of mass shown in the viewport, component properties.
-- [ ] Section view.
+- [x] Section analysis: a clip plane across X, Y or Z at any depth, either side, with
+      hatched caps; picking ignores the cut-away part.
 - [ ] Interference, draft analysis, zebra, curvature map, curvature comb.
 
 ### 6. Surface, sheet metal, plastic

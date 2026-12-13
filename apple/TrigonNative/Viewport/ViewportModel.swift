@@ -80,6 +80,12 @@ final class ViewportModel: ObservableObject {
         redraw()
     }
 
+    /// Cuts the view with a section plane (normal xyz, offset w), or nil for the whole design.
+    func setSection(_ plane: SIMD4<Float>?) {
+        renderer?.section = plane
+        redraw()
+    }
+
     /// Puts the camera back (after a preview).
     func setCamera(_ cam: Camera) {
         renderer?.camera = cam
