@@ -68,7 +68,9 @@
 //!   polylines, and a circle is recognised only from 12 or more segments.
 //! - Hidden-line removal is O(edges × triangles per grid cell); it is meant for parts of up to
 //!   some hundred thousand triangles, not assemblies of millions.
-//! - A parts list holds the rows given; balloons on the views are not drawn.
+//! - A parts list holds the rows given; rows that name their bodies get a balloon on the
+//!   isometric view (or the first view), its leader to a point near the body's corner nearest
+//!   the viewer (another part in front of that corner is not seen to).
 //! - One section view, cut square to a principal view's line of sight (full sections only:
 //!   no offset, half or broken-out sections); its cut face is hatched at 45°.
 //! - No centre lines, auxiliary views, detail views, tolerances or GD&T. Only

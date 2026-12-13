@@ -234,6 +234,9 @@ pub struct PartsRow {
     pub description: String,
     /// How many.
     pub quantity: u32,
+    /// The bodies (indices into those drawn) the row is: its balloon points at the first.
+    #[serde(default)]
+    pub bodies: Vec<usize>,
 }
 
 impl Default for DrawingOptions {
@@ -332,6 +335,10 @@ const CUT_OVERRUN: f64 = 3.0;
 const CUT_ARROW: f64 = 7.0;
 const CUT_THICK: f64 = 4.0;
 const SECTION_TEXT: f64 = 5.0;
+// Balloons (ISO 6433): radius, their clearance from the part, number height.
+const BALLOON: f64 = 5.0;
+const BALLOON_GAP: f64 = 8.0;
+const BALLOON_TEXT: f64 = 3.5;
 
 /// Makes a drawing of the bodies.
 pub fn make_drawing(bodies: &[Mesh], opts: &DrawingOptions) -> Result<Drawing, DrawingError> {
@@ -363,6 +370,9 @@ pub fn make_drawing(bodies: &[Mesh], opts: &DrawingOptions) -> Result<Drawing, D
         })
         .collect::<Result<_, _>>()?;
     let cut_lines = cutting_planes(&views, bodies, opts.section.as_ref());
+    // Balloons go on the isometric view, where every part shows, or the first view.
+    let balloon_view = views.iter().position(|v| *v == ViewKind::Isometric).unwrap_or(0);
+    let balloons = views.get(balloon_view).map(|v| balloon_anchors(bodies, &opts.parts_list, *v)).unwrap_or_default();
     let dims = assign_dimensions(&views);
     let arrangements = grid_cells(&views, opts.projection);
 
@@ -392,7 +402,10 @@ pub fn make_drawing(bodies: &[Mesh], opts: &DrawingOptions) -> Result<Drawing, D
         let blocks: Vec<Block> = projections
             .iter()
             .enumerate()
-            .map(|(i, p)| view_block(p, k, dims.get(i).map(Vec::as_slice).unwrap_or(&[]), cut_lines.get(i).copied().flatten(), opts))
+            .map(|(i, p)| {
+                let here = if i == balloon_view { balloons.as_slice() } else { &[] };
+                view_block(p, k, dims.get(i).map(Vec::as_slice).unwrap_or(&[]), cut_lines.get(i).copied().flatten(), here, opts)
+            })
             .collect();
         let Some(origins) = arrangements.iter().find_map(|cells| layout(&blocks, cells, &area)) else { continue };
         let mut entities = Vec::new();
@@ -572,7 +585,101 @@ fn cut_line_entities(line: &CutLine, geometry: &Rect, clear: &Rect, k: f64) -> V
     v
 }
 
-fn view_block(p: &ViewProjection, k: f64, dims: &[DimDir], cut_line: Option<CutLine>, opts: &DrawingOptions) -> Block {
+/// Where each parts list row's balloon points, on `view` (model units): a point on its first
+/// body near the corner nearest the viewer, a little in from it so the dot is on the part.
+fn balloon_anchors(bodies: &[Mesh], rows: &[PartsRow], view: ViewKind) -> Vec<(String, V2)> {
+    let (r, u, w) = view.basis();
+    let flat = |p: [f64; 3]| [crate::geom::dot3(p, r), crate::geom::dot3(p, u)];
+    rows.iter()
+        .filter_map(|row| {
+            let body = bodies.get(*row.bodies.first()?)?;
+            let nearest = body.positions.iter().copied().max_by(|a, b| crate::geom::dot3(*a, w).total_cmp(&crate::geom::dot3(*b, w)))?;
+            let mut bounds = Rect::empty();
+            for p in &body.positions {
+                bounds.include(flat(*p));
+            }
+            let middle = [(bounds.min[0] + bounds.max[0]) / 2.0, (bounds.min[1] + bounds.max[1]) / 2.0];
+            let corner = flat(nearest);
+            Some((row.item.clone(), add2(corner, scale2(sub2(middle, corner), 0.15))))
+        })
+        .collect()
+}
+
+/// Balloons around a view (sheet millimetres; `anchors` scaled already): each on a ring clear
+/// of the part, in the direction of its anchor from the part's middle, spread so none
+/// overlap, with a leader to a dot at its anchor.
+fn balloon_entities(anchors: &[(String, V2)], geometry: &Rect) -> Vec<Entity> {
+    let pad = BALLOON_GAP + BALLOON;
+    let ring = Rect::new([geometry.min[0] - pad, geometry.min[1] - pad], [geometry.max[0] + pad, geometry.max[1] + pad]);
+    let (w, h) = (ring.width(), ring.height());
+    let perimeter = 2.0 * (w + h);
+    let middle = [(ring.min[0] + ring.max[0]) / 2.0, (ring.min[1] + ring.max[1]) / 2.0];
+    // Distance along the ring, counter-clockwise from its bottom left corner, of a point on it.
+    let along = |p: V2| {
+        if (p[1] - ring.min[1]).abs() < 1e-9 {
+            p[0] - ring.min[0]
+        } else if (p[0] - ring.max[0]).abs() < 1e-9 {
+            w + p[1] - ring.min[1]
+        } else if (p[1] - ring.max[1]).abs() < 1e-9 {
+            w + h + ring.max[0] - p[0]
+        } else {
+            2.0 * w + h + ring.max[1] - p[1]
+        }
+    };
+    let at = |s: f64| {
+        let s = s.rem_euclid(perimeter);
+        if s < w {
+            [ring.min[0] + s, ring.min[1]]
+        } else if s < w + h {
+            [ring.max[0], ring.min[1] + s - w]
+        } else if s < 2.0 * w + h {
+            [ring.max[0] - (s - w - h), ring.max[1]]
+        } else {
+            [ring.min[0], ring.max[1] - (s - 2.0 * w - h)]
+        }
+    };
+    let mut placed: Vec<(f64, &str, V2)> = anchors
+        .iter()
+        .map(|(item, tip)| {
+            // Out from the middle through the anchor, to the ring.
+            let d = sub2(*tip, middle);
+            let d = if len2(d) < 1e-9 { [1.0, 1.0] } else { d };
+            let t = [(w / 2.0) / d[0].abs().max(1e-12), (h / 2.0) / d[1].abs().max(1e-12)];
+            let q = add2(middle, scale2(d, t[0].min(t[1])));
+            let q = [q[0].clamp(ring.min[0], ring.max[0]), q[1].clamp(ring.min[1], ring.max[1])];
+            (along(q), item.as_str(), *tip)
+        })
+        .collect();
+    placed.sort_by(|a, b| a.0.total_cmp(&b.0));
+    // Apart by a diameter and a little along the ring, with room for a corner between.
+    let gap = (2.0 * BALLOON + 2.0) * std::f64::consts::SQRT_2;
+    for i in 1..placed.len() {
+        let before = placed[i - 1].0;
+        if let Some(p) = placed.get_mut(i) {
+            p.0 = p.0.max(before + gap);
+        }
+    }
+    let mut v = Vec::new();
+    for (s, item, tip) in placed {
+        let c = at(s);
+        let toward = sub2(tip, c);
+        let rim = add2(c, scale2(toward, BALLOON / len2(toward).max(1e-12)));
+        v.push(Entity::Circle { layer: Layer::Dim, center: c, radius: BALLOON });
+        v.push(Entity::Text {
+            layer: Layer::Dim,
+            pos: [c[0], c[1] - BALLOON_TEXT / 2.0],
+            height: BALLOON_TEXT,
+            rotation_deg: 0.0,
+            anchor: Anchor::Center,
+            text: fit(item, BALLOON_TEXT, 2.0 * BALLOON - 1.5),
+        });
+        v.push(Entity::Line { layer: Layer::Dim, a: rim, b: tip });
+        v.push(Entity::Circle { layer: Layer::Dim, center: tip, radius: 0.6 });
+    }
+    v
+}
+
+fn view_block(p: &ViewProjection, k: f64, dims: &[DimDir], cut_line: Option<CutLine>, balloons: &[(String, V2)], opts: &DrawingOptions) -> Block {
     let mut entities = Vec::new();
     for (segs, layer) in [(&p.hidden, Layer::Hidden), (&p.visible, Layer::Visible)] {
         for s in segs {
@@ -684,6 +791,11 @@ fn view_block(p: &ViewProjection, k: f64, dims: &[DimDir], cut_line: Option<CutL
     let mut extent = geometry;
     for e in &entities {
         extent.union(&e.bounds());
+    }
+    let anchors: Vec<(String, V2)> = balloons.iter().map(|(item, a)| (item.clone(), scale2(*a, k))).collect();
+    for e in balloon_entities(&anchors, &geometry) {
+        extent.union(&e.bounds());
+        entities.push(e);
     }
     if let Some(line) = &cut_line {
         for e in cut_line_entities(line, &geometry, &extent, k) {

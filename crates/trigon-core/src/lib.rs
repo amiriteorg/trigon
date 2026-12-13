@@ -452,15 +452,15 @@ impl Core {
     pub fn drawing_with(&mut self, out: &str, options: &Value) -> Result<Value, String> {
         self.session.execute("render.scene", &json!({})).map_err(|e| e.to_string())?;
         let scene = solidcraft_engine::product_scene::extract(&self.session).map_err(|e| e.to_string())?;
-        let meshes: Vec<trigon_drawing::Mesh> = scene
+        let (names, meshes): (Vec<String>, Vec<trigon_drawing::Mesh>) = scene
             .meshes
             .iter()
             .map(|m| {
                 let positions: Vec<[f64; 3]> = m.mesh.positions.iter().map(|p| [p.x, p.y, p.z]).collect();
-                trigon_drawing::Mesh::welded(&positions, &m.mesh.triangles, &m.mesh.tri_face)
+                (m.name.clone(), trigon_drawing::Mesh::welded(&positions, &m.mesh.triangles, &m.mesh.tri_face))
             })
-            .filter(|m| !m.triangles.is_empty())
-            .collect();
+            .filter(|(_, m)| !m.triangles.is_empty())
+            .unzip();
         if meshes.is_empty() {
             return Err("nothing to draw: the design has no visible bodies".into());
         }
@@ -477,7 +477,7 @@ impl Core {
             for (k, v) in given {
                 if k == "parts_list" {
                     if v.as_bool() == Some(true) {
-                        m.insert(k.clone(), serde_json::to_value(self.parts_list()?).map_err(|e| e.to_string())?);
+                        m.insert(k.clone(), serde_json::to_value(self.parts_list(&names)?).map_err(|e| e.to_string())?);
                     }
                 } else if m.contains_key(k) {
                     m.insert(k.clone(), v.clone());
@@ -500,8 +500,13 @@ impl Core {
 
     /// The parts list's rows: the design's bill of materials (every part at any depth, one row
     /// per part number or definition); a design without components lists its visible bodies.
-    fn parts_list(&mut self) -> Result<Vec<trigon_drawing::PartsRow>, String> {
+    /// Each row names its bodies among `drawn` (the drawing's bodies, in order) for its balloon.
+    fn parts_list(&mut self, drawn: &[String]) -> Result<Vec<trigon_drawing::PartsRow>, String> {
         let bom = self.session.execute("assembly.bom", &json!({})).map_err(|e| e.to_string())?;
+        // Each drawn body's component.
+        let component: std::collections::HashMap<String, u64> =
+            self.session.doc.body_frames(&self.session.model.state()).into_iter().map(|(name, c, ..)| (name, c)).collect();
+        let index = |name: &str| drawn.iter().position(|n| n == name);
         let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
         let mut rows: Vec<trigon_drawing::PartsRow> = bom["rows"]
             .as_array()
@@ -514,6 +519,10 @@ impl Core {
                     part: if number.is_empty() { text(&r["definition"]) } else { number },
                     description: text(&r["description"]),
                     quantity: r["count"].as_u64().and_then(|n| u32::try_from(n).ok()).unwrap_or(1),
+                    bodies: {
+                        let of: Vec<u64> = r["components"].as_array().into_iter().flatten().filter_map(Value::as_u64).collect();
+                        drawn.iter().enumerate().filter(|(_, n)| component.get(*n).is_some_and(|c| of.contains(c))).map(|(i, _)| i).collect()
+                    },
                 }
             })
             .collect();
@@ -523,7 +532,12 @@ impl Core {
                 .bodies
                 .iter()
                 .filter(|b| self.session.body_visible(&b.name) && !self.session.body_removed_later(&b.name))
-                .map(|b| trigon_drawing::PartsRow { part: b.name.clone(), quantity: 1, ..Default::default() })
+                .map(|b| trigon_drawing::PartsRow {
+                    part: b.name.clone(),
+                    quantity: 1,
+                    bodies: index(&b.name).into_iter().collect(),
+                    ..Default::default()
+                })
                 .collect();
         }
         for (i, r) in rows.iter_mut().enumerate() {
@@ -1232,6 +1246,13 @@ mod tests {
         }
         if !(parts.contains(&cell("Arm")) && parts.contains(&cell("2"))) {
             return Err("the assembly's parts list does not count two arms".into());
+        }
+        // A balloon for each row, the bodies' and the assembly's: a circle of radius 5 mm.
+        for (svg, what) in [(&bodies, "bodies"), (&parts, "assembly")] {
+            let balloons = svg.matches(r#"r="5""#).count();
+            if balloons != 2 {
+                return Err(format!("{balloons} balloons on the {what}' drawing"));
+            }
         }
         if plain.contains(&cell("QTY")) { Err("a parts list nobody asked for".into()) } else { Ok(()) }
     }

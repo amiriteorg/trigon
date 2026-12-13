@@ -420,8 +420,8 @@ fn title_block_holds_the_fields() -> Result<(), String> {
 #[test]
 fn parts_list_sits_on_the_title_block_with_its_rows() -> Result<(), String> {
     let parts = vec![
-        PartsRow { item: "1".into(), part: "Base".into(), description: "Plate".into(), quantity: 1 },
-        PartsRow { item: "2".into(), part: "Pin".into(), description: String::new(), quantity: 4 },
+        PartsRow { item: "1".into(), part: "Base".into(), description: "Plate".into(), quantity: 1, ..PartsRow::default() },
+        PartsRow { item: "2".into(), part: "Pin".into(), description: String::new(), quantity: 4, ..PartsRow::default() },
     ];
     let opts = DrawingOptions { parts_list: parts, ..DrawingOptions::default() };
     let d = make_drawing(&[cube(40.0), cuboid([60.0, 0.0, 0.0], [70.0, 10.0, 30.0])], &opts).got()?;
@@ -446,6 +446,74 @@ fn parts_list_sits_on_the_title_block_with_its_rows() -> Result<(), String> {
     // Without parts there is no list, and the views keep the room.
     let plain = make_drawing(&[cube(40.0)], &DrawingOptions::default()).got()?;
     check(plain.parts_list.is_empty() && !plain.texts().contains(&"QTY"), || "a parts list nobody asked for".into())
+}
+
+/// Each listed part gets a balloon on the isometric view: its item number in a circle off the
+/// part, a leader to a point on it; balloons clear of each other and of the part.
+#[test]
+fn balloons_point_at_their_parts() -> Result<(), String> {
+    let bodies = [cube(40.0), cuboid([60.0, 0.0, 0.0], [70.0, 10.0, 30.0]), cuboid([0.0, 60.0, 0.0], [10.0, 70.0, 10.0])];
+    let row = |item: &str, part: &str, body: usize| PartsRow {
+        item: item.into(),
+        part: part.into(),
+        bodies: vec![body],
+        quantity: 1,
+        ..PartsRow::default()
+    };
+    let opts = DrawingOptions { parts_list: vec![row("1", "Base", 0), row("2", "Post", 1), row("3", "Foot", 2)], ..DrawingOptions::default() };
+    let d = make_drawing(&bodies, &opts).got()?;
+    check_layout(&d)?;
+    let iso = d.views.iter().find(|v| v.view == ViewKind::Isometric).got()?;
+    let balloons: Vec<([f64; 2], f64)> = d
+        .entities
+        .iter()
+        .filter_map(|e| match e {
+            Entity::Circle { layer: trigon_drawing::Layer::Dim, center, radius } if *radius > 3.0 => Some((*center, *radius)),
+            _ => None,
+        })
+        .collect();
+    check(balloons.len() == 3, || format!("{} balloons", balloons.len()))?;
+    for (i, (c, r)) in balloons.iter().enumerate() {
+        // Off the part, and clear of each other.
+        let around = Rect::new([c[0] - r, c[1] - r], [c[0] + r, c[1] + r]);
+        check(!around.overlaps(&iso.geometry), || format!("balloon at {c:?} is on the part"))?;
+        for (o, _) in balloons.iter().skip(i + 1) {
+            check(((c[0] - o[0]).powi(2) + (c[1] - o[1]).powi(2)).sqrt() > 2.0 * r, || "balloons overlap".into())?;
+        }
+        // Its number is in it.
+        let number = d.entities.iter().find_map(|e| match e {
+            Entity::Text { text, .. } if around.contains(&e.bounds()) => Some(text.clone()),
+            _ => None,
+        });
+        check(number.is_some(), || format!("balloon at {c:?} has no number"))?;
+        // A leader from its rim to a dot on the part.
+        let leader = d.entities.iter().find_map(|e| match e {
+            Entity::Line { layer: trigon_drawing::Layer::Dim, a, b } if ((a[0] - c[0]).powi(2) + (a[1] - c[1]).powi(2)).sqrt() - r < 1e-6 => Some(*b),
+            _ => None,
+        });
+        let tip = leader.got().map_err(|_| format!("balloon at {c:?} has no leader"))?;
+        check(iso.geometry.contains(&Rect::new(tip, tip)), || format!("leader of the balloon at {c:?} ends off the part, at {tip:?}"))?;
+    }
+    let mut numbers: Vec<String> = balloons
+        .iter()
+        .filter_map(|(c, r)| {
+            let around = Rect::new([c[0] - r, c[1] - r], [c[0] + r, c[1] + r]);
+            d.entities.iter().find_map(|e| match e {
+                Entity::Text { text, .. } if around.contains(&e.bounds()) => Some(text.clone()),
+                _ => None,
+            })
+        })
+        .collect();
+    numbers.sort();
+    check(numbers == ["1", "2", "3"], || format!("balloon numbers {numbers:?}"))?;
+    // A list that names no bodies has no balloons.
+    let plain = DrawingOptions {
+        parts_list: vec![PartsRow { item: "1".into(), part: "Base".into(), quantity: 1, ..PartsRow::default() }],
+        ..DrawingOptions::default()
+    };
+    let d = make_drawing(&bodies, &plain).got()?;
+    let any = d.entities.iter().any(|e| matches!(e, Entity::Circle { layer: trigon_drawing::Layer::Dim, radius, .. } if *radius > 3.0));
+    check(!any, || "balloons with no bodies to point at".into())
 }
 
 // ---------------------------------------------------------------- 5. file formats
