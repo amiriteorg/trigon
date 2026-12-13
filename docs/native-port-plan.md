@@ -159,7 +159,10 @@ Each phase is ordered by how often people need the command.
 - [x] Custom material (the menu's Custom…: stiffness, Poisson ratio, yield, density).
 - [x] Several bodies in the wind tunnel (tap each), run together, coloured on one pressure
       scale. Quick is 200 k cells and 12 flow times; parts thinner than a few cells need Fine.
-- [ ] Simulation: flow slices and streamlines.
+- [x] Simulation: a flow slice (the air's speed on a vertical plane along the flow through the
+      bodies' middle, a length ahead to three behind), drawn in the Wind Tunnel panel on the
+      results ramp with the part in graphite: the wake shows.
+- [ ] Simulation: streamlines; choosing the slice's plane.
 - [x] Render: a material on one face (Appearance: This face | Whole body), drawn in the
       viewport over the body's, path traced, saved, undone.
 - [ ] Render: decals, environment preview in the viewport.

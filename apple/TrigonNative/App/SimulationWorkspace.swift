@@ -229,7 +229,7 @@ struct StressPanel: View {
 }
 
 /// The Wind Tunnel panel: the bodies, the fluid, its speed and direction, Quick or Fine; the
-/// forces and the surface pressure (blue low, red high) once run.
+/// forces, the surface pressure (blue low, red high) and the air's speed on a slice once run.
 struct WindPanel: View {
     @Binding var wind: WindStudy
     let bodyName: String?
@@ -289,6 +289,15 @@ struct WindPanel: View {
                     number("Reynolds number", StressResult.figures(r.reynolds))
                     Text(String(format: "%@, %.1f s · pressure: blue low, red high", r.converged ? "Converged" : "Not converged", r.seconds))
                         .font(.system(size: 10)).foregroundStyle(Theme.dim)
+                    if let slice = r.slice, let image = slice.image {
+                        Image(decorative: image, scale: 1)
+                            .resizable().interpolation(.high)
+                            .aspectRatio(slice.width / slice.height, contentMode: .fit)
+                            .clipShape(RoundedRectangle(cornerRadius: 5))
+                            .accessibilityLabel("Air speed on a slice along the flow")
+                        Text("Air speed along the flow, through the middle: blue still, red \(StressResult.figures(slice.top, "m/s"))")
+                            .font(.system(size: 10)).foregroundStyle(Theme.dim)
+                    }
                 }
             }
         }
@@ -313,5 +322,16 @@ struct WindPanel: View {
             Text(label).font(.system(size: 12)).foregroundStyle(Theme.dim).frame(width: 70, alignment: .leading)
             content().frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+}
+
+extension FlowSlice {
+    /// The slice as a picture for the panel.
+    var image: CGImage? {
+        let data = Data(pixels()) as CFData
+        guard let provider = CGDataProvider(data: data) else { return nil }
+        return CGImage(width: columns, height: rows, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: columns * 4,
+                       space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+                       provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
     }
 }

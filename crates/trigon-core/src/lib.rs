@@ -904,6 +904,7 @@ impl Core {
             flow_mesh.triangles.extend(mesh.triangles.iter().map(|t| t.map(|i| i + start)));
             parts.push((name.clone(), start, map));
         }
+        case.slices = vec![Self::wind_slice(&flow_mesh, [x / len, y / len, z / len])?];
         let r = trigon_flow::simulate(&flow_mesh, &case).map_err(|e| e.to_string())?;
         // Pressure coefficient on each body's scene vertices, 0 (lowest) to 1 (highest) of all.
         let cp = |i: u32| r.vertex_cp.get(i as usize).copied().flatten().unwrap_or(0.0);
@@ -922,7 +923,35 @@ impl Core {
             "drag_coefficient": r.drag_coefficient, "lift_coefficient": r.lift_coefficient,
             "reynolds": r.reynolds, "frontal_area_m2": r.frontal_area_m2,
             "cp_min": lo, "cp_max": hi, "converged": r.converged, "steps": r.steps, "cells": r.lattice.cells,
+            "slice": r.slices.first().map(|f| json!({
+                "origin": f.spec.origin_mm, "u_axis": f.spec.u_axis, "v_axis": f.spec.v_axis,
+                "width": f.spec.width_mm, "height": f.spec.height_mm, "samples": f.spec.samples,
+                "speed": f.speed_m_s, "fluid": f.fluid,
+            })),
         }))
+    }
+
+    /// The wind tunnel's slice: a vertical plane along the flow through the bodies' middle, from
+    /// a body length ahead of them to three behind, and as high as half that (a 2:1 picture).
+    fn wind_slice(mesh: &trigon_flow::Mesh, flow: [f64; 3]) -> Result<trigon_flow::SliceSpec, String> {
+        let (lo, hi) = mesh.bounds().ok_or("the bodies have no faces")?;
+        let mid = [0, 1, 2].map(|i| (lo[i] + hi[i]) / 2.0);
+        let size = (0..3).map(|i| hi[i] - lo[i]).fold(0.0_f64, f64::max).max(1.0);
+        // Up is Z, or Y when the air blows along Z.
+        let up = if flow[2].abs() > 0.9 { [0.0, 1.0, 0.0] } else { [0.0, 0.0, 1.0] };
+        let along = flow.iter().zip(up).map(|(f, u)| f * u).sum::<f64>();
+        let v = [0, 1, 2].map(|i| up[i] - along * flow[i]);
+        let v_len = v.iter().map(|c| c * c).sum::<f64>().sqrt();
+        let v_axis = v.map(|c| c / v_len);
+        let (ahead, high) = (1.5 * size, 1.125 * size);
+        Ok(trigon_flow::SliceSpec {
+            origin_mm: [0, 1, 2].map(|i| mid[i] - ahead * flow[i] - high * v_axis[i]),
+            u_axis: flow,
+            v_axis,
+            width_mm: 4.5 * size,
+            height_mm: 2.0 * high,
+            samples: [180, 90],
+        })
     }
 
     /// What the viewport shows of the last study: `stress`, `displacement`, or none.
@@ -1643,6 +1672,39 @@ mod tests {
             v.iter().sum::<f32>() / v.len().max(1) as f32
         };
         if mean(0.0) <= mean(20.0) { Err(format!("front {} not above back {}", mean(0.0), mean(20.0))) } else { Ok(()) }
+    }
+
+    /// The flow on a slice: a vertical plane along the flow through the part's middle, sampled
+    /// on a grid; far ahead of the part the air moves at the free stream's speed, inside the
+    /// part there is no fluid, and in the wake behind it the air is slower.
+    #[test]
+    fn a_wind_tunnel_run_samples_a_slice() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 20, "width": 20, "height": 20 }))?;
+        let name = core.bodies()["bodies"][0]["name"].as_str().ok_or("no body")?.to_string();
+        let r = core.execute(
+            "trigon.wind_tunnel",
+            &json!({ "body": name, "speed": 2.0, "direction": [1.0, 0.0, 0.0], "cells": 120000, "flow_times": 10.0 }),
+        )?;
+        let slice = &r["slice"];
+        let (w, h) = (slice["samples"][0].as_u64().unwrap_or(0) as usize, slice["samples"][1].as_u64().unwrap_or(0) as usize);
+        let speed: Vec<f64> = slice["speed"].as_array().into_iter().flatten().filter_map(Value::as_f64).collect();
+        let fluid: Vec<bool> = slice["fluid"].as_array().into_iter().flatten().filter_map(Value::as_bool).collect();
+        if w < 40 || h < 20 || speed.len() != w * h || fluid.len() != w * h {
+            return Err(format!("a {w} × {h} slice with {} speeds, {} flags", speed.len(), fluid.len()));
+        }
+        // Where along the slice (0…1 of its width) the part is, from the slice's own extent.
+        let (x0, width) = (slice["origin"][0].as_f64().unwrap_or(0.0), slice["width"].as_f64().unwrap_or(1.0));
+        let column = |x: f64| (((x - x0) / width) * w as f64) as usize;
+        let mid = h / 2;
+        let at = |c: usize| speed.get(mid * w + c.min(w - 1)).copied().unwrap_or(0.0);
+        let solid = !fluid.get(mid * w + column(10.0)).copied().unwrap_or(true);
+        let ahead = at(column(-15.0));
+        let wake = at(column(30.0));
+        if !solid || (ahead - 2.0).abs() > 0.5 || wake >= ahead {
+            return Err(format!("solid at the part: {solid}, speed ahead {ahead:.2}, in the wake {wake:.2}"));
+        }
+        Ok(())
     }
 
     /// Several bodies in the tunnel: two blocks in a row, run together, both coloured on one
