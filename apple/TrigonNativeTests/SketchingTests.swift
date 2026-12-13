@@ -123,4 +123,41 @@ final class SketchingTests: XCTestCase {
         let radius = d.command(to: SIMD2(3.1, 4.2))?.params["radius"] as? Double
         XCTAssertEqual(radius ?? 0, 5, accuracy: 1e-9, "a circle's radius rounds to the grid too")
     }
+
+    /// Three-point shapes take a middle point before the last; each new tool sends its engine
+    /// command with the points in the order the engine wants them.
+    func testTheNewToolsSendTheirCommands() throws {
+        var arc = SketchDrawing(tool: .threePointArc, anchor: SIMD2(0, 0))
+        XCTAssertTrue(arc.wantsMore(after: SIMD2(10, 0)), "the end comes before the through point")
+        XCTAssertNil(arc.command(to: SIMD2(10, 0)))
+        arc.through = [SIMD2(10, 0)]
+        let (name, p) = try XCTUnwrap(arc.command(to: SIMD2(5, 5)))
+        XCTAssertEqual(name, "sketch.arc.three_point")
+        XCTAssertEqual(p["start"] as? [Double], [0, 0])
+        XCTAssertEqual(p["end"] as? [Double], [10, 0])
+        XCTAssertEqual(p["through"] as? [Double], [5, 5])
+
+        let rect = try XCTUnwrap(SketchDrawing(tool: .centerRectangle, anchor: SIMD2(1, 1)).command(to: SIMD2(4, 3)))
+        XCTAssertEqual(rect.name, "sketch.rectangle.center")
+        XCTAssertEqual(rect.params["corner"] as? [Double], [4, 3])
+
+        var poly = SketchDrawing(tool: .polygon, anchor: SIMD2(0, 0))
+        poly.sides = 5
+        let polygon = try XCTUnwrap(poly.command(to: SIMD2(0, 10)))
+        XCTAssertEqual(polygon.name, "sketch.polygon.inscribed")
+        XCTAssertEqual(polygon.params["sides"] as? Int, 5)
+        XCTAssertEqual(polygon.params["radius"] as? Double ?? 0, 10, accuracy: 1e-9)
+
+        var slot = SketchDrawing(tool: .slot, anchor: SIMD2(0, 0))
+        slot.width = 4
+        XCTAssertEqual(try XCTUnwrap(slot.command(to: SIMD2(20, 0))).params["width"] as? Double, 4)
+
+        let point = try XCTUnwrap(SketchDrawing(tool: .point, anchor: SIMD2(2, 3)).command(to: SIMD2(2, 3)))
+        XCTAssertEqual(point.name, "sketch.point")
+
+        let c = try XCTUnwrap(SketchDrawing.circle(through: SIMD2(1, 0), SIMD2(0, 1), SIMD2(-1, 0)))
+        XCTAssertEqual(simd_length(c.0), 0, accuracy: 1e-12)
+        XCTAssertEqual(c.1, 1, accuracy: 1e-12)
+        XCTAssertNil(SketchDrawing.circle(through: SIMD2(0, 0), SIMD2(1, 1), SIMD2(2, 2)), "points in a line have no circle")
+    }
 }

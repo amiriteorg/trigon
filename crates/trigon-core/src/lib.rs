@@ -1200,4 +1200,31 @@ mod tests {
         again.set_look(&json!({ "scene": { "animation": null } }))?;
         if again.looks()["scene"]["animation"].is_null() { Ok(()) } else { Err("not taken away".into()) }
     }
+
+    /// The native sketch tools' commands, with the parameters the app sends, all draw: centre
+    /// rectangle, 3-point circle and arc, centre arc, polygon, slot and point.
+    #[test]
+    fn the_native_sketch_tools_draw() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("sketch.create", &json!({ "plane": "XY" }))?;
+        let tools = [
+            ("sketch.rectangle.center", json!({ "center": [0.0, 0.0], "corner": [4.0, 3.0] })),
+            ("sketch.circle.three_point", json!({ "p0": [20.0, 0.0], "p1": [25.0, 5.0], "p2": [30.0, 0.0] })),
+            ("sketch.arc.three_point", json!({ "start": [40.0, 0.0], "end": [50.0, 0.0], "through": [45.0, 5.0] })),
+            ("sketch.arc.center_point", json!({ "center": [60.0, 0.0], "start": [65.0, 0.0], "end": [60.0, 5.0] })),
+            ("sketch.polygon.inscribed", json!({ "center": [80.0, 0.0], "radius": 5.0, "sides": 6, "angle": "30 deg" })),
+            ("sketch.slot.overall", json!({ "p0": [0.0, 20.0], "p1": [20.0, 20.0], "width": 4.0 })),
+            ("sketch.point", json!({ "point": [0.0, 40.0] })),
+        ];
+        let mut curves = core.sketch()["curves"].as_array().map_or(0, Vec::len);
+        for (command, params) in tools {
+            core.execute(command, &params).map_err(|e| format!("{command}: {e}"))?;
+            let now = core.sketch()["curves"].as_array().map_or(0, Vec::len);
+            if now <= curves && command != "sketch.point" {
+                return Err(format!("{command} drew nothing"));
+            }
+            curves = now;
+        }
+        Ok(())
+    }
 }

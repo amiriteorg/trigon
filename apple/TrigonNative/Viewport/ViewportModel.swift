@@ -108,7 +108,7 @@ final class ViewportModel: ObservableObject {
         let entering = sketch == nil && next != nil
         sketch = next
         if entering, let next { face(next) }
-        if next == nil { drawing.anchor = nil; drawing.cursor = nil; drawn = nil }
+        if next == nil { drawing.anchor = nil; drawing.cursor = nil; drawing.through = []; drawn = nil }
         updateOverlays()
         redraw()
     }
@@ -167,13 +167,22 @@ final class ViewportModel: ObservableObject {
     func sketchUp(_ p: SIMD2<Double>, dragged: Bool) {
         guard let raw = sketchPoint(p) else { return }
         let q = drawing.squared(raw)
-        if !dragged && shapeStartedThisTouch {
+        if drawing.tool == .point, let command = drawing.command(to: q) {
+            // A point is one tap.
+            onCommand?(command.name, command.params)
+            drawing.anchor = nil
+        } else if !dragged && shapeStartedThisTouch {
             drawing.cursor = q
         } else if let a = drawing.anchor, !dragged, simd_distance(a, q) < 1e-6 {
             drawing.anchor = nil
+            drawing.through = []
+        } else if drawing.wantsMore(after: q) {
+            // A middle point of a three-point shape.
+            drawing.through.append(q)
         } else if let command = drawing.command(to: q) {
             onCommand?(command.name, command.params)
             drawing.anchor = drawing.tool == .line ? q : nil
+            drawing.through = []
         }
         shapeStartedThisTouch = false
         drawing.cursor = q
@@ -184,6 +193,7 @@ final class ViewportModel: ObservableObject {
     /// Ends the shape in progress (a line's chain), keeping the tool.
     func endShape() {
         drawing.anchor = nil
+        drawing.through = []
         updateOverlays()
         redraw()
     }

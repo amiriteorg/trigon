@@ -172,6 +172,14 @@ struct ContentView: View {
         Task { await document.run(command, params, undo: undo) }
     }
 
+    /// What to do next with the sketch tool: tap its next point.
+    private var sketchPrompt: String {
+        let d = viewport.drawing, steps = d.tool.steps
+        let next = d.anchor == nil ? 0 : 1 + d.through.count
+        let what = steps[min(next, steps.count - 1)]
+        return next == 0 ? "\(d.tool.rawValue): tap \(what)\(d.tool.clicks == 2 ? ", or drag" : "")." : "Tap \(what)."
+    }
+
     /// The finished sketch at the end of the history, when nothing is being sketched.
     private var offeredSketch: String? {
         guard document.sketch == nil, let last = document.timeline.last, last.kind == "Sketch", !last.rolledBack else { return nil }
@@ -416,9 +424,18 @@ struct ContentView: View {
             panel(fits: true) {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 8) { SCIcon(name: "sc_sketch", size: 18); Text(s.name).font(.system(size: 13, weight: .semibold)) }
-                    Text(viewport.drawing.anchor == nil ? "Drag to draw a \(viewport.drawing.tool.rawValue.lowercased()), or tap its points." : "Tap or release where it ends.")
+                    Text(sketchPrompt)
                         .font(.system(size: 11)).foregroundStyle(Theme.dim)
                     Text("Closed profiles: \(s.profiles)").font(.system(size: 11)).foregroundStyle(Theme.dim)
+                    if viewport.drawing.tool == .slot {
+                        Stepper(value: $viewport.drawing.width, in: 0.5...500, step: 0.5) {
+                            Text(String(format: "Width %.1f mm", viewport.drawing.width)).font(.system(size: 12))
+                        }
+                    } else if viewport.drawing.tool == .polygon {
+                        Stepper(value: $viewport.drawing.sides, in: 3...64) {
+                            Text("\(viewport.drawing.sides) sides").font(.system(size: 12))
+                        }
+                    }
                     if let shape = viewport.drawn {
                         Divider().overlay(Theme.border)
                         Text("\(shape.tool.rawValue) just drawn").font(.system(size: 12, weight: .semibold))
@@ -441,7 +458,7 @@ struct ContentView: View {
         if fits {
             content()
                 .fixedSize(horizontal: false, vertical: true)
-                .frame(width: 290)
+                .frame(width: 290, alignment: .leading)
                 .foregroundStyle(Theme.text)
                 .glassPane()
         } else {

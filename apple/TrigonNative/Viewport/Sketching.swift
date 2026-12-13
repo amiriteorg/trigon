@@ -59,13 +59,50 @@ struct SketchInfo: Equatable, Sendable {
 /// The sketch tools. A drag draws (press at one end, release at the other) and taps work too,
 /// one point each; a line keeps going from where the last one ended.
 enum SketchTool: String, CaseIterable, Identifiable {
-    case line = "Line", rectangle = "Rectangle", circle = "Circle"
+    case line = "Line", rectangle = "Rectangle", centerRectangle = "Center Rectangle"
+    case circle = "Circle", threePointCircle = "3-Point Circle"
+    case threePointArc = "3-Point Arc", centerArc = "Center Arc"
+    case polygon = "Polygon", slot = "Slot", point = "Point"
     var id: String { rawValue }
-    var symbol: String {
+
+    /// SolidCraft's icon.
+    var icon: String {
         switch self {
-        case .line: "line.diagonal"
-        case .rectangle: "rectangle"
-        case .circle: "circle"
+        case .line: "sc_line"
+        case .rectangle: "sc_rect"
+        case .centerRectangle: "sc_rect_center"
+        case .circle: "sc_circle"
+        case .threePointCircle: "sc_circle3"
+        case .threePointArc: "sc_arc3"
+        case .centerArc: "sc_arc_center"
+        case .polygon: "sc_polygon"
+        case .slot: "sc_slot_overall"
+        case .point: "sc_point"
+        }
+    }
+
+    /// How many points the shape takes (a drag gives the first two).
+    var clicks: Int {
+        switch self {
+        case .point: 1
+        case .threePointCircle, .threePointArc, .centerArc: 3
+        default: 2
+        }
+    }
+
+    /// What to tap, point by point.
+    var steps: [String] {
+        switch self {
+        case .line: ["start", "end"]
+        case .rectangle: ["a corner", "the opposite corner"]
+        case .centerRectangle: ["the centre", "a corner"]
+        case .circle: ["the centre", "a point on the circle"]
+        case .threePointCircle: ["a point", "a second point", "a third point"]
+        case .threePointArc: ["the start", "the end", "a point the arc passes through"]
+        case .centerArc: ["the centre", "the start", "the end (counter-clockwise)"]
+        case .polygon: ["the centre", "a corner"]
+        case .slot: ["one end", "the other end"]
+        case .point: ["the point"]
         }
     }
 }
@@ -79,6 +116,16 @@ struct SketchDrawing {
     var cursor: SIMD2<Double>?
     /// The grid free points land on (millimetres; 0: none), set from the zoom.
     var step = 0.0
+    /// Points tapped after the first, for shapes of three points.
+    var through: [SIMD2<Double>] = []
+    /// A slot's width (mm) and a polygon's sides.
+    var width = 5.0
+    var sides = 6
+
+    /// Whether `end` is a middle point of a three-point shape rather than its last.
+    func wantsMore(after end: SIMD2<Double>) -> Bool {
+        anchor != nil && through.count + 2 < tool.clicks
+    }
 
     /// The grid for a zoom: the 1-2-5 step (mm) at least eight screen points across.
     static func gridStep(mmPerPoint: Double) -> Double {
@@ -113,8 +160,28 @@ struct SketchDrawing {
 
     /// The command a second point completes, and whether the tool goes on from there (a line).
     func command(to end: SIMD2<Double>) -> (name: String, params: [String: Any])? {
-        guard let a = anchor, simd_distance(a, end) > 1e-6 else { return nil }
+        guard let a = anchor else { return nil }
+        let p = { (q: SIMD2<Double>) in [q.x, q.y] }
+        if tool == .point { return ("sketch.point", ["point": p(a)]) }
+        guard simd_distance(a, end) > 1e-6, !wantsMore(after: end) else { return nil }
+        let mid = through.first ?? end
         switch tool {
+        case .point:
+            return nil
+        case .centerRectangle:
+            return ("sketch.rectangle.center", ["center": p(a), "corner": p(end)])
+        case .threePointCircle:
+            return ("sketch.circle.three_point", ["p0": p(a), "p1": p(mid), "p2": p(end)])
+        case .threePointArc:
+            return ("sketch.arc.three_point", ["start": p(a), "end": p(mid), "through": p(end)])
+        case .centerArc:
+            return ("sketch.arc.center_point", ["center": p(a), "start": p(mid), "end": p(end)])
+        case .polygon:
+            let d = end - a
+            return ("sketch.polygon.inscribed", ["center": p(a), "radius": simd_length(d), "sides": max(sides, 3),
+                                                 "angle": "\(atan2(d.y, d.x) * 180 / .pi) deg"])
+        case .slot:
+            return ("sketch.slot.overall", ["p0": p(a), "p1": p(end), "width": width])
         case .line:
             // Inferred: a level or upright line keeps that as a constraint, not just a look.
             return ("sketch.line", ["points": [[a.x, a.y], [end.x, end.y]], "infer": true])
@@ -130,7 +197,41 @@ struct SketchDrawing {
     /// The rubber band from the anchor to the cursor, as world-space polylines.
     func preview(on sketch: SketchInfo) -> [[SIMD3<Double>]] {
         guard let a = anchor, let c = cursor else { return [] }
+        let ring = { (center: SIMD2<Double>, r: Double, from: Double, sweep: Double) -> [SIMD3<Double>] in
+            (0...64).map { i in sketch.world(center + SIMD2(cos(from + sweep * Double(i) / 64), sin(from + sweep * Double(i) / 64)) * r) }
+        }
         switch tool {
+        case .point:
+            return []
+        case .centerRectangle:
+            let d = c - a
+            let corners = [a - d, SIMD2(a.x + d.x, a.y - d.y), a + d, SIMD2(a.x - d.x, a.y + d.y), a - d]
+            return [corners.map(sketch.world)]
+        case .threePointCircle, .threePointArc:
+            guard let m = through.first, let (center, r) = Self.circle(through: a, m, c) else {
+                return [[sketch.world(a), sketch.world(through.first ?? c)]]
+            }
+            if tool == .threePointCircle { return [ring(center, r, 0, 2 * .pi)] }
+            // From the start round through the third point to the end.
+            let angle = { (q: SIMD2<Double>) in atan2(q.y - center.y, q.x - center.x) }
+            let (s, e, t) = (angle(a), angle(m), angle(c))
+            let ccw = { (x: Double) in (x - s).truncatingRemainder(dividingBy: 2 * .pi) + (x < s ? 2 * .pi : 0) }
+            let sweep = ccw(t) < ccw(e) ? ccw(e) : ccw(e) - 2 * .pi
+            return [ring(center, r, s, sweep)]
+        case .centerArc:
+            guard let m = through.first else { return [ring(a, simd_distance(a, c), 0, 2 * .pi)] }
+            let s = atan2(m.y - a.y, m.x - a.x), e = atan2(c.y - a.y, c.x - a.x)
+            var sweep = e - s
+            if sweep <= 0 { sweep += 2 * .pi }
+            return [ring(a, simd_distance(a, m), s, sweep)]
+        case .polygon:
+            let d = c - a, r = simd_length(d), start = atan2(d.y, d.x), n = max(sides, 3)
+            return [(0...n).map { i in sketch.world(a + SIMD2(cos(start + 2 * .pi * Double(i) / Double(n)), sin(start + 2 * .pi * Double(i) / Double(n))) * r) }]
+        case .slot:
+            let d = c - a, len = simd_length(d)
+            guard len > 1e-9 else { return [] }
+            let along = atan2(d.y, d.x), h = width / 2
+            return [ring(c, h, along - .pi / 2, .pi) + ring(a, h, along + .pi / 2, .pi) + [sketch.world(c + SIMD2(cos(along - .pi / 2), sin(along - .pi / 2)) * h)]]
         case .line:
             return [[sketch.world(a), sketch.world(c)]]
         case .rectangle:
@@ -143,6 +244,18 @@ struct SketchDrawing {
                 return sketch.world(a + SIMD2(cos(t), sin(t)) * r)
             }]
         }
+    }
+}
+
+extension SketchDrawing {
+    /// The circle through three points (centre, radius), or nil when they are in a line.
+    static func circle(through a: SIMD2<Double>, _ b: SIMD2<Double>, _ c: SIMD2<Double>) -> (SIMD2<Double>, Double)? {
+        let d = 2 * (a.x * (b.y - c.y) + b.x * (c.y - a.y) + c.x * (a.y - b.y))
+        guard abs(d) > 1e-12 else { return nil }
+        let (a2, b2, c2) = (simd_length_squared(a), simd_length_squared(b), simd_length_squared(c))
+        let center = SIMD2((a2 * (b.y - c.y) + b2 * (c.y - a.y) + c2 * (a.y - b.y)) / d,
+                           (a2 * (c.x - b.x) + b2 * (a.x - c.x) + c2 * (b.x - a.x)) / d)
+        return (center, simd_distance(center, a))
     }
 }
 
@@ -222,6 +335,8 @@ struct DrawnShape: Equatable {
         case .circle:
             guard let id = curves.first(where: { $0.hasPrefix("c") }) ?? curves.first, let radius = params["radius"] as? Double else { return nil }
             sizes = [Size(label: "Diameter", entity: id, type: "diameter", value: radius * 2)]
+        default:
+            return nil
         }
     }
 

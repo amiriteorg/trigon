@@ -312,7 +312,7 @@ struct Ribbon: View {
             HStack(spacing: 1) {
                 ForEach(SketchTool.allCases) { t in
                     Button { tool = t; endShape() } label: {
-                        SCIcon(name: t == .line ? "sc_line" : t == .rectangle ? "sc_rect" : "sc_circle", size: 25)
+                        SCIcon(name: t.icon, size: 25)
                             .frame(width: 40, height: 36)
                             .background(tool == t ? Theme.text.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 7))
                             .contentShape(Rectangle())
