@@ -16,12 +16,11 @@ final class ViewportModel: ObservableObject {
     @Published var pickedProfiles: Set<Int> = []
     /// Where finished sketch shapes go: the document runs them in the engine.
     var onCommand: ((String, [String: Any]) -> Void)?
-    /// A face being pushed or pulled by a drag, and what it reads.
-    @Published private(set) var pushPull: PushPull?
-    @Published private(set) var rounding: EdgeRound?
-    @Published private(set) var readout: String?
-    private var pushStart = SIMD2<Double>()
-    private var scene = SceneSnapshot()
+    /// While a command's dialog is open, picks go to it (it says which it takes) instead of
+    /// selecting; what it holds is highlighted.
+    var dialogTakes: ((Pick) -> Bool)?
+    var onDialogPick: ((Pick) -> Void)?
+    var dialogPicks: [Pick] = [] { didSet { renderer?.selection = dialogPicks.isEmpty ? selection.map { [$0] } ?? [] : dialogPicks; redraw() } }
     /// The shape drawn last, offered for exact sizes.
     @Published var drawn: DrawnShape?
     private var shapeStartedThisTouch = false
@@ -47,7 +46,6 @@ final class ViewportModel: ObservableObject {
     func show(_ scene: SceneSnapshot) {
         guard let renderer else { return }
         renderer.load(scene)
-        self.scene = scene
         sceneRevision = scene.revision
         if !hasFramed, !scene.isEmpty {
             renderer.camera.fit(min: scene.min, max: scene.max, aspect: size.x / max(size.y, 1))
@@ -60,77 +58,6 @@ final class ViewportModel: ObservableObject {
         guard let renderer, !scene.isEmpty else { return }
         navigation.stop()
         renderer.camera.fit(min: scene.min, max: scene.max, aspect: size.x / max(size.y, 1))
-        redraw()
-    }
-
-    // MARK: Push and pull
-
-    /// A drag that starts on the selected flat face pushes or pulls it (true); anything else
-    /// is for navigation (false).
-    func beginPushPull(_ p: SIMD2<Double>) -> Bool {
-        if beginRound(p) { return true }
-        guard !isSketching, let sel = selection, sel.kind == .face, let hit = pick(p), hit.kind == .face,
-              hit.body == sel.body, hit.index == sel.index, let body = scene.bodies.first(where: { $0.id == sel.body }),
-              let held = PushPull(body: body, face: sel.index, point: hit.point) else { return false }
-        navigation.stop()
-        pushPull = held
-        pushStart = p
-        readout = "0.0 mm"
-        updateOverlays()
-        redraw()
-        return true
-    }
-
-    /// A drag that starts on the selected edge rounds it.
-    private func beginRound(_ p: SIMD2<Double>) -> Bool {
-        guard !isSketching, let sel = selection, sel.kind == .edge, let hit = pick(p), hit.kind == .edge,
-              hit.body == sel.body, hit.index == sel.index, let body = scene.bodies.first(where: { $0.id == sel.body }),
-              let held = EdgeRound(body: body, edge: sel.index) else { return false }
-        navigation.stop()
-        rounding = held
-        pushStart = p
-        readout = "R 0.0 mm"
-        updateOverlays()
-        redraw()
-        return true
-    }
-
-    func movePushPull(_ p: SIMD2<Double>) {
-        if var held = rounding, let renderer {
-            let cam = renderer.camera, size = self.size
-            let mid = held.segments[held.segments.count / 2].0
-            let r = held.radius(drag: p - pushStart, start: pushStart, mmPerPoint: cam.scale(atDepth: cam.depth(of: mid), height: size.y),
-                                project: { cam.project($0, size: size) })
-            held.radius = (r * 10).rounded() / 10
-            rounding = held
-            readout = String(format: "R %.1f mm", held.radius)
-            updateOverlays()
-            redraw()
-            return
-        }
-        guard var held = pushPull, let renderer else { return }
-        let cam = renderer.camera, size = self.size
-        guard let d = PushPull.distance(drag: p - pushStart, from: held.point, normal: held.normal, project: { cam.project($0, size: size) }) else { return }
-        // Whole tenths of a millimetre: a finger is not that precise, and the readout stays calm.
-        held.distance = (d * 10).rounded() / 10
-        pushPull = held
-        readout = String(format: "%+.1f mm", held.distance)
-        updateOverlays()
-        redraw()
-    }
-
-    /// Lets go: the face moves by the distance read, as one step.
-    func endPushPull() {
-        if let held = rounding, held.radius >= 0.1 {
-            onCommand?("solid.fillet", ["edges": [["body": held.body, "index": held.index]], "radius": held.radius])
-        }
-        rounding = nil
-        if let held = pushPull, abs(held.distance) >= 0.1 {
-            onCommand?("solid.press_pull", ["face": [held.point.x, held.point.y, held.point.z], "distance": held.distance])
-        }
-        pushPull = nil
-        readout = nil
-        updateOverlays()
         redraw()
     }
 
@@ -234,8 +161,7 @@ final class ViewportModel: ObservableObject {
             renderer.overlays = [
                 (segments(profiles.indices.filter { !pickedProfiles.contains($0) }.flatMap { rings(profiles[$0]) }), SIMD4(0.75, 0.78, 0.82, 0.8), 1.25),
                 (segments(pickedProfiles.sorted().flatMap { rings(profiles[$0]) }), SIMD4(0.25, 0.62, 1.0, 1), 3),
-                (segments(pushPull?.preview ?? []), SIMD4(0.25, 0.62, 1.0, 1), 2.5),
-                (segments(rounding?.preview ?? []), SIMD4(0.25, 0.62, 1.0, 1), 4),
+
             ]
             return
         }
@@ -245,6 +171,24 @@ final class ViewportModel: ObservableObject {
             (segments(s.curves.filter { !$0.construction && !$0.reference }.map(\.points)), SIMD4(0.93, 0.95, 0.97, 1), 2),
             (segments(drawing.preview(on: s)), SIMD4(0.25, 0.62, 1.0, 1), 2),
         ]
+    }
+
+    /// A standard view (Front, Top, Isometric…) of the design, from the same distance.
+    func setView(_ name: String, scene: SceneSnapshot) {
+        guard let renderer else { return }
+        navigation.stop()
+        let angles: [String: (Double, Double)] = [
+            "Front": (0, 0), "Back": (.pi, 0), "Left": (-.pi / 2, 0), "Right": (.pi / 2, 0),
+            "Top": (0, .pi / 2 - 1e-6), "Bottom": (0, -.pi / 2 + 1e-6), "Isometric": (-.pi / 4, 0.6155),
+        ]
+        guard let (yaw, pitch) = angles[name] else { return }
+        let cam = renderer.camera
+        let distance = simd_distance(cam.eye, cam.focus)
+        var next = Camera.looking(at: cam.focus, distance: distance, yaw: yaw, pitch: pitch)
+        next.fov = cam.fov
+        renderer.camera = next
+        if !scene.isEmpty { renderer.camera.fit(min: scene.min, max: scene.max, aspect: size.x / max(size.y, 1)) }
+        redraw()
     }
 
     func redraw() {
@@ -295,8 +239,12 @@ final class ViewportModel: ObservableObject {
             return
         }
         let hit = pick(p)
+        if let hit, let takes = dialogTakes, takes(hit) {
+            onDialogPick?(hit)
+            return
+        }
         selection = hit
-        renderer?.selection = hit
+        renderer?.selection = dialogPicks.isEmpty ? hit.map { [$0] } ?? [] : dialogPicks
         redraw()
     }
 

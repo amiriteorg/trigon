@@ -9,9 +9,9 @@ struct Uniforms {
     var viewport = SIMD2<Float>()
     var edgeWidth: Float = 1.5
     var body: UInt32 = 0
-    var selectedKind: UInt32 = 0
-    var selectedBody: UInt32 = 0
-    var selectedIndex: UInt32 = 0
+    var selectedCount: UInt32 = 0
+    var pad0: UInt32 = 0
+    var pad1: UInt32 = 0
     var hoverKind: UInt32 = 0
     var hoverBody: UInt32 = 0
     var hoverIndex: UInt32 = 0
@@ -51,7 +51,8 @@ final class Renderer: NSObject, MTKViewDelegate {
     private var bodies: [GPUBody] = []
 
     var camera = Camera.looking(at: .zero, distance: 300)
-    var selection: Pick?
+    /// Everything highlighted as selected (a dialog's picks, or the one picked).
+    var selection: [Pick] = []
     var hover: Pick?
     /// Points per pixel of the drawable.
     var scale: Double = 2
@@ -150,13 +151,21 @@ final class Renderer: NSObject, MTKViewDelegate {
         u.viewProj = proj * u.view
         u.eye = SIMD3<Float>(camera.eye)
         u.viewport = SIMD2<Float>(size)
-        if let s = selection { u.selectedKind = s.kind.rawValue; u.selectedBody = UInt32(s.body); u.selectedIndex = UInt32(s.index) }
+        u.selectedCount = UInt32(min(selection.count, 256))
         if let h = hover { u.hoverKind = h.kind.rawValue; u.hoverBody = UInt32(h.body); u.hoverIndex = UInt32(h.index) }
         return u
     }
 
+    /// The selection as pick ids, as the shaders compare them.
+    private var selectedIDs: [UInt32] {
+        let ids = selection.prefix(256).map { $0.kind.rawValue << 30 | (UInt32($0.body) & 0x3FF) << 20 | (UInt32($0.index) & 0xFFFFF) }
+        return ids.isEmpty ? [0] : Array(ids)
+    }
+
     private func encode(_ enc: MTLRenderCommandEncoder, _ base: Uniforms, pick: Bool) {
         enc.setDepthStencilState(depthState)
+        let ids = selectedIDs
+        enc.setFragmentBytes(ids, length: ids.count * 4, index: 3)
         enc.setCullMode(.none)
         for (i, b) in bodies.enumerated() {
             var u = base

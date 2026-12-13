@@ -9,9 +9,9 @@ struct Uniforms {
     float2 viewport;      // drawable pixels
     float edgeWidth;      // pixels
     uint body;            // the body being drawn
-    uint selectedKind;    // 0 none, 1 face, 2 edge
-    uint selectedBody;
-    uint selectedIndex;
+    uint selectedCount;   // pick ids in the selection buffer (buffer 3)
+    uint pad0;
+    uint pad1;
     uint hoverKind;
     uint hoverBody;
     uint hoverIndex;
@@ -24,6 +24,11 @@ struct Uniforms {
 constant uint KIND_FACE = 1u << 30;
 constant uint KIND_EDGE = 2u << 30;
 inline uint pickID(uint kind, uint body, uint index) { return kind | ((body & 0x3FFu) << 20) | (index & 0xFFFFFu); }
+
+inline bool isSelected(constant Uniforms &u, device const uint *selected, uint id) {
+    for (uint i = 0; i < min(u.selectedCount, 256u); i++) { if (selected[i] == id) return true; }
+    return false;
+}
 
 struct VIn {
     float3 position [[attribute(0)]];
@@ -51,7 +56,8 @@ vertex VOut mesh_vertex(VIn in [[stage_in]], constant Uniforms &u [[buffer(1)]])
 // and a rim at grazing angles that keeps silhouettes legible on the dark background. Lit from
 // the viewer, the design looks the same however it is turned.
 fragment float4 mesh_fragment(VOut in [[stage_in]], uint prim [[primitive_id]], bool front [[front_facing]],
-                              constant Uniforms &u [[buffer(1)]], device const uint *triFace [[buffer(2)]]) {
+                              constant Uniforms &u [[buffer(1)]], device const uint *triFace [[buffer(2)]],
+                              device const uint *selected [[buffer(3)]]) {
     float3 base = pow(max(u.color, float3(0)), float3(1.0 / 2.2)); // linear material → display
     float3 nw = normalize(front ? in.normal : -in.normal);
     float3 n = normalize((u.view * float4(nw, 0)).xyz);
@@ -73,7 +79,7 @@ fragment float4 mesh_fragment(VOut in [[stage_in]], uint prim [[primitive_id]], 
     float rim = pow(1.0 - saturate(n.z), 4.0) * 0.16;
     float3 c = base * (hemi + diffuse) * (1.0 - u.metallic * 0.85) + mirror + spec + rim;
     uint face = triFace[prim];
-    if (u.selectedKind == 1 && u.selectedBody == u.body && u.selectedIndex == face) {
+    if (isSelected(u, selected, pickID(KIND_FACE, u.body, face))) {
         c = mix(c, float3(0.20, 0.55, 1.00), 0.55);
     } else if (u.hoverKind == 1 && u.hoverBody == u.body && u.hoverIndex == face) {
         c = mix(c, float3(0.20, 0.55, 1.00), 0.22);
@@ -113,8 +119,8 @@ vertex EOut edge_vertex(uint vid [[vertex_id]], uint seg [[instance_id]], consta
     return edge_quad(vid, seg, u, points, ids);
 }
 
-fragment float4 edge_fragment(EOut in [[stage_in]], constant Uniforms &u [[buffer(1)]]) {
-    if (u.selectedKind == 2 && u.selectedBody == u.body && u.selectedIndex == in.edge) return float4(0.25, 0.62, 1.0, 1);
+fragment float4 edge_fragment(EOut in [[stage_in]], constant Uniforms &u [[buffer(1)]], device const uint *selected [[buffer(3)]]) {
+    if (isSelected(u, selected, pickID(KIND_EDGE, u.body, in.edge))) return float4(0.25, 0.62, 1.0, 1);
     if (u.hoverKind == 2 && u.hoverBody == u.body && u.hoverIndex == in.edge) return float4(0.45, 0.72, 1.0, 1);
     return float4(0.07, 0.08, 0.09, 1);
 }

@@ -1,86 +1,72 @@
 import SwiftUI
 
-/// A design's window: the Browser, the viewport, and the inspector for what is picked.
+/// A design's window, laid out as SolidCraft's: the top bar and the ribbon, the viewport with
+/// the Browser over its top left, the dialog or inspector on the right, the navigation bar
+/// and the History bar below. Modelling is SolidCraft's: pick, choose a command from the
+/// ribbon, fill its dialog, OK.
 struct ContentView: View {
     @ObservedObject var document: TrigonDocument
+    var title = "Untitled"
     @StateObject private var viewport = ViewportModel()
     @Environment(\.undoManager) private var undo
-    @State private var showInspector = true
-    @State private var radius = 2.0
-    @State private var distance = 5.0
+    @State private var tab = RibbonTab.model
+    @State private var dialog: CommandDialog?
     @State private var feature: Feature.ID?
     @State private var render: RenderResult?
     @State private var rendering = false
     @State private var drawing: DrawingResult?
 
     var body: some View {
-        NavigationSplitView {
-            List {
-                Section("History") {
-                    if document.timeline.isEmpty {
-                        Text("Nothing modelled yet.").foregroundStyle(.secondary)
-                    }
-                    ForEach(document.timeline) { f in
-                        FeatureRow(feature: f)
-                            .contentShape(Rectangle())
-                            .onTapGesture { feature = f.id; showInspector = true }
-                            .listRowBackground(feature == f.id ? Color.accentColor.opacity(0.18) : nil)
-                            .contextMenu {
-                                Button(f.suppressed ? "Unsuppress" : "Suppress", systemImage: "eye.slash") { run("timeline.suppress", ["feature": f.name]) }
-                                Button("Roll Back to Here", systemImage: "backward.end") { run("timeline.roll_to", ["feature": f.name]) }
-                                Button("Roll to End", systemImage: "forward.end") { run("timeline.rollback", ["position": "end"]) }
-                                Divider()
-                                Button("Delete", systemImage: "trash", role: .destructive) { run("timeline.delete", ["feature": f.name]) }
-                            }
-                            .swipeActions {
-                                Button("Delete", systemImage: "trash", role: .destructive) { run("timeline.delete", ["feature": f.name]) }
-                                Button(f.suppressed ? "Unsuppress" : "Suppress", systemImage: "eye.slash") { run("timeline.suppress", ["feature": f.name]) }
-                            }
-                    }
-                }
-                Section("Bodies") {
-                    if document.scene.bodies.isEmpty {
-                        Text("Add a box, cylinder or sphere to start.").foregroundStyle(.secondary)
-                    }
-                    ForEach(document.scene.bodies) { body in
-                        Label(body.name, systemImage: "cube")
-                    }
-                }
-            }
-            .navigationTitle("Browser")
-            .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 340)
-        } detail: {
-            ZStack(alignment: .bottom) {
+        VStack(spacing: 0) {
+            TopBar(title: title, onUndo: { undo?.undo() }, onRedo: { undo?.redo() },
+                   canUndo: undo?.canUndo ?? false, canRedo: undo?.canRedo ?? false, fileMenu: AnyView(fileMenu))
+            Ribbon(tab: $tab, sketching: viewport.isSketching, tool: $viewport.drawing.tool, run: open,
+                   finishSketch: { run("sketch.finish") }, endShape: { viewport.endShape() })
+            ZStack {
                 ViewportView(model: viewport)
-                    .ignoresSafeArea()
-                if let readout = viewport.readout {
-                    Text(readout)
-                        .font(.title3.monospacedDigit().weight(.semibold))
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
-                        .glass()
-                        .frame(maxHeight: .infinity, alignment: .top)
-                        .padding(.top, 16)
+                VStack(spacing: 0) {
+                    HStack(alignment: .top) {
+                        BrowserPanel(name: title, bodies: document.scene.bodies,
+                                     sketches: document.timeline.filter { $0.kind == "Sketch" },
+                                     features: document.timeline.filter { $0.kind != "Sketch" },
+                                     select: { f in dialog = nil; feature = f.id })
+                        Spacer()
+                        rightPanel
+                    }
+                    Spacer()
+                    VStack(spacing: 8) {
+                        NavBar(fit: { viewport.fit(document.scene) }, home: { viewport.setView("Isometric", scene: document.scene) },
+                               view: { viewport.setView($0, scene: document.scene) })
+                        HStack {
+                            HistoryBar(features: document.timeline, select: { f in dialog = nil; feature = f.id },
+                                       roll: { position in run("timeline.rollback", ["position": position]) })
+                            Spacer(minLength: 0)
+                        }
+                    }
                 }
+                .padding(10)
                 if let message = document.message {
                     Text(message)
                         .font(.callout)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
+                        .padding(.horizontal, 14).padding(.vertical, 8)
                         .glass()
-                        .padding(.bottom, 20)
+                        .frame(maxHeight: .infinity, alignment: .bottom)
+                        .padding(.bottom, 110)
                 }
             }
-            .toolbar { tools }
-            .inspector(isPresented: $showInspector) { inspector }
         }
+        .background(Theme.bar)
+        #if os(iOS)
+        .toolbar(.hidden, for: .navigationBar)
+        #endif
         .sheet(item: $render) { r in RenderSheet(result: r) }
         .sheet(item: $drawing) { d in DrawingSheet(result: d) }
         .task { await document.load() }
         .onChange(of: document.scene.revision) { viewport.show(document.scene) }
         .onChange(of: document.sketch) { viewport.show(sketch: document.sketch) }
+        .onChange(of: dialog) { syncDialog() }
         .task(id: offeredSketch.map { "\($0)-\(document.scene.revision)" } ?? "none") {
-            // A finished sketch at the end of the history offers its profiles for Extrude.
+            // A finished sketch at the end of the history offers its profiles (for Extrude).
             if let name = offeredSketch {
                 viewport.show(profiles: await document.engine.profiles(of: name))
             } else {
@@ -100,8 +86,106 @@ struct ContentView: View {
         }
     }
 
+    // MARK: Commands
+
     private func run(_ command: String, _ params: [String: Any] = [:]) {
         Task { await document.run(command, params, undo: undo) }
+    }
+
+    /// The finished sketch at the end of the history, when nothing is being sketched.
+    private var offeredSketch: String? {
+        guard document.sketch == nil, let last = document.timeline.last, last.kind == "Sketch", !last.rolledBack else { return nil }
+        return last.name
+    }
+
+    /// A command chosen from the ribbon opens its dialog; what is already picked and fits its
+    /// selection field goes in (pick, then command, as in SolidCraft).
+    private func open(_ command: ModelCommand) {
+        guard command.available else { return }
+        feature = nil
+        var d = CommandDialog(command, sketch: offeredSketch ?? document.timeline.last(where: { $0.kind == "Sketch" })?.name)
+        if let pick = viewport.selection, d.takes(pick) { d.toggle(pick) }
+        dialog = d
+    }
+
+    /// Routes viewport picks to the open dialog and shows what it holds.
+    private func syncDialog() {
+        if let d = dialog {
+            viewport.dialogTakes = { pick in d.takes(pick) }
+            viewport.onDialogPick = { pick in dialog?.toggle(pick) }
+            viewport.dialogPicks = d.picks
+        } else {
+            viewport.dialogTakes = nil
+            viewport.onDialogPick = nil
+            viewport.dialogPicks = []
+        }
+    }
+
+    private var bodyNames: [Int: String] {
+        Dictionary(uniqueKeysWithValues: document.scene.bodies.map { ($0.id, $0.name) })
+    }
+
+    private func pendingCommand(_ d: CommandDialog) -> (String, [String: Any])? {
+        var d = d
+        d.profiles = viewport.pickedProfiles
+        return d.engineCommand(bodies: bodyNames, profilePoints: viewport.profiles.map(\.point))
+    }
+
+    private func confirm() {
+        guard let d = dialog, let (command, params) = pendingCommand(d) else { return }
+        dialog = nil
+        run(command, params)
+    }
+
+    // MARK: Panels
+
+    @ViewBuilder private var rightPanel: some View {
+        if let d = dialog {
+            DialogPanel(dialog: Binding(get: { dialog ?? d }, set: { dialog = $0 }), profileCount: viewport.profiles.count,
+                        ok: confirm, cancel: { dialog = nil }, canOK: pendingCommand(d) != nil)
+        } else if let id = feature, let f = document.timeline.first(where: { $0.id == id }) {
+            panel { Form { FeatureInspector(document: document, feature: f) { feature = nil } }.formStyle(.grouped).scrollContentBackground(.hidden) }
+        } else if let s = document.sketch {
+            panel {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) { SCIcon(name: "sc_sketch", size: 18); Text(s.name).font(.system(size: 13, weight: .semibold)) }
+                    Text(viewport.drawing.anchor == nil ? "Drag to draw a \(viewport.drawing.tool.rawValue.lowercased()), or tap its points." : "Tap or release where it ends.")
+                        .font(.system(size: 11)).foregroundStyle(Theme.dim)
+                    Text("Closed profiles: \(s.profiles)").font(.system(size: 11)).foregroundStyle(Theme.dim)
+                    if let shape = viewport.drawn {
+                        Divider().overlay(Theme.border)
+                        Text("\(shape.tool.rawValue) just drawn").font(.system(size: 12, weight: .semibold))
+                        ForEach(shape.sizes) { size in
+                            SizeField(size: size) { text in
+                                let (command, params) = DrawnShape.dimension(size, to: text)
+                                run(command, params)
+                            }
+                        }
+                    }
+                }
+                .padding(14)
+            }
+        }
+    }
+
+    private func panel<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        content()
+            .frame(width: 290)
+            .frame(maxHeight: 420)
+            .foregroundStyle(Theme.text)
+            .background(Theme.panel, in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.border))
+    }
+
+    private var fileMenu: some View {
+        Menu {
+            Button("Render", systemImage: "camera.aperture") { renderView() }.keyboardShortcut("r", modifiers: .command)
+            Button("Drawing", systemImage: "doc.richtext") { makeDrawing() }.keyboardShortcut("d", modifiers: .command)
+        } label: {
+            Text("File").font(.system(size: 12))
+        }
+        .menuIndicator(.hidden)
+        .fixedSize()
     }
 
     /// Renders the view as it is with Trigon's path tracer, on this device's GPU.
@@ -126,122 +210,13 @@ struct ContentView: View {
     private func makeDrawing() {
         Task {
             do {
-                let name = "Drawing"
-                let (pdf, note) = try await document.engine.drawing(ext: "pdf", name: name)
-                let dxf = try? await document.engine.drawing(ext: "dxf", name: name).url
+                let (pdf, note) = try await document.engine.drawing(ext: "pdf", name: title)
+                let dxf = try? await document.engine.drawing(ext: "dxf", name: title).url
                 drawing = DrawingResult(pdf: pdf, dxf: dxf, note: note)
             } catch {
                 drawing = DrawingResult(pdf: nil, dxf: nil, note: "", error: error.localizedDescription)
             }
         }
-    }
-
-    /// The finished sketch at the end of the history, when nothing is being sketched.
-    private var offeredSketch: String? {
-        guard document.sketch == nil, let last = document.timeline.last, last.kind == "Sketch", !last.rolledBack else { return nil }
-        return last.name
-    }
-
-    /// Starts a sketch on the face picked, else on the ground plane.
-    private func startSketch() {
-        if let pick = viewport.selection, pick.kind == .face {
-            run("sketch.create", ["plane": ["face": [pick.point.x, pick.point.y, pick.point.z]]])
-        } else {
-            run("sketch.create", ["plane": "XY"])
-        }
-    }
-
-    @ToolbarContentBuilder private var tools: some ToolbarContent {
-        if viewport.isSketching {
-            ToolbarItemGroup(placement: .primaryAction) {
-                Picker("Tool", selection: $viewport.drawing.tool) {
-                    ForEach(SketchTool.allCases) { t in Label(t.rawValue, systemImage: t.symbol).tag(t) }
-                }
-                .pickerStyle(.segmented)
-                .onChange(of: viewport.drawing.tool) { viewport.endShape() }
-                Button { viewport.endShape() } label: { Label("End Line", systemImage: "stop.circle") }
-                Button { run("sketch.finish") } label: { Label("Finish Sketch", systemImage: "checkmark.circle.fill") }
-                    .keyboardShortcut(.return, modifiers: .command)
-            }
-        } else {
-            ToolbarItemGroup(placement: .primaryAction) {
-                Button { startSketch() } label: { Label("Sketch", systemImage: "pencil.and.outline") }
-                    .keyboardShortcut("s", modifiers: [])
-            }
-        }
-        ToolbarItemGroup(placement: .primaryAction) {
-            Button { run("solid.box", ["length": 40, "width": 30, "height": 20]) } label: { Label("Box", systemImage: "cube") }
-            Button { run("solid.cylinder", ["radius": 15, "height": 30]) } label: { Label("Cylinder", systemImage: "cylinder") }
-            Button { run("solid.sphere", ["radius": 15]) } label: { Label("Sphere", systemImage: "circle.circle") }
-            Button { renderView() } label: { Label("Render", systemImage: rendering ? "hourglass" : "camera.aperture") }
-                .disabled(rendering || document.scene.isEmpty)
-                .keyboardShortcut("r", modifiers: .command)
-            Button { makeDrawing() } label: { Label("Drawing", systemImage: "doc.richtext") }
-                .disabled(document.scene.isEmpty)
-                .keyboardShortcut("d", modifiers: .command)
-            Button { viewport.fit(document.scene) } label: { Label("Fit", systemImage: "arrow.up.left.and.down.right.magnifyingglass") }
-                .keyboardShortcut("f", modifiers: [])
-            Button { showInspector.toggle() } label: { Label("Inspector", systemImage: "sidebar.trailing") }
-        }
-        ToolbarItemGroup(placement: .secondaryAction) {
-            // The system's undo stack: the same steps as ⌘Z, the Edit menu and three-finger undo.
-            Button { undo?.undo() } label: { Label("Undo", systemImage: "arrow.uturn.backward") }
-                .disabled(!(undo?.canUndo ?? false))
-            Button { undo?.redo() } label: { Label("Redo", systemImage: "arrow.uturn.forward") }
-                .disabled(!(undo?.canRedo ?? false))
-        }
-    }
-
-    @ViewBuilder private var inspector: some View {
-        Form {
-            if let id = feature, let f = document.timeline.first(where: { $0.id == id }) {
-                FeatureInspector(document: document, feature: f) { feature = nil }
-            } else if let pick = viewport.selection, let body = document.scene.bodies.first(where: { $0.id == pick.body }) {
-                switch pick.kind {
-                case .edge:
-                    Section("Edge \(pick.index) of \(body.name)") {
-                        Stepper(value: $radius, in: 0.1...500, step: 0.5) { Text("Radius \(radius, specifier: "%.1f") mm") }
-                        Button("Fillet") { run("solid.fillet", ["edges": [["body": body.name, "index": pick.index]], "radius": radius]) }
-                        Button("Chamfer") { run("solid.chamfer", ["edges": [["body": body.name, "index": pick.index]], "distance": radius]) }
-                    }
-                case .face:
-                    Section("Face \(pick.index) of \(body.name)") {
-                        Stepper(value: $distance, in: -500...500, step: 1) { Text("Distance \(distance, specifier: "%.0f") mm") }
-                        Button("Push/Pull") { run("solid.press_pull", ["face": [pick.point.x, pick.point.y, pick.point.z], "distance": distance]) }
-                    }
-                }
-            } else if let s = document.sketch {
-                Section(s.name) {
-                    Text(viewport.drawing.anchor == nil ? "Drag to draw a \(viewport.drawing.tool.rawValue.lowercased()), or tap its points." : "Tap or release where it ends.")
-                        .foregroundStyle(.secondary)
-                    LabeledContent("Closed profiles", value: "\(s.profiles)")
-                }
-                if let shape = viewport.drawn {
-                    Section("\(shape.tool.rawValue) just drawn") {
-                        ForEach(shape.sizes) { size in SizeField(size: size) { text in
-                            let (command, params) = DrawnShape.dimension(size, to: text)
-                            run(command, params)
-                        } }
-                    }
-                }
-            } else if let last = document.timeline.last, last.kind == "Sketch", !last.rolledBack {
-                Section("Extrude \(last.name)") {
-                    let picked = viewport.pickedProfiles.sorted().compactMap { viewport.profiles.indices.contains($0) ? viewport.profiles[$0] : nil }
-                    Text(viewport.profiles.count > 1 && picked.isEmpty ? "Tap the profiles to extrude, or extrude them all."
-                         : "\(picked.isEmpty ? viewport.profiles.count : picked.count) of \(viewport.profiles.count) profiles")
-                        .foregroundStyle(.secondary)
-                    Stepper(value: $distance, in: -500...500, step: 1) { Text("Distance \(distance, specifier: "%.0f") mm") }
-                    Button("Extrude") {
-                        var params: [String: Any] = ["sketch": last.name, "distance": distance]
-                        if !picked.isEmpty { params["profiles"] = picked.map { ["point": [$0.point.x, $0.point.y]] } }
-                        run("solid.extrude", params)
-                    }
-                }
-            } else {
-                Section { Text("Tap a face or an edge.").foregroundStyle(.secondary) }
-            }
-        }
-        .inspectorColumnWidth(min: 240, ideal: 280, max: 360)
     }
 }
 
@@ -362,43 +337,6 @@ struct FeatureInspector: View {
 
     private func apply(_ input: Input) {
         Task { await document.run("parameters.change", ["name": input.id, "expression": input.expression], undo: undo) }
-    }
-}
-
-/// One step of the history: its type's symbol and name, struck through when suppressed, dimmed
-/// when rolled back, flagged when it failed.
-struct FeatureRow: View {
-    let feature: Feature
-
-    private var symbol: String {
-        switch feature.kind {
-        case "Sketch": "pencil.and.outline"
-        case "Extrude": "square.stack.3d.up"
-        case "Revolve": "arrow.triangle.2.circlepath"
-        case "Fillet", "Chamfer": "square.on.circle"
-        case "Box": "cube"
-        case "Cylinder": "cylinder"
-        case "Sphere": "circle.circle"
-        case "Hole": "smallcircle.filled.circle"
-        case "Shell": "square.dashed"
-        case let k where k.contains("Pattern"): "circle.grid.3x3"
-        case "Mirror": "arrow.left.and.right.righttriangle.left.righttriangle.right"
-        default: "gearshape"
-        }
-    }
-
-    var body: some View {
-        HStack {
-            Label(feature.name, systemImage: symbol)
-                .strikethrough(feature.suppressed)
-                .opacity(feature.rolledBack ? 0.4 : 1)
-            Spacer()
-            if let error = feature.error {
-                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red).help(error)
-            } else if let warning = feature.warning {
-                Image(systemName: "exclamationmark.circle").foregroundStyle(.yellow).help(warning)
-            }
-        }
     }
 }
 

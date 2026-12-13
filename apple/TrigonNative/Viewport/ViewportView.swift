@@ -35,7 +35,6 @@ final class TouchViewport: MTKView {
     private var fingers: [UITouch: SIMD2<Double>] = [:]
     private var downAt: SIMD2<Double>?
     private var moved = false
-    private var pushing = false
     /// Below this movement (points) a touch is a tap, not a drag.
     static let slop = 6.0
 
@@ -92,11 +91,9 @@ final class TouchViewport: MTKView {
         }
         if !moved, simd_length(p - start) > Self.slop {
             moved = true
-            // A drag that starts on the selected face moves that face; any other turns the view.
-            pushing = model.beginPushPull(start)
-            if !pushing { model.beginOrbit(start) }
+            model.beginOrbit(start)
         }
-        if moved { if pushing { model.movePushPull(p) } else { model.moveOrbit(p) } }
+        if moved { model.moveOrbit(p) }
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -111,13 +108,6 @@ final class TouchViewport: MTKView {
         }
         if fingers.isEmpty, model.isSketching {
             if let t = touches.first { model.sketchUp(at(t), dragged: moved) }
-            downAt = nil
-            moved = false
-            return
-        }
-        if fingers.isEmpty, pushing {
-            model.endPushPull()
-            pushing = false
             downAt = nil
             moved = false
             return
@@ -163,7 +153,6 @@ final class PointerViewport: MTKView {
     weak var model: ViewportModel?
     private var downAt: SIMD2<Double>?
     private var dragging = false
-    private var pushing = false
     private var scrollStart: SIMD2<Double>?
     private var scrolled = SIMD2<Double>()
     private var pinchStart: SIMD2<Double>?
@@ -209,10 +198,9 @@ final class PointerViewport: MTKView {
         }
         if !dragging, simd_length(p - start) > 3 {
             dragging = true
-            pushing = model.beginPushPull(start)
-            if !pushing { model.beginOrbit(start) }
+            model.beginOrbit(start)
         }
-        if dragging { if pushing { model.movePushPull(p) } else { model.moveOrbit(p) } }
+        if dragging { model.moveOrbit(p) }
     }
     override func mouseUp(with e: NSEvent) {
         if model?.isSketching == true {
@@ -221,10 +209,7 @@ final class PointerViewport: MTKView {
             dragging = false
             return
         }
-        if pushing {
-            model?.endPushPull()
-            pushing = false
-        } else if dragging { model?.endOrbit() } else if let p = downAt { model?.tap(p) }
+        if dragging { model?.endOrbit() } else if let p = downAt { model?.tap(p) }
         downAt = nil
         dragging = false
     }

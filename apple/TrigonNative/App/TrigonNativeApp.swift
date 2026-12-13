@@ -6,7 +6,7 @@ import SwiftUI
 struct TrigonNativeApp: App {
     var body: some Scene {
         DocumentGroup(newDocument: { TrigonDocument() }) { file in
-            ContentView(document: file.document)
+            ContentView(document: file.document, title: file.fileURL?.deletingPathExtension().lastPathComponent ?? "Untitled")
         }
     }
 }
