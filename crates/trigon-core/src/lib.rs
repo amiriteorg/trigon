@@ -615,6 +615,17 @@ mod tests {
         if (pulled - 10.0).abs() < 1e-6 && (pushed - 7.0).abs() < 1e-6 { Ok(()) } else { Err(format!("{pulled}, then {pushed}")) }
     }
 
+    /// A level line sent with `infer` comes back with a horizontal constraint (what keeps a
+    /// squared-up line square through later edits).
+    #[test]
+    fn an_inferred_level_line_is_constrained_level() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("sketch.create", &json!({ "plane": "XY" }))?;
+        let reply = core.execute("sketch.line", &json!({ "points": [[0, 0], [20, 0]], "infer": true }))?;
+        let constraints = reply["created"]["constraints"].as_array().map_or(0, Vec::len);
+        if constraints >= 1 { Ok(()) } else { Err(format!("no constraint in {reply}")) }
+    }
+
     /// Saved and opened again, a design is the same; a Trigon document too.
     #[test]
     fn a_design_saves_and_opens_again() -> Result<(), String> {

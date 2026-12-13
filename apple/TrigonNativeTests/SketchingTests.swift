@@ -93,4 +93,16 @@ final class SketchingTests: XCTestCase {
         XCTAssertEqual(DrawnShape.dimension(rect.sizes[0], to: "width * 2").1["value"] as? String, "width * 2", "expressions pass through")
         XCTAssertNil(DrawnShape(tool: .line, params: [:], result: "nothing"), "no reply, no sizes")
     }
+
+    /// A line drawn nearly level or upright is made exactly so, and asks the engine to keep it
+    /// that way; a slanted one is left alone, and so are the other tools.
+    func testANearlyLevelLineIsMadeLevel() throws {
+        var d = SketchDrawing(tool: .line, anchor: SIMD2(0, 0))
+        XCTAssertEqual(d.squared(SIMD2(20, 1)), SIMD2(20, 0), "2.9° off level")
+        XCTAssertEqual(d.squared(SIMD2(-1, 30)), SIMD2(0, 30), "1.9° off upright")
+        XCTAssertEqual(d.squared(SIMD2(20, 5)), SIMD2(20, 5), "14° is a slant")
+        XCTAssertEqual(try XCTUnwrap(d.command(to: SIMD2(20, 0))).params["infer"] as? Bool, true)
+        d.tool = .rectangle
+        XCTAssertEqual(d.squared(SIMD2(20, 1)), SIMD2(20, 1), "only lines square up")
+    }
 }

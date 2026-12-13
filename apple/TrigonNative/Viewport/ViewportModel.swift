@@ -189,7 +189,7 @@ final class ViewportModel: ObservableObject {
 
     func sketchMove(_ p: SIMD2<Double>) {
         guard let q = sketchPoint(p) else { return }
-        drawing.cursor = q
+        drawing.cursor = drawing.squared(q)
         updateOverlays()
         redraw()
     }
@@ -197,7 +197,8 @@ final class ViewportModel: ObservableObject {
     /// The end of a touch: a drag draws from where it began to here; a tap adds a point, and
     /// a tap on the line's last point ends the line.
     func sketchUp(_ p: SIMD2<Double>, dragged: Bool) {
-        guard let q = sketchPoint(p) else { return }
+        guard let raw = sketchPoint(p) else { return }
+        let q = drawing.squared(raw)
         if !dragged && shapeStartedThisTouch {
             drawing.cursor = q
         } else if let a = drawing.anchor, !dragged, simd_distance(a, q) < 1e-6 {

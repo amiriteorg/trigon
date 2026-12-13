@@ -80,13 +80,28 @@ struct SketchDrawing {
 
     /// Snap radius on screen, points: a tap this close to a sketch point lands on it.
     static let snap = 12.0
+    /// A line this close to level or upright (degrees) is made exactly so.
+    static let axisSnapDegrees = 4.0
+
+    /// Where a line from the anchor to `p` ends once squared up: within the snap angle of
+    /// horizontal or vertical it is exactly that. Other tools and the first point: `p` as is.
+    func squared(_ p: SIMD2<Double>) -> SIMD2<Double> {
+        guard tool == .line, let a = anchor else { return p }
+        let d = p - a
+        guard simd_length(d) > 1e-9 else { return p }
+        let angle = atan2(abs(d.y), abs(d.x)) * 180 / .pi
+        if angle <= Self.axisSnapDegrees { return SIMD2(p.x, a.y) }
+        if angle >= 90 - Self.axisSnapDegrees { return SIMD2(a.x, p.y) }
+        return p
+    }
 
     /// The command a second point completes, and whether the tool goes on from there (a line).
     func command(to end: SIMD2<Double>) -> (name: String, params: [String: Any])? {
         guard let a = anchor, simd_distance(a, end) > 1e-6 else { return nil }
         switch tool {
         case .line:
-            return ("sketch.line", ["points": [[a.x, a.y], [end.x, end.y]]])
+            // Inferred: a level or upright line keeps that as a constraint, not just a look.
+            return ("sketch.line", ["points": [[a.x, a.y], [end.x, end.y]], "infer": true])
         case .rectangle:
             return ("sketch.rectangle.two_point", ["p0": [a.x, a.y], "p1": [end.x, end.y]])
         case .circle:
