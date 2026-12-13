@@ -213,10 +213,16 @@ final class ViewportModel: ObservableObject {
         }
         guard let raw = sketchPoint(p) else { return }
         let q = drawing.squared(raw)
-        if drawing.tool == .point, let command = drawing.command(to: q) {
-            // A point is one tap.
+        if drawing.tool.isOneTap {
+            // A point, or a line of text, is one tap.
+            if let command = drawing.command(to: q) { onCommand?(command.name, command.params) }
+            drawing.anchor = nil
+        } else if drawing.tool == .spline, let a = drawing.anchor, !dragged, simd_distance(a, q) < 1e-6,
+                  let command = drawing.spline(closed: true) {
+            // Back on its first point: a closed spline.
             onCommand?(command.name, command.params)
             drawing.anchor = nil
+            drawing.through = []
         } else if !dragged && shapeStartedThisTouch {
             drawing.cursor = q
         } else if let a = drawing.anchor, !dragged, simd_distance(a, q) < 1e-6 {
@@ -234,6 +240,12 @@ final class ViewportModel: ObservableObject {
         drawing.cursor = q
         updateOverlays()
         redraw()
+    }
+
+    /// Finishes the spline being drawn, open, through the points tapped.
+    func finishSpline() {
+        if let command = drawing.spline(closed: false) { onCommand?(command.name, command.params) }
+        endShape()
     }
 
     /// Ends the shape in progress (a line's chain), keeping the tool.

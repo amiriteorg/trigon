@@ -42,7 +42,9 @@ Each phase is ordered by how often people need the command.
       planes offers the design's construction planes), and edit an existing sketch.
 - [ ] Project to a curved surface (`sketch.project_to_surface`) and project edges (`sketch.project`).
 - [x] Ellipse (centre, long axis, a point on the short side).
-- [ ] More tools: tangent arc, spline, text, construction line, 3-point rectangle.
+- [x] Spline (tap its points, then Done, or the first point again to close it) and Text (the
+      panel's words and height, one tap places it; its outlines are profiles).
+- [ ] More tools: tangent arc, construction line, 3-point rectangle.
 - [x] Modify: trim and extend (a tap), offset (the curve's chain, then the side), fillet (two
       curves); distance and radius in the sketch panel.
 - [x] Modify: chamfer (two lines, the panel's distance); mirror (Select the curves, then the

@@ -65,7 +65,7 @@ enum SketchTool: String, CaseIterable, Identifiable {
     case line = "Line", rectangle = "Rectangle", centerRectangle = "Center Rectangle"
     case circle = "Circle", threePointCircle = "3-Point Circle"
     case threePointArc = "3-Point Arc", centerArc = "Center Arc"
-    case polygon = "Polygon", slot = "Slot", ellipse = "Ellipse", point = "Point"
+    case polygon = "Polygon", slot = "Slot", ellipse = "Ellipse", spline = "Spline", text = "Text", point = "Point"
     /// Picks curves to constrain, dimension or delete.
     case select = "Select"
     /// Change curves already drawn, by tapping them.
@@ -74,6 +74,8 @@ enum SketchTool: String, CaseIterable, Identifiable {
 
     /// A modify tool: taps pick curves (see `SketchDrawing.modify`) rather than place points.
     var modifies: Bool { [.trim, .extend, .offset, .fillet, .chamfer].contains(self) }
+    /// Placed with one tap.
+    var isOneTap: Bool { self == .point || self == .text }
 
     /// SolidCraft's icon.
     var icon: String {
@@ -95,14 +97,18 @@ enum SketchTool: String, CaseIterable, Identifiable {
         case .fillet: "sc_sketch_fillet"
         case .chamfer: "sc_sketch_chamfer"
         case .ellipse: "sc_ellipse"
+        case .spline: "sc_spline"
+        case .text: "sc_text"
         }
     }
 
     /// How many points the shape takes (a drag gives the first two).
     var clicks: Int {
         switch self {
-        case .point, .select, .trim, .extend, .offset, .fillet, .chamfer: 1
+        case .point, .text, .select, .trim, .extend, .offset, .fillet, .chamfer: 1
         case .threePointCircle, .threePointArc, .centerArc, .ellipse: 3
+        // As many as are tapped, until Done or a tap on the first.
+        case .spline: .max
         default: 2
         }
     }
@@ -127,6 +133,8 @@ enum SketchTool: String, CaseIterable, Identifiable {
         case .fillet: ["one curve", "the curve it meets"]
         case .chamfer: ["one line", "the line it meets"]
         case .ellipse: ["the centre", "the end of the long axis", "a point on the short side"]
+        case .spline: ["the first point", "the points it passes through, then Done (or the first point again to close it)"]
+        case .text: ["where the text starts"]
         }
     }
 }
@@ -147,6 +155,9 @@ struct SketchDrawing {
     /// A slot's width (mm) and a polygon's sides.
     var width = 5.0
     var sides = 6
+    /// The Text tool's words and capital height (mm).
+    var text = "Text"
+    var textHeight = 5.0
     /// An offset's distance, a fillet's radius or a chamfer's distance, mm.
     var amount = 2.0
 
@@ -176,6 +187,15 @@ struct SketchDrawing {
         default:
             return nil
         }
+    }
+
+    /// The spline through the points tapped (open, or `closed` round to the first), or nil while
+    /// there are too few.
+    func spline(closed: Bool) -> (name: String, params: [String: Any])? {
+        guard let a = anchor else { return nil }
+        let points = [a] + through
+        guard points.count >= (closed ? 3 : 2) else { return nil }
+        return ("sketch.spline.fit_point", ["points": points.map { [$0.x, $0.y] }, "periodic": closed])
     }
 
     /// Whether `end` is a middle point of a three-point shape rather than its last.
@@ -219,11 +239,15 @@ struct SketchDrawing {
         guard let a = anchor else { return nil }
         let p = { (q: SIMD2<Double>) in [q.x, q.y] }
         if tool == .point { return ("sketch.point", ["point": p(a)]) }
+        if tool == .text {
+            let words = text.trimmingCharacters(in: .whitespaces)
+            return words.isEmpty ? nil : ("sketch.text", ["text": words, "at": p(a), "height": textHeight])
+        }
         if tool == .select || tool.modifies { return nil }
         guard simd_distance(a, end) > 1e-6, !wantsMore(after: end) else { return nil }
         let mid = through.first ?? end
         switch tool {
-        case .point, .select, .trim, .extend, .offset, .fillet, .chamfer:
+        case .point, .text, .select, .trim, .extend, .offset, .fillet, .chamfer, .spline:
             return nil
         case .ellipse:
             return ("sketch.ellipse", ["center": p(a), "major": p(mid), "minor": p(end)])
@@ -260,8 +284,11 @@ struct SketchDrawing {
             (0...64).map { i in sketch.world(center + SIMD2(cos(from + sweep * Double(i) / 64), sin(from + sweep * Double(i) / 64)) * r) }
         }
         switch tool {
-        case .point, .select, .trim, .extend, .offset, .fillet, .chamfer:
+        case .point, .text, .select, .trim, .extend, .offset, .fillet, .chamfer:
             return []
+        case .spline:
+            // Straight between the points so far, on to the finger.
+            return [([a] + through + [c]).map(sketch.world)]
         case .ellipse:
             // The long axis to the major point; the short half-axis as far as the cursor is
             // from that axis.

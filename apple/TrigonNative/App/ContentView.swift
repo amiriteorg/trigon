@@ -663,6 +663,21 @@ struct ContentView: View {
                             Text(String(format: "%@ %.1f mm", viewport.drawing.tool == .fillet ? "Radius" : "Distance", viewport.drawing.amount))
                                 .font(.system(size: 12))
                         }
+                    } else if viewport.drawing.tool == .spline {
+                        Button { viewport.finishSpline() } label: {
+                            Text("Done").font(.system(size: 12, weight: .semibold)).frame(maxWidth: .infinity).padding(.vertical, 6)
+                                .background(Theme.field, in: RoundedRectangle(cornerRadius: 6))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(viewport.drawing.spline(closed: false) == nil)
+                    } else if viewport.drawing.tool == .text {
+                        TextField("Text", text: $viewport.drawing.text)
+                            .textFieldStyle(.plain).font(.system(size: 12))
+                            .padding(.horizontal, 7).padding(.vertical, 5)
+                            .background(Theme.field, in: RoundedRectangle(cornerRadius: 5))
+                        Stepper(value: $viewport.drawing.textHeight, in: 0.5...200, step: 0.5) {
+                            Text(String(format: "Height %.1f mm", viewport.drawing.textHeight)).font(.system(size: 12))
+                        }
                     } else if viewport.drawing.tool == .polygon {
                         Stepper(value: $viewport.drawing.sides, in: 3...64) {
                             Text("\(viewport.drawing.sides) sides").font(.system(size: 12))

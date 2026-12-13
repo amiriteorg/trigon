@@ -1694,6 +1694,30 @@ mod tests {
         if curves < 4 || sketches != 2 { Err(format!("SVG curves {curves}, sketches {sketches}")) } else { Ok(()) }
     }
 
+    /// Spline and Text as the app sends them: an open spline through tapped points, a closed
+    /// one (a profile), and a line of text at a tapped point.
+    #[test]
+    fn the_apps_spline_and_text_run() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("sketch.create", &json!({ "plane": "XY" }))?;
+        let kinds = |core: &Core| -> Vec<String> {
+            core.sketch()["curves"].as_array().into_iter().flatten().filter_map(|c| c["kind"].as_str().map(str::to_owned)).collect()
+        };
+        core.execute("sketch.spline.fit_point", &json!({ "points": [[0.0, 0.0], [10.0, 5.0], [20.0, 0.0]], "periodic": false }))?;
+        if kinds(&core).last().map(String::as_str) != Some("spline") {
+            return Err(format!("no spline: {:?}", kinds(&core)));
+        }
+        let before = core.sketch()["profiles"].as_u64().unwrap_or(0);
+        core.execute("sketch.spline.fit_point", &json!({ "points": [[40.0, 0.0], [50.0, 10.0], [60.0, 0.0], [50.0, -10.0]], "periodic": true }))?;
+        let after = core.sketch()["profiles"].as_u64().unwrap_or(0);
+        if after != before + 1 {
+            return Err(format!("a closed spline is a profile: {before} → {after}"));
+        }
+        let curves = kinds(&core).len();
+        core.execute("sketch.text", &json!({ "text": "TRIGON", "at": [0.0, 30.0], "height": 5.0 }))?;
+        if kinds(&core).len() <= curves { Err("the text added no curves".into()) } else { Ok(()) }
+    }
+
     /// More sketch tools as the app sends them: a chamfer where two lines meet, an ellipse,
     /// a mirror of a circle about a line, and the concentric, symmetry and fix constraints.
     #[test]

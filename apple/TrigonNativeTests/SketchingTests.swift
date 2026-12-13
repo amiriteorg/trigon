@@ -251,4 +251,35 @@ final class SketchingTests: XCTestCase {
         m = try XCTUnwrap(SketchConstraint.fix.command([axis]))
         XCTAssertEqual(m.0, "sketch.constraint.fix"); XCTAssertEqual(m.1["entities"] as? [String], ["l1"])
     }
+
+    /// A spline takes every tap until Done (open) or a tap on its first point (closed); text
+    /// is one tap, with the panel's words and height.
+    func testSplineAndText() throws {
+        var d = SketchDrawing(tool: .spline, anchor: SIMD2(0, 0))
+        XCTAssertTrue(d.wantsMore(after: SIMD2(10, 5)), "a spline goes on")
+        d.through = [SIMD2(10, 5)]
+        XCTAssertTrue(d.wantsMore(after: SIMD2(20, 0)))
+        XCTAssertNil(d.command(to: SIMD2(20, 0)), "taps do not finish it")
+        d.through.append(SIMD2(20, 0))
+        let open = try XCTUnwrap(d.spline(closed: false))
+        XCTAssertEqual(open.name, "sketch.spline.fit_point")
+        XCTAssertEqual(open.params["points"] as? [[Double]], [[0, 0], [10, 5], [20, 0]])
+        XCTAssertEqual(open.params["periodic"] as? Bool, false)
+        XCTAssertEqual(try XCTUnwrap(d.spline(closed: true)).params["periodic"] as? Bool, true)
+        d.through = []
+        XCTAssertNil(d.spline(closed: false), "two points at least")
+        d.through = [SIMD2(5, 5)]
+        XCTAssertNil(d.spline(closed: true), "a closed one takes three")
+        d.cursor = SIMD2(9, 9)
+        XCTAssertFalse(d.preview(on: SketchInfo()).isEmpty)
+
+        var t = SketchDrawing(tool: .text, anchor: SIMD2(3, 4))
+        t.text = "TRIGON"; t.textHeight = 6
+        let text = try XCTUnwrap(t.command(to: SIMD2(3, 4)))
+        XCTAssertEqual(text.name, "sketch.text"); XCTAssertEqual(text.params["text"] as? String, "TRIGON")
+        XCTAssertEqual(text.params["at"] as? [Double], [3, 4]); XCTAssertEqual(text.params["height"] as? Double, 6)
+        t.text = "  "
+        XCTAssertNil(t.command(to: SIMD2(3, 4)), "no words, no text")
+        XCTAssertTrue(SketchTool.text.isOneTap && SketchTool.point.isOneTap && !SketchTool.spline.isOneTap)
+    }
 }
