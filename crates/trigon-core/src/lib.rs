@@ -14,6 +14,8 @@ pub struct Core {
     session: Session,
     studio: Option<trigon_studio::Studio>,
     path: Option<String>,
+    /// Counts changes to the looks (materials, lighting), which the design's revision does not.
+    looks_revision: u64,
 }
 
 /// One body of the scene, in world millimetres: a triangle mesh with the B-rep face of each
@@ -136,6 +138,78 @@ impl Core {
             .map(|b| json!({ "name": b.name, "visible": self.session.body_visible(&b.name) }))
             .collect();
         json!({ "bodies": bodies })
+    }
+
+    /// The Render workspace's state: the material library, each body's material, the scene
+    /// (lighting preset, intensity, turn, exposure, background) and the lighting presets.
+    pub fn looks(&self) -> Value {
+        let materials: Vec<Value> = trigon_studio::material::library()
+            .iter()
+            .map(|m| {
+                json!({ "id": m.id, "name": m.name, "color": m.base_color, "metallic": m.metallic,
+                        "roughness": m.roughness, "transmission": m.transmission })
+            })
+            .collect();
+        let studio = self.studio.clone().unwrap_or_default();
+        let mut assignments = serde_json::Map::new();
+        for a in &studio.assignments {
+            if let trigon_studio::Target::Body { body } = &a.target {
+                assignments.insert(body.clone(), json!(a.material));
+            }
+        }
+        let scene = studio.scene().cloned().unwrap_or_default();
+        json!({
+            "materials": materials,
+            "assignments": assignments,
+            "scene": {
+                "preset": scene.lighting.preset, "intensity": scene.lighting.intensity,
+                "rotation_deg": scene.lighting.rotation_deg, "exposure_ev": scene.exposure_ev,
+                "background": scene.background,
+            },
+            "presets": trigon_render::env::Environment::PRESETS,
+        })
+    }
+
+    /// Changes the looks: `{"assign": {body, material}}` (a library material's id),
+    /// `{"unassign": body}`, or `{"scene": {preset?, intensity?, rotation_deg?, exposure_ev?,
+    /// background?}}`. Checked before anything changes.
+    pub fn set_look(&mut self, change: &Value) -> Result<Value, String> {
+        let mut studio = self.studio.clone().unwrap_or_default();
+        if let Some(a) = change.get("assign") {
+            let body = a["body"].as_str().ok_or("assign needs `body`")?;
+            let id = a["material"].as_str().ok_or("assign needs `material`")?;
+            let material = trigon_studio::material::library().into_iter().find(|m| m.id == id).ok_or_else(|| format!("no material `{id}`"))?;
+            let id = studio.adopt(&material);
+            studio.assign(trigon_studio::Target::Body { body: body.to_owned() }, &id);
+        } else if let Some(body) = change.get("unassign").and_then(Value::as_str) {
+            studio.unassign(&trigon_studio::Target::Body { body: body.to_owned() });
+        } else if let Some(sc) = change.get("scene") {
+            let scene = studio.scene_mut();
+            if let Some(p) = sc.get("preset").and_then(Value::as_str) {
+                if trigon_render::env::Environment::preset(p).is_none() {
+                    return Err(format!("no lighting preset `{p}`"));
+                }
+                scene.lighting.preset = p.to_owned();
+            }
+            if let Some(v) = sc.get("intensity").and_then(Value::as_f64) {
+                scene.lighting.intensity = v as f32;
+            }
+            if let Some(v) = sc.get("rotation_deg").and_then(Value::as_f64) {
+                scene.lighting.rotation_deg = v as f32;
+            }
+            if let Some(v) = sc.get("exposure_ev").and_then(Value::as_f64) {
+                scene.exposure_ev = v as f32;
+            }
+            if let Some(b) = sc.get("background") {
+                scene.background = serde_json::from_value(b.clone()).map_err(|e| format!("background: {e}"))?;
+            }
+        } else {
+            return Err("a look change is `assign`, `unassign` or `scene`".into());
+        }
+        studio.check().map_err(|e| e.to_string())?;
+        self.studio = Some(studio);
+        self.looks_revision += 1;
+        Ok(self.looks())
     }
 
     /// The finished sketches that are shown (the Browser's eye), to draw in the viewport: each
@@ -303,7 +377,8 @@ impl Core {
     /// The visible bodies as flat arrays for the GPU.
     pub fn scene(&self) -> Scene {
         let world = self.session.world_state();
-        let mut scene = Scene { revision: self.revision(), bodies: Vec::new(), min: [f32::INFINITY; 3], max: [f32::NEG_INFINITY; 3] };
+        let mut scene =
+            Scene { revision: self.revision() + self.looks_revision, bodies: Vec::new(), min: [f32::INFINITY; 3], max: [f32::NEG_INFINITY; 3] };
         for body in world.bodies.iter().filter(|b| self.session.body_visible(&b.name)) {
             let mesh = body.mesh();
             let mut out = SceneBody { name: body.name.clone(), color: [0.69, 0.73, 0.78], roughness: 0.5, ..Default::default() };
@@ -823,5 +898,50 @@ mod tests {
         let svg = std::fs::read_to_string(&out).got()?;
         let _ = std::fs::remove_dir_all(&dir);
         if svg.contains("Bracket 7") { Ok(()) } else { Err("the title block does not name the design".into()) }
+    }
+
+    /// The Render workspace: a library material put on a body shows in the scene (and the
+    /// scene's revision moves, so the viewport redraws), is listed as the body's, and is
+    /// saved with the design; the lighting changes and is checked.
+    #[test]
+    fn looks_are_assigned_shown_and_saved() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 20, "width": 10, "height": 5 }))?;
+        let name = core.bodies()["bodies"][0]["name"].as_str().ok_or("no body")?.to_string();
+        let looks = core.looks();
+        if looks["materials"].as_array().map_or(0, Vec::len) < 12 || looks["presets"].as_array().map_or(0, Vec::len) < 3 {
+            return Err(format!("library or presets missing: {looks}"));
+        }
+        let before = core.scene().revision;
+        core.set_look(&json!({ "assign": { "body": name, "material": "gold" } }))?;
+        let scene = core.scene();
+        if scene.revision == before || scene.bodies[0].metallic < 0.99 {
+            return Err("the gold did not show".into());
+        }
+        if core.looks()["assignments"][&name] != json!("gold") {
+            return Err(format!("not listed: {}", core.looks()["assignments"]));
+        }
+        core.set_look(&json!({ "scene": { "preset": "sunset", "intensity": 1.5, "exposure_ev": 0.5 } }))?;
+        if core.looks()["scene"]["preset"] != json!("sunset") {
+            return Err("the lighting did not change".into());
+        }
+        if core.set_look(&json!({ "scene": { "preset": "nowhere" } })).is_ok() || core.looks()["scene"]["preset"] != json!("sunset") {
+            return Err("an unknown preset was taken".into());
+        }
+        if core.set_look(&json!({ "assign": { "body": name, "material": "unobtainium" } })).is_ok() {
+            return Err("an unknown material was taken".into());
+        }
+        let dir = std::env::temp_dir().join(format!("trigon-core-looks-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).got()?;
+        let path = dir.join("l.trigon").display().to_string();
+        core.save(&path)?;
+        let mut again = Core::default();
+        again.open(&path)?;
+        let _ = std::fs::remove_dir_all(&dir);
+        if again.looks()["assignments"][&name] != json!("gold") {
+            return Err("not saved".into());
+        }
+        again.set_look(&json!({ "unassign": name }))?;
+        if again.scene().bodies[0].metallic > 0.01 { Err("unassigned body kept its metal".into()) } else { Ok(()) }
     }
 }

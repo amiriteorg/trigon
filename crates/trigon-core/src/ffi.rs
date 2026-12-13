@@ -111,6 +111,21 @@ pub extern "C" fn tc_bodies(core: *mut Core) -> *mut c_char {
     with(core, |c| Ok(c.bodies()))
 }
 
+/// The Render workspace's looks as JSON (`{"ok": {materials, assignments, scene, presets}}`).
+#[unsafe(no_mangle)]
+pub extern "C" fn tc_looks(core: *mut Core) -> *mut c_char {
+    with(core, |c| Ok(c.looks()))
+}
+
+/// Changes the looks (`change`: JSON, see `Core::set_look`); answers the looks after it.
+#[unsafe(no_mangle)]
+pub extern "C" fn tc_set_look(core: *mut Core, change: *const c_char) -> *mut c_char {
+    with(core, |c| {
+        let change: Value = serde_json::from_str(arg(change).ok_or("no change")?).map_err(|e| e.to_string())?;
+        c.set_look(&change)
+    })
+}
+
 /// The finished sketches that are shown, as JSON (`{"ok": {"sketches": [{name, polylines}]}}`).
 #[unsafe(no_mangle)]
 pub extern "C" fn tc_shown_sketches(core: *mut Core) -> *mut c_char {
