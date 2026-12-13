@@ -336,4 +336,16 @@ final class SketchingTests: XCTestCase {
         XCTAssertNil(t.move(["c1"], copy: false), "a move by nothing")
         XCTAssertNil(t.scale(["c1"]), "a scale by one")
     }
+
+    /// Turning, scaling and a round pattern go about the point given (the origin unless set).
+    func testTransformsAboutAPoint() throws {
+        var t = SketchTransform(dx: 0, dy: 0, angle: 90, factor: 3)
+        t.pivot = SIMD2(5, -2)
+        XCTAssertEqual(try XCTUnwrap(t.move(["c1"], copy: false)).1["center"] as? [Double], [5, -2])
+        XCTAssertEqual(try XCTUnwrap(t.scale(["c1"])).1["base"] as? [Double], [5, -2])
+        var p = SketchPattern(kind: .circular, count: 6, spacing: 10)
+        p.center = SIMD2(10, 10)
+        XCTAssertEqual(try XCTUnwrap(p.command(["c1"])).1["center"] as? [Double], [10, 10])
+        XCTAssertEqual(SketchTransform().pivot, .zero, "the origin by default")
+    }
 }

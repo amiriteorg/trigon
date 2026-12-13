@@ -1987,6 +1987,31 @@ mod tests {
         if curves(&core).len() != 1 { Err(format!("pasted into the second sketch: {} curves", curves(&core).len())) } else { Ok(()) }
     }
 
+    /// Scaling and a round pattern about a point other than the origin: a circle scaled about
+    /// its own centre doubles in place; six round a point surround it.
+    #[test]
+    fn sketch_transforms_go_about_a_point() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("sketch.create", &json!({ "plane": "XY" }))?;
+        let curves = |core: &Core| core.sketch()["curves"].as_array().cloned().unwrap_or_default();
+        let last_id = |core: &Core| curves(core).last().and_then(|c| c["id"].as_str().map(str::to_owned)).ok_or("no curve".to_string());
+        let span = |core: &Core, axis: usize| {
+            let v: Vec<f64> =
+                curves(core).iter().flat_map(|c| c["points"].as_array().cloned().unwrap_or_default()).filter_map(|p| p[axis].as_f64()).collect();
+            (v.iter().copied().fold(f64::MAX, f64::min), v.iter().copied().fold(f64::MIN, f64::max))
+        };
+        core.execute("sketch.circle.center", &json!({ "center": [20.0, 5.0], "radius": 1.0 }))?;
+        let c = last_id(&core)?;
+        core.execute("sketch.scale", &json!({ "entities": [c], "base": [20.0, 5.0], "factor": 2.0 }))?;
+        let (lo, hi) = span(&core, 0);
+        if (lo - 18.0).abs() > 1e-3 || (hi - 22.0).abs() > 1e-3 {
+            return Err(format!("scaled about its centre: x {lo}…{hi}"));
+        }
+        core.execute("sketch.pattern.circular", &json!({ "entities": [c], "center": [20.0, 15.0], "count": 6, "angle": 360.0 }))?;
+        let (lo, hi) = span(&core, 1);
+        if (lo - 3.0).abs() > 1e-3 || (hi - 27.0).abs() > 1e-3 { Err(format!("six round (20, 15): y {lo}…{hi}")) } else { Ok(()) }
+    }
+
     /// More sketch tools as the app sends them: a chamfer where two lines meet, an ellipse,
     /// a mirror of a circle about a line, and the concentric, symmetry and fix constraints.
     #[test]

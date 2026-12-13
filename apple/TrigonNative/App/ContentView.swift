@@ -234,6 +234,11 @@ struct ContentView: View {
                 sketchAction("Copy here", sketchTransform.move(ids, copy: true))
             }
             HStack(spacing: 6) {
+                Text("About").font(.system(size: 11)).foregroundStyle(Theme.dim)
+                number("X", $sketchTransform.pivot.x)
+                number("Y", $sketchTransform.pivot.y)
+            }
+            HStack(spacing: 6) {
                 number("×", $sketchTransform.factor)
                 sketchAction("Scale", sketchTransform.scale(ids))
                 sketchAction("Copy", ("sketch.copy", ["entities": ids]))
@@ -275,6 +280,13 @@ struct ContentView: View {
                 .labelsHidden().pickerStyle(.segmented)
             }
             Stepper(value: $sketchPattern.count, in: 2...100) { Text("\(sketchPattern.count) in all").font(.system(size: 12)) }
+            if sketchPattern.kind == .circular {
+                HStack(spacing: 6) {
+                    Text("Round").font(.system(size: 11)).foregroundStyle(Theme.dim)
+                    number("X", $sketchPattern.center.x)
+                    number("Y", $sketchPattern.center.y)
+                }
+            }
             if sketchPattern.kind == .rectangular {
                 Stepper(value: $sketchPattern.spacing, in: 0.5...1000, step: 0.5) {
                     Text(String(format: "%.1f mm apart", sketchPattern.spacing)).font(.system(size: 12))

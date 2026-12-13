@@ -55,8 +55,8 @@ Each phase is ordered by how often people need the command.
       origin (how many).
 - [x] Move (X, Y and a turn about the origin; or a copy there), Scale (about the origin),
       Copy and Paste (into this sketch or another): the panel's Move page for the selection.
-- [ ] Modify: a pattern along a picked line or round a picked point; move and scale about a
-      picked point.
+- [x] Turn, scale and the round pattern about a point typed in (the origin by default).
+- [ ] Modify: a pattern along a picked line; picking the point by tapping.
 - [x] Select tool: tap curves; constraints offered for what fits (horizontal/vertical,
       parallel, perpendicular, equal, tangent, coincident); a curve's dimension (length,
       diameter, radius); construction; delete. Edit Sketch from the Browser or History.

@@ -378,40 +378,44 @@ extension SketchInfo {
     }
 }
 
-/// The selected curves moved by `dx`, `dy` and turned `angle` degrees about the sketch's
-/// origin (or copied there), or scaled by `factor` about the origin.
+/// The selected curves moved by `dx`, `dy` and turned `angle` degrees about `pivot` (or copied
+/// there), or scaled by `factor` about it.
 struct SketchTransform: Equatable {
     var dx = 10.0
     var dy = 0.0
     var angle = 0.0
     var factor = 2.0
+    /// What a turn and a scale go about (sketch mm).
+    var pivot = SIMD2<Double>.zero
 
     func move(_ ids: [String], copy: Bool) -> (String, [String: Any])? {
         guard !ids.isEmpty, dx != 0 || dy != 0 || angle != 0 else { return nil }
-        return ("sketch.move", ["entities": ids, "translate": [dx, dy], "angle": angle, "center": [0.0, 0.0], "copy": copy])
+        return ("sketch.move", ["entities": ids, "translate": [dx, dy], "angle": angle, "center": [pivot.x, pivot.y], "copy": copy])
     }
 
     func scale(_ ids: [String]) -> (String, [String: Any])? {
         guard !ids.isEmpty, factor > 0, factor != 1 else { return nil }
-        return ("sketch.scale", ["entities": ids, "base": [0.0, 0.0], "factor": factor])
+        return ("sketch.scale", ["entities": ids, "base": [pivot.x, pivot.y], "factor": factor])
     }
 }
 
 /// The selected curves repeated: in a row along the sketch's X `spacing` apart, or evenly
-/// round its origin; `count` includes the originals.
+/// round `center`; `count` includes the originals.
 struct SketchPattern: Equatable {
     enum Kind: String, CaseIterable { case rectangular = "Row", circular = "Round" }
     var kind = Kind.rectangular
     var count = 4
     /// Millimetres between copies (a row).
     var spacing = 10.0
+    /// What a round pattern goes round (sketch mm).
+    var center = SIMD2<Double>.zero
 
     /// The engine command for the selected curves, or nil when it would make nothing.
     func command(_ ids: [String]) -> (String, [String: Any])? {
         guard !ids.isEmpty, count >= 2 else { return nil }
         switch kind {
         case .rectangular: return ("sketch.pattern.rectangular", ["entities": ids, "count": count, "spacing": spacing])
-        case .circular: return ("sketch.pattern.circular", ["entities": ids, "center": [0.0, 0.0], "count": count, "angle": 360.0])
+        case .circular: return ("sketch.pattern.circular", ["entities": ids, "center": [center.x, center.y], "count": count, "angle": 360.0])
         }
     }
 }
