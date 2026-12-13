@@ -244,6 +244,8 @@ struct Ribbon: View {
     var renderGroups: [(String, [RibbonItem])] = []
     /// Groups after the Solid tab's commands (INSPECT).
     var toolGroups: [(String, [RibbonItem])] = []
+    /// Groups after the Sheet Metal tab's commands (EXPORT).
+    var sheetGroups: [(String, [RibbonItem])] = []
     let sketching: Bool
     @Binding var tool: SketchTool
     var search: String
@@ -316,6 +318,13 @@ struct Ribbon: View {
         case .surface:
             let tools = ModelCommand.surfaceTools.filter(match)
             if !tools.isEmpty { RibbonGroup(title: "Surface", commands: tools, run: run) }
+        case .sheetMetal:
+            if !ModelCommand.sheetCreate.filter(match).isEmpty { RibbonGroup(title: "Create", commands: ModelCommand.sheetCreate.filter(match), run: run) }
+            if !ModelCommand.sheetModify.filter(match).isEmpty { RibbonGroup(title: "Modify", commands: ModelCommand.sheetModify.filter(match), run: run) }
+            ForEach(sheetGroups, id: \.0) { title, items in
+                let shown = items.filter { search.isEmpty || $0.label.lowercased().contains(search) }
+                if !shown.isEmpty { RibbonGroup(title: title, items: shown) }
+            }
         default:
             Text("\(tab.rawValue) tools come to the native app next; Solid has what it does now.")
                 .font(.system(size: 11)).foregroundStyle(Theme.dim).padding(.horizontal, 14).frame(height: 52)
@@ -491,6 +500,12 @@ enum FeatureIcon {
         case "Combine": "sc_combine"
         case "Emboss": "sc_emboss"
         case "Loft": "sc_loft"
+        case let k where k.contains("Flange"): "sc_flange"
+        case let k where k.contains("Hem"): "sc_hem"
+        case let k where k.contains("Unfold"): "sc_unfold"
+        case let k where k.contains("Refold"): "sc_refold"
+        case let k where k.contains("Fold"): "sc_fold"
+        case let k where k.contains("Convert"): "sc_convert_sheet"
         case let k where k.contains("Patch"): "sc_patch"
         case let k where k.contains("Thicken"): "sc_thicken"
         case let k where k.contains("Stitch"): "sc_stitch"

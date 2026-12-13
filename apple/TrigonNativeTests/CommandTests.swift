@@ -436,4 +436,34 @@ final class CommandTests: XCTestCase {
         XCTAssertEqual(name, "surface.sweep"); XCTAssertEqual(p["path"] as? [String], ["a"])
         XCTAssertEqual(ModelCommand.surfaceTools.count, 8)
     }
+
+    /// The Sheet Metal tab's commands send what trigon-core's sheet metal test runs.
+    func testSheetMetalCommandsSendWhatTheEngineRuns() throws {
+        func send(_ c: ModelCommand, _ fill: (inout CommandDialog) -> Void = { _ in }) throws -> (String, [String: Any]) {
+            var d = CommandDialog(c, sketch: "Base")
+            fill(&d)
+            return try XCTUnwrap(d.engineCommand(bodies: [0: "Body1"], profilePoints: []), c.rawValue)
+        }
+        let edge = { (x: Double) in Pick(kind: .edge, body: 0, index: 3, point: SIMD3(x, 0, 2)) }
+        var (name, p) = try send(.sheetRules) { $0.values["Thickness"] = 2; $0.values["Bend Radius"] = 2 }
+        XCTAssertEqual(name, "sheet.manage_rules"); XCTAssertEqual(p["thickness"] as? String, "2.0 mm")
+        XCTAssertEqual(p["bend_radius"] as? String, "2.0 mm"); XCTAssertEqual(p["active"] as? Bool, true)
+        (name, p) = try send(.baseFlange)
+        XCTAssertEqual(name, "sheet.flange"); XCTAssertEqual((p["base"] as? [String: Any])?["sketch"] as? String, "Base")
+        (name, p) = try send(.edgeFlange) { $0.toggle(edge(20)) }
+        XCTAssertEqual(name, "sheet.flange"); XCTAssertEqual(p["edges"] as? [[Double]], [[20, 0, 2]])
+        XCTAssertEqual(p["height"] as? Double, 15); XCTAssertEqual(p["angle"] as? String, "90.0 deg")
+        (name, p) = try send(.hem) { $0.toggle(edge(20)) }
+        XCTAssertEqual(name, "sheet.hem"); XCTAssertEqual(p["length"] as? Double, 6)
+        (name, p) = try send(.fold) { $0.toggle(curve("Bend", "l1")) }
+        XCTAssertEqual(name, "sheet.fold"); XCTAssertEqual(p["sketch"] as? String, "Bend"); XCTAssertEqual(p["curve"] as? String, "l1")
+        XCTAssertEqual(p["angle"] as? String, "90.0 deg")
+        (name, p) = try send(.unfold) { $0.toggle(face(1)) }
+        XCTAssertEqual(name, "sheet.unfold"); XCTAssertEqual(p["body"] as? String, "Body1")
+        (name, p) = try send(.refold) { $0.toggle(face(1)) }
+        XCTAssertEqual(name, "sheet.refold")
+        (name, p) = try send(.convertSheet) { $0.toggle(face(5)) }
+        XCTAssertEqual(name, "sheet.convert"); XCTAssertEqual(p["body"] as? String, "Body1"); XCTAssertEqual(p["face"] as? [Double], [0, 0, 5])
+        XCTAssertEqual(ModelCommand.sheetCreate + ModelCommand.sheetModify, [.baseFlange, .edgeFlange, .hem, .fold, .unfold, .refold, .convertSheet, .sheetRules])
+    }
 }

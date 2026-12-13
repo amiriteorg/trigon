@@ -90,7 +90,10 @@ Each phase is ordered by how often people need the command.
 ### 6. Surface, sheet metal, plastic
 - [x] Surface tab: extrude, revolve, sweep, loft, patch, offset, thicken, stitch.
 - [ ] Surface: trim, untrim, extend, ruled, blend, boundary, unstitch, reverse normal.
-- [ ] Sheet metal: convert, flange, hem, fold, unfold and refold, flat pattern, DXF and bend table.
+- [x] Sheet Metal tab: rule (thickness, bend radius), base and edge flange, hem, fold along a
+      sketch line, unfold and refold, convert a plate, flat pattern as DXF.
+- [ ] Sheet metal: contour flange, perforate, bend table, rule library; a fold across a bend
+      (engine: not supported yet).
 - [ ] Plastic: boss, snap fit, lip, rules.
 
 ### 7. Assemble

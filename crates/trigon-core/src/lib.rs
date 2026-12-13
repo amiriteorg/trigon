@@ -1546,6 +1546,48 @@ mod tests {
         Ok(())
     }
 
+    /// The Sheet Metal tab as the app sends it: the active rule made 2 mm, a base flange from a
+    /// sketch, a fold along a sketch line (a fold may not cross a flange's bend yet), an edge
+    /// flange and a hem on tapped edges, unfold, the flat pattern out as DXF, refold.
+    #[test]
+    fn the_apps_sheet_metal_runs() -> Result<(), String> {
+        let mut core = Core::default();
+        let rule = core.execute("sheet.rules", &json!({}))?["active"].as_str().ok_or("no active rule")?.to_string();
+        core.execute("sheet.manage_rules", &json!({ "name": rule, "thickness": "2 mm", "bend_radius": "2 mm" }))?;
+        core.execute("sketch.create", &json!({ "plane": "XY", "name": "Base" }))?;
+        core.execute("sketch.rectangle.two_point", &json!({ "p0": [0.0, 0.0], "p1": [40.0, 30.0] }))?;
+        core.execute("sketch.finish", &json!({}))?;
+        core.execute("sheet.flange", &json!({ "base": { "sketch": "Base" } }))?;
+        if (core.scene().max[2] - 2.0).abs() > 1e-6 {
+            return Err(format!("the sheet is {} thick, not the rule's 2 mm", core.scene().max[2]));
+        }
+        core.execute("sketch.create", &json!({ "plane": { "face": [20.0, 15.0, 2.0] }, "name": "Bend" }))?;
+        let line = core.execute("sketch.line", &json!({ "points": [[30.0, -5.0], [30.0, 35.0]] }))?;
+        let curve = core.sketch()["curves"]
+            .as_array()
+            .and_then(|c| c.iter().rev().find(|c| c["kind"] == "line"))
+            .and_then(|c| c["id"].as_str().map(str::to_owned))
+            .ok_or_else(|| format!("no line: {line}"))?;
+        let bend = core.sketch()["name"].as_str().ok_or("no sketch")?.to_string();
+        core.execute("sketch.finish", &json!({}))?;
+        core.execute("sheet.fold", &json!({ "sketch": bend, "curve": curve, "angle": "45 deg" }))?;
+        core.execute("sheet.flange", &json!({ "edges": [[20.0, 0.0, 2.0]], "height": 15.0, "angle": "90 deg" }))?;
+        core.execute("sheet.hem", &json!({ "edges": [[20.0, 30.0, 2.0]], "length": 6.0 }))?;
+        let body = core.bodies()["bodies"][0]["name"].as_str().ok_or("no body")?.to_string();
+        core.execute("sheet.unfold", &json!({ "body": body }))?;
+        let dir = std::env::temp_dir().join(format!("trigon-sheet-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let dxf = dir.join("Flat.dxf");
+        core.execute("sheet.export_dxf", &json!({ "body": body, "path": dxf.to_string_lossy() }))?;
+        let text = std::fs::read_to_string(&dxf).map_err(|e| e.to_string())?;
+        std::fs::remove_dir_all(&dir).map_err(|e| e.to_string())?;
+        if !text.contains("ENTITIES") {
+            return Err("the DXF has no entities".into());
+        }
+        core.execute("sheet.refold", &json!({ "body": body }))?;
+        Ok(())
+    }
+
     /// Loft as the app sends it: the sections are sketches, by name, in the order tapped.
     #[test]
     fn the_apps_loft_runs() -> Result<(), String> {

@@ -103,6 +103,12 @@ enum ModelCommand: String, CaseIterable, Identifiable {
     case surfaceExtrude = "Surface Extrude", surfaceRevolve = "Surface Revolve", surfaceLoft = "Surface Loft"
     case surfaceSweep = "Surface Sweep", patch = "Patch", thicken = "Thicken", stitch = "Stitch"
     case offsetSurface = "Offset Surface"
+    case baseFlange = "Base Flange", edgeFlange = "Edge Flange", hem = "Hem", fold = "Fold"
+    case unfold = "Unfold", refold = "Refold", convertSheet = "Convert to Sheet Metal", sheetRules = "Sheet Metal Rule"
+
+    /// The Sheet Metal tab's groups.
+    static let sheetCreate: [ModelCommand] = [.baseFlange, .edgeFlange, .hem, .fold]
+    static let sheetModify: [ModelCommand] = [.unfold, .refold, .convertSheet, .sheetRules]
 
     /// The Surface tab, in its order.
     static let surfaceTools: [ModelCommand] = [.surfaceExtrude, .surfaceRevolve, .surfaceSweep, .surfaceLoft, .patch, .offsetSurface, .thicken, .stitch]
@@ -177,6 +183,47 @@ enum ModelCommand: String, CaseIterable, Identifiable {
                 let names = i.names("bodies")
                 guard names.count >= 2 else { return nil }
                 return ("surface.stitch", ["bodies": names])
+            }
+        case .sheetRules:
+            // Trigon's own rule, made active: the thickness and bend radius every sheet takes.
+            return CommandSpec(icon: "sc_sheet_rules", values: [("Thickness", 2.5, "mm"), ("Bend Radius", 2.5, "mm")]) { i in
+                guard i.v("Thickness") > 0 else { return nil }
+                return ("sheet.manage_rules", ["name": "Trigon", "thickness": "\(i.v("Thickness")) mm",
+                                               "bend_radius": "\(i.v("Bend Radius")) mm", "active": true])
+            }
+        case .baseFlange:
+            return CommandSpec(icon: "sc_flange", picks: [PickField(key: "profiles", label: "Profiles", accepts: .profiles)]) { i in
+                guard let sketch = i.dialog.sketch else { return nil }
+                var base: [String: Any] = ["sketch": sketch]
+                if !i.profiles.isEmpty { base["profiles"] = i.profiles }
+                return ("sheet.flange", ["base": base])
+            }
+        case .edgeFlange, .hem:
+            let flange = self == .edgeFlange
+            return CommandSpec(icon: flange ? "sc_flange" : "sc_hem", picks: [PickField(key: "edges", label: "Edges", accepts: .edges)],
+                               values: flange ? [("Height", 15, "mm"), ("Angle", 90, "deg")] : [("Length", 6, "mm")]) { i in
+                let edges = i.picks("edges").map(CommandInputs.point)
+                guard !edges.isEmpty else { return nil }
+                return flange ? ("sheet.flange", ["edges": edges, "height": i.v("Height"), "angle": "\(i.v("Angle")) deg"])
+                              : ("sheet.hem", ["edges": edges, "length": i.v("Length")])
+            }
+        case .fold:
+            return CommandSpec(icon: "sc_fold", picks: [PickField(key: "line", label: "Bend line", accepts: .curves, single: true, empty: "Tap a sketch line")],
+                               values: [("Angle", 90, "deg")]) { i in
+                guard let line = i.picks("line").first, let sketch = line.sketch, let curve = line.curve else { return nil }
+                return ("sheet.fold", ["sketch": sketch, "curve": curve, "angle": "\(i.v("Angle")) deg"])
+            }
+        case .unfold, .refold:
+            return CommandSpec(icon: self == .unfold ? "sc_unfold" : "sc_refold",
+                               picks: [PickField(key: "body", label: "Sheet", accepts: .bodies, single: true, empty: "The last sheet")]) { i in
+                var p: [String: Any] = [:]
+                if let body = i.names("body").first { p["body"] = body }
+                return (self == .unfold ? "sheet.unfold" : "sheet.refold", p)
+            }
+        case .convertSheet:
+            return CommandSpec(icon: "sc_convert_sheet", picks: [PickField(key: "face", label: "Flat face", accepts: .faces, single: true)]) { i in
+                guard let f = i.picks("face").first, let body = i.bodies[f.body] else { return nil }
+                return ("sheet.convert", ["body": body, "face": CommandInputs.point(f)])
             }
         case .offsetSurface:
             return CommandSpec(icon: "sc_offset_surface", picks: [PickField(key: "faces", label: "Faces", accepts: .faces)],

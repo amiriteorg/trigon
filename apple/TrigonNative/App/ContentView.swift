@@ -76,7 +76,9 @@ struct ContentView: View {
                                RibbonItem(id: "interference", icon: "sc_interference", label: "Interference") { checkInterference() },
                                RibbonItem(id: "zebra", icon: "sc_zebra", label: "Zebra Analysis") { analyse(.zebra) },
                                RibbonItem(id: "draft", icon: "sc_draft_analysis", label: "Draft Analysis") { analyse(.draft) },
-                           ])], sketching: viewport.isSketching, tool: $viewport.drawing.tool, search: search, run: open,
+                           ])],
+                           sheetGroups: [("Export", [RibbonItem(id: "flatdxf", icon: "sc_dxf", label: "Flat Pattern DXF") { exportFlatPattern() }])],
+                           sketching: viewport.isSketching, tool: $viewport.drawing.tool, search: search, run: open,
                            finishSketch: { run("sketch.finish") }, endShape: { viewport.endShape() })
                         .padding(.horizontal, 4)
                 }
@@ -673,6 +675,14 @@ struct ContentView: View {
               (try? FileManager.default.copyItem(at: picked, to: copy)) != nil,
               let (command, params) = Interchange.insert(copy) else { return }
         run(command, params)
+    }
+
+    /// Writes the last sheet's flat pattern as DXF (for a laser or a press brake) and offers it.
+    private func exportFlatPattern() {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("export-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let path = folder.appendingPathComponent("\(title) flat.dxf").path
+        Task { if let url = await document.export("sheet.export_dxf", ["path": path]) { shareSheet = url } }
     }
 
     /// Exports the design as `ext` and offers the file to share or save.
