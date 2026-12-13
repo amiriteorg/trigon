@@ -19,6 +19,9 @@ struct Uniforms {
     float metallic;
     float roughness;
     float4 clip;          // section plane: normal xyz, offset w; the side dot(p, n) > w is cut away
+    uint analysis;        // 0 none, 1 zebra, 2 draft
+    float stripes;        // zebra: stripes across the reflected sky
+    float4 pull;          // draft: pull direction xyz, sine of the draft angle w
 };
 
 inline bool cutAway(constant Uniforms &u, float3 p) { return u.sectioned != 0 && dot(p, u.clip.xyz) > u.clip.w; }
@@ -103,6 +106,19 @@ fragment float4 mesh_fragment(VOut in [[stage_in]], uint prim [[primitive_id]], 
         uint k = min(uint(x), 3u);
         float3 map = mix(stops[k], stops[k + 1], x - float(k));
         c = map * (0.55 + 0.45 * saturate(diffuse + 0.2)) + spec * 0.3;
+    }
+    if (u.analysis == 1) {
+        // Zebra: a mirror of a room striped by height. A smooth join carries the stripes on;
+        // a kink breaks them.
+        float3 rw = reflect(-normalize(u.eye - in.world), nw);
+        float band = fract(u.stripes * (asin(clamp(rw.z, -1.0, 1.0)) / M_PI_F + 0.5));
+        c = band < 0.5 ? float3(0.07) : float3(0.95);
+    } else if (u.analysis == 2) {
+        // Draft: faces that release along the pull green, against it red, steeper than the
+        // draft angle either way yellow.
+        float d = dot(nw, u.pull.xyz);
+        float3 tint = d >= u.pull.w ? float3(0.25, 0.75, 0.35) : d <= -u.pull.w ? float3(0.85, 0.25, 0.20) : float3(0.95, 0.80, 0.20);
+        c = tint * (0.55 + 0.45 * saturate(diffuse + 0.2));
     }
     uint face = triFace[prim];
     if (isSelected(u, selected, pickID(KIND_FACE, u.body, face))) {

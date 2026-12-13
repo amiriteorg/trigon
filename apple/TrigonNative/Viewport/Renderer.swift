@@ -21,6 +21,11 @@ struct Uniforms {
     var roughness: Float = 0.5
     /// The section plane: normal and offset; the side beyond it is cut away.
     var clip = SIMD4<Float>()
+    /// The surface analysis drawn: 0 none, 1 zebra, 2 draft.
+    var analysis: UInt32 = 0
+    var stripes: Float = 12
+    /// Draft: the pull direction, and the sine of the draft angle in w.
+    var pull = SIMD4<Float>()
 }
 
 /// Draws the design with Metal. Built for Apple silicon: reverse-Z depth, 4× MSAA resolved in
@@ -45,6 +50,8 @@ final class Renderer: NSObject, MTKViewDelegate {
     var sceneLines: [(points: [Float], color: SIMD4<Float>, width: Float)] = []
     /// A section through the design (normal, offset), or nil for none.
     var section: SIMD4<Float>?
+    /// A surface analysis drawn over the materials (zebra, draft), or none.
+    var analysis: SurfaceAnalysis?
 
     private struct GPUBody {
         let vertices: MTLBuffer
@@ -170,6 +177,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         u.viewport = SIMD2<Float>(size)
         u.selectedCount = UInt32(min(selection.count, 256))
         if let s = section { u.sectioned = 1; u.clip = s }
+        if let a = analysis { u.analysis = a.mode; u.stripes = a.stripeCount; u.pull = a.pull }
         if let h = hover { u.hoverKind = h.kind.rawValue; u.hoverBody = UInt32(h.body); u.hoverIndex = UInt32(h.index) }
         return u
     }

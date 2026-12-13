@@ -47,6 +47,8 @@ struct ContentView: View {
     @State private var sectioning = false
     /// Interference's findings while its panel is open (nil: closed); nil inside while checking.
     @State private var interference: [Clash]??
+    /// Zebra or Draft, drawn on the model while its panel is open.
+    @State private var analysis: SurfaceAnalysis?
     @State private var section = SectionCut()
     @State private var sketchDimension = 10.0
     @State private var drawing: DrawingResult?
@@ -72,6 +74,8 @@ struct ContentView: View {
                                RibbonItem(id: "measure", icon: "sc_measure", label: "Measure") { startMeasuring() },
                                RibbonItem(id: "section", icon: "sc_section", label: "Section Analysis") { sectioning = true },
                                RibbonItem(id: "interference", icon: "sc_interference", label: "Interference") { checkInterference() },
+                               RibbonItem(id: "zebra", icon: "sc_zebra", label: "Zebra Analysis") { analyse(.zebra) },
+                               RibbonItem(id: "draft", icon: "sc_draft_analysis", label: "Draft Analysis") { analyse(.draft) },
                            ])], sketching: viewport.isSketching, tool: $viewport.drawing.tool, search: search, run: open,
                            finishSketch: { run("sketch.finish") }, endShape: { viewport.endShape() })
                         .padding(.horizontal, 4)
@@ -162,6 +166,7 @@ struct ContentView: View {
         .onChange(of: measurement) { syncDialog() }
         .onChange(of: measuring) { syncDialog() }
         .onChange(of: sectioning) { applySection() }
+        .onChange(of: analysis) { viewport.setAnalysis(analysis) }
         .onChange(of: interference) { viewport.markers = (interference ?? nil)?.flatMap(\.edges) ?? [] }
         .onChange(of: document.scene.revision) { if interference != nil { checkInterference() } }
         .onChange(of: section) { applySection() }
@@ -510,6 +515,12 @@ struct ContentView: View {
         }
     }
 
+    /// Draws Zebra or Draft on the model (a view only: the design is unchanged).
+    private func analyse(_ kind: SurfaceAnalysis.Kind) {
+        dialog = nil; feature = nil; measuring = false; sectioning = false; interference = nil
+        analysis = SurfaceAnalysis(kind: kind)
+    }
+
     /// Opens Measure: with nothing picked it shows the design's volume, area and mass.
     private func startMeasuring() {
         dialog = nil; feature = nil
@@ -559,6 +570,8 @@ struct ContentView: View {
             SectionPanel(section: $section, close: { sectioning = false })
         } else if let found = interference {
             InterferencePanel(clashes: found, close: { interference = nil })
+        } else if analysis != nil {
+            AnalysisPanel(analysis: Binding(get: { analysis ?? SurfaceAnalysis(kind: .zebra) }, set: { analysis = $0 }), close: { analysis = nil })
         } else if measuring {
             MeasurePanel(count: measurement.picks.count, rows: measureRows,
                          clear: { measurement = Measurement(); remeasure() }, close: { measuring = false })
@@ -991,6 +1004,40 @@ struct InterferencePanel: View {
                 }
             } else {
                 HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Checking every pair…").font(.system(size: 12)) }
+            }
+        }
+        .padding(14)
+        .frame(width: 300, alignment: .leading)
+        .foregroundStyle(Theme.text)
+        .glassPane()
+    }
+}
+
+/// Zebra's stripes, or Draft's pull direction and angle.
+struct AnalysisPanel: View {
+    @Binding var analysis: SurfaceAnalysis
+    var close: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if analysis.kind == .zebra {
+                PanelHeader(icon: "sc_zebra", title: "Zebra Analysis", close: close)
+                Stepper(value: $analysis.stripes, in: 4...40, step: 2) {
+                    Text("\(analysis.stripes) stripes").font(.system(size: 12))
+                }
+                Text("Stripes that run on across an edge mean the faces join smoothly; a step or a kink means they do not.")
+                    .font(.system(size: 11)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+            } else {
+                PanelHeader(icon: "sc_draft_analysis", title: "Draft Analysis", close: close)
+                Picker("Pull", selection: $analysis.direction) {
+                    ForEach(SurfaceAnalysis.directions, id: \.self) { Text($0).tag($0) }
+                }
+                .labelsHidden().pickerStyle(.segmented)
+                Stepper(value: $analysis.angle, in: 0...30, step: 0.5) {
+                    Text(String(format: "Draft %.1f°", analysis.angle)).font(.system(size: 12))
+                }
+                Text("Green and red faces release along the pull; yellow ones are steeper than the draft angle.")
+                    .font(.system(size: 11)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(14)

@@ -96,6 +96,12 @@ final class ViewportModel: ObservableObject {
     }
 
     /// Puts the camera back (after a preview).
+    /// Draws a surface analysis over the model, or none.
+    func setAnalysis(_ analysis: SurfaceAnalysis?) {
+        renderer?.analysis = analysis
+        redraw()
+    }
+
     func setCamera(_ cam: Camera) {
         renderer?.camera = cam
         redraw()

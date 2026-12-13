@@ -83,7 +83,9 @@ Each phase is ordered by how often people need the command.
       hatched caps; picking ignores the cut-away part.
 - [x] Interference: every pair of bodies that overlaps, the overlap's volume, outlined in the
       viewport; checked again after each change.
-- [ ] Draft analysis, zebra, curvature map, curvature comb.
+- [x] Zebra (stripe count) and draft analysis (pull direction, angle), drawn by Trigon's
+      shader.
+- [ ] Curvature map, curvature comb.
 
 ### 6. Surface, sheet metal, plastic
 - [ ] Surface: extrude, revolve, sweep, loft, patch, trim, untrim, extend, stitch, thicken.

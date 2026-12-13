@@ -393,4 +393,18 @@ final class CommandTests: XCTestCase {
         XCTAssertEqual(c.edges.count, 12, "a box outline")
         XCTAssertEqual(Clash.all(["interferences": [Any]()]), [])
     }
+
+    /// Zebra and Draft as the shader takes them: a mode, a stripe count, the pull direction and
+    /// the sine of the draft angle.
+    func testSurfaceAnalysisUniforms() {
+        let zebra = SurfaceAnalysis(kind: .zebra, stripes: 16)
+        XCTAssertEqual(zebra.mode, 1)
+        XCTAssertEqual(zebra.stripeCount, 16)
+        var draft = SurfaceAnalysis(kind: .draft)
+        XCTAssertEqual(draft.mode, 2)
+        XCTAssertEqual(draft.pull, SIMD4<Float>(0, 0, 1, Float(sin(1.0 * Double.pi / 180))))
+        draft.direction = "-Y"; draft.angle = 3
+        XCTAssertEqual(draft.pull.x, 0); XCTAssertEqual(draft.pull.y, -1); XCTAssertEqual(draft.pull.w, Float(sin(3.0 * Double.pi / 180)), accuracy: 1e-6)
+        XCTAssertEqual(SurfaceAnalysis.directions, ["+X", "-X", "+Y", "-Y", "+Z", "-Z"])
+    }
 }

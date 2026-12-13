@@ -104,3 +104,32 @@ struct Clash: Equatable, Identifiable {
         }
     }
 }
+
+/// A surface analysis drawn on the model by the viewport's shader: zebra stripes (a mirrored
+/// stripe light: smooth where the stripes flow on across an edge) or draft (green and red where
+/// a face releases along the pull, yellow where it is steeper than the draft angle).
+struct SurfaceAnalysis: Equatable {
+    enum Kind { case zebra, draft }
+    var kind: Kind
+    var stripes = 12
+    var direction = "+Z"
+    /// Degrees.
+    var angle = 1.0
+
+    static let directions = ["+X", "-X", "+Y", "-Y", "+Z", "-Z"]
+
+    /// The shader's mode: 1 zebra, 2 draft.
+    var mode: UInt32 { kind == .zebra ? 1 : 2 }
+    var stripeCount: Float { Float(stripes) }
+
+    /// The pull direction, and the sine of the draft angle in w.
+    var pull: SIMD4<Float> {
+        let s: Float = direction.hasPrefix("-") ? -1 : 1
+        let axis: SIMD3<Float> = switch direction.last {
+        case "X": SIMD3(s, 0, 0)
+        case "Y": SIMD3(0, s, 0)
+        default: SIMD3(0, 0, s)
+        }
+        return SIMD4(axis, Float(sin(angle * .pi / 180)))
+    }
+}
