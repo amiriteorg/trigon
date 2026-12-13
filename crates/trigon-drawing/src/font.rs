@@ -22,6 +22,9 @@ pub(crate) const DIAMETER: char = '⌀';
 fn char_width(c: char) -> u16 {
     match c {
         DIAMETER | 'Ø' => 778,
+        // Helvetica's widths.
+        '×' | '±' => 584,
+        '°' => 400,
         ' '..='~' => ASCII_WIDTHS.get(c as usize - 32).copied().unwrap_or(556),
         _ => 556,
     }

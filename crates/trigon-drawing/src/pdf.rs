@@ -14,12 +14,16 @@ fn p(v: f64) -> String {
     num(v * PT)
 }
 
-/// The text as a PDF literal string in WinAnsiEncoding (the diameter sign becomes Ø).
+/// The text as a PDF literal string in WinAnsiEncoding (the diameter sign becomes Ø; ×, °
+/// and ± are WinAnsi's own).
 fn pdf_string(text: &str) -> Vec<u8> {
     let mut out = vec![b'('];
     for c in clean(text).chars() {
         let byte = match c {
             DIAMETER | 'Ø' => 0xD8,
+            '×' => 0xD7,
+            '°' => 0xB0,
+            '±' => 0xB1,
             '(' | ')' | '\\' => {
                 out.push(b'\\');
                 c as u8
@@ -155,4 +159,18 @@ pub(crate) fn write(d: &Drawing) -> Vec<u8> {
     let _ = writeln!(x, "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF", objects.len() + 1);
     out.extend_from_slice(x.as_bytes());
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A hole count's times sign, degrees and plus-minus print as themselves in
+    /// WinAnsiEncoding, not as `?`.
+    #[test]
+    fn dimension_signs_are_encoded() -> Result<(), String> {
+        let got = pdf_string("12× ⌀3.5 45° ±0.1");
+        let want = [b"(12".as_slice(), &[0xD7], b" ", &[0xD8], b"3.5 45", &[0xB0], b" ", &[0xB1], b"0.1)"].concat();
+        if got == want { Ok(()) } else { Err(format!("{:?}", String::from_utf8_lossy(&got))) }
+    }
 }
