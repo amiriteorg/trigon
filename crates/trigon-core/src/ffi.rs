@@ -105,6 +105,18 @@ pub extern "C" fn tc_timeline(core: *mut Core) -> *mut c_char {
     with(core, |c| Ok(c.timeline()))
 }
 
+/// Every body, shown or hidden, as JSON (`{"ok": {"bodies": [{name, visible}]}}`).
+#[unsafe(no_mangle)]
+pub extern "C" fn tc_bodies(core: *mut Core) -> *mut c_char {
+    with(core, |c| Ok(c.bodies()))
+}
+
+/// The finished sketches that are shown, as JSON (`{"ok": {"sketches": [{name, polylines}]}}`).
+#[unsafe(no_mangle)]
+pub extern "C" fn tc_shown_sketches(core: *mut Core) -> *mut c_char {
+    with(core, |c| Ok(c.shown_sketches()))
+}
+
 /// The sketch being edited as JSON (`{"ok": {"active": ..., "plane": ..., "curves": ...}}`).
 #[unsafe(no_mangle)]
 pub extern "C" fn tc_sketch(core: *mut Core) -> *mut c_char {

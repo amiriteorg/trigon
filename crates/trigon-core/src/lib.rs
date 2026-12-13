@@ -76,7 +76,9 @@ impl Core {
     /// Saves to `path`: a Trigon document (with its looks) for `.trigon`, else a design.
     pub fn save(&mut self, path: &str) -> Result<Value, String> {
         if path.ends_with(".trigon") {
-            let design = solidcraft_engine::io::write_design(&self.session.doc);
+            // The design as the engine saves it: its document with what the session shows and
+            // hides (visibility lives on the session, not in `doc`).
+            let design = solidcraft_engine::io::write_design(&self.session.design());
             let doc = trigon_studio::Document { design, studio: self.studio.clone().unwrap_or_default() };
             let bytes = doc.to_bytes().map_err(|e| e.to_string())?;
             std::fs::write(path, bytes).map_err(|e| format!("{path}: {e}"))?;
@@ -114,12 +116,54 @@ impl Core {
                     "kind": f.kind.base_name(),
                     "suppressed": f.suppressed,
                     "rolled_back": i >= active,
+                    // Whether a sketch is drawn (the Browser's eye); other features are.
+                    "visible": f.kind.base_name() != "Sketch" || solidcraft_engine::view::sketch_shown(&self.session, f.id),
                     "error": result.and_then(|r| r.error.clone()),
                     "warning": result.and_then(|r| r.warning.clone()),
                 })
             })
             .collect();
         json!({ "features": features, "marker": active })
+    }
+
+    /// Every body of the design, shown or hidden, for the Browser: `{"bodies": [{name, visible}]}`.
+    pub fn bodies(&self) -> Value {
+        let world = self.session.world_state();
+        let bodies: Vec<Value> = world
+            .bodies
+            .iter()
+            .filter(|b| !self.session.body_removed_later(&b.name))
+            .map(|b| json!({ "name": b.name, "visible": self.session.body_visible(&b.name) }))
+            .collect();
+        json!({ "bodies": bodies })
+    }
+
+    /// The finished sketches that are shown (the Browser's eye), to draw in the viewport: each
+    /// one's curves as world polylines, `{"sketches": [{name, polylines: [[[x, y, z]...]]}]}`.
+    /// The sketch being edited is not listed: [`Core::sketch`] has it.
+    pub fn shown_sketches(&self) -> Value {
+        let world = self.session.world_state();
+        let sketches: Vec<Value> = world
+            .sketches
+            .iter()
+            .filter(|ss| self.session.active_sketch != Some(ss.feature) && solidcraft_engine::view::sketch_shown(&self.session, ss.feature))
+            .map(|ss| {
+                let polylines: Vec<Vec<[f64; 3]>> = (0..ss.sketch.curves.len())
+                    .map(|i| {
+                        ss.sketch
+                            .polyline(i)
+                            .into_iter()
+                            .map(|p| {
+                                let q = ss.plane.to_world(p);
+                                [q.x, q.y, q.z]
+                            })
+                            .collect()
+                    })
+                    .collect();
+                json!({ "name": ss.name, "polylines": polylines })
+            })
+            .collect();
+        json!({ "sketches": sketches })
     }
 
     /// The sketch being edited, for drawing on: its plane (origin and axes, world mm) and its
@@ -467,6 +511,51 @@ mod tests {
         if back != [false, true] { Err(format!("{back:?}")) } else { Ok(()) }
     }
 
+    /// The Browser's eye: a hidden body leaves the scene but stays in the list of bodies, and
+    /// a sketch the timeline lists says whether it is shown.
+    #[test]
+    fn hidden_bodies_are_listed_but_not_drawn() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 20, "width": 10, "height": 5 }))?;
+        let name = core.bodies()["bodies"][0]["name"].as_str().ok_or("no body")?.to_string();
+        core.execute("browser.visibility", &json!({ "visible": false, "items": [name] }))?;
+        let listed = core.bodies();
+        if listed["bodies"][0]["visible"] != json!(false) || !core.scene().bodies.is_empty() {
+            return Err(format!("hidden: {listed}, {} drawn", core.scene().bodies.len()));
+        }
+        core.execute("browser.visibility", &json!({ "visible": true, "items": [name] }))?;
+        if core.bodies()["bodies"][0]["visible"] != json!(true) || core.scene().bodies.len() != 1 {
+            return Err("not shown again".into());
+        }
+        core.execute("sketch.create", &json!({ "plane": "XY" }))?;
+        core.execute("sketch.finish", &json!({}))?;
+        let sketch = core.timeline()["features"][1].clone();
+        if sketch["visible"] != json!(true) { Err(format!("{sketch}")) } else { Ok(()) }
+    }
+
+    /// A finished sketch that is shown is drawn: its curves as polylines in the world, until
+    /// it is hidden (or a feature uses it, which hides it unless shown on its own).
+    #[test]
+    fn shown_sketches_are_drawn() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("sketch.create", &json!({ "plane": "XY" }))?;
+        for (a, b) in [([0.0, 0.0], [30.0, 0.0]), ([30.0, 0.0], [0.0, 20.0]), ([0.0, 20.0], [0.0, 0.0])] {
+            core.execute("sketch.line", &json!({ "points": [a, b] }))?;
+        }
+        if core.shown_sketches()["sketches"].as_array().is_some_and(|s| !s.is_empty()) {
+            return Err("the sketch being edited is drawn by the app, not listed".into());
+        }
+        core.execute("sketch.finish", &json!({}))?;
+        let shown = core.shown_sketches();
+        let lines = shown["sketches"][0]["polylines"].as_array().map_or(0, Vec::len);
+        if lines != 3 {
+            return Err(format!("{shown}"));
+        }
+        core.execute("browser.visibility", &json!({ "visible": false, "items": ["Sketch1"] }))?;
+        let hidden = core.shown_sketches();
+        if hidden["sketches"].as_array().map_or(1, Vec::len) != 0 { Err(format!("{hidden}")) } else { Ok(()) }
+    }
+
     /// What the inspector does: a feature's inputs come from timeline.inspect, and a new value
     /// for one goes through parameters.change and rebuilds the design.
     #[test]
@@ -695,5 +784,23 @@ mod tests {
         }
         let _ = std::fs::remove_dir_all(&dir);
         Ok(())
+    }
+
+    /// What is hidden stays hidden when the design is saved and opened again.
+    #[test]
+    fn visibility_is_saved_with_the_design() -> Result<(), String> {
+        let dir = std::env::temp_dir().join(format!("trigon-core-vis-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).got()?;
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 20, "width": 10, "height": 5 }))?;
+        let name = core.bodies()["bodies"][0]["name"].as_str().ok_or("no body")?.to_string();
+        core.execute("browser.visibility", &json!({ "visible": false, "items": [name] }))?;
+        let path = dir.join("v.trigon").display().to_string();
+        core.save(&path)?;
+        let mut again = Core::default();
+        again.open(&path)?;
+        let listed = again.bodies();
+        let _ = std::fs::remove_dir_all(&dir);
+        if listed["bodies"][0]["visible"] != json!(false) { Err(format!("after opening: {listed}")) } else { Ok(()) }
     }
 }
