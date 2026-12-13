@@ -23,6 +23,13 @@ struct ContentView: View {
     @State private var solving = false
     @State private var simField: String? = "stress"
     @State private var stressPanel = true
+    @State private var sheetOptions = SheetOptions()
+    @State private var sheetPDF: URL?
+    @State private var sheetDXF: URL?
+    @State private var sheetNote = ""
+    @State private var sheetError: String?
+    @State private var makingSheet = false
+    @State private var shareSheet: URL?
     @State private var drawing: DrawingResult?
 
     var body: some View {
@@ -41,11 +48,19 @@ struct ContentView: View {
                         .padding(.leading, 72) // the window's close, minimise and zoom buttons
                         #endif
                     Rectangle().fill(Theme.border).frame(height: 1)
-                    Ribbon(tab: $tab, workspace: $workspace, renderGroups: workspace == .simulation ? simulationGroups : renderGroups, sketching: viewport.isSketching, tool: $viewport.drawing.tool, search: search, run: open,
+                    Ribbon(tab: $tab, workspace: $workspace, renderGroups: workspaceGroups, sketching: viewport.isSketching, tool: $viewport.drawing.tool, search: search, run: open,
                            finishSketch: { run("sketch.finish") }, endShape: { viewport.endShape() })
                         .padding(.horizontal, 4)
                 }
                 .background { TopBarGlass().ignoresSafeArea(edges: .top) }
+                if workspace == .drawing {
+                    // The Drawing workspace: the sheet fills the window beside its options.
+                    HStack(alignment: .top, spacing: 10) {
+                        DrawingCanvas(pdf: sheetPDF, error: sheetError, making: makingSheet)
+                        SheetPanel(options: $sheetOptions, note: sheetNote, pdf: sheetPDF, dxf: sheetDXF)
+                    }
+                    .padding(10)
+                } else {
                 VStack(spacing: 10) {
                     HStack(alignment: .top) {
                         BrowserPanel(name: title, bodies: document.bodies,
@@ -74,6 +89,7 @@ struct ContentView: View {
                     }
                 }
                 .padding(10)
+                }
             }
             #if os(macOS)
             // Up into the hidden title bar: the window's buttons sit in the app bar's row.
@@ -108,11 +124,17 @@ struct ContentView: View {
         .onChange(of: workspace) {
             dialog = nil; feature = nil
             if workspace == .render, renderPanel == nil { renderPanel = .appearance }
+            if workspace == .drawing { makeSheet() }
             // Results colour the body in Simulation only.
             Task { await document.setSimField(workspace == .simulation && stressResult != nil ? simField : nil) }
             syncDialog()
         }
         .onChange(of: study) { syncDialog() }
+        .onChange(of: sheetOptions) { makeSheet() }
+        .onChange(of: document.scene.revision) { if workspace == .drawing { makeSheet() } }
+        .sheet(item: Binding(get: { shareSheet.map(SharedFile.init) }, set: { shareSheet = $0?.url })) { f in
+            ShareSheetView(url: f.url)
+        }
         .onChange(of: simField) { Task { await document.setSimField(simField) } }
         .task(id: offeredSketch.map { "\($0)-\(document.scene.revision)" } ?? "none") {
             // A finished sketch at the end of the history offers its profiles (for Extrude).
@@ -200,6 +222,41 @@ struct ContentView: View {
             ("Scene", [RibbonItem(id: "scene", icon: "sc_environment_map", label: "Scene Settings") { renderPanel = .scene }]),
             ("Render", [RibbonItem(id: "render", icon: "sc_render_image", label: rendering ? "Rendering…" : "Render", enabled: !rendering) { renderView() }]),
         ]
+    }
+
+    /// The ribbon of the workspace open (Design has its own tabs).
+    private var workspaceGroups: [(String, [RibbonItem])] {
+        switch workspace {
+        case .simulation: simulationGroups
+        case .drawing:
+            [
+                ("Sheet", [RibbonItem(id: "update-sheet", icon: "sc_update", label: "Update Drawing", enabled: !makingSheet) { makeSheet() }]),
+                ("Export", [
+                    RibbonItem(id: "pdf", icon: "sc_export", label: "Export PDF", enabled: sheetPDF != nil) { shareSheet = sheetPDF },
+                    RibbonItem(id: "dxf", icon: "sc_dxf", label: "Export DXF", enabled: sheetDXF != nil) { shareSheet = sheetDXF },
+                ]),
+            ]
+        default: renderGroups
+        }
+    }
+
+    /// Draws the design on the sheet as set up (PDF to show, DXF to share).
+    private func makeSheet() {
+        makingSheet = true
+        let options = sheetOptions.json
+        Task {
+            defer { makingSheet = false }
+            do {
+                let (pdf, note) = try await document.engine.drawing(ext: "pdf", name: title, options: options)
+                sheetDXF = try? await document.engine.drawing(ext: "dxf", name: title, options: options).url
+                sheetPDF = pdf
+                sheetNote = note
+                sheetError = nil
+            } catch {
+                sheetPDF = nil
+                sheetError = error.localizedDescription
+            }
+        }
     }
 
     /// The Simulation workspace's ribbon: STUDY, SOLVE and RESULTS.
@@ -550,5 +607,31 @@ struct SheetFrame<Actions: View, Content: View>: View {
         .foregroundStyle(Theme.text)
         .background(Theme.graphite)
         .preferredColorScheme(.dark)
+    }
+}
+
+/// A file offered to share from the ribbon.
+struct SharedFile: Identifiable {
+    let url: URL
+    var id: String { url.path }
+}
+
+/// Shares a file: the system's share sheet on iPad, a share button on the Mac.
+struct ShareSheetView: View {
+    let url: URL
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        SheetFrame(title: "Export", detail: url.lastPathComponent) {
+            ShareLink(item: url) { Image(systemName: "square.and.arrow.up") }
+        } content: {
+            VStack(spacing: 12) {
+                Image(systemName: url.pathExtension == "dxf" ? "doc.text" : "doc.richtext").font(.system(size: 42)).foregroundStyle(Theme.dim)
+                ShareLink(item: url) { Text("Share \(url.lastPathComponent)").font(.system(size: 13, weight: .semibold)) }
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, 16).padding(.vertical, 8)
+                    .background(Theme.field, in: Capsule())
+            }
+        }
+        .frame(minWidth: 360, minHeight: 240)
     }
 }

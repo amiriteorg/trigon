@@ -113,9 +113,10 @@ actor Engine {
 
     /// An engineering drawing of the design (PDF, SVG or DXF by `ext`) in the temporary
     /// folder, and the sheet and scale it was drawn at.
-    func drawing(ext: String, name: String) throws -> (url: URL, note: String) {
+    func drawing(ext: String, name: String, options: [String: Any] = [:]) throws -> (url: URL, note: String) {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(name).\(ext)")
-        let answer = try result(tc_drawing(core, url.path)) as? [String: Any]
+        let text = String(decoding: try JSONSerialization.data(withJSONObject: options), as: UTF8.self)
+        let answer = try result(tc_drawing_with(core, url.path, text)) as? [String: Any]
         let note = [answer?["sheet"] as? String, answer?["scale"] as? String].compactMap { $0 }.joined(separator: ", ")
         return (url, note)
     }

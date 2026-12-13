@@ -1,0 +1,94 @@
+import PDFKit
+import SwiftUI
+
+/// The Drawing workspace's sheet: size, orientation, projection and what it notes.
+struct SheetOptions: Equatable {
+    var sheet = "A3"
+    var landscape = true
+    var thirdAngle = false
+    var dimensions = true
+    var holes = true
+
+    static let sheets = ["A4", "A3", "A2", "A1", "A0"]
+
+    /// As `tc_drawing_with` takes them.
+    var json: [String: Any] {
+        ["sheet": sheet, "orientation": landscape ? "Landscape" : "Portrait", "projection": thirdAngle ? "ThirdAngle" : "FirstAngle",
+         "dimensions": dimensions, "hole_diameters": holes]
+    }
+}
+
+/// The drawing on its sheet, filling the workspace: pinch and scroll to read it.
+struct DrawingCanvas: View {
+    let pdf: URL?
+    let error: String?
+    let making: Bool
+
+    var body: some View {
+        ZStack {
+            if let pdf, let doc = PDFDocument(url: pdf) {
+                PDFPreview(document: doc).id(pdf.path + "\(doc.pageCount)")
+            } else if let error {
+                ContentUnavailableView("No drawing", systemImage: "doc.richtext", description: Text(error))
+            }
+            if making {
+                ProgressView("Drawing…").padding(16).glassPane()
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.graphite.opacity(0.92), in: RoundedRectangle(cornerRadius: 14))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.border))
+    }
+}
+
+/// The Sheet panel: change the sheet, and the drawing follows.
+struct SheetPanel: View {
+    @Binding var options: SheetOptions
+    let note: String
+    let pdf: URL?
+    let dxf: URL?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                SCIcon(name: "sc_ws_drawing", size: 20)
+                Text("Sheet").font(.system(size: 13, weight: .semibold))
+                Spacer()
+                if !note.isEmpty { Text(note).font(.system(size: 11)).foregroundStyle(Theme.dim) }
+            }
+            row("Size") {
+                Picker("Size", selection: $options.sheet) { ForEach(SheetOptions.sheets, id: \.self) { Text($0).tag($0) } }
+                    .labelsHidden().pickerStyle(.segmented)
+            }
+            row("Orientation") {
+                Picker("Orientation", selection: $options.landscape) { Text("Landscape").tag(true); Text("Portrait").tag(false) }
+                    .labelsHidden().pickerStyle(.segmented)
+            }
+            row("Projection") {
+                Picker("Projection", selection: $options.thirdAngle) { Text("First angle").tag(false); Text("Third angle").tag(true) }
+                    .labelsHidden().pickerStyle(.segmented)
+            }
+            Toggle("Overall dimensions", isOn: $options.dimensions).font(.system(size: 12)).tint(Theme.accent)
+            Toggle("Hole diameters", isOn: $options.holes).font(.system(size: 12)).tint(Theme.accent)
+            Rectangle().fill(Theme.border).frame(height: 1)
+            HStack(spacing: 10) {
+                if let pdf { ShareLink(item: pdf) { Label("PDF", systemImage: "square.and.arrow.up") } }
+                if let dxf { ShareLink(item: dxf) { Label("DXF", systemImage: "square.and.arrow.up") } }
+            }
+            .font(.system(size: 12, weight: .semibold))
+            .buttonStyle(.plain)
+        }
+        .padding(14)
+        .frame(width: 300)
+        .foregroundStyle(Theme.text)
+        .glassPane()
+    }
+
+    private func row<C: View>(_ label: String, @ViewBuilder _ content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(label).font(.system(size: 11)).foregroundStyle(Theme.dim)
+            content()
+        }
+    }
+}

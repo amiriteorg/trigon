@@ -43,6 +43,7 @@ char *tc_sketch(TcCore *core);
 char *tc_profiles(TcCore *core, const char *sketch);
 // An engineering drawing to `out`: PDF, SVG or DXF by its extension.
 char *tc_drawing(TcCore *core, const char *out);
+char *tc_drawing_with(TcCore *core, const char *out, const char *options);
 // Renders what a camera sees (eye, target, up: three doubles each; fov radians) with Trigon's
 // path tracer to the PNG `out`. Blocks until done: call it off the main thread.
 char *tc_render(TcCore *core, const char *out, uint32_t width, uint32_t height, uint32_t samples,
