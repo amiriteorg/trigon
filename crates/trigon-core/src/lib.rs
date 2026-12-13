@@ -764,16 +764,15 @@ impl Core {
         Ok(json!({ "faces": faces }))
     }
 
-    /// Runs a static stress study on one body: `{body, material (steel, aluminium, abs…),
+    /// Runs a static stress study on one body: `{body, material (steel, aluminium, abs…, or
+    /// {youngs_modulus, poisson_ratio, yield_strength?, density?}),
     /// fixed: [faces], loads: [{faces, force: [x, y, z] N} | {faces, pressure: MPa} |
     /// {gravity: [x, y, z] m/s²}, the body's own weight from its material's density],
     /// elements?}`. Answers the numbers (largest stress and displacement, safety factor,
     /// reaction and applied force); the field shows on the body (see [`Core::set_sim_field`]).
     pub fn simulate(&mut self, p: &Value) -> Result<Value, String> {
         let name = p["body"].as_str().ok_or("a study needs `body`")?;
-        let material_name = p["material"].as_str().unwrap_or("steel");
-        let material = trigon_sim::Material::named(material_name)
-            .ok_or_else(|| format!("no material `{material_name}` ({})", trigon_sim::Material::names().join(", ")))?;
+        let (material_name, material, density) = Self::study_material(&p["material"])?;
         let faces =
             |v: &Value| -> Vec<u32> { v.as_array().into_iter().flatten().filter_map(Value::as_u64).filter_map(|f| u32::try_from(f).ok()).collect() };
         let fixed = faces(&p["fixed"]);
@@ -786,7 +785,7 @@ impl Core {
             if let Some(g) = l["gravity"].as_array() {
                 let v: Vec<f64> = g.iter().filter_map(Value::as_f64).collect();
                 let [x, y, z] = v[..] else { return Err("gravity is [x, y, z] m/s²".into()) };
-                let density = trigon_sim::Material::density(material_name).ok_or("the material has no density")?;
+                let density = density.ok_or("the material's own weight needs its density")?;
                 loads.push(trigon_sim::Load::Gravity { density, acceleration: [x, y, z] });
             } else if let Some(f) = l["force"].as_array() {
                 let v: Vec<f64> = f.iter().filter_map(Value::as_f64).collect();
@@ -831,6 +830,26 @@ impl Core {
             "reaction_force": r.reaction_force, "applied_force": r.applied_force,
             "elements": r.element_count, "voxel_size": r.voxel_size,
         }))
+    }
+
+    /// A study's material: a name trigon-sim knows (default steel), or the numbers of one,
+    /// `{youngs_modulus: MPa, poisson_ratio, yield_strength?: MPa, density?: kg/m³}`.
+    fn study_material(v: &Value) -> Result<(String, trigon_sim::Material, Option<f64>), String> {
+        if let Some(m) = v.as_object() {
+            let num = |k: &str| m.get(k).and_then(Value::as_f64);
+            let e = num("youngs_modulus").ok_or("a custom material needs `youngs_modulus` (MPa)")?;
+            let nu = num("poisson_ratio").ok_or("a custom material needs `poisson_ratio`")?;
+            if !(e > 0.0 && e.is_finite()) || !(0.0..0.5).contains(&nu) {
+                return Err("a material's stiffness is above 0 and its Poisson ratio from 0 to below 0.5".into());
+            }
+            let yield_strength = num("yield_strength").filter(|y| *y > 0.0);
+            let density = num("density").filter(|d| *d > 0.0 && d.is_finite());
+            return Ok(("custom".into(), trigon_sim::Material { youngs_modulus: e, poisson_ratio: nu, yield_strength }, density));
+        }
+        let name = v.as_str().unwrap_or("steel");
+        let material =
+            trigon_sim::Material::named(name).ok_or_else(|| format!("no material `{name}` ({})", trigon_sim::Material::names().join(", ")))?;
+        Ok((name.to_owned(), material, trigon_sim::Material::density(name)))
     }
 
     /// A virtual wind tunnel run on one body (trigon-flow): `{body, fluid?: air|water, speed?:
@@ -1536,6 +1555,39 @@ mod tests {
         }
         again.set_look(&json!({ "unassign": name }))?;
         if again.scene().bodies[0].metallic > 0.01 { Err("unassigned body kept its metal".into()) } else { Ok(()) }
+    }
+
+    /// A custom material: the bar under its own weight in a material given by its numbers
+    /// (steel's) answers as steel does; a custom one without a density cannot take gravity, and
+    /// impossible numbers are refused.
+    #[test]
+    fn a_stress_study_takes_a_custom_material() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 60, "width": 10, "height": 10 }))?;
+        let name = core.bodies()["bodies"][0]["name"].as_str().ok_or("no body")?.to_string();
+        let faces = core.sim_faces(&name)?;
+        let fixed = faces["faces"]
+            .as_array()
+            .and_then(|f| f.iter().find(|f| f["normal"][0].as_f64() == Some(-1.0)))
+            .and_then(|f| f["face"].as_u64())
+            .ok_or("no end")?;
+        let study = |material: Value| json!({ "body": name, "material": material, "fixed": [fixed], "loads": [{ "gravity": [0.0, 0.0, -9.81] }], "elements": 3000 });
+        let steel = core.simulate(&study(json!("steel")))?;
+        let custom =
+            core.simulate(&study(json!({ "youngs_modulus": 210000.0, "poisson_ratio": 0.3, "yield_strength": 250.0, "density": 7850.0 })))?;
+        let f = |r: &Value, k: &str| r[k].as_f64().unwrap_or(f64::NAN);
+        for k in ["max_von_mises", "max_displacement", "safety_factor"] {
+            if (f(&steel, k) - f(&custom, k)).abs() > 1e-9 * f(&steel, k).abs().max(1.0) {
+                return Err(format!("{k}: steel {} vs custom {}", f(&steel, k), f(&custom, k)));
+            }
+        }
+        if core.simulate(&study(json!({ "youngs_modulus": 1000.0, "poisson_ratio": 0.3 }))).is_ok() {
+            return Err("gravity without a density".into());
+        }
+        if core.simulate(&study(json!({ "youngs_modulus": -5.0, "poisson_ratio": 0.3, "density": 1000.0 }))).is_ok() {
+            return Err("a negative stiffness was taken".into());
+        }
+        Ok(())
     }
 
     /// The wind tunnel as the app runs it: a block in air along +X is pushed downstream

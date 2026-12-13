@@ -40,6 +40,20 @@ struct LoadCase: Equatable {
     }
 }
 
+/// A material given by its numbers: stiffness (GPa), Poisson ratio, yield (MPa), density
+/// (kg/m³).
+struct CustomMaterial: Equatable {
+    var stiffnessGPa = 200.0
+    var poisson = 0.3
+    var yieldMPa = 250.0
+    var density = 7850.0
+
+    /// As the solver takes it (stiffness in MPa).
+    var json: [String: Double] {
+        ["youngs_modulus": stiffnessGPa * 1000, "poisson_ratio": poisson, "yield_strength": yieldMPa, "density": density]
+    }
+}
+
 /// A static stress study being set up: the body (from the first face picked), the faces held
 /// fixed, the material, and its load cases (the one shown is `current`; the load's settings
 /// below are that case's).
@@ -47,6 +61,8 @@ struct StressStudy: Equatable {
     enum Field: String { case fixed, load }
 
     var material = "steel"
+    /// The numbers of the Custom material.
+    var customMaterial = CustomMaterial()
     var fixed: [Pick] = []
     var cases = [LoadCase(name: "Case 1")]
     var current = 0
@@ -58,8 +74,14 @@ struct StressStudy: Equatable {
     static let materials = ["steel", "stainless", "aluminium", "aluminium_7075", "titanium", "brass", "copper", "cast_iron",
                             "abs", "pla", "petg", "nylon", "polycarbonate", "acetal"]
 
-    /// A material as the menu shows it: "Aluminium 7075", "Cast iron", "PETG".
+    /// The material menu's choice for one given by its numbers.
+    static let custom = "custom"
+    /// The menu: the library, then Custom.
+    static var menu: [String] { materials + [custom] }
+
+    /// A material as the menu shows it: "Aluminium 7075", "Cast iron", "PETG", "Custom…".
     static func title(_ material: String) -> String {
+        if material == custom { return "Custom…" }
         if ["abs", "pla", "petg"].contains(material) { return material.uppercased() }
         if material == "acetal" { return "Acetal (POM)" }
         let words = material.split(separator: "_").map(String.init)
@@ -125,7 +147,8 @@ struct StressStudy: Equatable {
 
     private func json(of c: LoadCase, bodies: [Int: String]) -> [String: Any]? {
         guard let b = body, let name = bodies[b], !fixed.isEmpty, let loads = c.loads else { return nil }
-        return ["body": name, "material": material, "fixed": fixed.map(\.index), "loads": loads, "elements": elements]
+        let m: Any = material == Self.custom ? customMaterial.json : material
+        return ["body": name, "material": m, "fixed": fixed.map(\.index), "loads": loads, "elements": elements]
     }
 }
 

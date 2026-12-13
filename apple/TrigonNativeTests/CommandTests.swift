@@ -259,6 +259,23 @@ final class CommandTests: XCTestCase {
         XCTAssertEqual(StressStudy.materials.count, 14)
     }
 
+    /// A custom material: its numbers go to the solver (stiffness in MPa from the GPa typed);
+    /// a library material goes by name.
+    func testACustomMaterial() throws {
+        var s = StressStudy()
+        s.toggle(Pick(kind: .face, body: 0, index: 2, point: .zero))
+        s.picking = .load
+        s.toggle(Pick(kind: .face, body: 0, index: 5, point: .zero))
+        XCTAssertEqual(try XCTUnwrap(s.json(bodies: [0: "Bar"]))["material"] as? String, "steel")
+        s.material = StressStudy.custom
+        s.customMaterial = CustomMaterial(stiffnessGPa: 70, poisson: 0.33, yieldMPa: 240, density: 2700)
+        let m = try XCTUnwrap(s.json(bodies: [0: "Bar"])?["material"] as? [String: Double])
+        XCTAssertEqual(m["youngs_modulus"], 70_000); XCTAssertEqual(m["poisson_ratio"], 0.33)
+        XCTAssertEqual(m["yield_strength"], 240); XCTAssertEqual(m["density"], 2700)
+        XCTAssertEqual(StressStudy.title(StressStudy.custom), "Custom…")
+        XCTAssertTrue(StressStudy.menu.last == StressStudy.custom)
+    }
+
     /// A study's numbers keep three significant figures, however small.
     func testStudyNumbersKeepThreeFigures() {
         XCTAssertEqual(StressResult.figures(0.0255, "MPa"), "0.0255 MPa")

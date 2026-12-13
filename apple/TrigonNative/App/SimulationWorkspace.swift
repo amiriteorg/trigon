@@ -21,9 +21,19 @@ struct StressPanel: View {
                 .font(.system(size: 11)).foregroundStyle(Theme.dim)
             row("Material") {
                 Picker("Material", selection: $study.material) {
-                    ForEach(StressStudy.materials, id: \.self) { Text(StressStudy.title($0)).tag($0) }
+                    ForEach(StressStudy.menu, id: \.self) { Text(StressStudy.title($0)).tag($0) }
                 }
                 .labelsHidden().pickerStyle(.menu).tint(Theme.text)
+            }
+            if study.material == StressStudy.custom {
+                HStack(spacing: 6) {
+                    numberField("E GPa", $study.customMaterial.stiffnessGPa)
+                    numberField("ν", $study.customMaterial.poisson)
+                }
+                HStack(spacing: 6) {
+                    numberField("Yield MPa", $study.customMaterial.yieldMPa)
+                    numberField("kg/m³", $study.customMaterial.density)
+                }
             }
             pickField("Fixed", .fixed, count: study.fixed.count)
             row("Case") {
@@ -100,6 +110,19 @@ struct StressPanel: View {
         .frame(width: 300)
         .foregroundStyle(Theme.text)
         .glassPane()
+    }
+
+    private func numberField(_ label: String, _ value: Binding<Double>) -> some View {
+        HStack(spacing: 4) {
+            Text(label).font(.system(size: 10)).foregroundStyle(Theme.dim).fixedSize()
+            TextField(label, value: value, format: .number)
+                .textFieldStyle(.plain).font(.system(size: 12).monospacedDigit())
+                #if os(iOS)
+                .keyboardType(.decimalPad)
+                #endif
+        }
+        .padding(.horizontal, 7).padding(.vertical, 5)
+        .background(Theme.field, in: RoundedRectangle(cornerRadius: 5))
     }
 
     private var canSolve: Bool { !solving && study.json(bodies: [study.body ?? -1: "body"]) != nil }
