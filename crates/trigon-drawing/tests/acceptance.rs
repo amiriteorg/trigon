@@ -2,8 +2,8 @@
 //! file formats, and hostile input.
 
 use trigon_drawing::{
-    DrawingError, DrawingOptions, EdgeOptions, Entity, Mesh, Orientation, Projection, Rect, STANDARD_SCALES, Scale, Segment2, SheetSize, ViewKind,
-    make_drawing, project_view,
+    DrawingError, DrawingOptions, EdgeOptions, Entity, Mesh, Orientation, PartsRow, Projection, Rect, STANDARD_SCALES, Scale, Segment2, SheetSize,
+    ViewKind, make_drawing, project_view,
 };
 
 /// A test's way to take a value or fail with why (the workspace lints forbid unwrap()).
@@ -206,6 +206,7 @@ fn check_layout(d: &trigon_drawing::Drawing) -> Result<(), String> {
     for (i, v) in d.views.iter().enumerate() {
         check(d.frame.contains(&v.extent), || format!("{:?} extent {:?} leaves the frame {:?}", v.view, v.extent, d.frame))?;
         check(!v.extent.overlaps(&d.title_block), || format!("{:?} overlaps the title block", v.view))?;
+        check(d.parts_list.is_empty() || !v.extent.overlaps(&d.parts_list), || format!("{:?} overlaps the parts list", v.view))?;
         check(v.extent.contains(&v.geometry), || format!("{:?} geometry outside its extent", v.view))?;
         for w in d.views.iter().skip(i + 1) {
             check(!v.extent.overlaps(&w.extent), || format!("{:?} overlaps {:?}", v.view, w.view))?;
@@ -328,6 +329,37 @@ fn title_block_holds_the_fields() -> Result<(), String> {
         .filter(|e| matches!(e, Entity::Circle { layer: trigon_drawing::Layer::Border, .. }) && d.title_block.contains(&e.bounds()))
         .count();
     check(symbol_circles == 2, || format!("{symbol_circles} symbol circles"))
+}
+
+#[test]
+fn parts_list_sits_on_the_title_block_with_its_rows() -> Result<(), String> {
+    let parts = vec![
+        PartsRow { item: "1".into(), part: "Base".into(), description: "Plate".into(), quantity: 1 },
+        PartsRow { item: "2".into(), part: "Pin".into(), description: String::new(), quantity: 4 },
+    ];
+    let opts = DrawingOptions { parts_list: parts, ..DrawingOptions::default() };
+    let d = make_drawing(&[cube(40.0), cuboid([60.0, 0.0, 0.0], [70.0, 10.0, 30.0])], &opts).got()?;
+    check_layout(&d)?;
+    // On the title block, as wide, two rows and a header tall.
+    let (p, t) = (&d.parts_list, &d.title_block);
+    check(near(p.min[1], t.max[1]) && near(p.min[0], t.min[0]) && near(p.max[0], t.max[0]), || format!("parts list {p:?} not on {t:?}"))?;
+    check(near(p.height(), 3.0 * 7.0), || format!("parts list {} mm tall", p.height()))?;
+    let texts = d.texts();
+    for want in ["ITEM", "PART", "DESCRIPTION", "QTY", "1", "Base", "Plate", "2", "Pin", "4"] {
+        check(texts.contains(&want), || format!("parts list lacks {want:?}: {texts:?}"))?;
+    }
+    // Item 1 is nearest the header, the header nearest the title block (ISO 7573).
+    let y = |text: &str| {
+        d.entities.iter().find_map(|e| match e {
+            Entity::Text { text: t, pos, .. } if t == text && d.parts_list.contains(&e.bounds()) => Some(pos[1]),
+            _ => None,
+        })
+    };
+    let (header, base, pin) = (y("ITEM").got()?, y("Base").got()?, y("Pin").got()?);
+    check(header < base && base < pin, || format!("rows out of order: header {header}, Base {base}, Pin {pin}"))?;
+    // Without parts there is no list, and the views keep the room.
+    let plain = make_drawing(&[cube(40.0)], &DrawingOptions::default()).got()?;
+    check(plain.parts_list.is_empty() && !plain.texts().contains(&"QTY"), || "a parts list nobody asked for".into())
 }
 
 // ---------------------------------------------------------------- 5. file formats

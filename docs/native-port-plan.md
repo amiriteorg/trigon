@@ -129,4 +129,6 @@ Each phase is ordered by how often people need the command.
 - [ ] Simulation: several load cases, more materials; the wind tunnel (trigon-flow).
 - [ ] Render: face materials, decals, environment preview in the viewport.
 - [ ] Animation: exploded views and motion studies in the clip.
-- [ ] Drawing: section and detail views, BOM, hole tables, more sheets.
+- [x] Drawing: a parts list (bill of materials) on the title block, from the components (a
+      design without components lists its bodies), switched in the Sheet panel.
+- [ ] Drawing: section and detail views, balloons, hole tables, more sheets.

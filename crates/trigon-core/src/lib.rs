@@ -446,7 +446,8 @@ impl Core {
 
     /// As [`Core::drawing`], with sheet options laid over the defaults: any of `sheet` (A4…A0,
     /// ANSI sizes), `orientation` (Landscape, Portrait), `projection` (FirstAngle, ThirdAngle),
-    /// `views`, `scale` ({num, den}), `dimensions`, `hole_diameters`, `drawn_by`.
+    /// `views`, `scale` ({num, den}), `dimensions`, `hole_diameters`, `drawn_by`, and
+    /// `parts_list` (true: the bill of materials on the title block).
     pub fn drawing_with(&mut self, out: &str, options: &Value) -> Result<Value, String> {
         self.session.execute("render.scene", &json!({})).map_err(|e| e.to_string())?;
         let scene = solidcraft_engine::product_scene::extract(&self.session).map_err(|e| e.to_string())?;
@@ -473,7 +474,11 @@ impl Core {
         let mut merged = serde_json::to_value(&base).map_err(|e| e.to_string())?;
         if let (Some(m), Some(given)) = (merged.as_object_mut(), options.as_object()) {
             for (k, v) in given {
-                if m.contains_key(k) {
+                if k == "parts_list" {
+                    if v.as_bool() == Some(true) {
+                        m.insert(k.clone(), serde_json::to_value(self.parts_list()?).map_err(|e| e.to_string())?);
+                    }
+                } else if m.contains_key(k) {
                     m.insert(k.clone(), v.clone());
                 } else {
                     return Err(format!("no drawing option `{k}`"));
@@ -490,6 +495,40 @@ impl Core {
         };
         std::fs::write(out, bytes).map_err(|e| format!("{out}: {e}"))?;
         Ok(json!({ "path": out, "sheet": d.sheet.name(), "scale": d.scale.to_string() }))
+    }
+
+    /// The parts list's rows: the design's bill of materials (every part at any depth, one row
+    /// per part number or definition); a design without components lists its visible bodies.
+    fn parts_list(&mut self) -> Result<Vec<trigon_drawing::PartsRow>, String> {
+        let bom = self.session.execute("assembly.bom", &json!({})).map_err(|e| e.to_string())?;
+        let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
+        let mut rows: Vec<trigon_drawing::PartsRow> = bom["rows"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|r| {
+                let number = text(&r["part_number"]);
+                trigon_drawing::PartsRow {
+                    item: String::new(),
+                    part: if number.is_empty() { text(&r["definition"]) } else { number },
+                    description: text(&r["description"]),
+                    quantity: r["count"].as_u64().and_then(|n| u32::try_from(n).ok()).unwrap_or(1),
+                }
+            })
+            .collect();
+        if rows.is_empty() {
+            let world = self.session.world_state();
+            rows = world
+                .bodies
+                .iter()
+                .filter(|b| self.session.body_visible(&b.name) && !self.session.body_removed_later(&b.name))
+                .map(|b| trigon_drawing::PartsRow { part: b.name.clone(), quantity: 1, ..Default::default() })
+                .collect();
+        }
+        for (i, r) in rows.iter_mut().enumerate() {
+            r.item = (i + 1).to_string();
+        }
+        Ok(rows)
     }
 
     /// The visible bodies as flat arrays for the GPU.
@@ -1142,6 +1181,42 @@ mod tests {
         let svg = std::fs::read_to_string(&out).got()?;
         let _ = std::fs::remove_dir_all(&dir);
         if svg.contains("Bracket 7") { Ok(()) } else { Err("the title block does not name the design".into()) }
+    }
+
+    /// The parts list: an assembly's components counted from its bill of materials, two of one
+    /// part as one row of two; a design without components lists its bodies.
+    #[test]
+    fn a_drawing_lists_the_parts() -> Result<(), String> {
+        let dir = std::env::temp_dir().join(format!("trigon-core-parts-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).got()?;
+        let draw = |core: &mut Core, name: &str| -> Result<String, String> {
+            let out = dir.join(name);
+            core.drawing_with(&out.display().to_string(), &json!({ "parts_list": true }))?;
+            std::fs::read_to_string(&out).got()
+        };
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 40, "width": 40, "height": 10, "operation": "new", "body_name": "Base" }))?;
+        core.execute("solid.box", &json!({ "length": 20, "width": 4, "height": 4, "operation": "new", "body_name": "Arm" }))?;
+        let bodies = draw(&mut core, "bodies.svg")?;
+        core.execute("component.from_bodies", &json!({ "bodies": ["Base", "Arm"] }))?;
+        core.execute("occurrence.copy", &json!({ "component": "Arm", "translate": [0, 30, 0] }))?;
+        let parts = draw(&mut core, "parts.svg")?;
+        let plain = {
+            let out = dir.join("plain.svg");
+            core.drawing(&out.display().to_string())?;
+            std::fs::read_to_string(&out).got()?
+        };
+        let _ = std::fs::remove_dir_all(&dir);
+        let cell = |text: &str| format!(">{text}<");
+        for want in ["QTY", "Base", "Arm"] {
+            if !bodies.contains(&cell(want)) {
+                return Err(format!("the bodies' parts list lacks {want}"));
+            }
+        }
+        if !(parts.contains(&cell("Arm")) && parts.contains(&cell("2"))) {
+            return Err("the assembly's parts list does not count two arms".into());
+        }
+        if plain.contains(&cell("QTY")) { Err("a parts list nobody asked for".into()) } else { Ok(()) }
     }
 
     /// The Render workspace: a library material put on a body shows in the scene (and the

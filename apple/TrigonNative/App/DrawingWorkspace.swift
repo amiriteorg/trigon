@@ -1,20 +1,22 @@
 import PDFKit
 import SwiftUI
 
-/// The Drawing workspace's sheet: size, orientation, projection and what it notes.
+/// The Drawing workspace's sheet: size, orientation, projection and what it notes, the parts
+/// list (bill of materials) among them.
 struct SheetOptions: Equatable {
     var sheet = "A3"
     var landscape = true
     var thirdAngle = false
     var dimensions = true
     var holes = true
+    var partsList = false
 
     static let sheets = ["A4", "A3", "A2", "A1", "A0"]
 
     /// As `tc_drawing_with` takes them.
     var json: [String: Any] {
         ["sheet": sheet, "orientation": landscape ? "Landscape" : "Portrait", "projection": thirdAngle ? "ThirdAngle" : "FirstAngle",
-         "dimensions": dimensions, "hole_diameters": holes]
+         "dimensions": dimensions, "hole_diameters": holes, "parts_list": partsList]
     }
 }
 
@@ -71,6 +73,7 @@ struct SheetPanel: View {
             }
             Toggle("Overall dimensions", isOn: $options.dimensions).font(.system(size: 12)).tint(Theme.accent)
             Toggle("Hole diameters", isOn: $options.holes).font(.system(size: 12)).tint(Theme.accent)
+            Toggle("Parts list", isOn: $options.partsList).font(.system(size: 12)).tint(Theme.accent)
             Rectangle().fill(Theme.border).frame(height: 1)
             HStack(spacing: 10) {
                 if let pdf { ShareLink(item: pdf) { Label("PDF", systemImage: "square.and.arrow.up") } }

@@ -68,6 +68,7 @@
 //!   polylines, and a circle is recognised only from 12 or more segments.
 //! - Hidden-line removal is O(edges × triangles per grid cell); it is meant for parts of up to
 //!   some hundred thousand triangles, not assemblies of millions.
+//! - A parts list holds the rows given; balloons on the views are not drawn.
 //! - No section views, centre lines, auxiliary views, detail views, tolerances or GD&T. Only
 //!   overall sizes and circle diameters are dimensioned, and dimension placement does not avoid
 //!   crossing geometry.
@@ -87,7 +88,7 @@ mod sheet;
 mod svg;
 mod view;
 
-pub use drawing::{Anchor, Drawing, DrawingOptions, Entity, Layer, PlacedView, make_drawing};
+pub use drawing::{Anchor, Drawing, DrawingOptions, Entity, Layer, PartsRow, PlacedView, make_drawing};
 pub use geom::Rect;
 pub use hlr::{Circle2, Segment2, ViewProjection, project_view};
 pub use mesh::{EdgeOptions, Mesh, WELD_MM};

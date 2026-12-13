@@ -213,6 +213,23 @@ pub struct DrawingOptions {
     pub hole_diameters: bool,
     /// Which mesh edges are drawn.
     pub edges: EdgeOptions,
+    /// The parts list (bill of materials) drawn on the title block; none when empty.
+    #[serde(default)]
+    pub parts_list: Vec<PartsRow>,
+}
+
+/// A row of the parts list.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct PartsRow {
+    /// Item number, as the balloons would read.
+    pub item: String,
+    /// Part name or number.
+    pub part: String,
+    /// What it is.
+    #[serde(default)]
+    pub description: String,
+    /// How many.
+    pub quantity: u32,
 }
 
 impl Default for DrawingOptions {
@@ -230,6 +247,7 @@ impl Default for DrawingOptions {
             dimensions: true,
             hole_diameters: true,
             edges: EdgeOptions::default(),
+            parts_list: Vec::new(),
         }
     }
 }
@@ -253,6 +271,8 @@ pub struct Drawing {
     pub frame: Rect,
     /// The title block.
     pub title_block: Rect,
+    /// The parts list on the title block; empty when there is none.
+    pub parts_list: Rect,
     /// The views as placed.
     pub views: Vec<PlacedView>,
     /// Everything to draw.
@@ -289,6 +309,7 @@ const FRAME_LEFT: f64 = 20.0;
 const FRAME_OTHER: f64 = 10.0;
 const TITLE_W: f64 = 180.0;
 const TITLE_ROW: f64 = 12.0;
+const PARTS_ROW: f64 = 7.0;
 const AREA_MARGIN: f64 = 5.0;
 const VIEW_GAP: f64 = 6.0;
 // Dimensions (ISO 129-1 style).
@@ -326,7 +347,14 @@ pub fn make_drawing(bodies: &[Mesh], opts: &DrawingOptions) -> Result<Drawing, D
     let frame = Rect::new([FRAME_LEFT, FRAME_OTHER], [width - FRAME_OTHER, height - FRAME_OTHER]);
     let tb_w = TITLE_W.min(frame.width());
     let title_block = Rect::new([frame.max[0] - tb_w, frame.min[1]], [frame.max[0], frame.min[1] + 3.0 * TITLE_ROW]);
-    let area = Rect::new([frame.min[0] + AREA_MARGIN, title_block.max[1] + AREA_MARGIN], [frame.max[0] - AREA_MARGIN, frame.max[1] - AREA_MARGIN]);
+    let parts_list = if opts.parts_list.is_empty() {
+        Rect::empty()
+    } else {
+        let rows = opts.parts_list.len() + 1;
+        Rect::new([title_block.min[0], title_block.max[1]], [title_block.max[0], title_block.max[1] + rows as f64 * PARTS_ROW])
+    };
+    let above = if parts_list.is_empty() { title_block.max[1] } else { parts_list.max[1] };
+    let area = Rect::new([frame.min[0] + AREA_MARGIN, above + AREA_MARGIN], [frame.max[0] - AREA_MARGIN, frame.max[1] - AREA_MARGIN]);
     let sheet_name = format!("{} {}", opts.sheet.name(), if opts.orientation == Orientation::Landscape { "landscape" } else { "portrait" });
     if area.is_empty() {
         return Err(DrawingError::DoesNotFit { sheet: sheet_name });
@@ -345,6 +373,9 @@ pub fn make_drawing(bodies: &[Mesh], opts: &DrawingOptions) -> Result<Drawing, D
         entities.extend(frame_lines(&frame));
         let date = opts.date.clone().unwrap_or_else(today);
         entities.extend(title_block_entities(&title_block, opts, scale, &date));
+        if !parts_list.is_empty() {
+            entities.extend(parts_list_entities(&parts_list, &opts.parts_list));
+        }
         let mut placed = Vec::new();
         for ((block, origin), proj) in blocks.into_iter().zip(origins).zip(projections) {
             entities.extend(block.entities.into_iter().map(|e| e.translated(origin)));
@@ -365,6 +396,7 @@ pub fn make_drawing(bodies: &[Mesh], opts: &DrawingOptions) -> Result<Drawing, D
             scale,
             frame,
             title_block,
+            parts_list,
             views: placed,
             entities,
         });
@@ -771,6 +803,43 @@ fn title_block_entities(tb: &Rect, opts: &DrawingOptions, scale: Scale, date: &s
         }
         if label == "PROJECTION" {
             v.extend(projection_symbol([(cx0 + cx1) / 2.0, cy0 + 4.0], opts.projection));
+        }
+    }
+    v
+}
+
+/// The parts list in `r`: the header row on the bottom, item 1 above it and on upwards (ISO
+/// 7573), with the title block's columns scaled as it is.
+fn parts_list_entities(r: &Rect, rows: &[PartsRow]) -> Vec<Entity> {
+    let mut v: Vec<Entity> = rect_lines(r, Layer::Border).to_vec();
+    let f = r.width() / TITLE_W;
+    // (x from, x to) in a 180 mm list: item, part, description, quantity.
+    let columns = [(0.0, 15.0), (15.0, 75.0), (75.0, 160.0), (160.0, 180.0)];
+    for &(x0, _) in &columns[1..] {
+        v.push(Entity::Line { layer: Layer::Border, a: [r.min[0] + x0 * f, r.min[1]], b: [r.min[0] + x0 * f, r.max[1]] });
+    }
+    let header = ["ITEM", "PART", "DESCRIPTION", "QTY"];
+    let lines = std::iter::once(header.map(String::from))
+        .chain(rows.iter().map(|p| [p.item.clone(), p.part.clone(), p.description.clone(), p.quantity.to_string()]));
+    for (i, cells) in lines.enumerate() {
+        let y0 = r.min[1] + i as f64 * PARTS_ROW;
+        if i > 0 {
+            v.push(Entity::Line { layer: Layer::Border, a: [r.min[0], y0], b: [r.max[0], y0] });
+        }
+        let h = if i == 0 { 2.0 } else { 2.5 };
+        for ((x0, x1), text) in columns.iter().zip(cells) {
+            if text.is_empty() {
+                continue;
+            }
+            let (cx0, cx1) = (r.min[0] + x0 * f, r.min[0] + x1 * f);
+            v.push(Entity::Text {
+                layer: Layer::Border,
+                pos: [cx0 + 1.5, y0 + (PARTS_ROW - h) / 2.0],
+                height: h,
+                rotation_deg: 0.0,
+                anchor: Anchor::Left,
+                text: fit(&text, h, cx1 - cx0 - 3.0),
+            });
         }
     }
     v
