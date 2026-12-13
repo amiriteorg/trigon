@@ -70,14 +70,7 @@ struct ContentView: View {
                         #endif
                     Rectangle().fill(Theme.border).frame(height: 1)
                     Ribbon(tab: $tab, workspace: $workspace, renderGroups: workspaceGroups,
-                           toolGroups: [("Inspect", [
-                               RibbonItem(id: "measure", icon: "sc_measure", label: "Measure") { startMeasuring() },
-                               RibbonItem(id: "section", icon: "sc_section", label: "Section Analysis") { sectioning = true },
-                               RibbonItem(id: "interference", icon: "sc_interference", label: "Interference") { checkInterference() },
-                               RibbonItem(id: "zebra", icon: "sc_zebra", label: "Zebra Analysis") { analyse(.zebra) },
-                               RibbonItem(id: "draft", icon: "sc_draft_analysis", label: "Draft Analysis") { analyse(.draft) },
-                           ])],
-                           sheetGroups: [("Export", [RibbonItem(id: "flatdxf", icon: "sc_dxf", label: "Flat Pattern DXF") { exportFlatPattern() }])],
+                           tabGroups: ribbonActions,
                            sketching: viewport.isSketching, tool: $viewport.drawing.tool, search: search, run: open,
                            finishSketch: { run("sketch.finish") }, endShape: { viewport.endShape() })
                         .padding(.horizontal, 4)
@@ -680,6 +673,29 @@ struct ContentView: View {
               (try? FileManager.default.copyItem(at: picked, to: copy)) != nil,
               let (command, params) = Interchange.insert(copy) else { return }
         run(command, params)
+    }
+
+    /// The ribbon's app actions, by tab: inspection, files in and out, the parameters.
+    private var ribbonActions: [RibbonTab: [(String, [RibbonItem])]] {
+        let inspect = [
+            RibbonItem(id: "measure", icon: "sc_measure", label: "Measure") { startMeasuring() },
+            RibbonItem(id: "section", icon: "sc_section", label: "Section Analysis") { sectioning = true },
+            RibbonItem(id: "interference", icon: "sc_interference", label: "Interference") { checkInterference() },
+            RibbonItem(id: "zebra", icon: "sc_zebra", label: "Zebra Analysis") { analyse(.zebra) },
+            RibbonItem(id: "draft", icon: "sc_draft_analysis", label: "Draft Analysis") { analyse(.draft) },
+        ]
+        let exports = Interchange.exports.map { ext, label in
+            RibbonItem(id: "export-\(ext)", icon: "sc_export", label: "Export \(label)", badge: label) { export(ext) }
+        }
+        let insert = RibbonItem(id: "insert", icon: "sc_import", label: "Insert") { importing = true }
+        return [
+            .solid: [("Inspect", inspect)],
+            .sheetMetal: [("Export", [RibbonItem(id: "flatdxf", icon: "sc_dxf", label: "Flat Pattern DXF") { exportFlatPattern() }])],
+            .mesh: [("Insert", [RibbonItem(id: "insert-mesh", icon: "sc_import", label: "Insert Mesh") { importing = true }]),
+                    ("Export", exports.filter { $0.id != "export-step" })],
+            .utilities: [("Design", [RibbonItem(id: "params", icon: "sc_params", label: "Parameters") { open(.parameters) }, insert]),
+                         ("Export", exports), ("Inspect", inspect)],
+        ]
     }
 
     /// Writes the last sheet's flat pattern as DXF (for a laser or a press brake) and offers it.

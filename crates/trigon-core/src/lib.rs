@@ -112,6 +112,7 @@ impl Core {
         match command {
             // Trigon's own commands, built on the engine's.
             "trigon.sketch_on_face" => self.sketch_on_face(params),
+            "trigon.convert_mesh" => self.convert_mesh(params),
             _ => self.session.execute(command, params).map_err(|e| e.to_string()),
         }
     }
@@ -182,6 +183,32 @@ impl Core {
             .map(|b| json!({ "name": b.name, "visible": self.session.body_visible(&b.name), "occurrence": occurrence.get(&b.name) }))
             .collect();
         json!({ "bodies": bodies })
+    }
+
+    /// Rebuilds a mesh body as editable faces (`mesh.convert`): its component, as an inserted
+    /// mesh has one, is made active for the conversion and the design's again after. `{body,
+    /// tolerance?}`.
+    fn convert_mesh(&mut self, p: &Value) -> Result<Value, String> {
+        let body = p["body"].as_str().ok_or("Convert Mesh needs `body`")?;
+        let component = self
+            .session
+            .doc
+            .body_frames(&self.session.model.state())
+            .into_iter()
+            .find(|(name, ..)| name == body)
+            .map_or(0, |(_, component, ..)| component);
+        let mut convert = json!({ "body": body });
+        if let Some(t) = p.get("tolerance") {
+            convert["tolerance"] = t.clone();
+        }
+        if component != 0 {
+            self.session.execute("component.activate", &json!({ "component": component })).map_err(|e| e.to_string())?;
+        }
+        let result = self.session.execute("mesh.convert", &convert).map_err(|e| e.to_string());
+        if component != 0 {
+            self.session.execute("component.activate", &json!({ "component": 0 })).map_err(|e| e.to_string())?;
+        }
+        result
     }
 
     /// The Render workspace's state: the material library, each body's material, the scene
@@ -1672,6 +1699,27 @@ mod tests {
             last = now;
         }
         Ok(())
+    }
+
+    /// Convert Mesh as the Mesh tab sends it: a box out as STL, in as a mesh body, then rebuilt
+    /// as editable faces (six planes) at its size.
+    #[test]
+    fn the_apps_mesh_convert_runs() -> Result<(), String> {
+        let dir = std::env::temp_dir().join(format!("trigon-mesh-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let stl = dir.join("Block.stl");
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 30, "width": 20, "height": 10 }))?;
+        core.execute("file.export", &json!({ "path": stl.to_string_lossy() }))?;
+        let mut other = Core::default();
+        other.execute("file.insert_mesh", &json!({ "path": stl.to_string_lossy() }))?;
+        std::fs::remove_dir_all(&dir).map_err(|e| e.to_string())?;
+        let body = other.bodies()["bodies"][0]["name"].as_str().ok_or("no mesh body")?.to_string();
+        other.execute("trigon.convert_mesh", &json!({ "body": body }))?;
+        let m = other.execute("inspect.measure", &json!({}))?;
+        let faces = m["bodies"][0]["faces"].as_u64().unwrap_or(0);
+        let volume = m["total"]["volume_mm3"].as_f64().unwrap_or(0.0);
+        if faces != 6 || (volume - 6000.0).abs() > 1.0 { Err(format!("converted: {faces} faces, {volume} mm³: {m}")) } else { Ok(()) }
     }
 
     /// Loft as the app sends it: the sections are sketches, by name, in the order tapped.

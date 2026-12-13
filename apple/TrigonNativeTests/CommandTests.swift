@@ -519,4 +519,15 @@ final class CommandTests: XCTestCase {
         XCTAssertNil(CommandDialog(.boss).engineCommand(bodies: bodies, profilePoints: []), "a boss needs a face")
         XCTAssertEqual(ModelCommand.plasticTools, [.boss, .snapFit, .lip, .rest, .plasticRule])
     }
+
+    /// Convert Mesh: the tapped mesh body, rebuilt as faces by Trigon's command (which makes its
+    /// component active for it).
+    func testConvertMeshSendsTrigonsCommand() throws {
+        XCTAssertNil(CommandDialog(.convertMesh).engineCommand(bodies: bodies, profilePoints: []))
+        var d = CommandDialog(.convertMesh)
+        d.toggle(face(0))
+        let (name, p) = try XCTUnwrap(d.engineCommand(bodies: bodies, profilePoints: []))
+        XCTAssertEqual(name, "trigon.convert_mesh"); XCTAssertEqual(p["body"] as? String, "Body1")
+        XCTAssertEqual(p["tolerance"] as? String, "0.05 mm")
+    }
 }

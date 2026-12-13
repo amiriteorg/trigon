@@ -119,6 +119,8 @@ struct RibbonItem: Identifiable {
     let icon: String
     let label: String
     var enabled = true
+    /// A word on the icon where icons alike would be told apart only by it (a file format).
+    var badge: String?
     var action: () -> Void
 }
 
@@ -150,6 +152,12 @@ struct RibbonGroup: View {
                     Button(action: item.action) {
                         SCIcon(name: item.icon, size: 25)
                             .frame(width: 40, height: 36)
+                            .overlay(alignment: .bottom) {
+                                if let badge = item.badge {
+                                    Text(badge).font(.system(size: 8, weight: .bold)).foregroundStyle(Theme.text)
+                                        .padding(.horizontal, 3).background(Theme.graphite.opacity(0.85), in: Capsule())
+                                }
+                            }
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(RibbonButtonStyle())
@@ -242,10 +250,9 @@ struct Ribbon: View {
     @Binding var workspace: Workspace
     /// The Render workspace's groups (APPEARANCE, SCENE, RENDER).
     var renderGroups: [(String, [RibbonItem])] = []
-    /// Groups after the Solid tab's commands (INSPECT).
-    var toolGroups: [(String, [RibbonItem])] = []
-    /// Groups after the Sheet Metal tab's commands (EXPORT).
-    var sheetGroups: [(String, [RibbonItem])] = []
+    /// Each tab's groups of app actions, after its commands (Solid: INSPECT; Sheet Metal:
+    /// EXPORT; Mesh; Utilities).
+    var tabGroups: [RibbonTab: [(String, [RibbonItem])]] = [:]
     let sketching: Bool
     @Binding var tool: SketchTool
     var search: String
@@ -312,10 +319,7 @@ struct Ribbon: View {
             let construct: [ModelCommand] = [.offsetPlane, .planeAngle, .midplane]
             if !construct.filter(match).isEmpty { RibbonGroup(title: "Construct", commands: construct.filter(match), run: run) }
             if !ModelCommand.assembleTools.filter(match).isEmpty { RibbonGroup(title: "Assemble", commands: ModelCommand.assembleTools.filter(match), run: run) }
-            ForEach(toolGroups, id: \.0) { title, items in
-                let shown = items.filter { search.isEmpty || $0.label.lowercased().contains(search) }
-                if !shown.isEmpty { RibbonGroup(title: title, items: shown) }
-            }
+            actionGroups(.solid, search)
         case .surface:
             let tools = ModelCommand.surfaceTools.filter(match)
             if !tools.isEmpty { RibbonGroup(title: "Surface", commands: tools, run: run) }
@@ -325,13 +329,20 @@ struct Ribbon: View {
         case .sheetMetal:
             if !ModelCommand.sheetCreate.filter(match).isEmpty { RibbonGroup(title: "Create", commands: ModelCommand.sheetCreate.filter(match), run: run) }
             if !ModelCommand.sheetModify.filter(match).isEmpty { RibbonGroup(title: "Modify", commands: ModelCommand.sheetModify.filter(match), run: run) }
-            ForEach(sheetGroups, id: \.0) { title, items in
-                let shown = items.filter { search.isEmpty || $0.label.lowercased().contains(search) }
-                if !shown.isEmpty { RibbonGroup(title: title, items: shown) }
-            }
-        default:
-            Text("\(tab.rawValue) tools come to the native app next; Solid has what it does now.")
-                .font(.system(size: 11)).foregroundStyle(Theme.dim).padding(.horizontal, 14).frame(height: 52)
+            actionGroups(.sheetMetal, search)
+        case .mesh:
+            if match(.convertMesh) { RibbonGroup(title: "Modify", commands: [.convertMesh], run: run) }
+            actionGroups(.mesh, search)
+        case .utilities:
+            actionGroups(.utilities, search)
+        }
+    }
+
+    /// A tab's groups of app actions, the items a search matches.
+    @ViewBuilder private func actionGroups(_ tab: RibbonTab, _ search: String) -> some View {
+        ForEach(tabGroups[tab] ?? [], id: \.0) { title, items in
+            let shown = items.filter { search.isEmpty || $0.label.lowercased().contains(search) }
+            if !shown.isEmpty { RibbonGroup(title: title, items: shown) }
         }
     }
 

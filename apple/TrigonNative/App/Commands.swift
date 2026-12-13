@@ -109,6 +109,7 @@ enum ModelCommand: String, CaseIterable, Identifiable {
     case unfold = "Unfold", refold = "Refold", convertSheet = "Convert to Sheet Metal", sheetRules = "Sheet Metal Rule"
     case componentsFromBodies = "Components from Bodies", joint = "Joint", driveJoint = "Drive Joint"
     case boss = "Boss", snapFit = "Snap Fit", lip = "Lip", rest = "Rest", plasticRule = "Plastic Rule"
+    case convertMesh = "Convert Mesh"
 
     /// The Plastic tab.
     static let plasticTools: [ModelCommand] = [.boss, .snapFit, .lip, .rest, .plasticRule]
@@ -229,6 +230,12 @@ enum ModelCommand: String, CaseIterable, Identifiable {
             return CommandSpec(icon: "sc_drive", values: [("Value", 45, "deg or mm")], choices: [("joint", "Joint", [])]) { i in
                 let joint = i.choice("joint")
                 return joint.isEmpty ? nil : ("joint.drive", ["joint": joint, "value": i.v("Value")])
+            }
+        case .convertMesh:
+            return CommandSpec(icon: "sc_body", picks: [PickField(key: "body", label: "Mesh body", accepts: .bodies, single: true)],
+                               values: [("Tolerance", 0.05, "mm")]) { i in
+                guard let body = i.names("body").first else { return nil }
+                return ("trigon.convert_mesh", ["body": body, "tolerance": "\(i.v("Tolerance")) mm"])
             }
         case .plasticRule:
             // Trigon's plastic rule, made active: the wall and draft plastic features take.

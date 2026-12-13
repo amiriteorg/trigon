@@ -110,6 +110,9 @@ Each phase is ordered by how often people need the command.
 ### 8. Insert and manage
 - [x] Insert (File menu): STEP, IGES, FreeCAD, Rhino as solid bodies; 3MF, STL, OBJ, glTF as
       meshes; one undo step. Export: STEP, STL, 3MF, OBJ, to share or save.
+- [x] Mesh tab: Insert Mesh, Convert Mesh (a constant-section mesh to editable faces; engine
+      limit: other meshes are refused with the reason), export STL, 3MF, OBJ. Utilities tab:
+      Parameters, Insert, every export, the inspection tools.
 - [ ] Insert DXF and SVG into a sketch; canvases and decals.
 - [ ] Units, materials, checkpoints, saved views.
 
