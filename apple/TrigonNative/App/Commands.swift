@@ -100,6 +100,12 @@ enum ModelCommand: String, CaseIterable, Identifiable {
     case move = "Move / Copy", mirror = "Mirror", pattern = "Pattern"
     case parameters = "Parameters", offsetPlane = "Offset Plane"
     case sweep = "Sweep", loft = "Loft"
+    case surfaceExtrude = "Surface Extrude", surfaceRevolve = "Surface Revolve", surfaceLoft = "Surface Loft"
+    case surfaceSweep = "Surface Sweep", patch = "Patch", thicken = "Thicken", stitch = "Stitch"
+    case offsetSurface = "Offset Surface"
+
+    /// The Surface tab, in its order.
+    static let surfaceTools: [ModelCommand] = [.surfaceExtrude, .surfaceRevolve, .surfaceSweep, .surfaceLoft, .patch, .offsetSurface, .thicken, .stitch]
 
     var id: String { rawValue }
 
@@ -118,24 +124,66 @@ enum ModelCommand: String, CaseIterable, Identifiable {
     /// Everything about the command: its dialog and what it sends.
     var spec: CommandSpec {
         switch self {
-        case .loft:
+        case .loft, .surfaceLoft:
             // Sections are whole sketches, from the first to the last.
+            let solid = self == .loft
             return CommandSpec(icon: "sc_loft", picks: [PickField(key: "sections", label: "Sections", accepts: .sketches, empty: "Tap each sketch, in order")],
-                               operation: true) { i in
+                               operation: solid) { i in
                 let sections = i.picks("sections").compactMap(\.sketch)
                 guard sections.count >= 2 else { return nil }
-                return ("solid.loft", ["sections": sections.map { ["sketch": $0] }, "operation": i.dialog.operation])
+                var p: [String: Any] = ["sections": sections.map { ["sketch": $0] }]
+                if solid { p["operation"] = i.dialog.operation }
+                return (solid ? "solid.loft" : "surface.loft", p)
             }
-        case .sweep:
+        case .sweep, .surfaceSweep:
+            let solid = self == .sweep
             return CommandSpec(icon: "sc_sweep", picks: [PickField(key: "profile", label: "Profile", accepts: .sketches, single: true, empty: "Tap a sketch"),
                                                          PickField(key: "path", label: "Path", accepts: .curves, empty: "Tap its curves, in order")],
-                               values: [("Twist", 0, "deg")], operation: true) { i in
+                               values: [("Twist", 0, "deg")], operation: solid) { i in
                 let path = i.picks("path")
                 guard let profile = i.picks("profile").first?.sketch, let pathSketch = path.first?.sketch else { return nil }
-                var p: [String: Any] = ["sketch": profile, "path_sketch": pathSketch, "path": path.compactMap(\.curve),
-                                        "operation": i.dialog.operation]
+                var p: [String: Any] = ["sketch": profile, "path_sketch": pathSketch, "path": path.compactMap(\.curve)]
+                if solid { p["operation"] = i.dialog.operation }
                 if i.v("Twist") != 0 { p["twist"] = "\(i.v("Twist")) deg" }
-                return ("solid.sweep", p)
+                return (solid ? "solid.sweep" : "surface.sweep", p)
+            }
+        case .surfaceExtrude, .patch:
+            // Walls up from a sketch's profiles, or the profiles themselves as faces.
+            let extrude = self == .surfaceExtrude
+            return CommandSpec(icon: extrude ? "sc_extrude" : "sc_patch", picks: [PickField(key: "profiles", label: "Profiles", accepts: .profiles)],
+                               values: extrude ? [("Distance", 10, "mm")] : []) { i in
+                guard let sketch = i.dialog.sketch else { return nil }
+                var p: [String: Any] = ["sketch": sketch]
+                if extrude { p["distance"] = i.v("Distance") }
+                if !i.profiles.isEmpty { p["profiles"] = i.profiles }
+                return (extrude ? "surface.extrude" : "surface.patch", p)
+            }
+        case .surfaceRevolve:
+            return CommandSpec(icon: "sc_revolve", picks: [PickField(key: "profiles", label: "Profiles", accepts: .profiles)],
+                               values: [("Angle", 360, "deg")], choices: [("axis", "Axis", [("x", "Sketch X"), ("y", "Sketch Y")] + Self.world)]) { i in
+                guard let sketch = i.dialog.sketch else { return nil }
+                var p: [String: Any] = ["sketch": sketch, "axis": i.choice("axis"), "angle": "\(i.v("Angle")) deg"]
+                if !i.profiles.isEmpty { p["profiles"] = i.profiles }
+                return ("surface.revolve", p)
+            }
+        case .thicken:
+            return CommandSpec(icon: "sc_thicken", picks: [Self.bodies("Surfaces")], values: [("Thickness", 1, "mm")], operation: true) { i in
+                let names = i.names("bodies")
+                guard !names.isEmpty else { return nil }
+                return ("surface.thicken", ["bodies": names, "thickness": i.v("Thickness"), "operation": i.dialog.operation])
+            }
+        case .stitch:
+            return CommandSpec(icon: "sc_stitch", picks: [Self.bodies("Surfaces")]) { i in
+                let names = i.names("bodies")
+                guard names.count >= 2 else { return nil }
+                return ("surface.stitch", ["bodies": names])
+            }
+        case .offsetSurface:
+            return CommandSpec(icon: "sc_offset_surface", picks: [PickField(key: "faces", label: "Faces", accepts: .faces)],
+                               values: [("Distance", 2, "mm")]) { i in
+                let faces = i.picks("faces")
+                guard !faces.isEmpty else { return nil }
+                return ("surface.offset", ["faces": faces.map(CommandInputs.point), "distance": i.v("Distance")])
             }
         case .sketch:
             return CommandSpec(icon: "sc_new", picks: [PickField(key: "plane", label: "Face", accepts: .faceOrPlane, single: true, empty: "Or the plane below")],

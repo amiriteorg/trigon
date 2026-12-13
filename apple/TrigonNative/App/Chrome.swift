@@ -313,6 +313,9 @@ struct Ribbon: View {
                 let shown = items.filter { search.isEmpty || $0.label.lowercased().contains(search) }
                 if !shown.isEmpty { RibbonGroup(title: title, items: shown) }
             }
+        case .surface:
+            let tools = ModelCommand.surfaceTools.filter(match)
+            if !tools.isEmpty { RibbonGroup(title: "Surface", commands: tools, run: run) }
         default:
             Text("\(tab.rawValue) tools come to the native app next; Solid has what it does now.")
                 .font(.system(size: 11)).foregroundStyle(Theme.dim).padding(.horizontal, 14).frame(height: 52)
@@ -488,6 +491,10 @@ enum FeatureIcon {
         case "Combine": "sc_combine"
         case "Emboss": "sc_emboss"
         case "Loft": "sc_loft"
+        case let k where k.contains("Patch"): "sc_patch"
+        case let k where k.contains("Thicken"): "sc_thicken"
+        case let k where k.contains("Stitch"): "sc_stitch"
+        case let k where k.contains("Surface"): "sc_surface"
         case let k where k.contains("Import") || k.contains("Mesh"): "sc_import"
         case "Sweep": "sc_sweep"
         case let k where k.contains("Draft"): "sc_draft"

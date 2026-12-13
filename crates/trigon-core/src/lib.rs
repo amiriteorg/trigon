@@ -1506,6 +1506,46 @@ mod tests {
         Ok(())
     }
 
+    /// The Surface tab as the app sends it: walls extruded from a sketch, a floor and a roof
+    /// patched, the three stitched into a closed solid; a surface thickened, offset, revolved
+    /// and lofted.
+    #[test]
+    fn the_apps_surface_commands_run() -> Result<(), String> {
+        let mut core = Core::default();
+        let names = |core: &Core| -> Vec<String> {
+            core.bodies()["bodies"].as_array().into_iter().flatten().filter_map(|b| b["name"].as_str().map(str::to_owned)).collect()
+        };
+        for (name, offset) in [("Floor", 0.0), ("Roof", 10.0)] {
+            core.execute("sketch.create", &json!({ "plane": "XY", "offset": offset, "name": name }))?;
+            core.execute("sketch.rectangle.center", &json!({ "center": [0.0, 0.0], "corner": [5.0, 5.0] }))?;
+            core.execute("sketch.finish", &json!({}))?;
+        }
+        core.execute("surface.extrude", &json!({ "sketch": "Floor", "distance": 10.0 }))?;
+        core.execute("surface.patch", &json!({ "sketch": "Floor" }))?;
+        core.execute("surface.patch", &json!({ "sketch": "Roof" }))?;
+        let parts = names(&core);
+        if parts.len() != 3 {
+            return Err(format!("walls, floor and roof: {parts:?}"));
+        }
+        core.execute("surface.stitch", &json!({ "bodies": parts }))?;
+        let closed = core.execute("inspect.measure", &json!({}))?;
+        let volume = closed["total"]["volume_mm3"].as_f64().unwrap_or(0.0);
+        if (volume - 1000.0).abs() > 1.0 {
+            return Err(format!("the stitched box holds {volume} mm³, not 1000: {closed}"));
+        }
+        // A lone surface thickened, then a face of the box offset.
+        core.execute("surface.patch", &json!({ "sketch": "Roof" }))?;
+        let sheet = names(&core).last().cloned().ok_or("no patch")?;
+        core.execute("surface.thicken", &json!({ "bodies": [sheet], "thickness": 1.0, "operation": "new" }))?;
+        core.execute("surface.offset", &json!({ "faces": [[0.0, 0.0, 0.0]], "distance": 2.0 }))?;
+        core.execute("sketch.create", &json!({ "plane": "XY", "name": "Side" }))?;
+        core.execute("sketch.rectangle.two_point", &json!({ "p0": [10.0, 0.0], "p1": [15.0, 5.0] }))?;
+        core.execute("sketch.finish", &json!({}))?;
+        core.execute("surface.revolve", &json!({ "sketch": "Side", "axis": "Y", "angle": "90 deg" }))?;
+        core.execute("surface.loft", &json!({ "sections": [{ "sketch": "Floor" }, { "sketch": "Roof" }] }))?;
+        Ok(())
+    }
+
     /// Loft as the app sends it: the sections are sketches, by name, in the order tapped.
     #[test]
     fn the_apps_loft_runs() -> Result<(), String> {

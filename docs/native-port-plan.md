@@ -88,7 +88,8 @@ Each phase is ordered by how often people need the command.
 - [ ] Curvature map, curvature comb.
 
 ### 6. Surface, sheet metal, plastic
-- [ ] Surface: extrude, revolve, sweep, loft, patch, trim, untrim, extend, stitch, thicken.
+- [x] Surface tab: extrude, revolve, sweep, loft, patch, offset, thicken, stitch.
+- [ ] Surface: trim, untrim, extend, ruled, blend, boundary, unstitch, reverse normal.
 - [ ] Sheet metal: convert, flange, hem, fold, unfold and refold, flat pattern, DXF and bend table.
 - [ ] Plastic: boss, snap fit, lip, rules.
 

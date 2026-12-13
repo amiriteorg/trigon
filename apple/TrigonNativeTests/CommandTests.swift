@@ -407,4 +407,33 @@ final class CommandTests: XCTestCase {
         XCTAssertEqual(draft.pull.x, 0); XCTAssertEqual(draft.pull.y, -1); XCTAssertEqual(draft.pull.w, Float(sin(3.0 * Double.pi / 180)), accuracy: 1e-6)
         XCTAssertEqual(SurfaceAnalysis.directions, ["+X", "-X", "+Y", "-Y", "+Z", "-Z"])
     }
+
+    /// The Surface tab's commands send what trigon-core's surface test runs.
+    func testSurfaceCommandsSendWhatTheEngineRuns() throws {
+        func send(_ c: ModelCommand, sketch: String? = "Floor", _ fill: (inout CommandDialog) -> Void = { _ in }) throws -> (String, [String: Any]) {
+            var d = CommandDialog(c, sketch: sketch)
+            fill(&d)
+            return try XCTUnwrap(d.engineCommand(bodies: [0: "Walls", 1: "Floor", 2: "Roof"], profilePoints: []), c.rawValue)
+        }
+        var (name, p) = try send(.surfaceExtrude)
+        XCTAssertEqual(name, "surface.extrude"); XCTAssertEqual(p["sketch"] as? String, "Floor"); XCTAssertEqual(p["distance"] as? Double, 10)
+        XCTAssertNil(p["operation"], "a surface is its own body")
+        (name, p) = try send(.surfaceRevolve) { $0.choices["axis"] = "Y" }
+        XCTAssertEqual(name, "surface.revolve"); XCTAssertEqual(p["axis"] as? String, "Y"); XCTAssertEqual(p["angle"] as? String, "360.0 deg")
+        (name, p) = try send(.patch)
+        XCTAssertEqual(name, "surface.patch"); XCTAssertEqual(p["sketch"] as? String, "Floor")
+        (name, p) = try send(.stitch) { $0.toggle(Pick(kind: .face, body: 0, index: 0, point: .zero)); $0.toggle(Pick(kind: .face, body: 1, index: 0, point: .zero)) }
+        XCTAssertEqual(name, "surface.stitch"); XCTAssertEqual(p["bodies"] as? [String], ["Walls", "Floor"])
+        XCTAssertNil(CommandDialog(.stitch).engineCommand(bodies: bodies, profilePoints: []), "stitching takes two or more")
+        (name, p) = try send(.thicken) { $0.toggle(Pick(kind: .face, body: 2, index: 0, point: .zero)) }
+        XCTAssertEqual(name, "surface.thicken"); XCTAssertEqual(p["bodies"] as? [String], ["Roof"]); XCTAssertEqual(p["thickness"] as? Double, 1)
+        XCTAssertEqual(p["operation"] as? String, "new")
+        (name, p) = try send(.offsetSurface) { $0.toggle(face(0)) }
+        XCTAssertEqual(name, "surface.offset"); XCTAssertEqual(p["faces"] as? [[Double]], [[0, 0, 0]]); XCTAssertEqual(p["distance"] as? Double, 2)
+        (name, p) = try send(.surfaceLoft) { $0.toggle(curve("Floor", "a")); $0.toggle(curve("Roof", "b")) }
+        XCTAssertEqual(name, "surface.loft"); XCTAssertEqual((p["sections"] as? [[String: String]])?.map { $0["sketch"] ?? "" }, ["Floor", "Roof"])
+        (name, p) = try send(.surfaceSweep) { $0.toggle(curve("Side", "s")); $0.toggle(curve("Path", "a")) }
+        XCTAssertEqual(name, "surface.sweep"); XCTAssertEqual(p["path"] as? [String], ["a"])
+        XCTAssertEqual(ModelCommand.surfaceTools.count, 8)
+    }
 }
