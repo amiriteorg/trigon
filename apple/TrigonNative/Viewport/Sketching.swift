@@ -72,10 +72,11 @@ struct SketchInfo: Equatable, Sendable {
 /// The sketch tools. A drag draws (press at one end, release at the other) and taps work too,
 /// one point each; a line keeps going from where the last one ended.
 enum SketchTool: String, CaseIterable, Identifiable {
-    case line = "Line", rectangle = "Rectangle", centerRectangle = "Center Rectangle"
+    case line = "Line", rectangle = "Rectangle", centerRectangle = "Center Rectangle", threePointRectangle = "3-Point Rectangle"
     case circle = "Circle", threePointCircle = "3-Point Circle"
     case threePointArc = "3-Point Arc", centerArc = "Center Arc", tangentArc = "Tangent Arc"
-    case polygon = "Polygon", slot = "Slot", ellipse = "Ellipse", spline = "Spline", text = "Text", point = "Point"
+    case polygon = "Polygon", edgePolygon = "Edge Polygon", slot = "Slot", ellipse = "Ellipse", spline = "Spline", conic = "Conic"
+    case text = "Text", point = "Point"
     /// Picks curves to constrain, dimension or delete.
     case select = "Select"
     /// Change curves already drawn, by tapping them.
@@ -93,6 +94,9 @@ enum SketchTool: String, CaseIterable, Identifiable {
         case .line: "sc_line"
         case .rectangle: "sc_rect"
         case .centerRectangle: "sc_rect_center"
+        case .threePointRectangle: "sc_rect3"
+        case .edgePolygon: "sc_polygon_edge"
+        case .conic: "sc_conic"
         case .circle: "sc_circle"
         case .threePointCircle: "sc_circle3"
         case .threePointArc: "sc_arc3"
@@ -117,7 +121,7 @@ enum SketchTool: String, CaseIterable, Identifiable {
     var clicks: Int {
         switch self {
         case .point, .text, .select, .trim, .extend, .offset, .fillet, .chamfer: 1
-        case .threePointCircle, .threePointArc, .centerArc, .ellipse: 3
+        case .threePointCircle, .threePointArc, .centerArc, .ellipse, .threePointRectangle, .conic: 3
         // As many as are tapped, until Done or a tap on the first.
         case .spline: .max
         default: 2
@@ -130,6 +134,9 @@ enum SketchTool: String, CaseIterable, Identifiable {
         case .line: ["start", "end"]
         case .rectangle: ["a corner", "the opposite corner"]
         case .centerRectangle: ["the centre", "a corner"]
+        case .threePointRectangle: ["a corner", "the end of its first side", "how far across"]
+        case .edgePolygon: ["one end of a side", "its other end (the polygon is built to its left)"]
+        case .conic: ["the start", "the end", "the apex (where its end tangents meet)"]
         case .circle: ["the centre", "a point on the circle"]
         case .threePointCircle: ["a point", "a second point", "a third point"]
         case .threePointArc: ["the start", "the end", "a point the arc passes through"]
@@ -273,6 +280,12 @@ struct SketchDrawing {
             return ("sketch.ellipse", ["center": p(a), "major": p(mid), "minor": p(end)])
         case .centerRectangle:
             return ("sketch.rectangle.center", ["center": p(a), "corner": p(end)])
+        case .threePointRectangle:
+            return ("sketch.rectangle.three_point", ["p0": p(a), "p1": p(mid), "p2": p(end)])
+        case .edgePolygon:
+            return ("sketch.polygon.edge", ["p0": p(a), "p1": p(end), "sides": max(sides, 3)])
+        case .conic:
+            return ("sketch.conic", ["start": p(a), "end": p(mid), "apex": p(end), "rho": 0.5])
         case .threePointCircle:
             return ("sketch.circle.three_point", ["p0": p(a), "p1": p(mid), "p2": p(end)])
         case .threePointArc:
@@ -321,6 +334,28 @@ struct SketchDrawing {
             return [(0...64).map { i in
                 let t = Double(i) / 64 * 2 * .pi
                 return sketch.world(a + dir * (cos(t) * major) + normal * (sin(t) * minor))
+            }]
+        case .threePointRectangle:
+            // The first side, then as far across as the cursor is from it.
+            guard let m = through.first, simd_distance(a, m) > 1e-9 else { return [[sketch.world(a), sketch.world(c)]] }
+            let dir = simd_normalize(m - a), across = SIMD2(-dir.y, dir.x) * simd_dot(c - a, SIMD2(-dir.y, dir.x))
+            return [[a, m, m + across, a + across, a].map(sketch.world)]
+        case .edgePolygon:
+            // From the first corner along the edge, turning left by the exterior angle.
+            let n = max(sides, 3), d = c - a
+            var corners = [a], at = a
+            for i in 0..<n {
+                let t = atan2(d.y, d.x) + 2 * .pi * Double(i) / Double(n)
+                at += SIMD2(cos(t), sin(t)) * simd_length(d)
+                corners.append(at)
+            }
+            return [corners.map(sketch.world)]
+        case .conic:
+            // A parabola (rho ½): the quadratic Bézier with the apex as its control point.
+            guard let m = through.first else { return [[sketch.world(a), sketch.world(c)]] }
+            return [(0...48).map { i in
+                let t = Double(i) / 48
+                return sketch.world(a * ((1 - t) * (1 - t)) + c * (2 * t * (1 - t)) + m * (t * t))
             }]
         case .centerRectangle:
             let d = c - a

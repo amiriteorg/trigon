@@ -281,6 +281,44 @@ final class SketchingTests: XCTestCase {
         XCTAssertNil(SketchConstraint.collinear.command([axis, circle]))
     }
 
+    /// The 3-point rectangle (an edge, then how far across), the edge polygon (one edge, the
+    /// panel's sides, built to its left) and the conic (its ends, then the apex) send what
+    /// trigon-core's test runs, with a rubber band while drawing.
+    func testThreePointRectangleEdgePolygonAndConic() throws {
+        var r = SketchDrawing(tool: .threePointRectangle, anchor: SIMD2(0, 0))
+        XCTAssertTrue(r.wantsMore(after: SIMD2(8, 6)), "the first edge, then the far side")
+        r.through = [SIMD2(8, 6)]
+        let rect = try XCTUnwrap(r.command(to: SIMD2(5, 9)))
+        XCTAssertEqual(rect.name, "sketch.rectangle.three_point")
+        XCTAssertEqual(rect.params["p0"] as? [Double], [0, 0]); XCTAssertEqual(rect.params["p1"] as? [Double], [8, 6])
+        XCTAssertEqual(rect.params["p2"] as? [Double], [5, 9])
+        r.cursor = SIMD2(5, 9)
+        XCTAssertEqual(r.preview(on: SketchInfo()).first?.count, 5, "a closed rectangle")
+
+        var e = SketchDrawing(tool: .edgePolygon, anchor: SIMD2(20, 0))
+        e.sides = 6
+        XCTAssertFalse(e.wantsMore(after: SIMD2(30, 0)), "two taps: one edge")
+        let poly = try XCTUnwrap(e.command(to: SIMD2(30, 0)))
+        XCTAssertEqual(poly.name, "sketch.polygon.edge")
+        XCTAssertEqual(poly.params["p0"] as? [Double], [20, 0]); XCTAssertEqual(poly.params["p1"] as? [Double], [30, 0])
+        XCTAssertEqual(poly.params["sides"] as? Int, 6)
+        e.cursor = SIMD2(30, 0)
+        let ring = try XCTUnwrap(e.preview(on: SketchInfo()).first)
+        XCTAssertEqual(ring.count, 7)
+        XCTAssertEqual(ring.map(\.y).max() ?? 0, 10 * 3.0.squareRoot(), accuracy: 1e-9, "built to the edge's left, as the engine does")
+
+        var c = SketchDrawing(tool: .conic, anchor: SIMD2(40, 0))
+        XCTAssertTrue(c.wantsMore(after: SIMD2(50, 0)))
+        c.through = [SIMD2(50, 0)]
+        let conic = try XCTUnwrap(c.command(to: SIMD2(45, 8)))
+        XCTAssertEqual(conic.name, "sketch.conic")
+        XCTAssertEqual(conic.params["start"] as? [Double], [40, 0]); XCTAssertEqual(conic.params["end"] as? [Double], [50, 0])
+        XCTAssertEqual(conic.params["apex"] as? [Double], [45, 8]); XCTAssertEqual(conic.params["rho"] as? Double, 0.5)
+        c.cursor = SIMD2(45, 8)
+        let curve = try XCTUnwrap(c.preview(on: SketchInfo()).first)
+        XCTAssertEqual(curve.map(\.y).max() ?? 0, 4, accuracy: 0.01, "a parabola peaks half way to its apex")
+    }
+
     /// A spline takes every tap until Done (open) or a tap on its first point (closed); text
     /// is one tap, with the panel's words and height.
     func testSplineAndText() throws {

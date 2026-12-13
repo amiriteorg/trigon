@@ -46,7 +46,8 @@ Each phase is ordered by how often people need the command.
       panel's words and height, one tap places it; its outlines are profiles).
 - [x] Tangent arc (on from the end of a line or arc tapped first); Centerline (selected lines
       made axes).
-- [ ] More tools: 3-point rectangle, conic, polygon by edge.
+- [x] More tools: 3-point rectangle (a side, then how far across), edge polygon (one side, built
+      to its left), conic (its ends, then the apex; a parabola).
 - [x] Modify: trim and extend (a tap), offset (the curve's chain, then the side), fillet (two
       curves); distance and radius in the sketch panel.
 - [x] Modify: chamfer (two lines, the panel's distance); mirror (Select the curves, then the
@@ -193,3 +194,5 @@ Each phase is ordered by how often people need the command.
 - [x] Drawing: a half section (Sheet ▸ Half section): the view's right half cut and hatched, the
       left drawn whole; the cutting plane from the middle across the cut half, one arrow.
 - [ ] Drawing: offset sections, choosing the detail's place by tapping, more sheets.
+- [ ] Drawing: a known flaw: a half section can draw a short doubled line just right of the
+      middle where an edge meets it (seen on Speaker's base ceiling).

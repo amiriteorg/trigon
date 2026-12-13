@@ -10,7 +10,7 @@ Legend: **=** about level, **−** has less, **+** has more, **·** missing.
 
 | Area | Fusion 360 | Inventor | Trigon | What Trigon lacks |
 | --- | --- | --- | --- | --- |
-| Sketch tools | lines to splines, conics, text, slots, 3D sketch | the same, plus spline tools | **−** line, rectangles, circles, arcs, polygon, slot, ellipse, spline, text, tangent arc, point | conic, 3-point rectangle, polygon by edge; 3D sketch |
+| Sketch tools | lines to splines, conics, text, slots, 3D sketch | the same, plus spline tools | **−** line, 2-point, centre and 3-point rectangles, circles, arcs, polygon (centre or edge), slot, ellipse, spline, conic, text, tangent arc, point | 3D sketch |
 | Sketch modify | trim, extend, offset, fillet, chamfer, mirror, patterns, move, scale | the same | **−** all of those; patterns in a row or round a typed point | a pattern along a picked line; picking points by tap |
 | Constraints | full set, shown on the sketch | the same | **−** horizontal/vertical, parallel, perpendicular, equal, tangent, coincident, concentric, symmetric, fix, midpoint, collinear, dimensions of a curve and between two | a point onto a middle, showing them on the sketch |
 | Solid features | extrude, revolve, sweep, loft, rib, web, coil, shell, draft, split, thread | the same, plus emboss, decal | **−** extrude, revolve, sweep, loft, emboss, draft, split, offset face, scale, torus, thread, combine | rib, web, coil; extrude to object and taper; sweep rails; split, replace and delete face |

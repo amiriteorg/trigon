@@ -822,7 +822,7 @@ struct ContentView: View {
                         Stepper(value: $viewport.drawing.textHeight, in: 0.5...200, step: 0.5) {
                             Text(String(format: "Height %.1f mm", viewport.drawing.textHeight)).font(.system(size: 12))
                         }
-                    } else if viewport.drawing.tool == .polygon {
+                    } else if viewport.drawing.tool == .polygon || viewport.drawing.tool == .edgePolygon {
                         Stepper(value: $viewport.drawing.sides, in: 3...64) {
                             Text("\(viewport.drawing.sides) sides").font(.system(size: 12))
                         }

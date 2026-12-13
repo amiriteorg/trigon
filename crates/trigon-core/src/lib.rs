@@ -2248,6 +2248,48 @@ mod tests {
         if (r["measured"].as_f64().unwrap_or(f64::NAN) - 25.0).abs() > 1e-6 { Err(format!("centres: {r}")) } else { Ok(()) }
     }
 
+    /// The 3-point rectangle, edge polygon and conic as the app sends them: a rectangle on a
+    /// tilted edge reaching 5 mm across, a hexagon on an edge (to its left, as the preview
+    /// draws it), and a conic through its ends.
+    #[test]
+    fn the_apps_rectangle_polygon_and_conic_run() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("sketch.create", &json!({ "plane": "XY" }))?;
+        let curves = |core: &Core| core.sketch()["curves"].as_array().cloned().unwrap_or_default();
+        let points = |c: &Value| -> Vec<[f64; 2]> {
+            c["points"].as_array().into_iter().flatten().map(|p| [p[0].as_f64().unwrap_or(f64::NAN), p[1].as_f64().unwrap_or(f64::NAN)]).collect()
+        };
+        let r = core.execute("sketch.rectangle.three_point", &json!({ "p0": [0.0, 0.0], "p1": [8.0, 6.0], "p2": [5.0, 9.0] }))?;
+        let ids: Vec<String> = r["created"]["curves"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_owned)).collect();
+        if ids.len() != 4 {
+            return Err(format!("a rectangle of {} lines", ids.len()));
+        }
+        // Edge (0,0)→(8,6) has length 10; the opposite edge's distance from it is 5 (the
+        // third point's distance from that line: |−6·5 + 8·9| / 10 = 4.2) — the far corner.
+        let far = curves(&core)
+            .iter()
+            .filter(|c| ids.iter().any(|i| c["id"] == i.as_str()))
+            .flat_map(points)
+            .fold(0.0_f64, |m, p| m.max((-6.0 * p[0] + 8.0 * p[1]) / 10.0));
+        if (far - 4.2).abs() > 1e-6 {
+            return Err(format!("the rectangle reaches {far} across, not 4.2"));
+        }
+        let n = curves(&core).len();
+        core.execute("sketch.polygon.edge", &json!({ "p0": [20.0, 0.0], "p1": [30.0, 0.0], "sides": 6 }))?;
+        // Its six sides (the construction circle it is drawn in aside).
+        let sides: Vec<Value> = curves(&core).into_iter().skip(n).filter(|c| c["construction"] != true).collect();
+        let top = sides.iter().flat_map(points).map(|p| p[1]).fold(f64::NEG_INFINITY, f64::max);
+        if sides.len() != 6 || (top - 10.0 * 3f64.sqrt()).abs() > 1e-6 {
+            return Err(format!("{} sides reaching y = {top}", sides.len()));
+        }
+        let n = curves(&core).len();
+        core.execute("sketch.conic", &json!({ "start": [40.0, 0.0], "end": [50.0, 0.0], "apex": [45.0, 8.0], "rho": 0.5 }))?;
+        let conic = curves(&core).get(n).map(points).unwrap_or_default();
+        let peak = conic.iter().map(|p| p[1]).fold(f64::NEG_INFINITY, f64::max);
+        // A parabola (rho ½) through its ends peaks half way to the apex.
+        if (peak - 4.0).abs() > 0.05 { Err(format!("the conic peaks at {peak}")) } else { Ok(()) }
+    }
+
     /// Tangent arc and centerline as the app sends them: an arc on from a line's end, and the
     /// line made an axis (no longer part of a profile).
     #[test]
