@@ -214,6 +214,7 @@ targets:
       - path: TrigonNative/Viewport/Picking.swift
       - path: TrigonNative/Viewport/Sketching.swift
       - path: TrigonNative/Engine/Scene.swift
+      - path: TrigonNative/App/Commands.swift
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
