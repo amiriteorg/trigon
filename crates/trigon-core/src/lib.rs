@@ -18,8 +18,10 @@ pub struct Core {
     looks_revision: u64,
     /// The last stress study's results, for the design as it was then.
     sim: Option<SimResults>,
-    /// What the viewport shows of them: `stress`, `displacement`, or nothing.
+    /// What the viewport shows of them: `stress`, `displacement`, `pressure`, or nothing.
     sim_field: Option<String>,
+    /// The last wind-tunnel run's results.
+    flow: Option<FlowResults>,
     /// While a motion study is posed: the design as it was, and how far back undo went and
     /// what redo held, for `trigon.motion_rest`.
     motion_rest: Option<MotionRest>,
@@ -42,8 +44,14 @@ struct SimResults {
     revision: u64,
     stress: Vec<f32>,
     displacement: Vec<f32>,
-    /// A wind-tunnel run's surface pressure, 0 (lowest) to 1 (highest).
-    pressure: Vec<f32>,
+}
+
+/// A wind-tunnel run's surface pressure on each body in it (scene vertices, 0 lowest to 1
+/// highest over all of them), for the design as it was then.
+#[derive(Clone, Debug, Default)]
+struct FlowResults {
+    revision: u64,
+    pressure: std::collections::HashMap<String, Vec<f32>>,
 }
 
 /// One body of the scene, in world millimetres: a triangle mesh with the B-rep face of each
@@ -707,19 +715,21 @@ impl Core {
                 out.metallic = m.metallic;
                 out.roughness = m.roughness;
             }
-            if let (Some(sim), Some(field)) = (&self.sim, &self.sim_field)
-                && sim.body == body.name
-                && sim.revision == self.session.revision
-            {
-                let v = match field.as_str() {
-                    "displacement" => &sim.displacement,
-                    "pressure" => &sim.pressure,
-                    _ => &sim.stress,
-                };
-                if v.len() == out.positions.len() / 3 {
-                    let max = v.iter().copied().fold(0.0_f32, f32::max).max(f32::MIN_POSITIVE);
-                    out.values = v.iter().map(|x| (x / max).clamp(0.0, 1.0)).collect();
+            let field = self.sim_field.as_deref();
+            let shown: Option<&Vec<f32>> = match (field, &self.sim, &self.flow) {
+                (Some("pressure"), _, Some(flow)) if flow.revision == self.session.revision => flow.pressure.get(&body.name),
+                (Some(f @ ("stress" | "displacement")), Some(sim), _) if sim.body == body.name && sim.revision == self.session.revision => {
+                    Some(if f == "displacement" { &sim.displacement } else { &sim.stress })
                 }
+                _ => None,
+            };
+            if let Some(v) = shown
+                && v.len() == out.positions.len() / 3
+            {
+                // Pressure is on one scale over every body in the tunnel already; a study's
+                // numbers go 0 to 1 of their largest.
+                let max = if field == Some("pressure") { 1.0 } else { v.iter().copied().fold(0.0_f32, f32::max).max(f32::MIN_POSITIVE) };
+                out.values = v.iter().map(|x| (x / max).clamp(0.0, 1.0)).collect();
             }
             scene.bodies.push(out);
         }
@@ -813,7 +823,6 @@ impl Core {
             revision: self.session.revision,
             stress: map.iter().map(|i| at(&r.vertex_von_mises, i)).collect(),
             displacement: map.iter().map(|i| at(&magnitude, i)).collect(),
-            pressure: Vec::new(),
         });
         if self.sim_field.as_deref() == Some("pressure") {
             self.sim_field = Some("stress".into());
@@ -852,13 +861,21 @@ impl Core {
         Ok((name.to_owned(), material, trigon_sim::Material::density(name)))
     }
 
-    /// A virtual wind tunnel run on one body (trigon-flow): `{body, fluid?: air|water, speed?:
-    /// m/s, direction?: [x, y, z] (the way the fluid moves; default +X), cells?: the lattice's
-    /// budget (default 300 000), flow_times?: how long (default 12)}`. Answers the forces
-    /// (drag, lift, side, N), their coefficients, the Reynolds number, the frontal area and
-    /// whether the drag converged; the body shows its surface pressure (`pressure`).
+    /// A virtual wind tunnel run (trigon-flow) on one body or several together: `{body | bodies:
+    /// [names], fluid?: air|water, speed?: m/s, direction?: [x, y, z] (the way the fluid moves;
+    /// default +X), cells?: the lattice's budget (default 300 000), flow_times?: how long
+    /// (default 12)}`. Answers the forces on them all (drag, lift, side, N), their
+    /// coefficients, the Reynolds number, the frontal area and whether the drag converged; each
+    /// body shows its surface pressure on one scale (`pressure`).
     fn wind_tunnel(&mut self, p: &Value) -> Result<Value, String> {
-        let name = p["body"].as_str().ok_or("a wind tunnel run needs `body`")?;
+        let names: Vec<String> = match (p["bodies"].as_array(), p["body"].as_str()) {
+            (Some(list), _) => list.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect(),
+            (None, Some(one)) => vec![one.to_owned()],
+            (None, None) => Vec::new(),
+        };
+        if names.is_empty() {
+            return Err("a wind tunnel run needs `body` or `bodies`".into());
+        }
         let fluid = match p["fluid"].as_str().unwrap_or("air") {
             "air" => trigon_flow::Fluid::AIR_20C,
             "water" => trigon_flow::Fluid::WATER_20C,
@@ -877,24 +894,30 @@ impl Core {
         let mut case = trigon_flow::Case::new(fluid, [x / len * speed, y / len * speed, z / len * speed]);
         case.resolution = trigon_flow::Resolution::CellBudget(p["cells"].as_u64().unwrap_or(300_000).clamp(20_000, 4_000_000));
         case.duration = trigon_flow::Duration::FlowTimes(p["flow_times"].as_f64().unwrap_or(12.0).clamp(2.0, 60.0));
-        let (mesh, map) = self.sim_mesh(name)?;
-        let flow_mesh = trigon_flow::Mesh { positions: mesh.positions.clone(), triangles: mesh.triangles.clone() };
+        // The bodies as one mesh, each one's welded vertices from `start`.
+        let mut flow_mesh = trigon_flow::Mesh { positions: Vec::new(), triangles: Vec::new() };
+        let mut parts = Vec::new();
+        for name in &names {
+            let (mesh, map) = self.sim_mesh(name)?;
+            let start = u32::try_from(flow_mesh.positions.len()).map_err(|_| "too many vertices")?;
+            flow_mesh.positions.extend(&mesh.positions);
+            flow_mesh.triangles.extend(mesh.triangles.iter().map(|t| t.map(|i| i + start)));
+            parts.push((name.clone(), start, map));
+        }
         let r = trigon_flow::simulate(&flow_mesh, &case).map_err(|e| e.to_string())?;
-        // Pressure coefficient on the body's scene vertices, 0 (lowest) to 1 (highest).
-        let cp: Vec<f32> = map.iter().map(|i| r.vertex_cp.get(*i as usize).copied().flatten().unwrap_or(0.0)).collect();
-        let (lo, hi) = cp.iter().fold((f32::MAX, f32::MIN), |(lo, hi), v| (lo.min(*v), hi.max(*v)));
+        // Pressure coefficient on each body's scene vertices, 0 (lowest) to 1 (highest) of all.
+        let cp = |i: u32| r.vertex_cp.get(i as usize).copied().flatten().unwrap_or(0.0);
+        let per: Vec<(String, Vec<f32>)> = parts.iter().map(|(n, start, map)| (n.clone(), map.iter().map(|i| cp(i + start)).collect())).collect();
+        let (lo, hi) = per.iter().flat_map(|(_, v)| v).fold((f32::MAX, f32::MIN), |(lo, hi), v| (lo.min(*v), hi.max(*v)));
         let span = (hi - lo).max(f32::MIN_POSITIVE);
-        self.sim = Some(SimResults {
-            body: name.to_owned(),
+        self.flow = Some(FlowResults {
             revision: self.session.revision,
-            stress: Vec::new(),
-            displacement: Vec::new(),
-            pressure: cp.iter().map(|v| (v - lo) / span).collect(),
+            pressure: per.into_iter().map(|(n, v)| (n, v.iter().map(|c| (c - lo) / span).collect())).collect(),
         });
         self.sim_field = Some("pressure".into());
         self.looks_revision += 1;
         Ok(json!({
-            "body": name, "speed": speed,
+            "bodies": names, "speed": speed,
             "drag_n": r.drag_n, "lift_n": r.lift_n, "side_n": r.side_n,
             "drag_coefficient": r.drag_coefficient, "lift_coefficient": r.lift_coefficient,
             "reynolds": r.reynolds, "frontal_area_m2": r.frontal_area_m2,
@@ -1620,6 +1643,44 @@ mod tests {
             v.iter().sum::<f32>() / v.len().max(1) as f32
         };
         if mean(0.0) <= mean(20.0) { Err(format!("front {} not above back {}", mean(0.0), mean(20.0))) } else { Ok(()) }
+    }
+
+    /// Several bodies in the tunnel: two blocks in a row, run together, both coloured on one
+    /// pressure scale; the second sits in the first's wake, so its face to the flow is pressed
+    /// less than the first's.
+    #[test]
+    fn a_wind_tunnel_takes_several_bodies() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 20, "width": 20, "height": 20, "operation": "new", "body_name": "Front" }))?;
+        core.execute(
+            "solid.box",
+            &json!({ "length": 20, "width": 20, "height": 20, "corner": [40.0, 0.0, 0.0], "operation": "new", "body_name": "Back" }),
+        )?;
+        let r = core.execute(
+            "trigon.wind_tunnel",
+            // Long and fine enough for the flow to develop (at 60 000 cells and 6 flow times the
+            // front face had not yet reached its stagnation pressure).
+            &json!({ "bodies": ["Front", "Back"], "fluid": "air", "speed": 2.0, "direction": [1.0, 0.0, 0.0], "cells": 200000, "flow_times": 15.0 }),
+        )?;
+        if r["drag_n"].as_f64().unwrap_or(0.0) <= 0.0 || r["bodies"].as_array().map_or(0, Vec::len) != 2 {
+            return Err(format!("two bodies, pushed downstream: {r}"));
+        }
+        let scene = core.scene();
+        let values = |name: &str| scene.bodies.iter().find(|b| b.name == name).map(|b| (b.values.clone(), b.positions.len() / 3));
+        let (front, front_n) = values("Front").ok_or("no front")?;
+        let (back, back_n) = values("Back").ok_or("no back")?;
+        if front.len() != front_n || back.len() != back_n {
+            return Err(format!("pressure on both: {}/{front_n}, {}/{back_n}", front.len(), back.len()));
+        }
+        // The back block's face to the flow (x = 40) is in the first one's wake: pressed less
+        // than the first one's (x = 0).
+        let face_mean = |name: &str, x: f32| {
+            let b = scene.bodies.iter().find(|b| b.name == name)?;
+            let v: Vec<f32> = b.values.iter().enumerate().filter(|(i, _)| (b.positions[i * 3] - x).abs() < 1e-3).map(|(_, v)| *v).collect();
+            (!v.is_empty()).then(|| v.iter().sum::<f32>() / v.len() as f32)
+        };
+        let (first, second) = (face_mean("Front", 0.0).ok_or("no front face")?, face_mean("Back", 40.0).ok_or("no back face")?);
+        if first <= second { Err(format!("the shielded face {second} is pressed as hard as the open one {first}")) } else { Ok(()) }
     }
 
     /// A study in one of the newer materials: the same bar pulled the same way in brass and

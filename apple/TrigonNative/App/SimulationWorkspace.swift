@@ -228,7 +228,7 @@ struct StressPanel: View {
     }
 }
 
-/// The Wind Tunnel panel: the body, the fluid, its speed and direction, Quick or Fine; the
+/// The Wind Tunnel panel: the bodies, the fluid, its speed and direction, Quick or Fine; the
 /// forces and the surface pressure (blue low, red high) once run.
 struct WindPanel: View {
     @Binding var wind: WindStudy
@@ -241,7 +241,7 @@ struct WindPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 11) {
             PanelHeader(icon: "sc_spin", title: "Wind Tunnel", close: close)
-            Text(bodyName.map { "On \($0)" } ?? "Tap the body to put in the tunnel.")
+            Text(bodyName.map { "In the tunnel: \($0)" } ?? "Tap the bodies to put in the tunnel.")
                 .font(.system(size: 11)).foregroundStyle(Theme.dim)
             row("Fluid") {
                 Picker("Fluid", selection: $wind.fluid) { Text("Air").tag("air"); Text("Water").tag("water") }
@@ -298,7 +298,7 @@ struct WindPanel: View {
         .glassPane()
     }
 
-    private var canRun: Bool { !running && wind.json(bodies: [wind.body ?? -1: "body"]) != nil }
+    private var canRun: Bool { !running && !wind.bodies.isEmpty && wind.speed > 0 }
 
     private func number(_ label: String, _ value: String, strong: Bool = false) -> some View {
         HStack {

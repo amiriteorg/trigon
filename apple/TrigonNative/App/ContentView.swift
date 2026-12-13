@@ -736,7 +736,7 @@ struct ContentView: View {
             }
         } else if workspace == .simulation {
             if windPanel {
-                WindPanel(wind: $wind, bodyName: wind.body.flatMap { bodyNames[$0] }, result: windResult, running: windRunning,
+                WindPanel(wind: $wind, bodyName: wind.bodies.isEmpty ? nil : wind.bodies.compactMap { bodyNames[$0] }.joined(separator: ", "), result: windResult, running: windRunning,
                           run: runWind, close: { windPanel = false })
             } else if stressPanel {
                 StressPanel(study: $study, bodyName: study.body.flatMap { bodyNames[$0] }, results: stressResults, solving: solving,

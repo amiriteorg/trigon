@@ -157,7 +157,9 @@ Each phase is ordered by how often people need the command.
       Quick (150 k cells) or Fine (1 M); drag, lift, their coefficients, Reynolds number, and
       the body coloured by surface pressure (trigon-flow's lattice Boltzmann solver).
 - [x] Custom material (the menu's Custom…: stiffness, Poisson ratio, yield, density).
-- [ ] Simulation: flow slices and streamlines; several bodies in the tunnel.
+- [x] Several bodies in the wind tunnel (tap each), run together, coloured on one pressure
+      scale. Quick is 200 k cells and 12 flow times; parts thinner than a few cells need Fine.
+- [ ] Simulation: flow slices and streamlines.
 - [x] Render: a material on one face (Appearance: This face | Whole body), drawn in the
       viewport over the body's, path traced, saved, undone.
 - [ ] Render: decals, environment preview in the viewport.
