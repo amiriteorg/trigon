@@ -36,4 +36,17 @@ final class PushPullTests: XCTestCase {
                              edgePoints: [], edgeIDs: [], color: .one, metallic: 0, roughness: 0.5)
         XCTAssertNil(PushPull(body: bent, face: 1, point: .zero))
     }
+
+    /// An edge held for rounding: the radius is how far the finger went across it, not along.
+    func testARoundReadsAcrossTheEdge() throws {
+        let body = SceneBody(id: 0, name: "Body1", positions: [], normals: [], indices: [], triFace: [],
+                             edgePoints: [0, 0, 0, 10, 0, 0, 10, 0, 0, 10, 10, 0], edgeIDs: [4, 5], color: .one, metallic: 0, roughness: 0.5)
+        let edge = try XCTUnwrap(EdgeRound(body: body, edge: 4))
+        XCTAssertEqual(edge.segments.count, 1)
+        let flat = { (q: SIMD3<Double>) -> SIMD2<Double>? in SIMD2(q.x * 10, q.y * 10) } // 10 pt per mm
+        let start = SIMD2<Double>(50, 0)
+        XCTAssertEqual(edge.radius(drag: SIMD2(0, 30), start: start, mmPerPoint: 0.1, project: flat), 3, accuracy: 1e-12, "across")
+        XCTAssertEqual(edge.radius(drag: SIMD2(40, 0), start: start, mmPerPoint: 0.1, project: flat), 0, accuracy: 1e-12, "along")
+        XCTAssertNil(EdgeRound(body: body, edge: 9), "no such edge")
+    }
 }

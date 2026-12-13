@@ -18,6 +18,7 @@ final class ViewportModel: ObservableObject {
     var onCommand: ((String, [String: Any]) -> Void)?
     /// A face being pushed or pulled by a drag, and what it reads.
     @Published private(set) var pushPull: PushPull?
+    @Published private(set) var rounding: EdgeRound?
     @Published private(set) var readout: String?
     private var pushStart = SIMD2<Double>()
     private var scene = SceneSnapshot()
@@ -67,6 +68,7 @@ final class ViewportModel: ObservableObject {
     /// A drag that starts on the selected flat face pushes or pulls it (true); anything else
     /// is for navigation (false).
     func beginPushPull(_ p: SIMD2<Double>) -> Bool {
+        if beginRound(p) { return true }
         guard !isSketching, let sel = selection, sel.kind == .face, let hit = pick(p), hit.kind == .face,
               hit.body == sel.body, hit.index == sel.index, let body = scene.bodies.first(where: { $0.id == sel.body }),
               let held = PushPull(body: body, face: sel.index, point: hit.point) else { return false }
@@ -79,7 +81,33 @@ final class ViewportModel: ObservableObject {
         return true
     }
 
+    /// A drag that starts on the selected edge rounds it.
+    private func beginRound(_ p: SIMD2<Double>) -> Bool {
+        guard !isSketching, let sel = selection, sel.kind == .edge, let hit = pick(p), hit.kind == .edge,
+              hit.body == sel.body, hit.index == sel.index, let body = scene.bodies.first(where: { $0.id == sel.body }),
+              let held = EdgeRound(body: body, edge: sel.index) else { return false }
+        navigation.stop()
+        rounding = held
+        pushStart = p
+        readout = "R 0.0 mm"
+        updateOverlays()
+        redraw()
+        return true
+    }
+
     func movePushPull(_ p: SIMD2<Double>) {
+        if var held = rounding, let renderer {
+            let cam = renderer.camera, size = self.size
+            let mid = held.segments[held.segments.count / 2].0
+            let r = held.radius(drag: p - pushStart, start: pushStart, mmPerPoint: cam.scale(atDepth: cam.depth(of: mid), height: size.y),
+                                project: { cam.project($0, size: size) })
+            held.radius = (r * 10).rounded() / 10
+            rounding = held
+            readout = String(format: "R %.1f mm", held.radius)
+            updateOverlays()
+            redraw()
+            return
+        }
         guard var held = pushPull, let renderer else { return }
         let cam = renderer.camera, size = self.size
         guard let d = PushPull.distance(drag: p - pushStart, from: held.point, normal: held.normal, project: { cam.project($0, size: size) }) else { return }
@@ -93,6 +121,10 @@ final class ViewportModel: ObservableObject {
 
     /// Lets go: the face moves by the distance read, as one step.
     func endPushPull() {
+        if let held = rounding, held.radius >= 0.1 {
+            onCommand?("solid.fillet", ["edges": [["body": held.body, "index": held.index]], "radius": held.radius])
+        }
+        rounding = nil
         if let held = pushPull, abs(held.distance) >= 0.1 {
             onCommand?("solid.press_pull", ["face": [held.point.x, held.point.y, held.point.z], "distance": held.distance])
         }
@@ -202,6 +234,7 @@ final class ViewportModel: ObservableObject {
                 (segments(profiles.indices.filter { !pickedProfiles.contains($0) }.flatMap { rings(profiles[$0]) }), SIMD4(0.75, 0.78, 0.82, 0.8), 1.25),
                 (segments(pickedProfiles.sorted().flatMap { rings(profiles[$0]) }), SIMD4(0.25, 0.62, 1.0, 1), 3),
                 (segments(pushPull?.preview ?? []), SIMD4(0.25, 0.62, 1.0, 1), 2.5),
+                (segments(rounding?.preview ?? []), SIMD4(0.25, 0.62, 1.0, 1), 4),
             ]
             return
         }

@@ -79,3 +79,47 @@ struct PushPull: Equatable {
         return outline.map { [$0.0 + d, $0.1 + d] } + [[point, point + d]]
     }
 }
+
+/// An edge held for rounding: a drag away from it sets the fillet's radius.
+struct EdgeRound: Equatable {
+    let body: String
+    let index: Int
+    /// The edge's segments, world millimetres.
+    let segments: [(SIMD3<Double>, SIMD3<Double>)]
+    var radius = 0.0
+
+    static func == (a: EdgeRound, b: EdgeRound) -> Bool { a.body == b.body && a.index == b.index && a.radius == b.radius }
+
+    init?(body: SceneBody, edge: Int) {
+        var segs: [(SIMD3<Double>, SIMD3<Double>)] = []
+        for (k, id) in body.edgeIDs.enumerated() where Int(id) == edge {
+            let p = body.edgePoints[(k * 6)..<(k * 6 + 6)].map(Double.init)
+            segs.append((SIMD3(p[0], p[1], p[2]), SIMD3(p[3], p[4], p[5])))
+        }
+        guard !segs.isEmpty else { return nil }
+        self.body = body.name
+        self.index = edge
+        self.segments = segs
+    }
+
+    /// The radius a drag of `drag` points from `start` means: how far across the edge (on
+    /// screen, square to it near the start) the finger went, at `mmPerPoint` there.
+    func radius(drag: SIMD2<Double>, start: SIMD2<Double>, mmPerPoint: Double, project: (SIMD3<Double>) -> SIMD2<Double>?) -> Double {
+        // The segment nearest the start gives the edge's direction on screen there.
+        var best: (Double, SIMD2<Double>)?
+        for (a, b) in segments {
+            guard let sa = project(a), let sb = project(b) else { continue }
+            let ab = sb - sa
+            let t = simd_length_squared(ab) > 1e-9 ? max(0, min(1, simd_dot(start - sa, ab) / simd_length_squared(ab))) : 0
+            let d = simd_distance(start, sa + ab * t)
+            if best.map({ d < $0.0 }) ?? true { best = (d, ab) }
+        }
+        guard let dir = best?.1, simd_length(dir) > 1e-6 else { return simd_length(drag) * mmPerPoint }
+        let along = simd_normalize(dir)
+        let across = drag - along * simd_dot(drag, along)
+        return simd_length(across) * mmPerPoint
+    }
+
+    /// The preview: the edge itself, bright.
+    var preview: [[SIMD3<Double>]] { segments.map { [$0.0, $0.1] } }
+}
