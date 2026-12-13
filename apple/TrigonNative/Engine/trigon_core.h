@@ -22,6 +22,7 @@ typedef struct {
     float color[3];           // linear RGB
     float metallic;           // 0 plastic, 1 metal
     float roughness;          // 0 mirror, 1 matte
+    const float *values;
 } TcBody;
 
 TcCore *tc_new(void);
@@ -34,6 +35,9 @@ char *tc_timeline(TcCore *core);
 char *tc_bodies(TcCore *core);
 char *tc_looks(TcCore *core);
 char *tc_set_look(TcCore *core, const char *change);
+char *tc_sim_faces(TcCore *core, const char *body);
+char *tc_simulate(TcCore *core, const char *study);
+char *tc_set_sim_field(TcCore *core, const char *field);
 char *tc_shown_sketches(TcCore *core);
 char *tc_sketch(TcCore *core);
 char *tc_profiles(TcCore *core, const char *sketch);

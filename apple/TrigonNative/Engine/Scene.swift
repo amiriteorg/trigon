@@ -13,6 +13,8 @@ struct SceneBody: Identifiable, Sendable {
     let color: SIMD3<Float>
     let metallic: Float
     let roughness: Float
+    /// A study's result per vertex, 0 to 1 of its largest; empty when none is shown.
+    var values: [Float] = []
 }
 
 /// The design as drawn now. `revision` changes whenever the design does.

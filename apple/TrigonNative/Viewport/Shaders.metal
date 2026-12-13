@@ -10,7 +10,7 @@ struct Uniforms {
     float edgeWidth;      // pixels
     uint body;            // the body being drawn
     uint selectedCount;   // pick ids in the selection buffer (buffer 3)
-    uint pad0;
+    uint hasValues;       // a result per vertex in buffer 4, drawn as a colour map
     uint pad1;
     uint hoverKind;
     uint hoverBody;
@@ -40,10 +40,13 @@ struct VOut {
     float3 world;
     float3 normal;
     float viewDepth;
+    float value;
 };
 
-vertex VOut mesh_vertex(VIn in [[stage_in]], constant Uniforms &u [[buffer(1)]]) {
+vertex VOut mesh_vertex(VIn in [[stage_in]], uint vid [[vertex_id]], constant Uniforms &u [[buffer(1)]],
+                        device const float *values [[buffer(4)]]) {
     VOut o;
+    o.value = u.hasValues != 0 ? values[vid] : 0.0;
     o.position = u.viewProj * float4(in.position, 1);
     o.world = in.position;
     o.normal = in.normal;
@@ -81,6 +84,17 @@ fragment float4 mesh_fragment(VOut in [[stage_in]], uint prim [[primitive_id]], 
     float3 mirror = studio * base * u.metallic * (1.0 - u.roughness * 0.7);
     float rim = pow(1.0 - saturate(n.z), 4.0) * 0.16;
     float3 c = base * (hemi + diffuse) * (1.0 - u.metallic * 0.85) + mirror + spec + rim;
+    if (u.hasValues != 0) {
+        // A study's result as engineering tools show it: blue (none) through green and yellow
+        // to red (the largest), lit softly so the shape still reads.
+        float t = saturate(in.value);
+        float3 stops[5] = { float3(0.10, 0.25, 0.90), float3(0.05, 0.75, 0.95), float3(0.20, 0.85, 0.30),
+                            float3(0.98, 0.85, 0.15), float3(0.90, 0.15, 0.10) };
+        float x = t * 4.0;
+        uint k = min(uint(x), 3u);
+        float3 map = mix(stops[k], stops[k + 1], x - float(k));
+        c = map * (0.55 + 0.45 * saturate(diffuse + 0.2)) + spec * 0.3;
+    }
     uint face = triFace[prim];
     if (isSelected(u, selected, pickID(KIND_FACE, u.body, face))) {
         c = mix(c, float3(0.92, 0.94, 0.97), 0.42);

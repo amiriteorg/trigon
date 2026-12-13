@@ -121,6 +121,20 @@ final class TrigonDocument: ReferenceFileDocument {
         await refresh()
     }
 
+    /// Runs a stress study and shows its result on the body. Not an undo step: it changes
+    /// nothing in the design.
+    func simulate(_ study: [String: Any]) async throws -> [String: Any] {
+        let answer = try await engine.simulate(study)
+        scene = await engine.scene()
+        return answer
+    }
+
+    /// What the viewport shows of the last study (`stress`, `displacement`, nil for none).
+    func setSimField(_ field: String?) async {
+        await engine.setSimField(field)
+        scene = await engine.scene()
+    }
+
     /// The Edit menu's name for a command's step: "Undo Extrude", "Undo Line".
     static func actionName(_ command: String) -> String {
         let last = command.split(separator: ".").last.map(String.init) ?? command

@@ -10,7 +10,8 @@ struct Uniforms {
     var edgeWidth: Float = 1.5
     var body: UInt32 = 0
     var selectedCount: UInt32 = 0
-    var pad0: UInt32 = 0
+    /// 1 when the body carries a result per vertex (buffer 4), drawn as a colour map.
+    var hasValues: UInt32 = 0
     var pad1: UInt32 = 0
     var hoverKind: UInt32 = 0
     var hoverBody: UInt32 = 0
@@ -52,6 +53,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         let color: SIMD3<Float>
         let metallic: Float
         let roughness: Float
+        let values: MTLBuffer?
     }
     private var bodies: [GPUBody] = []
 
@@ -146,8 +148,9 @@ final class Renderer: NSObject, MTKViewDelegate {
             else { return nil }
             let e = b.edgeIDs.isEmpty ? nil : device.makeBuffer(bytes: b.edgePoints, length: b.edgePoints.count * 4, options: .storageModeShared)
             let ei = b.edgeIDs.isEmpty ? nil : device.makeBuffer(bytes: b.edgeIDs, length: b.edgeIDs.count * 4, options: .storageModeShared)
+            let values = b.values.isEmpty ? nil : device.makeBuffer(bytes: b.values, length: b.values.count * 4, options: .storageModeShared)
             return GPUBody(vertices: v, indices: ix, indexCount: b.indices.count, triFace: tf, edges: e, edgeIDs: ei,
-                           segments: b.edgeIDs.count, color: b.color, metallic: b.metallic, roughness: b.roughness)
+                           segments: b.edgeIDs.count, color: b.color, metallic: b.metallic, roughness: b.roughness, values: values)
         }
     }
 
@@ -187,8 +190,11 @@ final class Renderer: NSObject, MTKViewDelegate {
             u.color = b.color
             u.metallic = b.metallic
             u.roughness = b.roughness
+            u.hasValues = b.values == nil ? 0 : 1
             enc.setRenderPipelineState(pick ? meshPickPipeline : meshPipeline)
             enc.setVertexBuffer(b.vertices, offset: 0, index: 0)
+            // A result per vertex, or the vertices again as a stand-in the shader ignores.
+            enc.setVertexBuffer(b.values ?? b.vertices, offset: 0, index: 4)
             enc.setVertexBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 1)
             enc.setFragmentBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 1)
             enc.setFragmentBuffer(b.triFace, offset: 0, index: 2)

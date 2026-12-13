@@ -18,6 +18,11 @@ struct ContentView: View {
     @State private var workspace = Workspace.design
     @State private var renderPanel: RenderPanel? = .appearance
     @State private var quality = RenderQuality.final
+    @State private var study = StressStudy()
+    @State private var stressResult: StressResult?
+    @State private var solving = false
+    @State private var simField: String? = "stress"
+    @State private var stressPanel = true
     @State private var drawing: DrawingResult?
 
     var body: some View {
@@ -36,7 +41,7 @@ struct ContentView: View {
                         .padding(.leading, 72) // the window's close, minimise and zoom buttons
                         #endif
                     Rectangle().fill(Theme.border).frame(height: 1)
-                    Ribbon(tab: $tab, workspace: $workspace, renderGroups: renderGroups, sketching: viewport.isSketching, tool: $viewport.drawing.tool, search: search, run: open,
+                    Ribbon(tab: $tab, workspace: $workspace, renderGroups: workspace == .simulation ? simulationGroups : renderGroups, sketching: viewport.isSketching, tool: $viewport.drawing.tool, search: search, run: open,
                            finishSketch: { run("sketch.finish") }, endShape: { viewport.endShape() })
                         .padding(.horizontal, 4)
                 }
@@ -100,7 +105,15 @@ struct ContentView: View {
         .onChange(of: document.sketch) { viewport.show(sketch: document.sketch) }
         .onChange(of: document.shownSketches) { viewport.shownSketches = document.shownSketches }
         .onChange(of: dialog) { syncDialog() }
-        .onChange(of: workspace) { dialog = nil; feature = nil; if workspace == .render, renderPanel == nil { renderPanel = .appearance } }
+        .onChange(of: workspace) {
+            dialog = nil; feature = nil
+            if workspace == .render, renderPanel == nil { renderPanel = .appearance }
+            // Results colour the body in Simulation only.
+            Task { await document.setSimField(workspace == .simulation && stressResult != nil ? simField : nil) }
+            syncDialog()
+        }
+        .onChange(of: study) { syncDialog() }
+        .onChange(of: simField) { Task { await document.setSimField(simField) } }
         .task(id: offeredSketch.map { "\($0)-\(document.scene.revision)" } ?? "none") {
             // A finished sketch at the end of the history offers its profiles (for Extrude).
             if let name = offeredSketch {
@@ -146,7 +159,12 @@ struct ContentView: View {
 
     /// Routes viewport picks to the open dialog and shows what it holds.
     private func syncDialog() {
-        if let d = dialog {
+        if workspace == .simulation {
+            // Taps on faces go into the study: the fixed faces or the loaded ones.
+            viewport.dialogTakes = { pick in study.takes(pick) }
+            viewport.onDialogPick = { pick in study.toggle(pick) }
+            viewport.dialogPicks = study.fixed + study.loaded
+        } else if let d = dialog {
             viewport.dialogTakes = { pick in d.takes(pick) }
             viewport.onDialogPick = { pick in dialog?.toggle(pick) }
             viewport.dialogPicks = d.picks
@@ -184,11 +202,50 @@ struct ContentView: View {
         ]
     }
 
+    /// The Simulation workspace's ribbon: STUDY, SOLVE and RESULTS.
+    private var simulationGroups: [(String, [RibbonItem])] {
+        [
+            ("Study", [RibbonItem(id: "stress", icon: "sc_compute", label: "Static Stress") { stressPanel = true }]),
+            ("Setup", [
+                RibbonItem(id: "fixed", icon: "sc_c_fix", label: "Fixed") { stressPanel = true; study.picking = .fixed },
+                RibbonItem(id: "load", icon: "sc_move", label: "Force") { stressPanel = true; study.picking = .load },
+            ]),
+            ("Solve", [RibbonItem(id: "solve", icon: "sc_play", label: solving ? "Solving…" : "Solve",
+                                  enabled: !solving && study.json(bodies: bodyNames) != nil) { solve() }]),
+            ("Results", [
+                RibbonItem(id: "show-stress", icon: "sc_curvature_map", label: "Stress", enabled: stressResult?.error == nil && stressResult != nil) { simField = "stress" },
+                RibbonItem(id: "show-displacement", icon: "sc_zebra", label: "Displacement", enabled: stressResult?.error == nil && stressResult != nil) { simField = "displacement" },
+            ]),
+        ]
+    }
+
+    private func solve() {
+        guard let json = study.json(bodies: bodyNames) else { return }
+        solving = true
+        let started = Date()
+        Task {
+            defer { solving = false }
+            do {
+                await document.setSimField(simField ?? "stress")
+                let r = try await document.simulate(json)
+                stressResult = StressResult(json: r, seconds: Date().timeIntervalSince(started))
+                if simField == nil { simField = "stress" }
+            } catch {
+                stressResult = StressResult(error: error.localizedDescription)
+            }
+        }
+    }
+
     /// The body selected in the viewport, by name.
     private var selectedBody: String? { viewport.selection.flatMap { bodyNames[$0.body] } }
 
     @ViewBuilder private var rightPanel: some View {
-        if workspace == .render {
+        if workspace == .simulation {
+            if stressPanel {
+                StressPanel(study: $study, bodyName: study.body.flatMap { bodyNames[$0] }, result: stressResult, solving: solving,
+                            field: $simField, solve: solve, close: { stressPanel = false })
+            }
+        } else if workspace == .render {
             switch renderPanel {
             case .appearance:
                 AppearancePanel(looks: document.looks, body_: selectedBody,

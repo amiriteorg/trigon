@@ -65,6 +65,17 @@ actor Engine {
 
     var revision: UInt64 { tc_revision(core) }
 
+    /// Runs a stress study (see `Core::simulate`); blocks this actor while it solves.
+    func simulate(_ study: [String: Any]) throws -> [String: Any] {
+        let text = String(decoding: try JSONSerialization.data(withJSONObject: study), as: UTF8.self)
+        return try result(tc_simulate(core, text)) as? [String: Any] ?? [:]
+    }
+
+    /// What the viewport shows of the last study: `stress`, `displacement`, or nil.
+    func setSimField(_ field: String?) {
+        _ = try? result(tc_set_sim_field(core, field))
+    }
+
     /// The Render workspace's looks: library, assignments, scene.
     func looks() -> Looks {
         (try? result(tc_looks(core)) as? [String: Any]).map { Looks(json: $0) } ?? Looks()
@@ -160,7 +171,8 @@ actor Engine {
                 edgeIDs: copy(b.edge_ids, s),
                 color: SIMD3(b.color.0, b.color.1, b.color.2),
                 metallic: b.metallic,
-                roughness: b.roughness))
+                roughness: b.roughness,
+                values: b.values == nil ? [] : copy(b.values, v)))
         }
         return snapshot
     }
