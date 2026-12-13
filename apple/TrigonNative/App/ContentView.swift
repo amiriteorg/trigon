@@ -266,6 +266,7 @@ struct ContentView: View {
         measuring = false
         feature = nil
         var d = CommandDialog(command, sketch: offeredSketch ?? document.timeline.last(where: { $0.kind == "Sketch" })?.name)
+        d.planes = document.timeline.filter { $0.kind.contains("Plane") && !$0.rolledBack && !$0.suppressed }.map(\.name)
         if let pick = viewport.selection, d.takes(pick) { d.toggle(pick) }
         dialog = d
     }

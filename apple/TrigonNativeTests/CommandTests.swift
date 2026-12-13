@@ -46,6 +46,22 @@ final class CommandTests: XCTestCase {
         XCTAssertEqual(params["face"] as? [Double], [0, 0, 4])
     }
 
+    /// With no face, New Sketch goes on the plane chosen: an origin plane, or a construction
+    /// plane of the design, which every plane menu offers.
+    func testNewSketchOnAnOriginOrConstructionPlane() throws {
+        var d = CommandDialog(.sketch)
+        d.planes = ["Plane1"]
+        XCTAssertEqual(d.options(for: "on").map(\.0), ["XY", "XZ", "YZ", "Plane1"])
+        d.choices["on"] = "Plane1"
+        XCTAssertEqual(try XCTUnwrap(d.engineCommand(bodies: bodies, profilePoints: [])).1["plane"] as? String, "Plane1")
+        d.choices["on"] = "XZ"
+        XCTAssertEqual(try XCTUnwrap(d.engineCommand(bodies: bodies, profilePoints: [])).1["plane"] as? String, "XZ")
+        var offset = CommandDialog(.offsetPlane)
+        offset.planes = ["Plane1"]
+        XCTAssertEqual(offset.options(for: "base").last?.0, "Plane1", "a plane offsets from a construction plane too")
+        XCTAssertEqual(CommandDialog(.revolve).options(for: "axis").count, 5, "other menus keep their options")
+    }
+
     /// Emboss takes the sketch's profiles and, optionally, the face to wrap onto; it sends
     /// the depth and whether it raises or cuts.
     func testEmbossWrapsTheSketchOntoAFace() throws {

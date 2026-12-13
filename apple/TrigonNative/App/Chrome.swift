@@ -635,8 +635,8 @@ struct DialogPanel: View {
                     .background(Theme.field, in: RoundedRectangle(cornerRadius: 5))
                 }
             }
-            ForEach(dialog.command.choices, id: \.0) { key, label, options in
-                field(label) { choicePicker(key, label, options) }
+            ForEach(dialog.command.choices, id: \.0) { key, label, _ in
+                field(label) { choicePicker(key, label, dialog.options(for: key)) }
             }
             if dialog.command.hasOperation {
                 field("Operation") {

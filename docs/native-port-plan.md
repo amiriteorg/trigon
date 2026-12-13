@@ -38,7 +38,8 @@ Each phase is ordered by how often people need the command.
       cylinder is two faces joined at 45° and 225°. Fix that in the SolidCraft kernel.
 - [x] Tools: line, 2-point and centre rectangle, circle, 3-point circle, 3-point and centre
       arc, polygon, slot, point.
-- [ ] Sketch on an origin plane or construction plane, and edit an existing sketch (`sketch.edit`).
+- [x] Sketch on an origin plane or a construction plane (a Plane menu; every menu of origin
+      planes offers the design's construction planes), and edit an existing sketch.
 - [ ] Project to a curved surface (`sketch.project_to_surface`) and project edges (`sketch.project`).
 - [ ] More tools: tangent arc, ellipse, spline, text, construction line, 3-point rectangle.
 - [ ] Modify: trim, extend, offset, fillet, chamfer, mirror, rectangular and circular pattern,

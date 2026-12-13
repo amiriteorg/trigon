@@ -138,10 +138,11 @@ enum ModelCommand: String, CaseIterable, Identifiable {
                 return ("solid.sweep", p)
             }
         case .sketch:
-            return CommandSpec(icon: "sc_new", picks: [PickField(key: "plane", label: "Plane or face", accepts: .faceOrPlane, single: true, empty: "XY plane")]) { i in
+            return CommandSpec(icon: "sc_new", picks: [PickField(key: "plane", label: "Face", accepts: .faceOrPlane, single: true, empty: "Or the plane below")],
+                               choices: [("on", "Plane", Self.planes)]) { i in
                 // On a face: a flat one is the plane, a curved one its tangent plane where tapped.
                 if let f = i.picks("plane").first { return ("trigon.sketch_on_face", ["face": CommandInputs.point(f)]) }
-                return ("sketch.create", ["plane": "XY"])
+                return ("sketch.create", ["plane": i.choice("on")])
             }
         case .extrude:
             return CommandSpec(icon: "sc_extrude", picks: [PickField(key: "profiles", label: "Profiles", accepts: .profiles)],
@@ -330,6 +331,8 @@ struct CommandDialog: Equatable {
     var operation = "new"
     /// The sketch an Extrude or Revolve takes its profiles from.
     var sketch: String?
+    /// The design's construction planes, offered wherever the origin planes are.
+    var planes: [String] = []
 
     init(_ command: ModelCommand, sketch: String? = nil) {
         self.command = command
@@ -338,6 +341,12 @@ struct CommandDialog: Equatable {
         values = Dictionary(uniqueKeysWithValues: spec.values.map { ($0.0, $0.1) })
         choices = Dictionary(uniqueKeysWithValues: spec.choices.compactMap { c in c.2.first.map { (c.0, $0.0) } })
         active = spec.picks.first(where: { $0.accepts != .profiles })?.key
+    }
+
+    /// A choice's options: a menu of the origin planes also offers the construction planes.
+    func options(for key: String) -> [(String, String)] {
+        guard let options = command.choices.first(where: { $0.0 == key })?.2 else { return [] }
+        return options.map(\.0) == ["XY", "XZ", "YZ"] ? options + planes.map { ($0, $0) } : options
     }
 
     /// Every pick of every field (what the viewport highlights).

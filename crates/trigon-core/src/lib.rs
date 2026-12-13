@@ -1333,6 +1333,29 @@ mod tests {
         Ok(())
     }
 
+    /// New Sketch on an origin plane or a construction plane, by name, as the app sends it; the
+    /// timeline names a construction plane's kind so the app can offer it.
+    #[test]
+    fn sketches_go_on_origin_and_construction_planes() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("construct.plane.offset", &json!({ "base": "XZ", "offset": 12.0 }))?;
+        let timeline = core.timeline();
+        let plane = timeline["features"][0].clone();
+        let name = plane["name"].as_str().ok_or("no plane")?.to_string();
+        if !plane["kind"].as_str().is_some_and(|k| k.contains("Plane")) {
+            return Err(format!("the plane's kind: {plane}"));
+        }
+        core.execute("construct.plane.offset", &json!({ "base": name, "offset": 3.0 }))?;
+        for p in ["YZ", "XZ", name.as_str()] {
+            core.execute("sketch.create", &json!({ "plane": p }))?;
+            core.execute("sketch.rectangle.center", &json!({ "center": [0.0, 0.0], "corner": [2.0, 2.0] }))?;
+            core.execute("sketch.finish", &json!({}))?;
+        }
+        let shown = core.shown_sketches();
+        let y = shown["sketches"][2]["polylines"][0][0][1].as_f64().ok_or("no point")?;
+        if (y.abs() - 12.0).abs() > 1e-6 { Err(format!("the sketch on {name} is at y = {y}")) } else { Ok(()) }
+    }
+
     /// Loft as the app sends it: the sections are sketches, by name, in the order tapped.
     #[test]
     fn the_apps_loft_runs() -> Result<(), String> {
