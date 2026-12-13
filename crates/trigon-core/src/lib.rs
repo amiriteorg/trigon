@@ -23,6 +23,8 @@ pub struct Core {
     /// While a motion study is posed: the design as it was, and how far back undo went and
     /// what redo held, for `trigon.motion_rest`.
     motion_rest: Option<MotionRest>,
+    /// Undo steps commands have recorded, for `trigon.history`.
+    undo_steps: u64,
 }
 
 /// The design before a motion study was posed.
@@ -130,14 +132,43 @@ impl Core {
 
     /// Runs one engine command with JSON parameters, as the toolbar, scripts and agents do.
     pub fn execute(&mut self, command: &str, params: &Value) -> Result<Value, String> {
+        // A step was recorded when the top of the undo stack is new (its depth stops growing
+        // once the engine's limit is reached, so the depth alone cannot say).
+        let top = |s: &Session| s.undo.last().map(|u| std::sync::Arc::as_ptr(&u.doc));
+        let (depth, before) = (self.session.undo.len(), top(&self.session));
+        let result = self.run(command, params);
+        if self.session.undo.len() >= depth && top(&self.session) != before {
+            self.undo_steps += 1;
+        }
+        result
+    }
+
+    fn run(&mut self, command: &str, params: &Value) -> Result<Value, String> {
         match command {
             // Trigon's own commands, built on the engine's.
             "trigon.sketch_on_face" => self.sketch_on_face(params),
             "trigon.convert_mesh" => self.convert_mesh(params),
             "trigon.motion_pose" => self.motion_pose(params),
             "trigon.motion_rest" => Ok(self.motion_rest()),
+            "trigon.explode" => self.explode(params),
+            // How deep undo and redo go, and how many undo steps commands have recorded: the app
+            // adds an undo step only for a command that made one.
+            "trigon.history" => Ok(json!({ "undo": self.session.undo.len(), "redo": self.session.redo.len(), "steps": self.undo_steps })),
             _ => self.session.execute(command, params).map_err(|e| e.to_string()),
         }
+    }
+
+    /// An exploded view, `{scale?}`: the occurrences pushed apart from the assembly's middle by
+    /// `scale` × their offset (one undo step: the design keeps the view), and shown so until
+    /// `explode.show` with `none`.
+    fn explode(&mut self, p: &Value) -> Result<Value, String> {
+        let mut create = json!({});
+        if let Some(scale) = p.get("scale") {
+            create["scale"] = scale.clone();
+        }
+        let view = self.session.execute("explode.create", &create).map_err(|e| e.to_string())?;
+        self.session.execute("explode.show", &json!({ "view": view["view"] })).map_err(|e| e.to_string())?;
+        Ok(view)
     }
 
     /// A motion study at one step, `{study, step}`, for the Animation workspace's preview and
@@ -1960,6 +1991,35 @@ mod tests {
         let r = core.revision();
         core.execute("trigon.motion_rest", &json!({}))?;
         if core.revision() != r { Err("an idle rest refreshed the design".into()) } else { Ok(()) }
+    }
+
+    /// Explode as the app sends it: the parts pushed apart and shown so (one undo step, for
+    /// the view the design keeps), then assembled again (none); the history says how deep undo
+    /// goes, so the app adds an undo step only for a command that made one.
+    #[test]
+    fn the_apps_explode_runs() -> Result<(), String> {
+        let mut core = two_hinges()?;
+        let depth = |core: &mut Core| -> Result<u64, String> {
+            core.execute("trigon.history", &json!({}))?["steps"].as_u64().ok_or_else(|| "no step count".to_string())
+        };
+        let (before, size) = (depth(&mut core)?, core.scene().max);
+        core.execute("trigon.explode", &json!({ "scale": 1.0 }))?;
+        let exploded = core.scene().max;
+        if exploded == size || depth(&mut core)? != before + 1 {
+            return Err(format!("explode: {size:?} → {exploded:?}, undo {before} → {}", depth(&mut core)?));
+        }
+        core.execute("explode.show", &json!({ "view": "none" }))?;
+        if core.scene().max != size || depth(&mut core)? != before + 1 {
+            return Err(format!("assembled again: {:?} (was {size:?}), undo {}", core.scene().max, depth(&mut core)?));
+        }
+        // Past the engine's 200 undo steps each change still counts; a read counts none.
+        let mut core = Core::default();
+        for i in 0..205 {
+            core.execute("parameters.change", &json!({ "name": "w", "expression": format!("{} mm", i + 1) }))?;
+        }
+        core.execute("joint.list", &json!({}))?;
+        let steps = depth(&mut core)?;
+        if steps != 205 { Err(format!("{steps} steps counted for 205 changes and a read")) } else { Ok(()) }
     }
 
     /// The Plastic tab as the app sends it, on a box shelled open at the top: the rule's wall

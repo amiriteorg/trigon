@@ -134,7 +134,10 @@ Each phase is ordered by how often people need the command.
 - [x] Animation: a motion study clip (Turntable | Motion): a joint driven from one value to
       another over the clip, saved as the study Motion; preview poses it live and puts the
       design back after (no undo steps, saved at rest); Render Clip poses each frame.
-- [ ] Animation: exploded views, several keyed joints, camera moves.
+- [x] Exploded View (Assemble): the parts pushed apart by a scale (the design keeps the view,
+      one undo step) and shown, or assembled again (no undo step). The app adds an undo step
+      only when the engine recorded one (`trigon.history`).
+- [ ] Animation: several keyed joints, camera moves, exploding in the clip.
 - [x] Drawing: a parts list (bill of materials) on the title block, from the components (a
       design without components lists its bodies), switched in the Sheet panel.
 - [x] Drawing: a section view (Front, Top or Right cut through the middle): what is behind

@@ -554,8 +554,13 @@ final class CommandTests: XCTestCase {
         XCTAssertEqual(name, "joint.as_built"); XCTAssertEqual(p["type"] as? String, "revolute")
         XCTAssertEqual(p["a"] as? String, "Base:1"); XCTAssertEqual(p["b"] as? String, "Arm:1")
 
+        (name, p) = try send(dialog(.explode) { $0.values["Scale"] = 1.5 })
+        XCTAssertEqual(name, "trigon.explode"); XCTAssertEqual(p["scale"] as? Double, 1.5)
+        (name, p) = try send(dialog(.explode) { $0.choices["show"] = "assembled" })
+        XCTAssertEqual(name, "explode.show"); XCTAssertEqual(p["view"] as? String, "none")
+
         XCTAssertEqual(ModelCommand.assembleTools, [.componentsFromBodies, .joint, .asBuiltJoint, .driveJoint, .jointLimits, .rigidGroup,
-                                                    .gear, .rackPinion, .screw, .motionLink])
+                                                    .gear, .rackPinion, .screw, .motionLink, .explode])
     }
 
     /// The Plastic tab's commands send what trigon-core's plastic test runs.

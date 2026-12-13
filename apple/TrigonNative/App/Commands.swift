@@ -112,6 +112,7 @@ enum ModelCommand: String, CaseIterable, Identifiable {
     case componentsFromBodies = "Components from Bodies", joint = "Joint", driveJoint = "Drive Joint"
     case asBuiltJoint = "As-Built Joint", jointLimits = "Joint Limits", rigidGroup = "Rigid Group"
     case gear = "Gear", rackPinion = "Rack and Pinion", screw = "Screw", motionLink = "Motion Link"
+    case explode = "Exploded View"
     case boss = "Boss", snapFit = "Snap Fit", lip = "Lip", rest = "Rest", plasticRule = "Plastic Rule"
     case convertMesh = "Convert Mesh"
 
@@ -120,7 +121,7 @@ enum ModelCommand: String, CaseIterable, Identifiable {
 
     /// The Solid tab's Assemble group.
     static let assembleTools: [ModelCommand] = [.componentsFromBodies, .joint, .asBuiltJoint, .driveJoint, .jointLimits, .rigidGroup,
-                                                .gear, .rackPinion, .screw, .motionLink]
+                                                .gear, .rackPinion, .screw, .motionLink, .explode]
 
     /// The Sheet Metal tab's groups.
     static let sheetCreate: [ModelCommand] = [.baseFlange, .edgeFlange, .hem, .fold]
@@ -242,6 +243,13 @@ enum ModelCommand: String, CaseIterable, Identifiable {
             return CommandSpec(icon: "sc_drive", values: [("Value", 45, "deg or mm")], choices: [("joint", "Joint", [])]) { i in
                 let joint = i.choice("joint")
                 return joint.isEmpty ? nil : ("joint.drive", ["joint": joint, "value": i.v("Value")])
+            }
+        case .explode:
+            // Parts pushed apart from the assembly's middle (the design keeps the view), or put
+            // back together.
+            return CommandSpec(icon: "sc_explode", values: [("Scale", 1, "×")],
+                               choices: [("show", "Show", [("exploded", "Exploded"), ("assembled", "Assembled")])]) { i in
+                i.choice("show") == "assembled" ? ("explode.show", ["view": "none"]) : ("trigon.explode", ["scale": i.v("Scale")])
             }
         case .jointLimits:
             // Both zero clears the joint's limits.
