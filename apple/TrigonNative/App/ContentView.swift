@@ -56,6 +56,8 @@ struct ContentView: View {
     @State private var analysis: SurfaceAnalysis?
     @State private var section = SectionCut()
     @State private var sketchPattern = SketchPattern()
+    @State private var sketchTransform = SketchTransform()
+    @State private var sketchSelectionMode = SketchSelectionMode.constrain
     @State private var sketchDimension = 10.0
     @State private var drawing: DrawingResult?
 
@@ -211,6 +213,50 @@ struct ContentView: View {
 
     /// With the Select tool: what is picked, the constraints it can take, its dimension, and
     /// Delete and Construction.
+    /// Moving, copying or scaling what is selected (about the sketch's origin), and copying it
+    /// to paste into another sketch.
+    @ViewBuilder private func sketchTransformControls(_ ids: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                number("X", $sketchTransform.dx)
+                number("Y", $sketchTransform.dy)
+                number("°", $sketchTransform.angle)
+            }
+            HStack(spacing: 6) {
+                sketchAction("Move", sketchTransform.move(ids, copy: false))
+                sketchAction("Copy here", sketchTransform.move(ids, copy: true))
+            }
+            HStack(spacing: 6) {
+                number("×", $sketchTransform.factor)
+                sketchAction("Scale", sketchTransform.scale(ids))
+                sketchAction("Copy", ("sketch.copy", ["entities": ids]))
+            }
+        }
+    }
+
+    private func number(_ label: String, _ value: Binding<Double>) -> some View {
+        HStack(spacing: 3) {
+            Text(label).font(.system(size: 11)).foregroundStyle(Theme.dim)
+            TextField(label, value: value, format: .number)
+                .textFieldStyle(.plain).font(.system(size: 12).monospacedDigit())
+                #if os(iOS)
+                .keyboardType(.numbersAndPunctuation)
+                #endif
+                .padding(.horizontal, 6).padding(.vertical, 4)
+                .background(Theme.field, in: RoundedRectangle(cornerRadius: 5))
+        }
+    }
+
+    private func sketchAction(_ title: String, _ command: (String, [String: Any])?) -> some View {
+        Button { if let (name, params) = command { applyToSketch(name, params) } } label: {
+            Text(title).font(.system(size: 12, weight: .semibold)).frame(maxWidth: .infinity).padding(.vertical, 6)
+                .background(Theme.field, in: RoundedRectangle(cornerRadius: 6))
+        }
+        .buttonStyle(.plain)
+        .disabled(command == nil)
+        .opacity(command == nil ? 0.4 : 1)
+    }
+
     /// Patterning what is selected: a row along X or round the origin, how many and how far.
     @ViewBuilder private func sketchPatternControls(_ ids: [String]) -> some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -243,37 +289,48 @@ struct ContentView: View {
         Text(picked.isEmpty ? "Tap curves to constrain or dimension them." : "\(picked.count) selected")
             .font(.system(size: 12, weight: .semibold))
         if !picked.isEmpty {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
-                ForEach(SketchConstraint.allCases) { c in
-                    let command = c.command(picked)
-                    Button { if let (name, params) = command { applyToSketch(name, params) } } label: {
-                        VStack(spacing: 3) {
-                            SCIcon(name: c.icon, size: 22)
-                            Text(c.rawValue).font(.system(size: 9)).lineLimit(1).minimumScaleFactor(0.7)
+            // One thing at a time, so the panel stays clear of the model and the History.
+            Picker("Do", selection: $sketchSelectionMode) {
+                ForEach(SketchSelectionMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            .labelsHidden().pickerStyle(.segmented)
+            switch sketchSelectionMode {
+            case .constrain:
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
+                    ForEach(SketchConstraint.allCases) { c in
+                        let command = c.command(picked)
+                        Button { if let (name, params) = command { applyToSketch(name, params) } } label: {
+                            VStack(spacing: 3) {
+                                SCIcon(name: c.icon, size: 22)
+                                Text(c.rawValue).font(.system(size: 9)).lineLimit(1).minimumScaleFactor(0.7)
+                            }
+                            .frame(maxWidth: .infinity).padding(.vertical, 5)
+                            .background(Theme.field.opacity(command == nil ? 0 : 1), in: RoundedRectangle(cornerRadius: 6))
                         }
-                        .frame(maxWidth: .infinity).padding(.vertical, 5)
-                        .background(Theme.field.opacity(command == nil ? 0 : 1), in: RoundedRectangle(cornerRadius: 6))
+                        .buttonStyle(.plain)
+                        .disabled(command == nil)
+                        .opacity(command == nil ? 0.3 : 1)
                     }
-                    .buttonStyle(.plain)
-                    .disabled(command == nil)
-                    .opacity(command == nil ? 0.3 : 1)
                 }
-            }
-            if picked.count == 1, SketchConstraint.dimension(picked, value: 1) != nil {
-                HStack(spacing: 6) {
-                    Text(picked[0].kind == "line" ? "Length" : picked[0].kind == "circle" ? "Diameter" : "Radius")
-                        .font(.system(size: 12)).foregroundStyle(Theme.dim)
-                    TextField("mm", value: $sketchDimension, format: .number)
-                        .textFieldStyle(.plain).font(.system(size: 12).monospacedDigit())
-                        .padding(.horizontal, 8).padding(.vertical, 5)
-                        .background(Theme.field, in: RoundedRectangle(cornerRadius: 5))
-                        .onSubmit {
-                            if let (name, params) = SketchConstraint.dimension(picked, value: sketchDimension) { applyToSketch(name, params) }
-                        }
-                    Text("mm").font(.system(size: 11)).foregroundStyle(Theme.dim)
+                if picked.count == 1, SketchConstraint.dimension(picked, value: 1) != nil {
+                    HStack(spacing: 6) {
+                        Text(picked[0].kind == "line" ? "Length" : picked[0].kind == "circle" ? "Diameter" : "Radius")
+                            .font(.system(size: 12)).foregroundStyle(Theme.dim)
+                        TextField("mm", value: $sketchDimension, format: .number)
+                            .textFieldStyle(.plain).font(.system(size: 12).monospacedDigit())
+                            .padding(.horizontal, 8).padding(.vertical, 5)
+                            .background(Theme.field, in: RoundedRectangle(cornerRadius: 5))
+                            .onSubmit {
+                                if let (name, params) = SketchConstraint.dimension(picked, value: sketchDimension) { applyToSketch(name, params) }
+                            }
+                        Text("mm").font(.system(size: 11)).foregroundStyle(Theme.dim)
+                    }
                 }
+            case .pattern:
+                sketchPatternControls(picked.map(\.id))
+            case .move:
+                sketchTransformControls(picked.map(\.id))
             }
-            sketchPatternControls(picked.map(\.id))
             HStack(spacing: 8) {
                 Button("Construction") { applyToSketch("sketch.construction", ["curves": picked.map(\.id)]) }
                 if picked.allSatisfy({ $0.kind == "line" }) {
@@ -681,7 +738,13 @@ struct ContentView: View {
                     HStack(spacing: 8) { SCIcon(name: "sc_sketch", size: 18); Text(s.name).font(.system(size: 13, weight: .semibold)) }
                     Text(sketchPrompt)
                         .font(.system(size: 11)).foregroundStyle(Theme.dim)
-                    Text("Closed profiles: \(s.profiles)").font(.system(size: 11)).foregroundStyle(Theme.dim)
+                    HStack {
+                        Text("Closed profiles: \(s.profiles)").font(.system(size: 11)).foregroundStyle(Theme.dim)
+                        Spacer()
+                        // What Copy took, from this sketch or another.
+                        Button("Paste") { applyToSketch("sketch.paste", [:]) }
+                            .font(.system(size: 11, weight: .semibold)).buttonStyle(.plain).foregroundStyle(Theme.dim)
+                    }
                     if viewport.drawing.tool == .select {
                         sketchSelectionControls(s)
                     } else if viewport.drawing.tool == .slot {
@@ -1223,4 +1286,10 @@ struct SectionPanel: View {
         .foregroundStyle(Theme.text)
         .glassPane()
     }
+}
+
+/// What the sketch panel offers for the selected curves: constraints and a dimension, a
+/// pattern, or moving, scaling and copying.
+enum SketchSelectionMode: String, CaseIterable {
+    case constrain = "Constrain", pattern = "Pattern", move = "Move"
 }

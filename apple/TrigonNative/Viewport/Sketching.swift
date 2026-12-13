@@ -378,6 +378,25 @@ extension SketchInfo {
     }
 }
 
+/// The selected curves moved by `dx`, `dy` and turned `angle` degrees about the sketch's
+/// origin (or copied there), or scaled by `factor` about the origin.
+struct SketchTransform: Equatable {
+    var dx = 10.0
+    var dy = 0.0
+    var angle = 0.0
+    var factor = 2.0
+
+    func move(_ ids: [String], copy: Bool) -> (String, [String: Any])? {
+        guard !ids.isEmpty, dx != 0 || dy != 0 || angle != 0 else { return nil }
+        return ("sketch.move", ["entities": ids, "translate": [dx, dy], "angle": angle, "center": [0.0, 0.0], "copy": copy])
+    }
+
+    func scale(_ ids: [String]) -> (String, [String: Any])? {
+        guard !ids.isEmpty, factor > 0, factor != 1 else { return nil }
+        return ("sketch.scale", ["entities": ids, "base": [0.0, 0.0], "factor": factor])
+    }
+}
+
 /// The selected curves repeated: in a row along the sketch's X `spacing` apart, or evenly
 /// round its origin; `count` includes the originals.
 struct SketchPattern: Equatable {

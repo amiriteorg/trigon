@@ -1763,6 +1763,40 @@ mod tests {
         Ok(())
     }
 
+    /// Moving, copying, scaling and pasting sketch curves as the app sends them: a circle moved
+    /// 10 mm along X, a moved copy, the circle scaled twice its size about the origin, and the
+    /// circle copied into a second sketch.
+    #[test]
+    fn the_apps_sketch_transforms_run() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("sketch.create", &json!({ "plane": "XY", "name": "First" }))?;
+        let curves = |core: &Core| core.sketch()["curves"].as_array().cloned().unwrap_or_default();
+        let last_id = |core: &Core| curves(core).last().and_then(|c| c["id"].as_str().map(str::to_owned)).ok_or("no curve".to_string());
+        let max_x = |core: &Core| {
+            curves(core).iter().flat_map(|c| c["points"].as_array().cloned().unwrap_or_default()).filter_map(|p| p[0].as_f64()).fold(f64::MIN, f64::max)
+        };
+        core.execute("sketch.circle.center", &json!({ "center": [5.0, 0.0], "radius": 1.0 }))?;
+        let c = last_id(&core)?;
+        core.execute("sketch.move", &json!({ "entities": [c], "translate": [10.0, 0.0], "angle": 0.0, "center": [0.0, 0.0], "copy": false }))?;
+        if (max_x(&core) - 16.0).abs() > 1e-3 {
+            return Err(format!("moved 10 along X: reaches {}", max_x(&core)));
+        }
+        let n = curves(&core).len();
+        core.execute("sketch.move", &json!({ "entities": [c], "translate": [0.0, 10.0], "angle": 0.0, "center": [0.0, 0.0], "copy": true }))?;
+        if curves(&core).len() != n + 1 {
+            return Err("a moved copy adds a curve".into());
+        }
+        core.execute("sketch.scale", &json!({ "entities": [c], "base": [0.0, 0.0], "factor": 2.0 }))?;
+        if (max_x(&core) - 32.0).abs() > 1e-3 {
+            return Err(format!("scaled twice about the origin: reaches {}", max_x(&core)));
+        }
+        core.execute("sketch.copy", &json!({ "entities": [c] }))?;
+        core.execute("sketch.finish", &json!({}))?;
+        core.execute("sketch.create", &json!({ "plane": "XY", "offset": 5.0, "name": "Second" }))?;
+        core.execute("sketch.paste", &json!({}))?;
+        if curves(&core).len() != 1 { Err(format!("pasted into the second sketch: {} curves", curves(&core).len())) } else { Ok(()) }
+    }
+
     /// More sketch tools as the app sends them: a chamfer where two lines meet, an ellipse,
     /// a mirror of a circle about a line, and the concentric, symmetry and fix constraints.
     #[test]

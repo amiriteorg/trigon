@@ -53,7 +53,10 @@ Each phase is ordered by how often people need the command.
       mirror line last).
 - [x] Pattern (Select the curves): a row along X (how many, how far apart) or round the
       origin (how many).
-- [ ] Modify: move, scale, copy and paste; a pattern along a picked line or round a picked point.
+- [x] Move (X, Y and a turn about the origin; or a copy there), Scale (about the origin),
+      Copy and Paste (into this sketch or another): the panel's Move page for the selection.
+- [ ] Modify: a pattern along a picked line or round a picked point; move and scale about a
+      picked point.
 - [x] Select tool: tap curves; constraints offered for what fits (horizontal/vertical,
       parallel, perpendicular, equal, tangent, coincident); a curve's dimension (length,
       diameter, radius); construction; delete. Edit Sketch from the Browser or History.

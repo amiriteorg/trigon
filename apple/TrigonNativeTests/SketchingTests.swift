@@ -317,4 +317,23 @@ final class SketchingTests: XCTestCase {
         XCTAssertEqual(c.params["end"] as? [Double], [30, 10])
         XCTAssertNil(SketchDrawing(tool: .tangentArc, anchor: SIMD2(10, 0)).tangentArc(to: SIMD2(30, 10), on: s))
     }
+
+    /// The selected curves moved (by X, Y and a turn about the origin), copied there, or
+    /// scaled about the origin; nothing for nothing selected or a factor that is no size.
+    func testSketchTransforms() throws {
+        var t = SketchTransform(dx: 10, dy: -5, angle: 30, factor: 2)
+        var c = try XCTUnwrap(t.move(["c1"], copy: false))
+        XCTAssertEqual(c.0, "sketch.move"); XCTAssertEqual(c.1["entities"] as? [String], ["c1"])
+        XCTAssertEqual(c.1["translate"] as? [Double], [10, -5]); XCTAssertEqual(c.1["angle"] as? Double, 30)
+        XCTAssertEqual(c.1["center"] as? [Double], [0, 0]); XCTAssertEqual(c.1["copy"] as? Bool, false)
+        XCTAssertEqual(try XCTUnwrap(t.move(["c1"], copy: true)).1["copy"] as? Bool, true)
+        c = try XCTUnwrap(t.scale(["c1", "l2"]))
+        XCTAssertEqual(c.0, "sketch.scale"); XCTAssertEqual(c.1["base"] as? [Double], [0, 0]); XCTAssertEqual(c.1["factor"] as? Double, 2)
+        XCTAssertNil(t.move([], copy: false)); XCTAssertNil(t.scale([]))
+        t.factor = 0
+        XCTAssertNil(t.scale(["c1"]), "no size")
+        t = SketchTransform(dx: 0, dy: 0, angle: 0, factor: 1)
+        XCTAssertNil(t.move(["c1"], copy: false), "a move by nothing")
+        XCTAssertNil(t.scale(["c1"]), "a scale by one")
+    }
 }
