@@ -8,5 +8,9 @@ struct TrigonNativeApp: App {
         DocumentGroup(newDocument: { TrigonDocument() }) { file in
             ContentView(document: file.document, title: file.fileURL?.deletingPathExtension().lastPathComponent ?? "Untitled")
         }
+        #if os(macOS)
+        // The app bar carries the document's name and controls, as on iPad: no title bar above it.
+        .windowStyle(.hiddenTitleBar)
+        #endif
     }
 }

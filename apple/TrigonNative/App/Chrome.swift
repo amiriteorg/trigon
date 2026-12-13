@@ -9,31 +9,99 @@ struct SCIcon: View {
     }
 }
 
-// MARK: App controls
+// MARK: Application bar
 
-/// The app's controls at the start of the ribbon's tab row: the mark, Home, File, Undo and
-/// Redo. (The document's name is the window's or the system bar's title.)
-struct AppControls: View {
+/// The bar across the top, as SolidCraft's and Fusion's: the app's mark and name at the far
+/// left, Home, File, Undo and Redo, the document's name in the middle and Search on the right.
+struct AppBar: View {
+    let title: String
     var onUndo: () -> Void
     var onRedo: () -> Void
     var canUndo: Bool
     var canRedo: Bool
     var fileMenu: AnyView
+    @Binding var search: String
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        HStack(spacing: 12) {
-            Image("TrigonLogo").resizable().interpolation(.high).frame(width: 22, height: 22)
-                .accessibilityLabel("Trigon")
-            Button { dismiss() } label: { SCIcon(name: "sc_home", size: 17) }.help("Home")
-            fileMenu
-            Button(action: onUndo) { SCIcon(name: "sc_undo", size: 17) }.disabled(!canUndo).help("Undo")
-            Button(action: onRedo) { SCIcon(name: "sc_redo", size: 17) }.disabled(!canRedo).help("Redo")
-            Rectangle().fill(Theme.border).frame(width: 1, height: 18)
+        // Three columns: the left and right ones share what the name leaves, so the name sits in
+        // the middle and never covers a button however narrow the window is.
+        HStack(spacing: 8) {
+            HStack(spacing: 2) {
+                ViewThatFits(in: .horizontal) {
+                    mark(named: true)
+                    mark(named: false)
+                }
+                BarButton(icon: "sc_home", label: "Home") { dismiss() }
+                fileMenu
+                BarButton(icon: "sc_undo", label: "Undo", action: onUndo).disabled(!canUndo)
+                BarButton(icon: "sc_redo", label: "Redo", action: onRedo).disabled(!canRedo)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Text(title)
+                .font(.system(size: 12, weight: .medium))
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .padding(.horizontal, 16).padding(.vertical, 5)
+                .background(Theme.field, in: Capsule())
+                .overlay(Capsule().stroke(Theme.border))
+                .frame(maxWidth: 260)
+                .fixedSize(horizontal: false, vertical: true)
+                .layoutPriority(1)
+            HStack(spacing: 5) {
+                Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(Theme.dim)
+                TextField("Search commands", text: $search).textFieldStyle(.plain).font(.system(size: 12))
+            }
+            .padding(.horizontal, 10).padding(.vertical, 5)
+            .frame(minWidth: 110, maxWidth: 190)
+            .background(Theme.field, in: Capsule())
+            .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .buttonStyle(.plain)
         .foregroundStyle(Theme.text)
-        .padding(.leading, 4).padding(.trailing, 6)
+        .padding(.horizontal, 12)
+        .frame(height: 40)
+    }
+
+    /// The app's mark, with its name where there is room.
+    private func mark(named: Bool) -> some View {
+        HStack(spacing: 7) {
+            Image("TrigonLogo").resizable().interpolation(.high).frame(width: 24, height: 24)
+            if named { Text("Trigon").font(.system(size: 14, weight: .semibold)).tracking(0.2).fixedSize() }
+        }
+        .padding(.trailing, named ? 12 : 6)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Trigon")
+    }
+}
+
+/// A small button of the app bar: the icon drawn small, the target big enough for a finger.
+struct BarButton: View {
+    let icon: String
+    let label: String
+    var action: () -> Void
+    @Environment(\.isEnabled) private var enabled
+    var body: some View {
+        Button(action: action) {
+            SCIcon(name: icon, size: 17)
+                .opacity(enabled ? 1 : 0.35)
+                .frame(width: 36, height: 32)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(RibbonButtonStyle())
+        .help(label)
+        .accessibilityLabel(label)
+    }
+}
+
+/// Ribbon and bar buttons: a soft glass highlight when pressed or hovered.
+struct RibbonButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(Theme.text.opacity(configuration.isPressed ? 0.14 : 0), in: RoundedRectangle(cornerRadius: 7))
+            #if os(iOS)
+            .hoverEffect(.highlight)
+            #endif
     }
 }
 
@@ -41,43 +109,58 @@ struct AppControls: View {
 
 /// The ribbon's tabs, as SolidCraft has them.
 enum RibbonTab: String, CaseIterable, Identifiable {
-    case model = "Model", surface = "Surface", assemble = "Assemble", insert = "Insert", inspect = "Inspect"
-    case manage = "Manage", view = "View", sheetMetal = "Sheet Metal"
+    case solid = "Solid", surface = "Surface", mesh = "Mesh", sheetMetal = "Sheet Metal", plastic = "Plastic", utilities = "Utilities"
     var id: String { rawValue }
 }
 
-/// A labelled group of ribbon buttons ("Create ▾").
+/// A group of the ribbon, as Fusion's: its commands as icons, and its name below ("CREATE ▾")
+/// opening a menu of all of them by name.
 struct RibbonGroup: View {
     let title: String
     let commands: [ModelCommand]
     var run: (ModelCommand) -> Void
     var body: some View {
         VStack(spacing: 2) {
-            HStack(spacing: 2) {
+            HStack(spacing: 1) {
                 ForEach(commands) { c in
                     Button { run(c) } label: {
-                        VStack(spacing: 3) {
-                            SCIcon(name: c.icon, size: 26)
-                            Text(c.rawValue).font(.system(size: 10)).lineLimit(1)
-                        }
-                        .frame(minWidth: 48)
-                        .padding(.vertical, 3)
-                        .contentShape(Rectangle())
+                        SCIcon(name: c.icon, size: 25)
+                            .frame(width: 40, height: 36)
+                            .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(RibbonButtonStyle())
                     .disabled(!c.available)
-                    .opacity(c.available ? 1 : 0.38)
-                    .help(c.available ? c.rawValue : "\(c.rawValue): not in the native app yet")
+                    .opacity(c.available ? 1 : 0.32)
+                    .help(c.available ? c.rawValue : "\(c.rawValue): coming to the native app")
+                    .accessibilityLabel(c.rawValue)
                 }
             }
-            Text("\(title) ▾").font(.system(size: 10)).foregroundStyle(Theme.dim)
+            Menu {
+                ForEach(commands) { c in
+                    Button { run(c) } label: { Label { Text(c.rawValue) } icon: { Image(c.icon) } }
+                        .disabled(!c.available)
+                }
+            } label: {
+                HStack(spacing: 3) {
+                    Text(title.uppercased()).font(.system(size: 10, weight: .medium)).tracking(0.6)
+                    Image(systemName: "chevron.down").font(.system(size: 7, weight: .bold))
+                }
+                .foregroundStyle(Theme.dim)
+                .padding(.horizontal, 6).padding(.vertical, 2)
+                .contentShape(Rectangle())
+            }
+            .menuIndicator(.hidden)
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .fixedSize()
         }
         .padding(.horizontal, 6)
-        .overlay(alignment: .trailing) { Rectangle().fill(Theme.border).frame(width: 1).padding(.vertical, 6) }
+        .overlay(alignment: .trailing) { Rectangle().fill(Theme.border).frame(width: 1).padding(.vertical, 8) }
     }
 }
 
-/// The ribbon's tabs (Sketch first while a sketch is open).
+/// The ribbon's tabs, small capitals with the open one underlined (Sketch first while a
+/// sketch is open).
 struct RibbonTabs: View {
     @Binding var tab: RibbonTab
     let sketching: Bool
@@ -91,123 +174,112 @@ struct RibbonTabs: View {
 
     private func tabButton(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title)
-                .font(.system(size: 12, weight: selected ? .semibold : .regular))
+            Text(title.uppercased())
+                .font(.system(size: 11, weight: selected ? .semibold : .medium))
+                .tracking(0.6)
                 .lineLimit(1).fixedSize()
-                .padding(.horizontal, 10).padding(.vertical, 4)
-                .background(selected ? Theme.field : .clear, in: RoundedRectangle(cornerRadius: 6))
+                .foregroundStyle(selected ? Theme.text : Theme.dim)
+                .padding(.horizontal, 10).frame(height: 26)
+                .overlay(alignment: .bottom) {
+                    Rectangle().fill(selected ? Theme.accent : .clear).frame(height: 2).padding(.horizontal, 8)
+                }
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
 }
 
-/// The ribbon: the workspace switcher on the left, the tabs, and the open tab's groups; while
-/// a sketch is open, its tools.
+/// The ribbon: the workspace card on the left, the tabs, and the open tab's groups; while a
+/// sketch is open, its tools.
 struct Ribbon: View {
     @Binding var tab: RibbonTab
     let sketching: Bool
     @Binding var tool: SketchTool
+    var search: String
     var run: (ModelCommand) -> Void
     var finishSketch: () -> Void
     var endShape: () -> Void
-    var controls: AnyView = AnyView(EmptyView())
-    /// Whether the tab row shows here; on iPad the tabs are in the system's document bar.
-    var showsTabs = true
-    @State private var search = ""
 
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
-            // The workspace switcher card.
-            VStack(spacing: 3) {
-                SCIcon(name: "sc_ws_design", size: 28)
-                Text("Design").font(.system(size: 12, weight: .semibold))
-                Text("Workspace ▾").font(.system(size: 10)).foregroundStyle(Theme.dim)
-            }
-            .frame(width: 92)
-            .padding(.vertical, 8)
-            .overlay(alignment: .top) { Rectangle().fill(Theme.accent).frame(height: 2) }
-            .overlay(alignment: .trailing) { Rectangle().fill(Theme.border).frame(width: 1) }
-            VStack(alignment: .leading, spacing: 0) {
-                if showsTabs {
-                    HStack(spacing: 2) {
-                        controls
-                        // A narrow window scrolls the tabs rather than squeezing them.
-                        ScrollView(.horizontal, showsIndicators: false) { RibbonTabs(tab: $tab, sketching: sketching) }
-                        Spacer(minLength: 8)
-                        searchField.padding(.trailing, 8)
+            Menu {
+                Button("Design", systemImage: "checkmark") {}
+                Button("Render") {}.disabled(true)
+                Button("Simulation") {}.disabled(true)
+                Button("Drawing") {}.disabled(true)
+            } label: {
+                VStack(spacing: 2) {
+                    SCIcon(name: "sc_ws_design", size: 26)
+                    HStack(spacing: 3) {
+                        Text("DESIGN").font(.system(size: 11, weight: .semibold)).tracking(0.6)
+                        Image(systemName: "chevron.down").font(.system(size: 7, weight: .bold))
                     }
-                    .padding(.top, 4)
+                    Text("workspace").font(.system(size: 9)).foregroundStyle(Theme.dim)
                 }
-                HStack(alignment: .center, spacing: 0) {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(alignment: .top, spacing: 0) {
-                            if sketching { sketchGroups } else { groups }
-                        }
-                        .padding(.vertical, 4)
+                .foregroundStyle(Theme.text)
+                .frame(width: 96, height: 78)
+                .contentShape(Rectangle())
+            }
+            .menuIndicator(.hidden)
+            .buttonStyle(.plain)
+            .overlay(alignment: .trailing) { Rectangle().fill(Theme.border).frame(width: 1).padding(.vertical, 8) }
+            VStack(alignment: .leading, spacing: 0) {
+                ScrollView(.horizontal, showsIndicators: false) { RibbonTabs(tab: $tab, sketching: sketching).padding(.leading, 4) }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: 0) {
+                        if sketching { sketchGroups } else { groups }
                     }
-                    if !showsTabs && !sketching { searchField.padding(.horizontal, 8) }
+                    .padding(.leading, 2)
                 }
             }
         }
         .foregroundStyle(Theme.text)
-
-    }
-
-    private var searchField: some View {
-        HStack(spacing: 4) {
-            Image(systemName: "magnifyingglass").font(.system(size: 11))
-            TextField("Search", text: $search).textFieldStyle(.plain).font(.system(size: 11)).frame(width: 96)
-        }
-        .padding(.horizontal, 8).padding(.vertical, 3)
-        .background(Theme.field, in: RoundedRectangle(cornerRadius: 6))
     }
 
     @ViewBuilder private var groups: some View {
         let search = self.search.lowercased()
         let match = { (c: ModelCommand) in search.isEmpty || c.rawValue.lowercased().contains(search) }
         switch tab {
-        case .model:
-            RibbonGroup(title: "Sketch", commands: [.sketch].filter(match), run: run)
-            RibbonGroup(title: "Create", commands: [.extrude, .revolve, .hole, .box, .cylinder, .sphere].filter(match), run: run)
-            RibbonGroup(title: "Modify", commands: [.fillet, .chamfer, .shell, .pressPull].filter(match), run: run)
-            RibbonGroup(title: "Arrange", commands: [.move, .mirror, .pattern].filter(match), run: run)
-            RibbonGroup(title: "Configure", commands: [.parameters].filter(match), run: run)
-            RibbonGroup(title: "Construct", commands: [.offsetPlane].filter(match), run: run)
+        case .solid:
+            let create: [ModelCommand] = [.sketch, .extrude, .revolve, .hole, .box, .cylinder, .sphere, .pattern, .mirror]
+            let modify: [ModelCommand] = [.pressPull, .fillet, .chamfer, .shell, .move, .parameters]
+            if !create.filter(match).isEmpty { RibbonGroup(title: "Create", commands: create.filter(match), run: run) }
+            if !modify.filter(match).isEmpty { RibbonGroup(title: "Modify", commands: modify.filter(match), run: run) }
+            if match(.offsetPlane) { RibbonGroup(title: "Construct", commands: [.offsetPlane], run: run) }
         default:
-            Text("\(tab.rawValue) tools come to the native app next; the Model tab has what it does now.")
-                .font(.system(size: 11)).foregroundStyle(Theme.dim).padding(16)
+            Text("\(tab.rawValue) tools come to the native app next; Solid has what it does now.")
+                .font(.system(size: 11)).foregroundStyle(Theme.dim).padding(.horizontal, 14).frame(height: 52)
         }
     }
 
     @ViewBuilder private var sketchGroups: some View {
         VStack(spacing: 2) {
-            HStack(spacing: 2) {
+            HStack(spacing: 1) {
                 ForEach(SketchTool.allCases) { t in
                     Button { tool = t; endShape() } label: {
-                        VStack(spacing: 3) {
-                            SCIcon(name: t == .line ? "sc_line" : t == .rectangle ? "sc_rect" : "sc_circle", size: 26)
-                            Text(t.rawValue).font(.system(size: 10))
-                        }
-                        .frame(minWidth: 52).padding(.vertical, 3)
-                        .background(tool == t ? Theme.field : .clear, in: RoundedRectangle(cornerRadius: 6))
+                        SCIcon(name: t == .line ? "sc_line" : t == .rectangle ? "sc_rect" : "sc_circle", size: 25)
+                            .frame(width: 40, height: 36)
+                            .background(tool == t ? Theme.text.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 7))
+                            .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(RibbonButtonStyle())
+                    .help(t.rawValue)
+                    .accessibilityLabel(t.rawValue)
                 }
             }
-            Text("Create ▾").font(.system(size: 10)).foregroundStyle(Theme.dim)
+            Text("CREATE").font(.system(size: 10, weight: .medium)).tracking(0.6).foregroundStyle(Theme.dim).padding(.vertical, 2)
         }
         .padding(.horizontal, 6)
+        .overlay(alignment: .trailing) { Rectangle().fill(Theme.border).frame(width: 1).padding(.vertical, 8) }
         VStack(spacing: 2) {
             Button(action: finishSketch) {
-                VStack(spacing: 3) {
-                    SCIcon(name: "sc_finish", size: 26)
-                    Text("Finish Sketch").font(.system(size: 10))
-                }
-                .frame(minWidth: 70).padding(.vertical, 3)
+                SCIcon(name: "sc_finish", size: 25).frame(width: 44, height: 36).contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(RibbonButtonStyle())
             .keyboardShortcut(.return, modifiers: .command)
-            Text("Finish").font(.system(size: 10)).foregroundStyle(Theme.dim)
+            .help("Finish Sketch")
+            .accessibilityLabel("Finish Sketch")
+            Text("FINISH SKETCH").font(.system(size: 10, weight: .medium)).tracking(0.6).foregroundStyle(Theme.dim).padding(.vertical, 2)
         }
         .padding(.horizontal, 6)
     }
@@ -230,11 +302,11 @@ struct BrowserPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text("Browser").font(.system(size: 12, weight: .semibold))
+                Text("BROWSER").font(.system(size: 10, weight: .semibold)).tracking(0.8).foregroundStyle(Theme.dim)
                 Spacer()
-                Text("\(bodies.count) bod\(bodies.count == 1 ? "y" : "ies")").font(.system(size: 11)).foregroundStyle(Theme.dim)
+                Text("\(bodies.count) bod\(bodies.count == 1 ? "y" : "ies")").font(.system(size: 10)).foregroundStyle(Theme.dim)
             }
-            .padding(.horizontal, 10).padding(.vertical, 7)
+            .padding(.horizontal, 12).frame(height: 30)
             Divider().overlay(Theme.border)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
@@ -283,14 +355,14 @@ struct BrowserPanel: View {
 
     private func row(_ title: String, icon: String, depth: Int, dim: Bool = false, strike: Bool = false,
                      eye: (Bool, () -> Void)? = nil) -> some View {
-        HStack(spacing: 6) {
-            SCIcon(name: icon, size: 15)
-            Text(title).font(.system(size: 12)).lineLimit(1).strikethrough(strike)
+        HStack(spacing: 4) {
+            // The eye on the left, as SolidCraft and Fusion have it; rows without one line up.
+            if let (shown, flip) = eye { eyeButton(shown, flip) } else { Color.clear.frame(width: 30, height: 28) }
+            SCIcon(name: icon, size: 15).opacity(dim ? 0.5 : 1)
+            Text(title).font(.system(size: 12)).lineLimit(1).strikethrough(strike).opacity(dim ? 0.5 : 1)
             Spacer(minLength: 4)
-            if let (shown, flip) = eye { eyeButton(shown, flip) }
         }
-        .opacity(dim ? 0.5 : 1)
-        .padding(.leading, CGFloat(10 + depth * 14)).padding(.trailing, 6)
+        .padding(.leading, CGFloat(depth * 12)).padding(.trailing, 8)
         .frame(minHeight: 30)
         .contentShape(Rectangle())
     }
@@ -301,7 +373,7 @@ struct BrowserPanel: View {
             Image(systemName: shown ? "eye" : "eye.slash")
                 .font(.system(size: 12))
                 .foregroundStyle(shown ? Theme.text : Theme.dim)
-                .frame(width: 36, height: 28)
+                .frame(width: 30, height: 28)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -311,15 +383,15 @@ struct BrowserPanel: View {
     private func folder<Content: View>(_ title: String, count: Int, visible: Bool? = nil, toggle: ((Bool) -> Void)? = nil,
                                        @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 6) {
-                SCIcon(name: open.contains(title) ? "sc_disclosure_open" : "sc_disclosure_closed", size: 10)
+            HStack(spacing: 4) {
+                if let visible, let toggle { eyeButton(visible) { toggle(!visible) } } else { Color.clear.frame(width: 30, height: 28) }
+                SCIcon(name: open.contains(title) ? "sc_disclosure_open" : "sc_disclosure_closed", size: 9)
                 SCIcon(name: "sc_folder", size: 15)
                 Text(title).font(.system(size: 12))
                 Text("\(count)").font(.system(size: 11)).foregroundStyle(Theme.dim)
                 Spacer(minLength: 4)
-                if let visible, let toggle { eyeButton(visible) { toggle(!visible) } }
             }
-            .padding(.leading, 18).padding(.trailing, 6)
+            .padding(.leading, 12).padding(.trailing, 8)
             .frame(minHeight: 30)
             .contentShape(Rectangle())
             .onTapGesture { if open.contains(title) { open.remove(title) } else { open.insert(title) } }
@@ -385,7 +457,7 @@ struct HistoryBar: View {
     var body: some View {
         let active = features.filter { !$0.rolledBack }.count
         HStack(spacing: 10) {
-            Text("History").font(.system(size: 12, weight: .semibold))
+            Text("HISTORY").font(.system(size: 10, weight: .semibold)).tracking(0.8).foregroundStyle(Theme.dim)
             HStack(spacing: 0) {
                 step("backward.end.fill", "To the start") { roll(0) }
                 step("backward.fill", "Step back") { roll(max(0, active - 1)) }

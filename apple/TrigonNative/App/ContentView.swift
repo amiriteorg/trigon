@@ -9,7 +9,8 @@ struct ContentView: View {
     var title = "Untitled"
     @StateObject private var viewport = ViewportModel()
     @Environment(\.undoManager) private var undo
-    @State private var tab = RibbonTab.model
+    @State private var tab = RibbonTab.solid
+    @State private var search = ""
     @State private var dialog: CommandDialog?
     @State private var feature: Feature.ID?
     @State private var render: RenderResult?
@@ -21,35 +22,55 @@ struct ContentView: View {
             // The model runs full-bleed; everything else floats over it as glass.
             ViewportView(model: viewport)
                 .ignoresSafeArea()
-            VStack(spacing: 10) {
-                ribbon.glassPane(16)
-                HStack(alignment: .top) {
-                    BrowserPanel(name: title, bodies: document.bodies,
-                                 sketches: document.timeline.filter { $0.kind == "Sketch" },
-                                 features: document.timeline.filter { $0.kind != "Sketch" },
-                                 select: { f in dialog = nil; feature = f.id },
-                                 // Showing and hiding is an undo step (Undo Hide), and saved with the design.
-                                 setVisible: { params in Task { await document.setVisibility(params, undo: undo) } },
-                                 suppress: { f in run("timeline.suppress", ["feature": f.name, "suppressed": !f.suppressed]) })
+            VStack(spacing: 0) {
+                // The application bar and the ribbon: one bar of graphite glass across the
+                // whole top, flush with the screen's (or window's) edge, as SolidCraft's.
+                VStack(spacing: 0) {
+                    AppBar(title: title, onUndo: { undo?.undo() }, onRedo: { undo?.redo() },
+                           canUndo: undo?.canUndo ?? false, canRedo: undo?.canRedo ?? false,
+                           fileMenu: AnyView(fileMenu), search: $search)
+                        #if os(macOS)
+                        .padding(.leading, 72) // the window's close, minimise and zoom buttons
+                        #endif
+                    Rectangle().fill(Theme.border).frame(height: 1)
+                    Ribbon(tab: $tab, sketching: viewport.isSketching, tool: $viewport.drawing.tool, search: search, run: open,
+                           finishSketch: { run("sketch.finish") }, endShape: { viewport.endShape() })
+                        .padding(.horizontal, 4)
+                }
+                .background { TopBarGlass().ignoresSafeArea(edges: .top) }
+                VStack(spacing: 10) {
+                    HStack(alignment: .top) {
+                        BrowserPanel(name: title, bodies: document.bodies,
+                                     sketches: document.timeline.filter { $0.kind == "Sketch" },
+                                     features: document.timeline.filter { $0.kind != "Sketch" },
+                                     select: { f in dialog = nil; feature = f.id },
+                                     // Showing and hiding is an undo step (Undo Hide), and saved with the design.
+                                     setVisible: { params in Task { await document.setVisibility(params, undo: undo) } },
+                                     suppress: { f in run("timeline.suppress", ["feature": f.name, "suppressed": !f.suppressed]) })
+                        Spacer()
+                        VStack(alignment: .trailing, spacing: 10) {
+                            AxisTriad(axes: viewport.triad) { viewport.look(along: $0, scene: document.scene) }
+                            rightPanel
+                        }
+                    }
                     Spacer()
-                    VStack(alignment: .trailing, spacing: 10) {
-                        AxisTriad(axes: viewport.triad) { viewport.look(along: $0, scene: document.scene) }
-                        rightPanel
+                    VStack(spacing: 8) {
+                        NavBar(fit: { viewport.fit(document.scene) }, home: { viewport.setView("Isometric", scene: document.scene) },
+                               view: { viewport.setView($0, scene: document.scene) })
+                        HStack {
+                            HistoryBar(features: document.timeline, select: { f in dialog = nil; feature = f.id },
+                                       roll: { position in run("timeline.rollback", ["position": position]) },
+                                       suppress: { f in run("timeline.suppress", ["feature": f.name, "suppressed": !f.suppressed]) })
+                            Spacer(minLength: 0)
+                        }
                     }
                 }
-                Spacer()
-                VStack(spacing: 8) {
-                    NavBar(fit: { viewport.fit(document.scene) }, home: { viewport.setView("Isometric", scene: document.scene) },
-                           view: { viewport.setView($0, scene: document.scene) })
-                    HStack {
-                        HistoryBar(features: document.timeline, select: { f in dialog = nil; feature = f.id },
-                                   roll: { position in run("timeline.rollback", ["position": position]) },
-                                   suppress: { f in run("timeline.suppress", ["feature": f.name, "suppressed": !f.suppressed]) })
-                        Spacer(minLength: 0)
-                    }
-                }
+                .padding(10)
             }
-            .padding(10)
+            #if os(macOS)
+            // Up into the hidden title bar: the window's buttons sit in the app bar's row.
+            .ignoresSafeArea(.container, edges: .top)
+            #endif
             if let message = document.message {
                 Text(message)
                     .font(.callout)
@@ -66,6 +87,8 @@ struct ContentView: View {
         // the ribbon, which has Home and the document's controls; SwiftUI's toolbar modifiers
         // leave it there, so the navigation controller hides it.
         .background(SystemBarHider())
+        // The whole screen for the design, as pro apps on iPad have it: the app bar at the top.
+        .statusBarHidden()
         #endif
         .sheet(item: $render) { r in RenderSheet(result: r) }
         .sheet(item: $drawing) { d in DrawingSheet(result: d) }
@@ -195,23 +218,20 @@ struct ContentView: View {
         }
     }
 
-    /// The ribbon: its first row holds the app's controls and the tabs.
-    @ViewBuilder private var ribbon: some View {
-        Ribbon(tab: $tab, sketching: viewport.isSketching, tool: $viewport.drawing.tool, run: open,
-               finishSketch: { run("sketch.finish") }, endShape: { viewport.endShape() },
-               controls: AnyView(AppControls(onUndo: { undo?.undo() }, onRedo: { undo?.redo() },
-                                             canUndo: undo?.canUndo ?? false, canRedo: undo?.canRedo ?? false,
-                                             fileMenu: AnyView(fileMenu))))
-    }
-
     private var fileMenu: some View {
         Menu {
             Button("Render", systemImage: "camera.aperture") { renderView() }.keyboardShortcut("r", modifiers: .command)
             Button("Drawing", systemImage: "doc.richtext") { makeDrawing() }.keyboardShortcut("d", modifiers: .command)
         } label: {
-            Text("File").font(.system(size: 12))
+            HStack(spacing: 3) {
+                Text("File").font(.system(size: 13))
+                Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold)).foregroundStyle(Theme.dim)
+            }
+            .padding(.horizontal, 10).frame(height: 32)
+            .contentShape(Rectangle())
         }
         .menuIndicator(.hidden)
+        .buttonStyle(.plain)
         .fixedSize()
     }
 
@@ -400,3 +420,17 @@ struct SystemBarHider: UIViewControllerRepresentable {
     }
 }
 #endif
+
+/// The top bar's glass: graphite Liquid Glass edge to edge, with a hairline below.
+struct TopBarGlass: View {
+    var body: some View {
+        Group {
+            if #available(iOS 26, macOS 26, *) {
+                Rectangle().fill(.clear).glassEffect(.regular.tint(Theme.graphite.opacity(0.78)), in: Rectangle())
+            } else {
+                Rectangle().fill(.ultraThinMaterial).overlay(Theme.graphite.opacity(0.8))
+            }
+        }
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1) }
+    }
+}
