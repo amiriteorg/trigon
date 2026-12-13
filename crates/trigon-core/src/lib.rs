@@ -598,6 +598,23 @@ mod tests {
         if bytes.starts_with(b"\x89PNG") && size == (64, 48) { Ok(()) } else { Err(format!("{size:?}")) }
     }
 
+    /// What a drag on a selected face sends: the point it was held at and the distance read;
+    /// pulling a box's top 5 mm makes it 10 mm tall, pushing it back 3 mm leaves 7.
+    #[test]
+    fn a_dragged_face_pushes_and_pulls() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 20, "width": 10, "height": 5 }))?;
+        let height = |c: &Core| {
+            let s = c.scene();
+            s.max[2] - s.min[2]
+        };
+        core.execute("solid.press_pull", &json!({ "face": [10, 5, 5], "distance": 5.0 }))?;
+        let pulled = height(&core);
+        core.execute("solid.press_pull", &json!({ "face": [10, 5, 10], "distance": -3.0 }))?;
+        let pushed = height(&core);
+        if (pulled - 10.0).abs() < 1e-6 && (pushed - 7.0).abs() < 1e-6 { Ok(()) } else { Err(format!("{pulled}, then {pushed}")) }
+    }
+
     /// Saved and opened again, a design is the same; a Trigon document too.
     #[test]
     fn a_design_saves_and_opens_again() -> Result<(), String> {

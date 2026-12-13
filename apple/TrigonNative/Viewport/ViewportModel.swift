@@ -16,6 +16,11 @@ final class ViewportModel: ObservableObject {
     @Published var pickedProfiles: Set<Int> = []
     /// Where finished sketch shapes go: the document runs them in the engine.
     var onCommand: ((String, [String: Any]) -> Void)?
+    /// A face being pushed or pulled by a drag, and what it reads.
+    @Published private(set) var pushPull: PushPull?
+    @Published private(set) var readout: String?
+    private var pushStart = SIMD2<Double>()
+    private var scene = SceneSnapshot()
     /// The shape drawn last, offered for exact sizes.
     @Published var drawn: DrawnShape?
     private var shapeStartedThisTouch = false
@@ -41,6 +46,7 @@ final class ViewportModel: ObservableObject {
     func show(_ scene: SceneSnapshot) {
         guard let renderer else { return }
         renderer.load(scene)
+        self.scene = scene
         sceneRevision = scene.revision
         if !hasFramed, !scene.isEmpty {
             renderer.camera.fit(min: scene.min, max: scene.max, aspect: size.x / max(size.y, 1))
@@ -53,6 +59,46 @@ final class ViewportModel: ObservableObject {
         guard let renderer, !scene.isEmpty else { return }
         navigation.stop()
         renderer.camera.fit(min: scene.min, max: scene.max, aspect: size.x / max(size.y, 1))
+        redraw()
+    }
+
+    // MARK: Push and pull
+
+    /// A drag that starts on the selected flat face pushes or pulls it (true); anything else
+    /// is for navigation (false).
+    func beginPushPull(_ p: SIMD2<Double>) -> Bool {
+        guard !isSketching, let sel = selection, sel.kind == .face, let hit = pick(p), hit.kind == .face,
+              hit.body == sel.body, hit.index == sel.index, let body = scene.bodies.first(where: { $0.id == sel.body }),
+              let held = PushPull(body: body, face: sel.index, point: hit.point) else { return false }
+        navigation.stop()
+        pushPull = held
+        pushStart = p
+        readout = "0.0 mm"
+        updateOverlays()
+        redraw()
+        return true
+    }
+
+    func movePushPull(_ p: SIMD2<Double>) {
+        guard var held = pushPull, let renderer else { return }
+        let cam = renderer.camera, size = self.size
+        guard let d = PushPull.distance(drag: p - pushStart, from: held.point, normal: held.normal, project: { cam.project($0, size: size) }) else { return }
+        // Whole tenths of a millimetre: a finger is not that precise, and the readout stays calm.
+        held.distance = (d * 10).rounded() / 10
+        pushPull = held
+        readout = String(format: "%+.1f mm", held.distance)
+        updateOverlays()
+        redraw()
+    }
+
+    /// Lets go: the face moves by the distance read, as one step.
+    func endPushPull() {
+        if let held = pushPull, abs(held.distance) >= 0.1 {
+            onCommand?("solid.press_pull", ["face": [held.point.x, held.point.y, held.point.z], "distance": held.distance])
+        }
+        pushPull = nil
+        readout = nil
+        updateOverlays()
         redraw()
     }
 
@@ -155,6 +201,7 @@ final class ViewportModel: ObservableObject {
             renderer.overlays = [
                 (segments(profiles.indices.filter { !pickedProfiles.contains($0) }.flatMap { rings(profiles[$0]) }), SIMD4(0.75, 0.78, 0.82, 0.8), 1.25),
                 (segments(pickedProfiles.sorted().flatMap { rings(profiles[$0]) }), SIMD4(0.25, 0.62, 1.0, 1), 3),
+                (segments(pushPull?.preview ?? []), SIMD4(0.25, 0.62, 1.0, 1), 2.5),
             ]
             return
         }

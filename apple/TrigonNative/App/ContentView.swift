@@ -52,6 +52,15 @@ struct ContentView: View {
             ZStack(alignment: .bottom) {
                 ViewportView(model: viewport)
                     .ignoresSafeArea()
+                if let readout = viewport.readout {
+                    Text(readout)
+                        .font(.title3.monospacedDigit().weight(.semibold))
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .glass()
+                        .frame(maxHeight: .infinity, alignment: .top)
+                        .padding(.top, 16)
+                }
                 if let message = document.message {
                     Text(message)
                         .font(.callout)
