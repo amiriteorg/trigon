@@ -47,6 +47,8 @@ struct Looks: Equatable, Sendable {
     var materials: [LookMaterial] = []
     /// Body name → material id.
     var assignments: [String: String] = [:]
+    /// Body name → face → material id, for faces with their own.
+    var faceMaterials: [String: [Int: String]] = [:]
     var scene = LookScene()
     var presets: [String] = []
 
@@ -64,6 +66,10 @@ struct Looks: Equatable, Sendable {
                                 roughness: d(m["roughness"]) ?? 0.5, transmission: d(m["transmission"]) ?? 0)
         }
         assignments = json["assignments"] as? [String: String] ?? [:]
+        for f in json["face_assignments"] as? [[String: Any]] ?? [] {
+            guard let body = f["body"] as? String, let face = (f["face"] as? NSNumber)?.intValue, let m = f["material"] as? String else { continue }
+            faceMaterials[body, default: [:]][face] = m
+        }
         presets = json["presets"] as? [String] ?? []
         if let s = json["scene"] as? [String: Any] {
             scene.preset = s["preset"] as? String ?? scene.preset
@@ -81,8 +87,29 @@ struct Looks: Equatable, Sendable {
         }
     }
 
+    /// A body's faces that have their own material, resolved for the viewport.
+    func faceLooks(for body: String) -> [FaceLook] {
+        (faceMaterials[body] ?? [:]).sorted { $0.key < $1.key }.compactMap { face, id in
+            materials.first { $0.id == id }.map {
+                FaceLook(face: UInt32(face), color: SIMD3<Float>($0.color), metallic: Float($0.metallic), roughness: Float($0.roughness))
+            }
+        }
+    }
+
     /// The change that undoes `change` from these looks.
     func inverse(of change: [String: Any]) -> [String: Any]? {
+        // One face: back to its own material, or cleared.
+        let faceOf = { (d: [String: Any]) -> (String, Int)? in
+            guard let body = d["body"] as? String, let face = (d["face"] as? NSNumber)?.intValue else { return nil }
+            return (body, face)
+        }
+        if let a = change["assign"] as? [String: Any], let (body, face) = faceOf(a) {
+            return faceMaterials[body]?[face].map { ["assign": ["body": body, "face": face, "material": $0]] }
+                ?? ["unassign": ["body": body, "face": face]]
+        }
+        if let u = change["unassign"] as? [String: Any], let (body, face) = faceOf(u) {
+            return faceMaterials[body]?[face].map { ["assign": ["body": body, "face": face, "material": $0]] }
+        }
         if let a = change["assign"] as? [String: Any], let body = a["body"] as? String {
             return assignments[body].map { ["assign": ["body": body, "material": $0]] } ?? ["unassign": body]
         }

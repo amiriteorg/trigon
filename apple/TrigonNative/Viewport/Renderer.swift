@@ -65,6 +65,8 @@ final class Renderer: NSObject, MTKViewDelegate {
         let metallic: Float
         let roughness: Float
         let values: MTLBuffer?
+        /// Faces with their own material: their triangles, drawn again over the body's.
+        var faces: [(indices: MTLBuffer, count: Int, look: FaceLook)] = []
     }
     private var bodies: [GPUBody] = []
 
@@ -160,8 +162,14 @@ final class Renderer: NSObject, MTKViewDelegate {
             let e = b.edgeIDs.isEmpty ? nil : device.makeBuffer(bytes: b.edgePoints, length: b.edgePoints.count * 4, options: .storageModeShared)
             let ei = b.edgeIDs.isEmpty ? nil : device.makeBuffer(bytes: b.edgeIDs, length: b.edgeIDs.count * 4, options: .storageModeShared)
             let values = b.values.isEmpty ? nil : device.makeBuffer(bytes: b.values, length: b.values.count * 4, options: .storageModeShared)
-            return GPUBody(vertices: v, indices: ix, indexCount: b.indices.count, triFace: tf, edges: e, edgeIDs: ei,
-                           segments: b.edgeIDs.count, color: b.color, metallic: b.metallic, roughness: b.roughness, values: values)
+            var gpu = GPUBody(vertices: v, indices: ix, indexCount: b.indices.count, triFace: tf, edges: e, edgeIDs: ei,
+                              segments: b.edgeIDs.count, color: b.color, metallic: b.metallic, roughness: b.roughness, values: values)
+            gpu.faces = b.faceLooks.compactMap { look in
+                let face = b.indices(ofFace: look.face)
+                guard !face.isEmpty, let buffer = device.makeBuffer(bytes: face, length: face.count * 4, options: .storageModeShared) else { return nil }
+                return (buffer, face.count, look)
+            }
+            return gpu
         }
     }
 
@@ -212,6 +220,17 @@ final class Renderer: NSObject, MTKViewDelegate {
             enc.setFragmentBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 1)
             enc.setFragmentBuffer(b.triFace, offset: 0, index: 2)
             enc.drawIndexedPrimitives(type: .triangle, indexCount: b.indexCount, indexType: .uint32, indexBuffer: b.indices, indexBufferOffset: 0)
+            // A face's own material: the same triangles again, at the same depth, in its look
+            // (a study's colours, when shown, stay on top of it).
+            guard !pick, b.values == nil else { continue }
+            for f in b.faces {
+                u.color = f.look.color
+                u.metallic = f.look.metallic
+                u.roughness = f.look.roughness
+                enc.setVertexBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 1)
+                enc.setFragmentBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 1)
+                enc.drawIndexedPrimitives(type: .triangle, indexCount: f.count, indexType: .uint32, indexBuffer: f.indices, indexBufferOffset: 0)
+            }
         }
         for (i, b) in bodies.enumerated() {
             guard let edges = b.edges, let ids = b.edgeIDs, b.segments > 0 else { continue }

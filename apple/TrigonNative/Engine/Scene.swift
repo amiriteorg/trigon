@@ -16,6 +16,25 @@ struct SceneBody: Identifiable, Sendable {
     let roughness: Float
     /// A study's result per vertex, 0 to 1 of its largest; empty when none is shown.
     var values: [Float] = []
+    /// Faces with a material of their own, drawn over the body's.
+    var faceLooks: [FaceLook] = []
+
+    /// The vertex indices of face `face`'s triangles.
+    func indices(ofFace face: UInt32) -> [UInt32] {
+        var out: [UInt32] = []
+        for (t, f) in triFace.enumerated() where f == face && t * 3 + 2 < indices.count {
+            out += indices[t * 3...t * 3 + 2]
+        }
+        return out
+    }
+}
+
+/// A face's own material, as the viewport draws it.
+struct FaceLook: Equatable, Sendable {
+    let face: UInt32
+    let color: SIMD3<Float>
+    let metallic: Float
+    let roughness: Float
 }
 
 /// The design as drawn now. `revision` changes whenever the design does.
@@ -25,6 +44,13 @@ struct SceneSnapshot: Sendable {
     var min = SIMD3<Double>(repeating: 0)
     var max = SIMD3<Double>(repeating: 0)
     var isEmpty: Bool { bodies.isEmpty }
+
+    /// The scene with each body's face materials laid on it (by the body's name).
+    func dressed(_ faces: (String) -> [FaceLook]) -> SceneSnapshot {
+        var s = self
+        for i in s.bodies.indices { s.bodies[i].faceLooks = faces(s.bodies[i].name) }
+        return s
+    }
 }
 
 

@@ -50,20 +50,38 @@ struct MaterialSwatch: View {
 struct AppearancePanel: View {
     let looks: Looks
     let body_: String?
-    var assign: (String) -> Void
-    var clear: () -> Void
+    /// The tapped face of the body, when a face was tapped.
+    var face: Int? = nil
+    /// A material's id, and whether it goes on the face alone.
+    var assign: (String, Bool) -> Void
+    /// Back to the design's own colour: the face alone, or the body.
+    var clear: (Bool) -> Void
     var close: () -> Void
+    @State private var faceOnly = true
+
+    /// Whether a change goes on the tapped face rather than the whole body.
+    private var onFace: Bool { face != nil && faceOnly }
+
+    private var current: String? {
+        guard let b = body_ else { return nil }
+        if onFace, let f = face { return looks.faceMaterials[b]?[f] }
+        return looks.assignments[b]
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             PanelHeader(icon: "sc_appearance", title: "Appearance", close: close)
-            Text(body_.map { "On \($0)" } ?? "Tap a body, then a material.")
+            Text(body_.map { "On \($0)" } ?? "Tap a body or a face, then a material.")
                 .font(.system(size: 11)).foregroundStyle(Theme.dim)
+            if face != nil {
+                Picker("Apply to", selection: $faceOnly) { Text("This face").tag(true); Text("Whole body").tag(false) }
+                    .labelsHidden().pickerStyle(.segmented)
+            }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 10) {
                 ForEach(looks.materials) { m in
-                    Button { assign(m.id) } label: {
+                    Button { assign(m.id, onFace) } label: {
                         VStack(spacing: 4) {
-                            MaterialSwatch(material: m, selected: body_.map { looks.assignments[$0] == m.id } ?? false)
+                            MaterialSwatch(material: m, selected: current == m.id)
                             Text(m.name).font(.system(size: 9)).lineLimit(2).multilineTextAlignment(.center)
                                 .foregroundStyle(Theme.dim).frame(height: 24, alignment: .top)
                         }
@@ -74,8 +92,8 @@ struct AppearancePanel: View {
                     .accessibilityLabel(m.name)
                 }
             }
-            if let b = body_, looks.assignments[b] != nil {
-                Button("Use the design's own colour", action: clear)
+            if current != nil {
+                Button(onFace ? "Use the body's material on this face" : "Use the design's own colour") { clear(onFace) }
                     .font(.system(size: 11)).buttonStyle(.plain).foregroundStyle(Theme.dim)
             }
         }

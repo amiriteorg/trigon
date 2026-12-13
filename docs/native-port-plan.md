@@ -139,7 +139,9 @@ Each phase is ordered by how often people need the command.
 - [x] Simulation: gravity (the body's own weight from its material's density), alone or with
       a force or pressure; results to three significant figures.
 - [ ] Simulation: several load cases, more materials; the wind tunnel (trigon-flow).
-- [ ] Render: face materials, decals, environment preview in the viewport.
+- [x] Render: a material on one face (Appearance: This face | Whole body), drawn in the
+      viewport over the body's, path traced, saved, undone.
+- [ ] Render: decals, environment preview in the viewport.
 - [x] Animation: a motion study clip (Turntable | Motion): a joint driven from one value to
       another over the clip, saved as the study Motion; preview poses it live and puts the
       design back after (no undo steps, saved at rest); Render Clip poses each frame.

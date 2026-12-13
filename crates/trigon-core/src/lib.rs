@@ -303,7 +303,8 @@ impl Core {
         result
     }
 
-    /// The Render workspace's state: the material library, each body's material, the scene
+    /// The Render workspace's state: the material library, each body's material and each face's
+    /// that has its own (`face_assignments`: [{body, face, material}]), the scene
     /// (lighting preset, intensity, turn, exposure, background) and the lighting presets.
     pub fn looks(&self) -> Value {
         let materials: Vec<Value> = trigon_studio::material::library()
@@ -315,15 +316,20 @@ impl Core {
             .collect();
         let studio = self.studio.clone().unwrap_or_default();
         let mut assignments = serde_json::Map::new();
+        let mut faces = Vec::new();
         for a in &studio.assignments {
-            if let trigon_studio::Target::Body { body } = &a.target {
-                assignments.insert(body.clone(), json!(a.material));
+            match &a.target {
+                trigon_studio::Target::Body { body } => {
+                    assignments.insert(body.clone(), json!(a.material));
+                }
+                trigon_studio::Target::Face { body, face } => faces.push(json!({ "body": body, "face": face, "material": a.material })),
             }
         }
         let scene = studio.scene().cloned().unwrap_or_default();
         json!({
             "materials": materials,
             "assignments": assignments,
+            "face_assignments": faces,
             "scene": {
                 "preset": scene.lighting.preset, "intensity": scene.lighting.intensity,
                 "rotation_deg": scene.lighting.rotation_deg, "exposure_ev": scene.exposure_ev,
@@ -334,8 +340,19 @@ impl Core {
         })
     }
 
-    /// Changes the looks: `{"assign": {body, material}}` (a library material's id),
-    /// `{"unassign": body}`, or `{"scene": {preset?, intensity?, rotation_deg?, exposure_ev?,
+    /// A body, or one of its faces when `face` is given.
+    fn look_target(body: &str, face: &Value) -> Result<trigon_studio::Target, String> {
+        Ok(match face {
+            Value::Null => trigon_studio::Target::Body { body: body.to_owned() },
+            f => trigon_studio::Target::Face {
+                body: body.to_owned(),
+                face: f.as_u64().and_then(|n| u32::try_from(n).ok()).ok_or("a face is its index in the body")?,
+            },
+        })
+    }
+
+    /// Changes the looks: `{"assign": {body, face?, material}}` (a library material's id, on
+    /// the body or one of its faces), `{"unassign": body | {body, face}}`, or `{"scene": {preset?, intensity?, rotation_deg?, exposure_ev?,
     /// background?}}`. Checked before anything changes.
     pub fn set_look(&mut self, change: &Value) -> Result<Value, String> {
         let mut studio = self.studio.clone().unwrap_or_default();
@@ -344,9 +361,13 @@ impl Core {
             let id = a["material"].as_str().ok_or("assign needs `material`")?;
             let material = trigon_studio::material::library().into_iter().find(|m| m.id == id).ok_or_else(|| format!("no material `{id}`"))?;
             let id = studio.adopt(&material);
-            studio.assign(trigon_studio::Target::Body { body: body.to_owned() }, &id);
-        } else if let Some(body) = change.get("unassign").and_then(Value::as_str) {
-            studio.unassign(&trigon_studio::Target::Body { body: body.to_owned() });
+            studio.assign(Self::look_target(body, &a["face"])?, &id);
+        } else if let Some(u) = change.get("unassign") {
+            let target = match u {
+                Value::String(body) => trigon_studio::Target::Body { body: body.clone() },
+                _ => Self::look_target(u["body"].as_str().ok_or("unassign needs a body")?, &u["face"])?,
+            };
+            studio.unassign(&target);
         } else if let Some(sc) = change.get("scene") {
             let scene = studio.scene_mut();
             if let Some(p) = sc.get("preset").and_then(Value::as_str) {
@@ -1347,6 +1368,39 @@ mod tests {
             }
         }
         if plain.contains(&cell("QTY")) { Err("a parts list nobody asked for".into()) } else { Ok(()) }
+    }
+
+    /// A material on one face: listed under the face, over the body's own, saved with the
+    /// design, and cleared from that face alone.
+    #[test]
+    fn a_face_takes_its_own_material() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 20, "width": 10, "height": 5, "body_name": "Block" }))?;
+        core.set_look(&json!({ "assign": { "body": "Block", "material": "gold" } }))?;
+        core.set_look(&json!({ "assign": { "body": "Block", "face": 2, "material": "glass-clear" } }))?;
+        let faces = |core: &Core| core.looks()["face_assignments"].as_array().cloned().unwrap_or_default();
+        let listed = faces(&core);
+        if listed.len() != 1 || listed[0]["body"] != "Block" || listed[0]["face"] != 2 || listed[0]["material"] != "glass-clear" {
+            return Err(format!("face materials: {listed:?}"));
+        }
+        if core.looks()["assignments"]["Block"] != "gold" {
+            return Err("the body keeps its own material".into());
+        }
+        let dir = std::env::temp_dir().join(format!("trigon-core-face-look-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).got()?;
+        let path = dir.join("faces.trigon").display().to_string();
+        core.save(&path)?;
+        let mut again = Core::default();
+        again.open(&path)?;
+        let _ = std::fs::remove_dir_all(&dir);
+        if faces(&again).len() != 1 {
+            return Err("the face material is not saved".into());
+        }
+        core.set_look(&json!({ "unassign": { "body": "Block", "face": 2 } }))?;
+        if !faces(&core).is_empty() || core.looks()["assignments"]["Block"] != "gold" {
+            return Err(format!("clearing the face: faces {:?}, body {}", faces(&core), core.looks()["assignments"]["Block"]));
+        }
+        Ok(())
     }
 
     /// The Render workspace: a library material put on a body shows in the scene (and the

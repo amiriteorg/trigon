@@ -147,14 +147,14 @@ final class TrigonDocument: ReferenceFileDocument {
     /// nothing in the design.
     func simulate(_ study: [String: Any]) async throws -> [String: Any] {
         let answer = try await engine.simulate(study)
-        scene = await engine.scene()
+        scene = await engine.scene().dressed(looks.faceLooks)
         return answer
     }
 
     /// What the viewport shows of the last study (`stress`, `displacement`, nil for none).
     func setSimField(_ field: String?) async {
         await engine.setSimField(field)
-        scene = await engine.scene()
+        scene = await engine.scene().dressed(looks.faceLooks)
     }
 
     /// The Edit menu's name for a command's step: "Undo Extrude", "Undo Line".
@@ -196,7 +196,7 @@ final class TrigonDocument: ReferenceFileDocument {
     func pose(_ step: Int) async {
         do {
             try await engine.execute("trigon.motion_pose", ["study": MotionSetup.study, "step": step])
-            scene = await engine.scene()
+            scene = await engine.scene().dressed(looks.faceLooks)
         } catch {
             message = error.localizedDescription
         }
@@ -224,14 +224,14 @@ final class TrigonDocument: ReferenceFileDocument {
     }
 
     private func refresh() async {
-        scene = await engine.scene()
+        looks = await engine.looks()
+        scene = await engine.scene().dressed(looks.faceLooks)
         timeline = await engine.timeline()
         bodies = await engine.bodies()
         shownSketches = await engine.shownSketches()
         parameters = await engine.parameters()
         joints = await engine.joints()
         occurrences = await engine.occurrences()
-        looks = await engine.looks()
         sketch = await engine.sketch()
         let url = Self.temporary("trigon")
         if (try? await engine.save(url)) != nil, let data = try? Data(contentsOf: url) { files.withLock { $0.saved = data } }

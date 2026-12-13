@@ -217,6 +217,7 @@ targets:
       - path: TrigonNative/Viewport/Picking.swift
       - path: TrigonNative/Viewport/Sketching.swift
       - path: TrigonNative/Engine/Scene.swift
+      - path: TrigonNative/Engine/Looks.swift
       - path: TrigonNative/App/Commands.swift
       - path: TrigonNative/App/StressStudy.swift
       - path: TrigonNative/App/Measure.swift

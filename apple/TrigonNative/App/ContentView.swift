@@ -561,6 +561,8 @@ struct ContentView: View {
 
     /// The body selected in the viewport, by name.
     private var selectedBody: String? { viewport.selection.flatMap { bodyNames[$0.body] } }
+    /// The face selected in the viewport, by its index in its body.
+    private var selectedFace: Int? { viewport.selection.flatMap { $0.kind == .face ? $0.index : nil } }
 
     @ViewBuilder private var rightPanel: some View {
         if workspace == .animation {
@@ -580,9 +582,17 @@ struct ContentView: View {
         } else if workspace == .render {
             switch renderPanel {
             case .appearance:
-                AppearancePanel(looks: document.looks, body_: selectedBody,
-                                assign: { id in if let b = selectedBody { setLook(["assign": ["body": b, "material": id]]) } },
-                                clear: { if let b = selectedBody { setLook(["unassign": b]) } },
+                AppearancePanel(looks: document.looks, body_: selectedBody, face: selectedFace,
+                                assign: { id, onFace in
+                                    guard let b = selectedBody else { return }
+                                    var a: [String: Any] = ["body": b, "material": id]
+                                    if onFace, let f = selectedFace { a["face"] = f }
+                                    setLook(["assign": a])
+                                },
+                                clear: { onFace in
+                                    guard let b = selectedBody else { return }
+                                    if onFace, let f = selectedFace { setLook(["unassign": ["body": b, "face": f]]) } else { setLook(["unassign": b]) }
+                                },
                                 close: { renderPanel = nil })
             case .scene:
                 ScenePanel(looks: document.looks, quality: $quality, set: { setLook(["scene": $0], name: "Scene") }, close: { renderPanel = nil })
