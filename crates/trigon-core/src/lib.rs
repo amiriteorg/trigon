@@ -2164,6 +2164,39 @@ mod tests {
         if curves(&core).len() != n + 5 { Err(format!("six round: {} → {} curves", n, curves(&core).len())) } else { Ok(()) }
     }
 
+    /// Midpoint and collinear as the app sends them (`a`, `b`, two lines in pick order): the
+    /// second line's middle moves onto the first's; then a third line is made one with the first.
+    #[test]
+    fn the_apps_midpoint_and_collinear_run() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("sketch.create", &json!({ "plane": "XY" }))?;
+        let curves = |core: &Core| core.sketch()["curves"].as_array().cloned().unwrap_or_default();
+        let last_id = |core: &Core| curves(core).last().and_then(|c| c["id"].as_str().map(str::to_owned)).ok_or("no curve".to_string());
+        let ends = |core: &Core, id: &str| -> Vec<[f64; 2]> {
+            let c = curves(core).into_iter().find(|c| c["id"] == id).unwrap_or_default();
+            c["points"].as_array().into_iter().flatten().map(|p| [p[0].as_f64().unwrap_or(f64::NAN), p[1].as_f64().unwrap_or(f64::NAN)]).collect()
+        };
+        core.execute("sketch.line", &json!({ "points": [[0.0, 0.0], [20.0, 0.0]] }))?;
+        let base = last_id(&core)?;
+        core.execute("sketch.line", &json!({ "points": [[30.0, 5.0], [30.0, 15.0]] }))?;
+        let cross = last_id(&core)?;
+        core.execute("sketch.constraint.midpoint", &json!({ "a": base, "b": cross }))?;
+        let e = ends(&core, &cross);
+        let (Some(a), Some(b)) = (e.first(), e.last()) else { return Err("the line is gone".into()) };
+        let mid = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
+        if (mid[0] - 10.0).abs() > 1e-6 || mid[1].abs() > 1e-6 {
+            return Err(format!("the second line's middle is at {mid:?}, not (10, 0)"));
+        }
+        core.execute("sketch.line", &json!({ "points": [[40.0, 3.0], [50.0, 4.0]] }))?;
+        let other = last_id(&core)?;
+        core.execute("sketch.constraint.collinear", &json!({ "a": base, "b": other }))?;
+        let e = ends(&core, &other);
+        if e.is_empty() || e.iter().any(|p| p[1].abs() > 1e-6) {
+            return Err(format!("not on the first line's line: {e:?}"));
+        }
+        Ok(())
+    }
+
     /// Tangent arc and centerline as the app sends them: an arc on from a line's end, and the
     /// line made an axis (no longer part of a profile).
     #[test]

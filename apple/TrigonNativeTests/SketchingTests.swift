@@ -250,6 +250,14 @@ final class SketchingTests: XCTestCase {
         XCTAssertEqual(m.1["a"] as? String, "c1"); XCTAssertEqual(m.1["b"] as? String, "c2")
         m = try XCTUnwrap(SketchConstraint.fix.command([axis]))
         XCTAssertEqual(m.0, "sketch.constraint.fix"); XCTAssertEqual(m.1["entities"] as? [String], ["l1"])
+        // Midpoint: two lines, the second's middle onto the first's; collinear: two lines.
+        let other = (id: "l2", kind: "line")
+        m = try XCTUnwrap(SketchConstraint.midpoint.command([axis, other]))
+        XCTAssertEqual(m.0, "sketch.constraint.midpoint"); XCTAssertEqual(m.1["a"] as? String, "l1"); XCTAssertEqual(m.1["b"] as? String, "l2")
+        XCTAssertNil(SketchConstraint.midpoint.command([circle, axis]), "a circle has no middle point to put on a line")
+        m = try XCTUnwrap(SketchConstraint.collinear.command([axis, other]))
+        XCTAssertEqual(m.0, "sketch.constraint.collinear")
+        XCTAssertNil(SketchConstraint.collinear.command([axis, circle]))
     }
 
     /// A spline takes every tap until Done (open) or a tap on its first point (closed); text

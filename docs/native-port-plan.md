@@ -62,8 +62,9 @@ Each phase is ordered by how often people need the command.
       diameter, radius); construction; delete. Edit Sketch from the Browser or History.
 - [x] Constraints: concentric (two circles or arcs), symmetric (two curves, then the line),
       fix (anything selected).
-- [ ] Constraints: midpoint; dimensions between two curves; showing constraints and dimensions
-      on the sketch.
+- [x] Constraints: midpoint (two lines: the second's middle onto the first's) and collinear.
+- [ ] Constraints: a point onto a line's middle (picking sketch points); dimensions between two
+      curves; showing constraints and dimensions on the sketch.
 - [ ] 3D sketch: line, spline, point.
 
 ### 3. Solid

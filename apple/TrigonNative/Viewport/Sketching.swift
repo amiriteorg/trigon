@@ -425,6 +425,7 @@ enum SketchConstraint: String, CaseIterable, Identifiable {
     case horizontalVertical = "Horizontal / Vertical", parallel = "Parallel", perpendicular = "Perpendicular"
     case equal = "Equal", tangent = "Tangent", coincident = "Coincident"
     case concentric = "Concentric", symmetry = "Symmetry", fix = "Fix"
+    case midpoint = "Midpoint", collinear = "Collinear"
     /// Not a constraint: the curves picked first mirrored about the line picked last.
     case mirror = "Mirror"
     var id: String { rawValue }
@@ -440,6 +441,8 @@ enum SketchConstraint: String, CaseIterable, Identifiable {
         case .concentric: "sc_c_concentric"
         case .symmetry: "sc_c_symmetry"
         case .fix: "sc_c_fix"
+        case .midpoint: "sc_c_midpoint"
+        case .collinear: "sc_c_collinear"
         case .mirror: "sc_sketch_mirror"
         }
     }
@@ -465,6 +468,10 @@ enum SketchConstraint: String, CaseIterable, Identifiable {
             return ("sketch.constraint.concentric", ["a": picked[0].id, "b": picked[1].id])
         case (.symmetry, 3) where picked[2].kind == "line":
             return ("sketch.constraint.symmetry", ["a": picked[0].id, "b": picked[1].id, "line": picked[2].id])
+        case (.midpoint, 2) where picked.allSatisfy({ $0.kind == "line" }):
+            return ("sketch.constraint.midpoint", ["a": picked[0].id, "b": picked[1].id])
+        case (.collinear, 2) where picked.allSatisfy({ $0.kind == "line" }):
+            return ("sketch.constraint.collinear", ["a": picked[0].id, "b": picked[1].id])
         case (.fix, 1...):
             return ("sketch.constraint.fix", ["entities": picked.map(\.id)])
         case (.mirror, 2...) where picked.last?.kind == "line":
