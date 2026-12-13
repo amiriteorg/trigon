@@ -19,6 +19,9 @@ pub struct Section {
     /// toward the viewer.
     #[serde(default)]
     pub offset: f64,
+    /// A half section: only the half on the view's right of the part's middle is cut.
+    #[serde(default)]
+    pub half: bool,
 }
 
 impl Section {
@@ -32,6 +35,16 @@ impl Section {
         // vertices a symmetric part has there.
         (lo + hi) / 2.0 + self.offset + (hi - lo) * 1.234_567e-7
     }
+
+    /// A half section's middle along the view's right axis `r`: where the cut half begins,
+    /// nudged as the plane is.
+    pub(crate) fn middle(&self, bodies: &[Mesh], r: V3) -> f64 {
+        let (lo, hi) = bodies.iter().flat_map(|m| &m.positions).fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), &p| {
+            let d = dot3(p, r);
+            (lo.min(d), hi.max(d))
+        });
+        (lo + hi) / 2.0 + (hi - lo) * 1.234_567e-7
+    }
 }
 
 /// The section's view: the bodies cut, their edges with those behind the cut face removed,
@@ -44,21 +57,32 @@ pub fn section_view(bodies: &[Mesh], section: &Section, opts: &EdgeOptions) -> R
     let whole = Model::build(bodies, opts)?;
     let (_, _, toward) = section.view.basis();
     let depth = section.depth(bodies, toward);
-    let (kept, cut3) = cut(bodies, toward, depth, whole.diag);
+    let (r, u, _) = section.view.basis();
+    let half = section.half.then(|| (r, section.middle(bodies, r)));
+    let (kept, cut3) = cut(bodies, toward, depth, half, whole.diag);
     if kept.is_empty() || cut3.is_empty() {
         return Err(DrawingError::InvalidOption(format!("the section plane, {} mm from the middle, misses the part", section.offset)));
     }
-    let (r, u, _) = section.view.basis();
     let flat = |p: V3| [dot3(p, r), dot3(p, u)];
-    let outline: Vec<Segment2> = cut3.iter().map(|&(a, b)| Segment2 { a: flat(a), b: flat(b) }).collect();
+    let mut outline: Vec<Segment2> = cut3.iter().map(|&(a, b)| Segment2 { a: flat(a), b: flat(b) }).collect();
+    if let Some((_, mid)) = half {
+        close_at_middle(&mut outline, mid, whole.diag * 1e-9);
+    }
     let model = Model::build(&kept, opts)?;
     Ok(project_cut(&model, section.view, &outline))
 }
 
 /// Each body cut by the plane `dot(p, toward) = depth`, keeping the far side, and the
-/// segments where the plane meets the surface. Slivers the cut leaves are dropped.
-fn cut(bodies: &[Mesh], toward: V3, depth: f64, diag: f64) -> (Vec<Mesh>, Vec<(V3, V3)>) {
+/// segments where the plane meets the surface. With `half` (the view's right axis and the
+/// part's middle along it), only the material right of the middle is cut, and the outline
+/// stops there. Slivers the cut leaves (too small, or with an edge that would weld shut) are
+/// dropped.
+fn cut(bodies: &[Mesh], toward: V3, depth: f64, half: Option<(V3, f64)>, diag: f64) -> (Vec<Mesh>, Vec<(V3, V3)>) {
     let min_area = (diag * 1e-7) * (diag * 1e-7);
+    // Ten times the model's weld tolerance: a shorter edge would weld shut.
+    let min_edge = diag * 1e-8;
+    let side = |p: V3| dot3(p, toward) - depth;
+    let right = |p: V3| half.map_or(1.0, |(r, mid)| dot3(p, r) - mid);
     let mut kept = Vec::new();
     let mut outline = Vec::new();
     for m in bodies {
@@ -66,42 +90,43 @@ fn cut(bodies: &[Mesh], toward: V3, depth: f64, diag: f64) -> (Vec<Mesh>, Vec<(V
         for (ti, t) in m.triangles.iter().enumerate() {
             let corner = |i: u32| {
                 let p = m.positions.get(i as usize).copied().unwrap_or([0.0; 3]);
-                let n = m.normals.as_ref().and_then(|n| n.get(i as usize).copied()).unwrap_or([0.0; 3]);
-                (p, n, dot3(p, toward) - depth)
+                (p, m.normals.as_ref().and_then(|n| n.get(i as usize).copied()).unwrap_or([0.0; 3]))
             };
-            let c = t.map(corner);
-            // Sutherland–Hodgman against the plane: the corners on the far side (s ≤ 0), and
-            // where each edge crosses.
-            let mut poly: Vec<(V3, V3)> = Vec::with_capacity(4);
-            let mut crossings: Vec<V3> = Vec::with_capacity(2);
-            for k in 0..3 {
-                let ((p, n, s), (q, nq, sq)) = (c[k], c[(k + 1) % 3]);
-                if s <= 0.0 {
-                    poly.push((p, n));
-                }
-                if (s <= 0.0) != (sq <= 0.0) {
-                    let f = s / (s - sq);
-                    let x = lerp3(p, q, f);
-                    poly.push((x, lerp3(n, nq, f)));
-                    crossings.push(x);
-                }
+            let tri: Vec<(V3, V3)> = t.iter().map(|&i| corner(i)).collect();
+            // Kept: the far side of the plane, and with a half section all left of the middle.
+            let pieces = match half {
+                None => vec![clip(&tri, side)],
+                Some(_) => vec![clip(&tri, right), clip(&clip(&tri, |p| -right(p)), side)],
+            };
+            // Where the plane crosses the triangle, on the cut half only.
+            let crossings: Vec<V3> = (0..3)
+                .filter_map(|k| {
+                    let (p, q) = (tri[k].0, tri[(k + 1) % 3].0);
+                    let (s, sq) = (side(p), side(q));
+                    ((s <= 0.0) != (sq <= 0.0)).then(|| lerp3(p, q, s / (s - sq)))
+                })
+                .collect();
+            if let [a, b] = crossings[..]
+                && let Some(seg) = clip_segment(a, b, right)
+            {
+                outline.push(seg);
             }
-            if let [a, b] = crossings[..] {
-                outline.push((a, b));
-            }
-            for i in 1..poly.len().saturating_sub(1) {
-                let tri = [poly[0], poly[i], poly[i + 1]];
-                let area = len3(cross3(sub3(tri[1].0, tri[0].0), sub3(tri[2].0, tri[0].0)));
-                if area <= min_area {
-                    continue;
+            for poly in pieces {
+                for i in 1..poly.len().saturating_sub(1) {
+                    let tri = [poly[0], poly[i], poly[i + 1]];
+                    let area = len3(cross3(sub3(tri[1].0, tri[0].0), sub3(tri[2].0, tri[0].0)));
+                    let short = (0..3).any(|k| len3(sub3(tri[(k + 1) % 3].0, tri[k].0)) < min_edge);
+                    if area <= min_area || short {
+                        continue;
+                    }
+                    let base = out.positions.len() as u32;
+                    out.positions.extend(tri.map(|v| v.0));
+                    if let Some(n) = &mut out.normals {
+                        n.extend(tri.map(|v| v.1));
+                    }
+                    out.triangles.push([base, base + 1, base + 2]);
+                    out.tri_face.push(m.tri_face.get(ti).copied().unwrap_or(0));
                 }
-                let base = out.positions.len() as u32;
-                out.positions.extend(tri.map(|v| v.0));
-                if let Some(n) = &mut out.normals {
-                    n.extend(tri.map(|v| v.1));
-                }
-                out.triangles.push([base, base + 1, base + 2]);
-                out.tri_face.push(m.tri_face.get(ti).copied().unwrap_or(0));
             }
         }
         if !out.triangles.is_empty() {
@@ -109,6 +134,46 @@ fn cut(bodies: &[Mesh], toward: V3, depth: f64, diag: f64) -> (Vec<Mesh>, Vec<(V
         }
     }
     (kept, outline)
+}
+
+/// The part of a convex polygon (corners with their normals) where `f ≤ 0`
+/// (Sutherland–Hodgman).
+fn clip(poly: &[(V3, V3)], f: impl Fn(V3) -> f64) -> Vec<(V3, V3)> {
+    let mut out = Vec::with_capacity(poly.len() + 1);
+    for k in 0..poly.len() {
+        let ((p, n), (q, nq)) = (poly[k], poly[(k + 1) % poly.len()]);
+        let (s, sq) = (f(p), f(q));
+        if s <= 0.0 {
+            out.push((p, n));
+        }
+        if (s <= 0.0) != (sq <= 0.0) {
+            let t = s / (s - sq);
+            out.push((lerp3(p, q, t), lerp3(n, nq, t)));
+        }
+    }
+    out
+}
+
+/// The part of a→b where `f ≥ 0`, or none.
+fn clip_segment(a: V3, b: V3, f: impl Fn(V3) -> f64) -> Option<(V3, V3)> {
+    let (fa, fb) = (f(a), f(b));
+    match (fa >= 0.0, fb >= 0.0) {
+        (true, true) => Some((a, b)),
+        (false, false) => None,
+        (true, false) => Some((a, lerp3(a, b, fa / (fa - fb)))),
+        (false, true) => Some((lerp3(a, b, fa / (fa - fb)), b)),
+    }
+}
+
+/// Closes a half section's outline along the middle (`x = mid` in the view): the ends that
+/// stop there, from the bottom up, joined in pairs.
+fn close_at_middle(outline: &mut Vec<Segment2>, mid: f64, tol: f64) {
+    let mut ends: Vec<V2> = outline.iter().flat_map(|s| [s.a, s.b]).filter(|p| (p[0] - mid).abs() <= tol).collect();
+    ends.sort_by(|a, b| a[1].total_cmp(&b[1]));
+    ends.dedup_by(|a, b| (a[1] - b[1]).abs() <= tol);
+    for &[a, b] in ends.as_chunks::<2>().0 {
+        outline.push(Segment2 { a, b });
+    }
 }
 
 fn lerp3(a: V3, b: V3, f: f64) -> V3 {
@@ -250,6 +315,24 @@ mod tests {
         // On the outline: kept whole.
         let edge = not_behind(vec![Segment2 { a: [0.0, 0.0], b: [10.0, 0.0] }], &face, 1e-6);
         if edge.len() != 1 { Err(format!("outline line: {edge:?}")) } else { Ok(()) }
+    }
+
+    /// A corner a hair right of a half section's middle: the clip point beside it would weld
+    /// onto it, leaving a long sliver the model refuses. No such sliver is kept.
+    #[test]
+    fn a_half_cut_leaves_no_sliver_to_weld() -> Result<(), String> {
+        let m = Mesh {
+            positions: vec![[-10.0, 0.0, 0.0], [10.0, 0.0, 0.0], [1e-10, 0.0, 10.0]],
+            normals: None,
+            triangles: vec![[0, 1, 2]],
+            tri_face: vec![0],
+        };
+        // The plane misses (all on its far side): only the split at x = 0 clips.
+        let (kept, _) = cut(&[m], [0.0, 1.0, 0.0], 5.0, Some(([1.0, 0.0, 0.0], 0.0)), 25.0);
+        match Model::build(&kept, &EdgeOptions::default()) {
+            Err(DrawingError::DegenerateTriangle { body, triangle }) => Err(format!("body {body} triangle {triangle} welds to nothing")),
+            _ => Ok(()),
+        }
     }
 
     #[test]

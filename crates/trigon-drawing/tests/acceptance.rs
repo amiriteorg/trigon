@@ -57,6 +57,39 @@ fn cube(s: f64) -> Mesh {
 /// radius `r` along Z, faceted with `n` segments. Faces: top 0, bottom 1, sides 2–5,
 /// hole 6. The ring of angles also holds the four corner directions so the top and bottom
 /// faces triangulate as quads between the hole and the outline.
+/// A half section: only the right half is cut. Its cut face spans the hole's wall (x = 4; the
+/// hole fills the middle) to the right side; the left half is drawn whole, its outline visible;
+/// the cutting plane on the top view runs from the middle across the right half, with one
+/// arrow and letter.
+#[test]
+fn a_half_section_cuts_the_right_half() -> Result<(), String> {
+    let part = [block_with_hole(40.0, 25.0, 10.0, 4.0, 32)];
+    let half = Section { view: ViewKind::Front, offset: 0.0, half: true };
+    let v = section_view(&part, &half, &EdgeOptions::default()).got()?;
+    let close = |a: f64, b: f64| (a - b).abs() < 1e-3;
+    let mut cut = Rect::empty();
+    for s in &v.cut {
+        cut.include(s.a);
+        cut.include(s.b);
+    }
+    check(close(cut.min[0], 4.0) && close(cut.max[0], 20.0) && close(cut.height(), 10.0), || format!("half cut face {cut:?}"))?;
+    let vertical = |x: f64| v.visible.iter().any(|s| close(s.a[0], x) && close(s.b[0], x) && close((s.a[1] - s.b[1]).abs(), 10.0));
+    check(vertical(4.0), || format!("the far wall is not drawn: {:?}", v.visible))?;
+    check(vertical(-20.0) && vertical(20.0), || "the outline's sides are missing".into())?;
+    // The left half's top edge is a visible line from -20 to 0 at least.
+    let top_left = v
+        .visible
+        .iter()
+        .any(|s| close(s.a[1], s.b[1]) && s.a[0].min(s.b[0]) < -19.9 && s.a[0].max(s.b[0]) > -0.1 && close(s.a[1].max(v.bounds.max[1]), s.a[1]));
+    check(top_left, || format!("the uncut half's top edge: {:?}", v.visible))?;
+    let opts = DrawingOptions { section: Some(half), ..DrawingOptions::default() };
+    let d = make_drawing(&part, &opts).got()?;
+    check_layout(&d)?;
+    let texts = d.texts();
+    check(texts.contains(&"SECTION A-A"), || format!("no label: {texts:?}"))?;
+    check(texts.iter().filter(|t| **t == "A").count() == 1, || format!("a half section's cutting plane has one letter: {texts:?}"))
+}
+
 fn block_with_hole(w: f64, d: f64, h: f64, r: f64, n: usize) -> Mesh {
     let (hx, hy) = (w / 2.0, d / 2.0);
     let tau = std::f64::consts::TAU;
@@ -184,7 +217,7 @@ fn hole_is_a_circle_along_its_axis_and_two_hidden_lines_from_the_side() -> Resul
 #[test]
 fn a_section_through_the_hole_shows_its_far_wall() -> Result<(), String> {
     let part = [block_with_hole(40.0, 25.0, 10.0, 4.0, 32)];
-    let v = section_view(&part, &Section { view: ViewKind::Front, offset: 0.0 }, &EdgeOptions::default()).got()?;
+    let v = section_view(&part, &Section { view: ViewKind::Front, offset: 0.0, half: false }, &EdgeOptions::default()).got()?;
     check(v.hidden.is_empty() && v.hidden_circles.is_empty(), || format!("a section shows hidden lines: {:?}", v.hidden))?;
     let close = |a: f64, b: f64| (a - b).abs() < 1e-3;
     let vertical = |x: f64| v.visible.iter().any(|s| close(s.a[0], x) && close(s.b[0], x) && close((s.a[1] - s.b[1]).abs(), 10.0));
@@ -199,12 +232,12 @@ fn a_section_through_the_hole_shows_its_far_wall() -> Result<(), String> {
     let crosses_hole = v.cut.iter().any(|s| s.a[0].abs() < 3.9 && s.b[0].abs() < 3.9);
     check(!crosses_hole, || "the cut face spans the hole".into())?;
     // Seen from the side, the same part's front half is cut away: depth 12.5, not 25.
-    let side = section_view(&part, &Section { view: ViewKind::Right, offset: 0.0 }, &EdgeOptions::default()).got()?;
+    let side = section_view(&part, &Section { view: ViewKind::Right, offset: 0.0, half: false }, &EdgeOptions::default()).got()?;
     check(close(side.bounds.width(), 25.0) && !side.cut.is_empty(), || format!("right section bounds {:?}", side.bounds))?;
     // A plane off the part, or a section of the isometric view, is refused.
-    let off = section_view(&part, &Section { view: ViewKind::Front, offset: 50.0 }, &EdgeOptions::default());
+    let off = section_view(&part, &Section { view: ViewKind::Front, offset: 50.0, half: false }, &EdgeOptions::default());
     check(matches!(off, Err(DrawingError::InvalidOption(_))), || format!("a plane off the part: {off:?}"))?;
-    let iso = section_view(&part, &Section { view: ViewKind::Isometric, offset: 0.0 }, &EdgeOptions::default());
+    let iso = section_view(&part, &Section { view: ViewKind::Isometric, offset: 0.0, half: false }, &EdgeOptions::default());
     check(matches!(iso, Err(DrawingError::InvalidOption(_))), || format!("an isometric section: {iso:?}"))
 }
 
@@ -213,7 +246,7 @@ fn a_section_through_the_hole_shows_its_far_wall() -> Result<(), String> {
 #[test]
 fn a_drawing_with_a_section_hatches_and_labels_it() -> Result<(), String> {
     let part = [block_with_hole(40.0, 25.0, 10.0, 4.0, 32)];
-    let opts = DrawingOptions { section: Some(Section { view: ViewKind::Front, offset: 0.0 }), ..DrawingOptions::default() };
+    let opts = DrawingOptions { section: Some(Section { view: ViewKind::Front, offset: 0.0, half: false }), ..DrawingOptions::default() };
     let d = make_drawing(&part, &opts).got()?;
     check_layout(&d)?;
     let front = d.views.iter().find(|v| v.view == ViewKind::Front).got()?;
@@ -242,7 +275,7 @@ fn a_drawing_with_a_section_hatches_and_labels_it() -> Result<(), String> {
     // Cut either way, no line runs through any text and no other text overlaps a letter (the
     // views' dimensions are where the cutting plane's ends would be).
     for view in [ViewKind::Front, ViewKind::Right] {
-        let opts = DrawingOptions { section: Some(Section { view, offset: 0.0 }), ..DrawingOptions::default() };
+        let opts = DrawingOptions { section: Some(Section { view, offset: 0.0, half: false }), ..DrawingOptions::default() };
         let d = make_drawing(&part, &opts).got()?;
         check_layout(&d)?;
         for e in &d.entities {

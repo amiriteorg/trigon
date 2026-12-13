@@ -1539,6 +1539,23 @@ mod tests {
         if svg.contains(">SECTION A-A<") { Ok(()) } else { Err("the drawing has no section".into()) }
     }
 
+    /// A half section as the app asks for it: the front view's right half cut, the cutting
+    /// plane with one letter.
+    #[test]
+    fn a_drawing_cuts_a_half_section() -> Result<(), String> {
+        let dir = std::env::temp_dir().join(format!("trigon-core-half-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).got()?;
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 40, "width": 20, "height": 10 }))?;
+        let out = dir.join("half.svg");
+        let said = core.drawing_with(&out.display().to_string(), &json!({ "section": { "view": "Front", "offset": 0.0, "half": true } }));
+        let svg = std::fs::read_to_string(&out).unwrap_or_default();
+        let _ = std::fs::remove_dir_all(&dir);
+        said?;
+        let letters = svg.matches(">A<").count();
+        if svg.contains(">SECTION A-A<") && letters == 1 { Ok(()) } else { Err(format!("a half section with {letters} letters")) }
+    }
+
     /// A hole table as the app asks for it: the top view's hole tagged and listed.
     #[test]
     fn a_drawing_lists_the_holes() -> Result<(), String> {

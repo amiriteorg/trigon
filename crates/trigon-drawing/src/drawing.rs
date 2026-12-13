@@ -2,7 +2,7 @@
 
 use crate::DrawingError;
 use crate::font::{DIAMETER, fit, text_width};
-use crate::geom::{Rect, V2, add2, cross2, dot2, len2, rot2, scale2, sub2};
+use crate::geom::{Rect, V2, V3, add2, cross2, dot2, len2, rot2, scale2, sub2};
 use crate::hlr::{ViewProjection, project};
 use crate::mesh::{EdgeOptions, Mesh, Model};
 use crate::section::{Section, hatch, section_view};
@@ -611,6 +611,9 @@ struct CutLine {
     vertical: bool,
     at: f64,
     sight: V2,
+    /// A half section seen along its split: where along the line the middle is (model
+    /// units) and which way from it (+1 or -1) the cut half lies.
+    half: Option<(f64, f64)>,
 }
 
 /// For each view, the cutting plane it shows: on the first other principal view that sees
@@ -618,8 +621,9 @@ struct CutLine {
 fn cutting_planes(views: &[ViewKind], bodies: &[Mesh], section: Option<&Section>) -> Vec<Option<CutLine>> {
     let mut out = vec![None; views.len()];
     let Some(s) = section else { return out };
-    let (_, _, toward) = s.view.basis();
+    let (split, _, toward) = s.view.basis();
     let depth = s.depth(bodies, toward);
+    let middle = s.middle(bodies, split);
     let found = views.iter().enumerate().find_map(|(i, v)| {
         if *v == s.view || !v.is_principal() {
             return None;
@@ -627,10 +631,15 @@ fn cutting_planes(views: &[ViewKind], bodies: &[Mesh], section: Option<&Section>
         let (r, u, _) = v.basis();
         let sight = [-crate::geom::dot3(toward, r), -crate::geom::dot3(toward, u)];
         let (along_r, along_u) = (crate::geom::dot3(r, toward), crate::geom::dot3(u, toward));
+        // A half section: where its middle falls along the line, when the line runs across it.
+        let half = |line: V3| {
+            let d = crate::geom::dot3(line, split);
+            (s.half && d.abs() > 0.5).then(|| (middle * d, d.signum()))
+        };
         if along_r.abs() > 0.5 {
-            Some((i, CutLine { vertical: true, at: depth * along_r, sight }))
+            Some((i, CutLine { vertical: true, at: depth * along_r, sight, half: half(u) }))
         } else if along_u.abs() > 0.5 {
-            Some((i, CutLine { vertical: false, at: depth * along_u, sight }))
+            Some((i, CutLine { vertical: false, at: depth * along_u, sight, half: half(r) }))
         } else {
             None
         }
@@ -645,13 +654,19 @@ fn cutting_planes(views: &[ViewKind], bodies: &[Mesh], section: Option<&Section>
 
 /// The cutting plane drawn on a view (sheet millimetres): a chain line across the part
 /// (`geometry`), and outside all else on the view (`clear`, its dimensions too) a thick end
-/// each side with an arrow looking the way the section is seen and its letter (ISO 128-40).
+/// each side with an arrow looking the way the section is seen and its letter (ISO 128-40);
+/// a half section's from the middle out across its cut half, with the one end there.
 fn cut_line_entities(line: &CutLine, geometry: &Rect, clear: &Rect, k: f64) -> Vec<Entity> {
     let at = line.at * k;
     // Along the line: where the part spans, and where everything on the view does.
     let (axis, across) = if line.vertical { (1, [at, 0.0]) } else { (0, [0.0, at]) };
     let point = |t: f64| if line.vertical { [across[0], t] } else { [t, across[1]] };
-    let (lo, hi) = (geometry.min[axis] - CUT_OVERRUN, geometry.max[axis] + CUT_OVERRUN);
+    // A half section's line runs from the middle across the cut half only.
+    let (lo, hi) = match line.half {
+        Some((mid, side)) if side > 0.0 => (mid * k, geometry.max[axis] + CUT_OVERRUN),
+        Some((mid, _)) => (geometry.min[axis] - CUT_OVERRUN, mid * k),
+        None => (geometry.min[axis] - CUT_OVERRUN, geometry.max[axis] + CUT_OVERRUN),
+    };
     let mut v = Vec::new();
     // Long dash, gap, dot, gap (ISO 128-20 type 04).
     let mut t = lo;
@@ -666,7 +681,7 @@ fn cut_line_entities(line: &CutLine, geometry: &Rect, clear: &Rect, k: f64) -> V
     }
     let sight = scale2(line.sight, 1.0 / len2(line.sight).max(1e-12));
     let ends = [(clear.min[axis] - 1.0, -1.0), (clear.max[axis] + 1.0, 1.0)];
-    for (inner, outward) in ends {
+    for (inner, outward) in ends.into_iter().filter(|(_, outward)| line.half.is_none_or(|(_, side)| side == *outward)) {
         let outer = point(inner + outward * CUT_THICK);
         v.push(Entity::Line { layer: Layer::Visible, a: point(inner), b: outer });
         let tail = sub2(outer, scale2(sight, CUT_ARROW));

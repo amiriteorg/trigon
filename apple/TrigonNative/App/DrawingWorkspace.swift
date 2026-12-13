@@ -16,6 +16,8 @@ struct SheetOptions: Equatable {
     var detail = false
     /// The view drawn cut through the part's middle (SECTION A-A); empty for none.
     var section = ""
+    /// Only the view's right half cut (a half section).
+    var halfSection = false
 
     static let sheets = ["A4", "A3", "A2", "A1", "A0"]
     /// The views a section can cut: the principal views on the sheet.
@@ -26,7 +28,7 @@ struct SheetOptions: Equatable {
         var j: [String: Any] = ["sheet": sheet, "orientation": landscape ? "Landscape" : "Portrait",
                                 "projection": thirdAngle ? "ThirdAngle" : "FirstAngle",
                                 "dimensions": dimensions, "hole_diameters": holes, "parts_list": partsList]
-        if !section.isEmpty { j["section"] = ["view": section, "offset": 0.0] }
+        if !section.isEmpty { j["section"] = ["view": section, "offset": 0.0, "half": halfSection] }
         if holeTable { j["hole_table"] = "Top" }
         if detail { j["detail"] = ["view": "Top", "factor": 2.0] }
         return j
@@ -90,6 +92,9 @@ struct SheetPanel: View {
                     ForEach(SheetOptions.sections, id: \.self) { Text($0).tag($0) }
                 }
                 .labelsHidden().pickerStyle(.segmented)
+            }
+            if !options.section.isEmpty {
+                Toggle("Half section", isOn: $options.halfSection).font(.system(size: 12)).tint(Theme.accent)
             }
             Toggle("Overall dimensions", isOn: $options.dimensions).font(.system(size: 12)).tint(Theme.accent)
             Toggle("Hole diameters", isOn: $options.holes).font(.system(size: 12)).tint(Theme.accent)

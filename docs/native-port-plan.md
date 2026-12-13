@@ -190,4 +190,6 @@ Each phase is ordered by how often people need the command.
       with X, Y from the view's corner and size, on the parts list or title block).
 - [x] Drawing: a detail view (the top view's smallest hole, or its middle, circled and lettered,
       drawn twice as large where the sheet has room, labelled with its scale).
-- [ ] Drawing: offset and half sections, choosing the detail's place by tapping, more sheets.
+- [x] Drawing: a half section (Sheet ▸ Half section): the view's right half cut and hatched, the
+      left drawn whole; the cutting plane from the middle across the cut half, one arrow.
+- [ ] Drawing: offset sections, choosing the detail's place by tapping, more sheets.
