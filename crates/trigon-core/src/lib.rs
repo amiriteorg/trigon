@@ -1773,7 +1773,11 @@ mod tests {
         let curves = |core: &Core| core.sketch()["curves"].as_array().cloned().unwrap_or_default();
         let last_id = |core: &Core| curves(core).last().and_then(|c| c["id"].as_str().map(str::to_owned)).ok_or("no curve".to_string());
         let max_x = |core: &Core| {
-            curves(core).iter().flat_map(|c| c["points"].as_array().cloned().unwrap_or_default()).filter_map(|p| p[0].as_f64()).fold(f64::MIN, f64::max)
+            curves(core)
+                .iter()
+                .flat_map(|c| c["points"].as_array().cloned().unwrap_or_default())
+                .filter_map(|p| p[0].as_f64())
+                .fold(f64::MIN, f64::max)
         };
         core.execute("sketch.circle.center", &json!({ "center": [5.0, 0.0], "radius": 1.0 }))?;
         let c = last_id(&core)?;
