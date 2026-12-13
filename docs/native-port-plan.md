@@ -68,7 +68,9 @@ Each phase is ordered by how often people need the command.
 ### 4. History and parameters
 - [ ] Edit any feature in its dialog (the inspector exists today), delete, reorder, roll back
       (exists), suppress (exists).
-- [ ] Parameters table: user parameters and expressions (`parameters.*`).
+- [x] Parameters table: user parameters (add, delete while unused) and every feature's and
+      dimension's input as an expression that can use them; Return applies (one undo step).
+- [ ] Parameters: favourites, comments, rename, import and export.
 - [ ] Configurations (`config.*`).
 
 ### 5. Inspect

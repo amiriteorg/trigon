@@ -144,6 +144,11 @@ actor Engine {
         }
     }
 
+    /// The Parameters table: user parameters, then every feature's and dimension's input.
+    func parameters() -> [Parameter] {
+        (try? execute("parameters.list") as? [String: Any]).map(Parameter.rows) ?? []
+    }
+
     /// Every body, shown or hidden.
     func bodies() -> [BodyState] {
         guard let value = try? result(tc_bodies(core)) as? [String: Any], let list = value["bodies"] as? [[String: Any]] else { return [] }

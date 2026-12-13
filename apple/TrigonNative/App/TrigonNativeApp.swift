@@ -6,7 +6,12 @@ import SwiftUI
 struct TrigonNativeApp: App {
     var body: some Scene {
         DocumentGroup(newDocument: { TrigonDocument() }) { file in
-            ContentView(document: file.document, title: file.fileURL?.deletingPathExtension().lastPathComponent ?? "Untitled")
+            // The on-screen keyboard covers the bottom; the bars, panels and model stay put
+            // (the reader takes the whole screen, so nothing re-centres when it appears).
+            GeometryReader { _ in
+                ContentView(document: file.document, title: file.fileURL?.deletingPathExtension().lastPathComponent ?? "Untitled")
+            }
+            .ignoresSafeArea(.keyboard)
         }
         #if os(macOS)
         // The app bar carries the document's name and controls, as on iPad: no title bar above it.

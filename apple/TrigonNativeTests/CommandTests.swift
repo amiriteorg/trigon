@@ -94,11 +94,10 @@ final class CommandTests: XCTestCase {
         XCTAssertNil(try XCTUnwrap(d.engineCommand(bodies: bodies, profilePoints: [SIMD2(0, 0)])).1["profiles"])
     }
 
-    /// Commands the native app does not run yet are offered dimmed, not hidden.
-    func testUnportedCommandsAreMarked() {
-        XCTAssertFalse(ModelCommand.parameters.available)
-        XCTAssertTrue(ModelCommand.fillet.available)
-        XCTAssertTrue(ModelCommand.mirror.available)
+    /// Every command in the ribbon runs now; Parameters opens its table (the panel sends the
+    /// changes), so its dialog has no engine command of its own.
+    func testEveryCommandIsAvailable() {
+        XCTAssertEqual(ModelCommand.allCases.filter { !$0.available }, [])
         XCTAssertNil(CommandDialog(.parameters).engineCommand(bodies: bodies, profilePoints: []))
     }
 

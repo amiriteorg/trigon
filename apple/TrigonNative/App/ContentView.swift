@@ -39,6 +39,7 @@ struct ContentView: View {
     @State private var movie: URL?
     @State private var clipError: String?
     @State private var measuring = false
+    @State private var showingParameters = false
     @State private var measurement = Measurement()
     @State private var measureRows: [(String, String)] = []
     @State private var sectioning = false
@@ -265,6 +266,8 @@ struct ContentView: View {
         guard command.available else { return }
         measuring = false
         feature = nil
+        showingParameters = command == .parameters
+        if command == .parameters { dialog = nil; return }
         var d = CommandDialog(command, sketch: offeredSketch ?? document.timeline.last(where: { $0.kind == "Sketch" })?.name)
         d.planes = document.timeline.filter { $0.kind.contains("Plane") && !$0.rolledBack && !$0.suppressed }.map(\.name)
         if let pick = viewport.selection, d.takes(pick) { d.toggle(pick) }
@@ -531,6 +534,8 @@ struct ContentView: View {
         } else if let d = dialog {
             DialogPanel(dialog: Binding(get: { dialog ?? d }, set: { dialog = $0 }), profileCount: viewport.profiles.count,
                         ok: confirm, cancel: { dialog = nil }, canOK: pendingCommand(d) != nil)
+        } else if showingParameters {
+            ParametersPanel(rows: document.parameters, run: run, close: { showingParameters = false })
         } else if let id = feature, let f = document.timeline.first(where: { $0.id == id }) {
             panel { Form { FeatureInspector(document: document, feature: f) { feature = nil } }.formStyle(.grouped).scrollContentBackground(.hidden) }
         } else if let s = document.sketch {

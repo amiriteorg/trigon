@@ -1399,6 +1399,41 @@ mod tests {
         if !curves(&core).iter().any(|c| c["kind"] == "arc") { Err("fillet made no arc".into()) } else { Ok(()) }
     }
 
+    /// The Parameters panel's commands: add a user parameter, drive a feature input with it,
+    /// change it (the model follows), undo the change, delete one nothing uses; the list gives
+    /// each row's name, expression, value, unit and source.
+    #[test]
+    fn the_apps_parameters_work() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("parameters.change", &json!({ "name": "w", "expression": "15 mm", "comment": "width" }))?;
+        core.execute("solid.box", &json!({ "length": 10, "width": 10, "height": 10 }))?;
+        let list = core.execute("parameters.list", &json!({}))?;
+        let rows = list["parameters"].as_array().ok_or("no rows")?;
+        let length = rows.iter().find(|r| r["input"] == "Length").ok_or_else(|| format!("no Length row: {list}"))?;
+        let name = length["name"].as_str().ok_or("unnamed")?.to_string();
+        for key in ["expression", "value", "unit", "source"] {
+            if length.get(key).is_none() {
+                return Err(format!("a row has no {key}: {length}"));
+            }
+        }
+        core.execute("parameters.change", &json!({ "name": name, "expression": "2 * w" }))?;
+        if (core.scene().max[0] - core.scene().min[0] - 30.0).abs() > 1e-6 {
+            return Err("the box did not follow its length".into());
+        }
+        core.execute("edit.undo", &json!({}))?;
+        if (core.scene().max[0] - core.scene().min[0] - 10.0).abs() > 1e-6 {
+            return Err("undo did not set the length back".into());
+        }
+        core.execute("parameters.change", &json!({ "name": "spare", "expression": "3" }))?;
+        core.execute("parameters.delete", &json!({ "name": "spare" }))?;
+        let after = core.execute("parameters.list", &json!({}))?;
+        if after["parameters"].as_array().is_some_and(|r| r.iter().any(|p| p["name"] == "spare")) {
+            Err("spare is still there".into())
+        } else {
+            Ok(())
+        }
+    }
+
     /// Loft as the app sends it: the sections are sketches, by name, in the order tapped.
     #[test]
     fn the_apps_loft_runs() -> Result<(), String> {

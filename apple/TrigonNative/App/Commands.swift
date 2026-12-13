@@ -306,7 +306,8 @@ enum ModelCommand: String, CaseIterable, Identifiable {
                 return ("construct.plane.offset", ["base": base, "offset": i.v("Offset")])
             }
         case .parameters:
-            return CommandSpec(icon: "sc_params", available: false)
+            // Opens the Parameters table, not a dialog.
+            return CommandSpec(icon: "sc_params")
         }
     }
 

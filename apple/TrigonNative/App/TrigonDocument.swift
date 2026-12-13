@@ -25,6 +25,8 @@ final class TrigonDocument: ReferenceFileDocument {
     @Published private(set) var looks = Looks()
     /// The curves of the finished sketches that are shown, as world polylines.
     @Published private(set) var shownSketches: [ShownSketch] = []
+    /// The Parameters table's rows.
+    @Published private(set) var parameters: [Parameter] = []
     @Published private(set) var sketch: SketchInfo?
     @Published private(set) var message: String?
     /// What the file held, until the window opens it; and the bytes the next save writes.
@@ -175,6 +177,7 @@ final class TrigonDocument: ReferenceFileDocument {
         timeline = await engine.timeline()
         bodies = await engine.bodies()
         shownSketches = await engine.shownSketches()
+        parameters = await engine.parameters()
         looks = await engine.looks()
         sketch = await engine.sketch()
         let url = Self.temporary("trigon")
