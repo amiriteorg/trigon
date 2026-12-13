@@ -185,4 +185,33 @@ final class SketchingTests: XCTestCase {
         XCTAssertEqual(d.1["value"] as? String, "12.0 mm")
         XCTAssertNil(SketchConstraint.dimension(lines, value: 5), "one curve at a time")
     }
+
+    /// Trim and Extend are one tap on a curve; Offset a curve, then the side; Fillet two curves.
+    /// They send what trigon-core's test runs, and a tap on nothing sends nothing.
+    func testModifyToolsSendWhatTheEngineRuns() throws {
+        var d = SketchDrawing()
+        d.tool = .trim
+        XCTAssertNil(d.modify(curve: nil, at: SIMD2(1, 2)))
+        var c = try XCTUnwrap(d.modify(curve: "l2", at: SIMD2(10, 3)))
+        XCTAssertEqual(c.name, "sketch.trim"); XCTAssertEqual(c.params["curve"] as? String, "l2"); XCTAssertEqual(c.params["at"] as? [Double], [10, 3])
+        d.tool = .extend
+        c = try XCTUnwrap(d.modify(curve: "l4", at: SIMD2(5, 10)))
+        XCTAssertEqual(c.name, "sketch.extend")
+
+        d.tool = .offset; d.amount = 2
+        XCTAssertNil(d.modify(curve: "c1", at: SIMD2(45, 0)), "first the curve")
+        XCTAssertEqual(d.selected, ["c1"])
+        c = try XCTUnwrap(d.modify(curve: nil, at: SIMD2(40, 0)), "then the side, anywhere")
+        XCTAssertEqual(c.name, "sketch.offset"); XCTAssertEqual(c.params["curves"] as? [String], ["c1"])
+        XCTAssertEqual(c.params["distance"] as? Double, 2); XCTAssertEqual(c.params["side"] as? [Double], [40, 0])
+        XCTAssertEqual(d.selected, [])
+
+        d.tool = .fillet; d.amount = 1.5
+        XCTAssertNil(d.modify(curve: "a", at: .zero))
+        XCTAssertNil(d.modify(curve: "a", at: .zero), "the same curve again waits for another")
+        c = try XCTUnwrap(d.modify(curve: "b", at: .zero))
+        XCTAssertEqual(c.name, "sketch.fillet"); XCTAssertEqual(c.params["a"] as? String, "a"); XCTAssertEqual(c.params["b"] as? String, "b")
+        XCTAssertEqual(c.params["radius"] as? Double, 1.5)
+        XCTAssertTrue(SketchTool.fillet.modifies); XCTAssertFalse(SketchTool.line.modifies)
+    }
 }

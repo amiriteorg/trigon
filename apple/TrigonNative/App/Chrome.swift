@@ -315,24 +315,8 @@ struct Ribbon: View {
     }
 
     @ViewBuilder private var sketchGroups: some View {
-        VStack(spacing: 2) {
-            HStack(spacing: 1) {
-                ForEach([SketchTool.select] + SketchTool.allCases.filter { $0 != .select }) { t in
-                    Button { tool = t; endShape() } label: {
-                        SCIcon(name: t.icon, size: 25)
-                            .frame(width: 40, height: 36)
-                            .background(tool == t ? Theme.text.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 7))
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(RibbonButtonStyle())
-                    .help(t.rawValue)
-                    .accessibilityLabel(t.rawValue)
-                }
-            }
-            Text("CREATE").font(.system(size: 10, weight: .medium)).tracking(0.6).foregroundStyle(Theme.dim).padding(.vertical, 2)
-        }
-        .padding(.horizontal, 6)
-        .overlay(alignment: .trailing) { Rectangle().fill(Theme.border).frame(width: 1).padding(.vertical, 8) }
+        sketchGroup("CREATE", [SketchTool.select] + SketchTool.allCases.filter { $0 != .select && !$0.modifies })
+        sketchGroup("MODIFY", SketchTool.allCases.filter(\.modifies))
         VStack(spacing: 2) {
             Button(action: finishSketch) {
                 SCIcon(name: "sc_finish", size: 25).frame(width: 44, height: 36).contentShape(Rectangle())
@@ -344,6 +328,27 @@ struct Ribbon: View {
             Text("FINISH SKETCH").font(.system(size: 10, weight: .medium)).tracking(0.6).foregroundStyle(Theme.dim).padding(.vertical, 2)
         }
         .padding(.horizontal, 6)
+    }
+
+    private func sketchGroup(_ title: String, _ tools: [SketchTool]) -> some View {
+        VStack(spacing: 2) {
+            HStack(spacing: 1) {
+                ForEach(tools) { t in
+                    Button { tool = t; endShape() } label: {
+                        SCIcon(name: t.icon, size: 25)
+                            .frame(width: 40, height: 36)
+                            .background(tool == t ? Theme.text.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 7))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(RibbonButtonStyle())
+                    .help(t.rawValue)
+                    .accessibilityLabel(t.rawValue)
+                }
+            }
+            Text(title).font(.system(size: 10, weight: .medium)).tracking(0.6).foregroundStyle(Theme.dim).padding(.vertical, 2)
+        }
+        .padding(.horizontal, 6)
+        .overlay(alignment: .trailing) { Rectangle().fill(Theme.border).frame(width: 1).padding(.vertical, 8) }
     }
 }
 

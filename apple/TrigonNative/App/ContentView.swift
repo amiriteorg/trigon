@@ -248,7 +248,7 @@ struct ContentView: View {
     private var sketchPrompt: String {
         let d = viewport.drawing, steps = d.tool.steps
         if d.tool == .select { return "Tap a curve to pick it, again to let it go." }
-        let next = d.anchor == nil ? 0 : 1 + d.through.count
+        let next = d.tool.modifies ? d.selected.count : d.anchor == nil ? 0 : 1 + d.through.count
         let what = steps[min(next, steps.count - 1)]
         return next == 0 ? "\(d.tool.rawValue): tap \(what)\(d.tool.clicks == 2 ? ", or drag" : "")." : "Tap \(what)."
     }
@@ -545,6 +545,11 @@ struct ContentView: View {
                     } else if viewport.drawing.tool == .slot {
                         Stepper(value: $viewport.drawing.width, in: 0.5...500, step: 0.5) {
                             Text(String(format: "Width %.1f mm", viewport.drawing.width)).font(.system(size: 12))
+                        }
+                    } else if viewport.drawing.tool == .offset || viewport.drawing.tool == .fillet {
+                        Stepper(value: $viewport.drawing.amount, in: 0.1...500, step: 0.5) {
+                            Text(String(format: "%@ %.1f mm", viewport.drawing.tool == .offset ? "Distance" : "Radius", viewport.drawing.amount))
+                                .font(.system(size: 12))
                         }
                     } else if viewport.drawing.tool == .polygon {
                         Stepper(value: $viewport.drawing.sides, in: 3...64) {

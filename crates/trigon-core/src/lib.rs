@@ -1356,6 +1356,49 @@ mod tests {
         if (y.abs() - 12.0).abs() > 1e-6 { Err(format!("the sketch on {name} is at y = {y}")) } else { Ok(()) }
     }
 
+    /// The sketch modify tools as the app sends them: trim the piece around a tap, extend the
+    /// end nearest a tap, offset a curve toward a point, fillet two lines.
+    #[test]
+    fn the_apps_sketch_modify_tools_run() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("sketch.create", &json!({ "plane": "XY" }))?;
+        let curves = |core: &Core| core.sketch()["curves"].as_array().cloned().unwrap_or_default();
+        let last_id = |core: &Core| curves(core).last().and_then(|c| c["id"].as_str().map(str::to_owned)).ok_or("no curve".to_string());
+        core.execute("sketch.line", &json!({ "points": [[0.0, 0.0], [20.0, 0.0]] }))?;
+        core.execute("sketch.line", &json!({ "points": [[10.0, -5.0], [10.0, 5.0]] }))?;
+        let upright = last_id(&core)?;
+        core.execute("sketch.trim", &json!({ "curve": upright, "at": [10.0, 3.0] }))?;
+        let top = curves(&core)
+            .iter()
+            .flat_map(|c| c["points"].as_array().cloned().unwrap_or_default())
+            .filter_map(|p| p[1].as_f64())
+            .fold(f64::MIN, f64::max);
+        if top > 1e-6 {
+            return Err(format!("the trimmed piece is still there (top y = {top})"));
+        }
+        core.execute("sketch.line", &json!({ "points": [[15.0, 2.0], [15.0, 20.0]] }))?;
+        core.execute("sketch.line", &json!({ "points": [[0.0, 10.0], [5.0, 10.0]] }))?;
+        let short = last_id(&core)?;
+        core.execute("sketch.extend", &json!({ "curve": short, "at": [5.0, 10.0] }))?;
+        let reach = curves(&core).iter().find(|c| c["id"] == short.as_str()).and_then(|c| c["points"].as_array().cloned()).unwrap_or_default();
+        if !reach.iter().any(|p| p[0].as_f64().is_some_and(|x| (x - 15.0).abs() < 1e-6)) {
+            return Err(format!("extend did not reach x = 15: {reach:?}"));
+        }
+        core.execute("sketch.circle.center", &json!({ "center": [40.0, 0.0], "radius": 5.0 }))?;
+        let circle = last_id(&core)?;
+        let before = curves(&core).len();
+        core.execute("sketch.offset", &json!({ "curves": [circle], "distance": 2.0, "side": [40.0, 0.0] }))?;
+        if curves(&core).len() != before + 1 {
+            return Err("offset made no curve".into());
+        }
+        core.execute("sketch.line", &json!({ "points": [[50.0, 0.0], [60.0, 0.0]] }))?;
+        let a = last_id(&core)?;
+        core.execute("sketch.line", &json!({ "points": [[60.0, 0.0], [60.0, 10.0]] }))?;
+        let b = last_id(&core)?;
+        core.execute("sketch.fillet", &json!({ "a": a, "b": b, "radius": 2.0 }))?;
+        if !curves(&core).iter().any(|c| c["kind"] == "arc") { Err("fillet made no arc".into()) } else { Ok(()) }
+    }
+
     /// Loft as the app sends it: the sections are sketches, by name, in the order tapped.
     #[test]
     fn the_apps_loft_runs() -> Result<(), String> {

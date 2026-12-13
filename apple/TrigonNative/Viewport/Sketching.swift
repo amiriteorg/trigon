@@ -68,7 +68,12 @@ enum SketchTool: String, CaseIterable, Identifiable {
     case polygon = "Polygon", slot = "Slot", point = "Point"
     /// Picks curves to constrain, dimension or delete.
     case select = "Select"
+    /// Change curves already drawn, by tapping them.
+    case trim = "Trim", extend = "Extend", offset = "Offset", fillet = "Fillet"
     var id: String { rawValue }
+
+    /// A modify tool: taps pick curves (see `SketchDrawing.modify`) rather than place points.
+    var modifies: Bool { [.trim, .extend, .offset, .fillet].contains(self) }
 
     /// SolidCraft's icon.
     var icon: String {
@@ -84,13 +89,17 @@ enum SketchTool: String, CaseIterable, Identifiable {
         case .slot: "sc_slot_overall"
         case .point: "sc_point"
         case .select: "sc_select"
+        case .trim: "sc_trim"
+        case .extend: "sc_extend"
+        case .offset: "sc_offset"
+        case .fillet: "sc_sketch_fillet"
         }
     }
 
     /// How many points the shape takes (a drag gives the first two).
     var clicks: Int {
         switch self {
-        case .point, .select: 1
+        case .point, .select, .trim, .extend, .offset, .fillet: 1
         case .threePointCircle, .threePointArc, .centerArc: 3
         default: 2
         }
@@ -110,6 +119,10 @@ enum SketchTool: String, CaseIterable, Identifiable {
         case .slot: ["one end", "the other end"]
         case .point: ["the point"]
         case .select: ["curves to constrain"]
+        case .trim: ["the piece to cut away"]
+        case .extend: ["a curve near the end to extend"]
+        case .offset: ["the curve", "the side to offset to"]
+        case .fillet: ["one curve", "the curve it meets"]
         }
     }
 }
@@ -130,6 +143,35 @@ struct SketchDrawing {
     /// A slot's width (mm) and a polygon's sides.
     var width = 5.0
     var sides = 6
+    /// An offset's distance or a fillet's radius, mm.
+    var amount = 2.0
+
+    /// A modify tool's tap, on curve `curve` (nil: on nothing) at sketch point `q`: the command
+    /// it completes, if any. Offset and Fillet keep their first curve in `selected`.
+    mutating func modify(curve: String?, at q: SIMD2<Double>) -> (name: String, params: [String: Any])? {
+        let at = [q.x, q.y]
+        switch tool {
+        case .trim, .extend:
+            return curve.map { (tool == .trim ? "sketch.trim" : "sketch.extend", ["curve": $0, "at": at]) }
+        case .offset:
+            if let first = selected.first {
+                selected = []
+                return ("sketch.offset", ["curves": [first], "distance": amount, "side": at])
+            }
+            selected = curve.map { [$0] } ?? []
+            return nil
+        case .fillet:
+            guard let curve else { selected = []; return nil }
+            if let first = selected.first, first != curve {
+                selected = []
+                return ("sketch.fillet", ["a": first, "b": curve, "radius": amount])
+            }
+            selected = [curve]
+            return nil
+        default:
+            return nil
+        }
+    }
 
     /// Whether `end` is a middle point of a three-point shape rather than its last.
     func wantsMore(after end: SIMD2<Double>) -> Bool {
@@ -172,11 +214,11 @@ struct SketchDrawing {
         guard let a = anchor else { return nil }
         let p = { (q: SIMD2<Double>) in [q.x, q.y] }
         if tool == .point { return ("sketch.point", ["point": p(a)]) }
-        if tool == .select { return nil }
+        if tool == .select || tool.modifies { return nil }
         guard simd_distance(a, end) > 1e-6, !wantsMore(after: end) else { return nil }
         let mid = through.first ?? end
         switch tool {
-        case .point, .select:
+        case .point, .select, .trim, .extend, .offset, .fillet:
             return nil
         case .centerRectangle:
             return ("sketch.rectangle.center", ["center": p(a), "corner": p(end)])
@@ -211,7 +253,7 @@ struct SketchDrawing {
             (0...64).map { i in sketch.world(center + SIMD2(cos(from + sweep * Double(i) / 64), sin(from + sweep * Double(i) / 64)) * r) }
         }
         switch tool {
-        case .point, .select:
+        case .point, .select, .trim, .extend, .offset, .fillet:
             return []
         case .centerRectangle:
             let d = c - a

@@ -141,11 +141,12 @@ final class ViewportModel: ObservableObject {
     }
 
     /// The sketch point under screen point `p`: where its ray meets the plane, or a sketch
-    /// point within `SketchDrawing.snap` points of it, exactly.
-    func sketchPoint(_ p: SIMD2<Double>) -> SIMD2<Double>? {
+    /// point within `SketchDrawing.snap` points of it, exactly; on the grid unless `grid` is
+    /// false (then just where the ray meets the plane).
+    func sketchPoint(_ p: SIMD2<Double>, grid: Bool = true) -> SIMD2<Double>? {
         guard let renderer, let s = sketch else { return nil }
         let cam = renderer.camera
-        for q in s.points {
+        for q in s.points where grid {
             if let at = cam.project(q.world, size: size), simd_distance(at, p) <= SketchDrawing.snap { return q.local }
         }
         let (o, d) = cam.ray(through: p, size: size)
@@ -155,12 +156,13 @@ final class ViewportModel: ObservableObject {
         guard t > 0 else { return nil }
         // A free point lands on a grid that suits the zoom, so sizes come out round.
         let hit = o + d * t
+        guard grid else { return s.local(hit) }
         drawing.step = SketchDrawing.gridStep(mmPerPoint: cam.scale(atDepth: cam.depth(of: hit), height: size.y))
         return SketchDrawing.onGrid(s.local(hit), step: drawing.step)
     }
 
     func sketchDown(_ p: SIMD2<Double>) {
-        if drawing.tool == .select { return }
+        if drawing.tool == .select || drawing.tool.modifies { return }
         guard let q = sketchPoint(p) else { return }
         shapeStartedThisTouch = drawing.anchor == nil
         if drawing.anchor == nil { drawing.anchor = q }
@@ -170,7 +172,7 @@ final class ViewportModel: ObservableObject {
     }
 
     func sketchMove(_ p: SIMD2<Double>) {
-        if drawing.tool == .select { return }
+        if drawing.tool == .select || drawing.tool.modifies { return }
         guard let q = sketchPoint(p) else { return }
         drawing.cursor = drawing.squared(q)
         updateOverlays()
@@ -188,6 +190,15 @@ final class ViewportModel: ObservableObject {
             } else {
                 drawing.selected = []
             }
+            updateOverlays()
+            redraw()
+            return
+        }
+        if drawing.tool.modifies {
+            // A tap picks the curve under it; the point is where it landed, off the grid.
+            guard !dragged, let s = sketch, let cam = renderer?.camera, let q = sketchPoint(p, grid: false) else { return }
+            let id = s.curve(near: p, radius: 16, project: { cam.project($0, size: size) })
+            if let command = drawing.modify(curve: id, at: q) { onCommand?(command.name, command.params) }
             updateOverlays()
             redraw()
             return

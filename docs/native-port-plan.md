@@ -42,8 +42,9 @@ Each phase is ordered by how often people need the command.
       planes offers the design's construction planes), and edit an existing sketch.
 - [ ] Project to a curved surface (`sketch.project_to_surface`) and project edges (`sketch.project`).
 - [ ] More tools: tangent arc, ellipse, spline, text, construction line, 3-point rectangle.
-- [ ] Modify: trim, extend, offset, fillet, chamfer, mirror, rectangular and circular pattern,
-      move, scale, copy and paste.
+- [x] Modify: trim and extend (a tap), offset (the curve's chain, then the side), fillet (two
+      curves); distance and radius in the sketch panel.
+- [ ] Modify: chamfer, mirror, rectangular and circular pattern, move, scale, copy and paste.
 - [x] Select tool: tap curves; constraints offered for what fits (horizontal/vertical,
       parallel, perpendicular, equal, tangent, coincident); a curve's dimension (length,
       diameter, radius); construction; delete. Edit Sketch from the Browser or History.
