@@ -224,6 +224,7 @@ targets:
       - path: TrigonNative/App/Parameters.swift
       - path: TrigonNative/App/Motion.swift
       - path: TrigonNative/App/UndoStep.swift
+      - path: TrigonNative/App/WindStudy.swift
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES

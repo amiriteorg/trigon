@@ -16,6 +16,7 @@ trigon-studio = { path = "../trigon-studio" }
 trigon-render = { path = "../trigon-render" }
 trigon-drawing = { path = "../trigon-drawing" }
 trigon-sim = { path = "../trigon-sim" }
+trigon-flow = { path = "../trigon-flow" }
 serde_json = "1"
 log = { workspace = true }
 

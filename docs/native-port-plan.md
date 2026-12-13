@@ -153,7 +153,10 @@ Each phase is ordered by how often people need the command.
 - [x] Simulation materials: steel, stainless, aluminium 6061 and 7075, titanium, brass, copper,
       grey cast iron, ABS, PLA, PETG, nylon, polycarbonate, acetal (one handbook table:
       stiffness, Poisson ratio, yield, density).
-- [ ] Simulation: the wind tunnel (trigon-flow); custom materials.
+- [x] Wind tunnel (Simulation ▸ Study): a tapped body in air or water at a speed along an axis,
+      Quick (150 k cells) or Fine (1 M); drag, lift, their coefficients, Reynolds number, and
+      the body coloured by surface pressure (trigon-flow's lattice Boltzmann solver).
+- [ ] Simulation: custom materials; flow slices and streamlines; several bodies in the tunnel.
 - [x] Render: a material on one face (Appearance: This face | Whole body), drawn in the
       viewport over the body's, path traced, saved, undone.
 - [ ] Render: decals, environment preview in the viewport.

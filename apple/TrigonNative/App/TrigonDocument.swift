@@ -161,6 +161,14 @@ final class TrigonDocument: ReferenceFileDocument {
         return answer
     }
 
+    /// Runs the wind tunnel on a body and shows its surface pressure. Not an undo step: it
+    /// changes nothing in the design.
+    func windTunnel(_ run: [String: Any]) async throws -> [String: Any] {
+        let answer = try await engine.execute("trigon.wind_tunnel", run) as? [String: Any] ?? [:]
+        scene = await engine.scene().dressed(looks.faceLooks)
+        return answer
+    }
+
     /// What the viewport shows of the last study (`stress`, `displacement`, nil for none).
     func setSimField(_ field: String?) async {
         await engine.setSimField(field)

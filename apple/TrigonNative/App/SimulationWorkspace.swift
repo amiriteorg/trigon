@@ -204,3 +204,91 @@ struct StressPanel: View {
         }
     }
 }
+
+/// The Wind Tunnel panel: the body, the fluid, its speed and direction, Quick or Fine; the
+/// forces and the surface pressure (blue low, red high) once run.
+struct WindPanel: View {
+    @Binding var wind: WindStudy
+    let bodyName: String?
+    let result: WindResult?
+    let running: Bool
+    var run: () -> Void
+    var close: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 11) {
+            PanelHeader(icon: "sc_spin", title: "Wind Tunnel", close: close)
+            Text(bodyName.map { "On \($0)" } ?? "Tap the body to put in the tunnel.")
+                .font(.system(size: 11)).foregroundStyle(Theme.dim)
+            row("Fluid") {
+                Picker("Fluid", selection: $wind.fluid) { Text("Air").tag("air"); Text("Water").tag("water") }
+                    .labelsHidden().pickerStyle(.segmented)
+            }
+            row("Speed") {
+                HStack(spacing: 4) {
+                    TextField("Speed", value: $wind.speed, format: .number)
+                        .textFieldStyle(.plain).font(.system(size: 12).monospacedDigit())
+                        #if os(iOS)
+                        .keyboardType(.decimalPad)
+                        #endif
+                    Text("m/s").font(.system(size: 11)).foregroundStyle(Theme.dim)
+                }
+                .padding(.horizontal, 8).padding(.vertical, 5)
+                .background(Theme.field, in: RoundedRectangle(cornerRadius: 5))
+            }
+            row("Flow") {
+                Picker("Flow", selection: $wind.direction) { ForEach(StressStudy.directions, id: \.self) { Text($0).tag($0) } }
+                    .labelsHidden().pickerStyle(.segmented)
+            }
+            row("Lattice") {
+                Picker("Lattice", selection: $wind.fine) { Text("Quick").tag(false); Text("Fine").tag(true) }
+                    .labelsHidden().pickerStyle(.segmented)
+            }
+            Button(action: run) {
+                HStack(spacing: 6) {
+                    if running { ProgressView().controlSize(.small) }
+                    Text(running ? "Running…" : "Run").font(.system(size: 13, weight: .semibold))
+                }
+                .frame(maxWidth: .infinity).padding(.vertical, 8)
+                .foregroundStyle(canRun ? Theme.graphite : Theme.dim)
+                .background(canRun ? Theme.accent : Theme.field, in: RoundedRectangle(cornerRadius: 8))
+            }
+            .buttonStyle(.plain)
+            .disabled(!canRun)
+            if let r = result {
+                Rectangle().fill(Theme.border).frame(height: 1)
+                if let e = r.error {
+                    Text(e).font(.system(size: 11)).foregroundStyle(Theme.dim)
+                } else {
+                    number("Drag", StressResult.figures(r.drag, "N"))
+                    number("Drag coefficient", StressResult.figures(r.dragCoefficient), strong: true)
+                    number("Lift", StressResult.figures(r.lift, "N"))
+                    number("Reynolds number", StressResult.figures(r.reynolds))
+                    Text(String(format: "%@, %.1f s · pressure: blue low, red high", r.converged ? "Converged" : "Not converged", r.seconds))
+                        .font(.system(size: 10)).foregroundStyle(Theme.dim)
+                }
+            }
+        }
+        .padding(14)
+        .frame(width: 300)
+        .foregroundStyle(Theme.text)
+        .glassPane()
+    }
+
+    private var canRun: Bool { !running && wind.json(bodies: [wind.body ?? -1: "body"]) != nil }
+
+    private func number(_ label: String, _ value: String, strong: Bool = false) -> some View {
+        HStack {
+            Text(label).font(.system(size: 12)).foregroundStyle(Theme.dim)
+            Spacer()
+            Text(value).font(.system(size: 13, weight: strong ? .semibold : .regular).monospacedDigit())
+        }
+    }
+
+    private func row<C: View>(_ label: String, @ViewBuilder _ content: () -> C) -> some View {
+        HStack(spacing: 10) {
+            Text(label).font(.system(size: 12)).foregroundStyle(Theme.dim).frame(width: 70, alignment: .leading)
+            content().frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}

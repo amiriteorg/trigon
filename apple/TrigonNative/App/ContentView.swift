@@ -27,6 +27,11 @@ struct ContentView: View {
     @State private var solving = false
     @State private var simField: String? = "stress"
     @State private var stressPanel = true
+    /// The wind tunnel: its panel (in place of the stress study's), its run and result.
+    @State private var windPanel = false
+    @State private var wind = WindStudy()
+    @State private var windResult: WindResult?
+    @State private var windRunning = false
     @State private var sheetOptions = SheetOptions()
     @State private var sheetPDF: URL?
     @State private var sheetDXF: URL?
@@ -156,10 +161,12 @@ struct ContentView: View {
             if workspace == .drawing { makeSheet() }
             if workspace != .animation, preview != nil { togglePreview() }
             // Results colour the body in Simulation only.
-            Task { await document.setSimField(workspace == .simulation && stressResult != nil ? simField : nil) }
+            Task { await document.setSimField(workspace == .simulation && (stressResult != nil || windResult != nil) ? simField : nil) }
             syncDialog()
         }
         .onChange(of: study) { syncDialog() }
+        .onChange(of: wind) { syncDialog() }
+        .onChange(of: windPanel) { syncDialog() }
         .onChange(of: measurement) { syncDialog() }
         .onChange(of: measuring) { syncDialog() }
         .onChange(of: sectioning) { applySection() }
@@ -381,10 +388,17 @@ struct ContentView: View {
     /// Routes viewport picks to the open dialog and shows what it holds.
     private func syncDialog() {
         if workspace == .simulation {
-            // Taps on faces go into the study: the fixed faces or the loaded ones.
-            viewport.dialogTakes = { pick in study.takes(pick) }
-            viewport.onDialogPick = { pick in study.toggle(pick) }
-            viewport.dialogPicks = study.fixed + study.loaded
+            if windPanel {
+                // A tap on a body puts it in the tunnel.
+                viewport.dialogTakes = { pick in wind.takes(pick) }
+                viewport.onDialogPick = { pick in wind.toggle(pick) }
+                viewport.dialogPicks = []
+            } else {
+                // Taps on faces go into the study: the fixed faces or the loaded ones.
+                viewport.dialogTakes = { pick in study.takes(pick) }
+                viewport.onDialogPick = { pick in study.toggle(pick) }
+                viewport.dialogPicks = study.fixed + study.loaded
+            }
         } else if measuring {
             viewport.dialogTakes = { pick in pick.kind == .face || pick.kind == .edge }
             viewport.onDialogPick = { pick in measurement.toggle(pick); remeasure() }
@@ -570,7 +584,8 @@ struct ContentView: View {
     /// The Simulation workspace's ribbon: STUDY, SOLVE and RESULTS.
     private var simulationGroups: [(String, [RibbonItem])] {
         [
-            ("Study", [RibbonItem(id: "stress", icon: "sc_compute", label: "Static Stress") { stressPanel = true }]),
+            ("Study", [RibbonItem(id: "stress", icon: "sc_compute", label: "Static Stress") { stressPanel = true; windPanel = false },
+                       RibbonItem(id: "wind", icon: "sc_spin", label: "Wind Tunnel") { windPanel = true; stressPanel = false }]),
             ("Setup", [
                 RibbonItem(id: "fixed", icon: "sc_c_fix", label: "Fixed") { stressPanel = true; study.picking = .fixed },
                 RibbonItem(id: "load", icon: "sc_move", label: "Force") { stressPanel = true; study.picking = .load },
@@ -606,6 +621,23 @@ struct ContentView: View {
             }
             stressResult = stressResults[shown]
             if simField == nil, stressResult?.error == nil { simField = "stress" }
+        }
+    }
+
+    /// Runs the wind tunnel on the picked body; the viewport shows its surface pressure.
+    private func runWind() {
+        guard let json = wind.json(bodies: bodyNames) else { return }
+        windRunning = true
+        let started = Date()
+        Task {
+            defer { windRunning = false }
+            do {
+                let r = try await document.windTunnel(json)
+                windResult = WindResult(json: r, seconds: Date().timeIntervalSince(started))
+                simField = "pressure"
+            } catch {
+                windResult = WindResult(error: error.localizedDescription)
+            }
         }
     }
 
@@ -691,7 +723,10 @@ struct ContentView: View {
                     .onAppear { if !document.joints.contains(motion.joint) { motion.joint = document.joints.first ?? "" } }
             }
         } else if workspace == .simulation {
-            if stressPanel {
+            if windPanel {
+                WindPanel(wind: $wind, bodyName: wind.body.flatMap { bodyNames[$0] }, result: windResult, running: windRunning,
+                          run: runWind, close: { windPanel = false })
+            } else if stressPanel {
                 StressPanel(study: $study, bodyName: study.body.flatMap { bodyNames[$0] }, results: stressResults, solving: solving,
                             showCase: showCase,
                             field: $simField, solve: solve, close: { stressPanel = false })
