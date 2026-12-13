@@ -76,7 +76,8 @@ fragment float4 mesh_fragment(VOut in [[stage_in]], uint prim [[primitive_id]], 
     float3 specColor = mix(float3(0.30), base * 1.4, u.metallic);
     float3 spec = pow(saturate(dot(n, h)), power) * specColor * mix(1.0, 0.35, u.roughness);
     float3 r = reflect(-v, n);
-    float3 studio = mix(float3(0.06), float3(0.95), smoothstep(-0.25, 0.55, r.y)) + exp(-abs(r.y) * 14.0) * 0.35;
+    // A studio's floor is a soft grey, not black, so a metal's sides still read as metal.
+    float3 studio = mix(float3(0.26), float3(0.95), smoothstep(-0.35, 0.55, r.y)) + exp(-abs(r.y) * 14.0) * 0.30;
     float3 mirror = studio * base * u.metallic * (1.0 - u.roughness * 0.7);
     float rim = pow(1.0 - saturate(n.z), 4.0) * 0.16;
     float3 c = base * (hemi + diffuse) * (1.0 - u.metallic * 0.85) + mirror + spec + rim;

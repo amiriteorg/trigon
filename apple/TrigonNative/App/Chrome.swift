@@ -113,32 +113,52 @@ enum RibbonTab: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
-/// A group of the ribbon, as Fusion's: its commands as icons, and its name below ("CREATE ▾")
+/// One button of a ribbon group: a command, or an action of a workspace.
+struct RibbonItem: Identifiable {
+    let id: String
+    let icon: String
+    let label: String
+    var enabled = true
+    var action: () -> Void
+}
+
+/// A group of the ribbon, as Fusion's: its items as icons, and its name below ("CREATE ▾")
 /// opening a menu of all of them by name.
 struct RibbonGroup: View {
     let title: String
-    let commands: [ModelCommand]
-    var run: (ModelCommand) -> Void
+    let items: [RibbonItem]
+
+    init(title: String, items: [RibbonItem]) {
+        self.title = title
+        self.items = items
+    }
+
+    init(title: String, commands: [ModelCommand], run: @escaping (ModelCommand) -> Void) {
+        self.init(title: title, items: commands.map { c in
+            RibbonItem(id: c.id, icon: c.icon, label: c.rawValue, enabled: c.available) { run(c) }
+        })
+    }
+
     var body: some View {
         VStack(spacing: 2) {
             HStack(spacing: 1) {
-                ForEach(commands) { c in
-                    Button { run(c) } label: {
-                        SCIcon(name: c.icon, size: 25)
+                ForEach(items) { item in
+                    Button(action: item.action) {
+                        SCIcon(name: item.icon, size: 25)
                             .frame(width: 40, height: 36)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(RibbonButtonStyle())
-                    .disabled(!c.available)
-                    .opacity(c.available ? 1 : 0.32)
-                    .help(c.available ? c.rawValue : "\(c.rawValue): coming to the native app")
-                    .accessibilityLabel(c.rawValue)
+                    .disabled(!item.enabled)
+                    .opacity(item.enabled ? 1 : 0.32)
+                    .help(item.enabled ? item.label : "\(item.label): coming to the native app")
+                    .accessibilityLabel(item.label)
                 }
             }
             Menu {
-                ForEach(commands) { c in
-                    Button { run(c) } label: { Label { Text(c.rawValue) } icon: { Image(c.icon) } }
-                        .disabled(!c.available)
+                ForEach(items) { item in
+                    Button(action: item.action) { Label { Text(item.label) } icon: { Image(item.icon) } }
+                        .disabled(!item.enabled)
                 }
             } label: {
                 HStack(spacing: 3) {
@@ -159,6 +179,23 @@ struct RibbonGroup: View {
     }
 }
 
+/// The workspaces, as SolidCraft's and Fusion's: the same design, a different job.
+enum Workspace: String, CaseIterable, Identifiable {
+    case design = "Design", render = "Render", animation = "Animation", simulation = "Simulation", drawing = "Drawing"
+    var id: String { rawValue }
+    var icon: String {
+        switch self {
+        case .design: "sc_ws_design"
+        case .render: "sc_ws_render"
+        case .animation: "sc_ws_animate"
+        case .simulation: "sc_compute"
+        case .drawing: "sc_ws_drawing"
+        }
+    }
+    /// Whether the native app has it yet.
+    var available: Bool { self == .design || self == .render }
+}
+
 /// The ribbon's tabs, small capitals with the open one underlined (Sketch first while a
 /// sketch is open).
 struct RibbonTabs: View {
@@ -172,7 +209,12 @@ struct RibbonTabs: View {
         .foregroundStyle(Theme.text)
     }
 
-    private func tabButton(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+    /// One tab, selected: a workspace with a single page.
+    static func single(_ title: String) -> some View {
+        RibbonTabs(tab: .constant(.solid), sketching: false).tabButton(title, selected: true) {}
+    }
+
+    fileprivate func tabButton(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title.uppercased())
                 .font(.system(size: 11, weight: selected ? .semibold : .medium))
@@ -193,6 +235,9 @@ struct RibbonTabs: View {
 /// sketch is open, its tools.
 struct Ribbon: View {
     @Binding var tab: RibbonTab
+    @Binding var workspace: Workspace
+    /// The Render workspace's groups (APPEARANCE, SCENE, RENDER).
+    var renderGroups: [(String, [RibbonItem])] = []
     let sketching: Bool
     @Binding var tool: SketchTool
     var search: String
@@ -203,15 +248,17 @@ struct Ribbon: View {
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
             Menu {
-                Button("Design", systemImage: "checkmark") {}
-                Button("Render") {}.disabled(true)
-                Button("Simulation") {}.disabled(true)
-                Button("Drawing") {}.disabled(true)
+                ForEach(Workspace.allCases) { w in
+                    Button { workspace = w } label: {
+                        Label { Text(w.available ? w.rawValue : "\(w.rawValue) (coming)") } icon: { Image(w.icon) }
+                    }
+                    .disabled(!w.available || sketching)
+                }
             } label: {
                 VStack(spacing: 2) {
-                    SCIcon(name: "sc_ws_design", size: 26)
+                    SCIcon(name: workspace.icon, size: 26)
                     HStack(spacing: 3) {
-                        Text("DESIGN").font(.system(size: 11, weight: .semibold)).tracking(0.6)
+                        Text(workspace.rawValue.uppercased()).font(.system(size: 11, weight: .semibold)).tracking(0.6)
                         Image(systemName: "chevron.down").font(.system(size: 7, weight: .bold))
                     }
                     Text("workspace").font(.system(size: 9)).foregroundStyle(Theme.dim)
@@ -224,10 +271,18 @@ struct Ribbon: View {
             .buttonStyle(.plain)
             .overlay(alignment: .trailing) { Rectangle().fill(Theme.border).frame(width: 1).padding(.vertical, 8) }
             VStack(alignment: .leading, spacing: 0) {
-                ScrollView(.horizontal, showsIndicators: false) { RibbonTabs(tab: $tab, sketching: sketching).padding(.leading, 4) }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    if workspace == .design {
+                        RibbonTabs(tab: $tab, sketching: sketching).padding(.leading, 4)
+                    } else {
+                        RibbonTabs.single("Setup").padding(.leading, 4)
+                    }
+                }
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(alignment: .top, spacing: 0) {
-                        if sketching { sketchGroups } else { groups }
+                        if workspace != .design {
+                            ForEach(renderGroups, id: \.0) { title, items in RibbonGroup(title: title, items: items) }
+                        } else if sketching { sketchGroups } else { groups }
                     }
                     .padding(.leading, 2)
                 }

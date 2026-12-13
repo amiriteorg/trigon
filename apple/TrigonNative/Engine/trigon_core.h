@@ -32,6 +32,8 @@ char *tc_execute(TcCore *core, const char *command, const char *params_json);
 uint64_t tc_revision(const TcCore *core);
 char *tc_timeline(TcCore *core);
 char *tc_bodies(TcCore *core);
+char *tc_looks(TcCore *core);
+char *tc_set_look(TcCore *core, const char *change);
 char *tc_shown_sketches(TcCore *core);
 char *tc_sketch(TcCore *core);
 char *tc_profiles(TcCore *core, const char *sketch);

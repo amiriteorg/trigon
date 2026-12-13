@@ -1,0 +1,177 @@
+import SwiftUI
+
+/// What the Render workspace's panel on the right shows.
+enum RenderPanel: String {
+    case appearance, scene
+}
+
+/// Render quality: samples per pixel of the path tracer.
+enum RenderQuality: Int, CaseIterable, Identifiable {
+    case draft = 32, final = 128, best = 512
+    var id: Int { rawValue }
+    var label: String {
+        switch self {
+        case .draft: "Draft"
+        case .final: "Final"
+        case .best: "Best"
+        }
+    }
+}
+
+/// A material's swatch: a ball lit as the viewport lights the model, so metals, gloss and
+/// glass read at a glance.
+struct MaterialSwatch: View {
+    let material: LookMaterial
+    var selected = false
+    var size: CGFloat = 46
+
+    var body: some View {
+        // Linear material colour → display.
+        let c = SIMD3(pow(max(material.color.x, 0), 1 / 2.2), pow(max(material.color.y, 0), 1 / 2.2), pow(max(material.color.z, 0), 1 / 2.2))
+        let base = Color(red: c.x, green: c.y, blue: c.z)
+        let shine = material.metallic > 0.5 ? 0.85 : 0.45 * (1 - material.roughness)
+        ZStack {
+            Circle().fill(base)
+            Circle().fill(RadialGradient(colors: [.white.opacity(shine), .clear], center: UnitPoint(x: 0.32, y: 0.28),
+                                         startRadius: 0, endRadius: size * 0.55))
+            Circle().fill(LinearGradient(colors: [.clear, .black.opacity(material.metallic > 0.5 ? 0.45 : 0.3)],
+                                         startPoint: .top, endPoint: .bottom))
+            if material.transmission > 0.5 {
+                Circle().stroke(.white.opacity(0.6), lineWidth: 1)
+                Circle().fill(.white.opacity(0.08))
+            }
+        }
+        .frame(width: size, height: size)
+        .overlay(Circle().stroke(selected ? Theme.text : Theme.border, lineWidth: selected ? 2.5 : 1).padding(-3))
+    }
+}
+
+/// The Appearance panel: Trigon's material library; a tap puts the material on the selected body.
+struct AppearancePanel: View {
+    let looks: Looks
+    let body_: String?
+    var assign: (String) -> Void
+    var clear: () -> Void
+    var close: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            PanelHeader(icon: "sc_appearance", title: "Appearance", close: close)
+            Text(body_.map { "On \($0)" } ?? "Tap a body, then a material.")
+                .font(.system(size: 11)).foregroundStyle(Theme.dim)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 10) {
+                ForEach(looks.materials) { m in
+                    Button { assign(m.id) } label: {
+                        VStack(spacing: 4) {
+                            MaterialSwatch(material: m, selected: body_.map { looks.assignments[$0] == m.id } ?? false)
+                            Text(m.name).font(.system(size: 9)).lineLimit(2).multilineTextAlignment(.center)
+                                .foregroundStyle(Theme.dim).frame(height: 24, alignment: .top)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(body_ == nil)
+                    .accessibilityLabel(m.name)
+                }
+            }
+            if let b = body_, looks.assignments[b] != nil {
+                Button("Use the design's own colour", action: clear)
+                    .font(.system(size: 11)).buttonStyle(.plain).foregroundStyle(Theme.dim)
+            }
+        }
+        .padding(14)
+        .frame(width: 290)
+        .foregroundStyle(Theme.text)
+        .glassPane()
+    }
+}
+
+/// The Scene panel: lighting, exposure, background and render quality.
+struct ScenePanel: View {
+    let looks: Looks
+    @Binding var quality: RenderQuality
+    var set: ([String: Any]) -> Void
+    var close: () -> Void
+    @State private var intensity = 1.0
+    @State private var rotation = 0.0
+    @State private var exposure = 0.0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            PanelHeader(icon: "sc_environment_map", title: "Scene", close: close)
+            row("Lighting") {
+                Picker("Lighting", selection: Binding(get: { looks.scene.preset }, set: { set(["preset": $0]) })) {
+                    ForEach(looks.presets, id: \.self) { Text($0.capitalized).tag($0) }
+                }
+                .labelsHidden().pickerStyle(.menu).tint(Theme.text)
+            }
+            slider("Intensity", value: $intensity, range: 0.2...3, key: "intensity", format: "%.1f×")
+            slider("Turn", value: $rotation, range: 0...360, key: "rotation_deg", format: "%.0f°")
+            slider("Exposure", value: $exposure, range: -3...3, key: "exposure_ev", format: "%+.1f EV")
+            row("Background") {
+                Picker("Background", selection: Binding(get: { looks.scene.background }, set: { kind in
+                    set(["background": LookScene.backgroundJSON(kind, looks.scene.backgroundColor)])
+                })) {
+                    Text("Light").tag("environment")
+                    Text("Colour").tag("color")
+                    Text("Clear").tag("transparent")
+                }
+                .labelsHidden().pickerStyle(.segmented)
+            }
+            row("Quality") {
+                Picker("Quality", selection: $quality) {
+                    ForEach(RenderQuality.allCases) { Text($0.label).tag($0) }
+                }
+                .labelsHidden().pickerStyle(.segmented)
+            }
+        }
+        .padding(14)
+        .frame(width: 300)
+        .foregroundStyle(Theme.text)
+        .glassPane()
+        .onAppear { sync() }
+        .onChange(of: looks.scene) { sync() }
+    }
+
+    private func sync() {
+        intensity = looks.scene.intensity
+        rotation = looks.scene.rotation
+        exposure = looks.scene.exposure
+    }
+
+    private func row<C: View>(_ label: String, @ViewBuilder _ content: () -> C) -> some View {
+        HStack(spacing: 10) {
+            Text(label).font(.system(size: 12)).foregroundStyle(Theme.dim).frame(width: 76, alignment: .leading)
+            content().frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    /// A slider that changes the scene once, when the drag ends (one undo step per change).
+    private func slider(_ label: String, value: Binding<Double>, range: ClosedRange<Double>, key: String, format: String) -> some View {
+        row(label) {
+            HStack(spacing: 8) {
+                Slider(value: value, in: range) { editing in if !editing { set([key: value.wrappedValue]) } }
+                    .tint(Theme.accent)
+                Text(String(format: format, value.wrappedValue)).font(.system(size: 11).monospacedDigit())
+                    .foregroundStyle(Theme.dim).frame(width: 56, alignment: .trailing)
+            }
+        }
+    }
+}
+
+/// A panel's title row: its icon and name, and a close button.
+struct PanelHeader: View {
+    let icon: String
+    let title: String
+    var close: () -> Void
+    var body: some View {
+        HStack(spacing: 8) {
+            SCIcon(name: icon, size: 20)
+            Text(title).font(.system(size: 13, weight: .semibold))
+            Spacer()
+            Button(action: close) { Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).frame(width: 28, height: 28) }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close")
+        }
+    }
+}

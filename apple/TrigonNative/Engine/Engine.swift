@@ -65,6 +65,18 @@ actor Engine {
 
     var revision: UInt64 { tc_revision(core) }
 
+    /// The Render workspace's looks: library, assignments, scene.
+    func looks() -> Looks {
+        (try? result(tc_looks(core)) as? [String: Any]).map { Looks(json: $0) } ?? Looks()
+    }
+
+    /// Changes the looks (see `Core::set_look`), and answers them after the change.
+    func setLook(_ change: [String: Any]) throws -> Looks {
+        let text = String(decoding: try JSONSerialization.data(withJSONObject: change), as: UTF8.self)
+        guard let json = try result(tc_set_look(core, text)) as? [String: Any] else { throw EngineError.failed("no looks") }
+        return Looks(json: json)
+    }
+
     /// The sketch being edited, or nil.
     func sketch() -> SketchInfo? {
         guard let value = try? result(tc_sketch(core)) as? [String: Any] else { return nil }

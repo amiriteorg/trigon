@@ -15,6 +15,9 @@ struct ContentView: View {
     @State private var feature: Feature.ID?
     @State private var render: RenderResult?
     @State private var rendering = false
+    @State private var workspace = Workspace.design
+    @State private var renderPanel: RenderPanel? = .appearance
+    @State private var quality = RenderQuality.final
     @State private var drawing: DrawingResult?
 
     var body: some View {
@@ -33,7 +36,7 @@ struct ContentView: View {
                         .padding(.leading, 72) // the window's close, minimise and zoom buttons
                         #endif
                     Rectangle().fill(Theme.border).frame(height: 1)
-                    Ribbon(tab: $tab, sketching: viewport.isSketching, tool: $viewport.drawing.tool, search: search, run: open,
+                    Ribbon(tab: $tab, workspace: $workspace, renderGroups: renderGroups, sketching: viewport.isSketching, tool: $viewport.drawing.tool, search: search, run: open,
                            finishSketch: { run("sketch.finish") }, endShape: { viewport.endShape() })
                         .padding(.horizontal, 4)
                 }
@@ -57,12 +60,12 @@ struct ContentView: View {
                     VStack(spacing: 8) {
                         NavBar(fit: { viewport.fit(document.scene) }, home: { viewport.setView("Isometric", scene: document.scene) },
                                view: { viewport.setView($0, scene: document.scene) })
-                        HStack {
+                        if workspace == .design { HStack {
                             HistoryBar(features: document.timeline, select: { f in dialog = nil; feature = f.id },
                                        roll: { position in run("timeline.rollback", ["position": position]) },
                                        suppress: { f in run("timeline.suppress", ["feature": f.name, "suppressed": !f.suppressed]) })
                             Spacer(minLength: 0)
-                        }
+                        } }
                     }
                 }
                 .padding(10)
@@ -97,6 +100,7 @@ struct ContentView: View {
         .onChange(of: document.sketch) { viewport.show(sketch: document.sketch) }
         .onChange(of: document.shownSketches) { viewport.shownSketches = document.shownSketches }
         .onChange(of: dialog) { syncDialog() }
+        .onChange(of: workspace) { dialog = nil; feature = nil; if workspace == .render, renderPanel == nil { renderPanel = .appearance } }
         .task(id: offeredSketch.map { "\($0)-\(document.scene.revision)" } ?? "none") {
             // A finished sketch at the end of the history offers its profiles (for Extrude).
             if let name = offeredSketch {
@@ -171,8 +175,32 @@ struct ContentView: View {
 
     // MARK: Panels
 
+    /// The Render workspace's ribbon: APPEARANCE, SCENE and RENDER.
+    private var renderGroups: [(String, [RibbonItem])] {
+        [
+            ("Appearance", [RibbonItem(id: "appearance", icon: "sc_appearance", label: "Appearance") { renderPanel = .appearance }]),
+            ("Scene", [RibbonItem(id: "scene", icon: "sc_environment_map", label: "Scene Settings") { renderPanel = .scene }]),
+            ("Render", [RibbonItem(id: "render", icon: "sc_render_image", label: rendering ? "Rendering…" : "Render", enabled: !rendering) { renderView() }]),
+        ]
+    }
+
+    /// The body selected in the viewport, by name.
+    private var selectedBody: String? { viewport.selection.flatMap { bodyNames[$0.body] } }
+
     @ViewBuilder private var rightPanel: some View {
-        if let d = dialog {
+        if workspace == .render {
+            switch renderPanel {
+            case .appearance:
+                AppearancePanel(looks: document.looks, body_: selectedBody,
+                                assign: { id in if let b = selectedBody { setLook(["assign": ["body": b, "material": id]]) } },
+                                clear: { if let b = selectedBody { setLook(["unassign": b]) } },
+                                close: { renderPanel = nil })
+            case .scene:
+                ScenePanel(looks: document.looks, quality: $quality, set: { setLook(["scene": $0], name: "Scene") }, close: { renderPanel = nil })
+            case nil:
+                EmptyView()
+            }
+        } else if let d = dialog {
             DialogPanel(dialog: Binding(get: { dialog ?? d }, set: { dialog = $0 }), profileCount: viewport.profiles.count,
                         ok: confirm, cancel: { dialog = nil }, canOK: pendingCommand(d) != nil)
         } else if let id = feature, let f = document.timeline.first(where: { $0.id == id }) {
@@ -236,6 +264,10 @@ struct ContentView: View {
     }
 
     /// Renders the view as it is with Trigon's path tracer, on this device's GPU.
+    private func setLook(_ change: [String: Any], name: String = "Appearance") {
+        Task { await document.setLook(change, undo: undo, name: name) }
+    }
+
     private func renderView() {
         guard let camera = viewport.renderer?.camera else { return }
         let scale = viewport.renderer?.scale ?? 2
@@ -245,7 +277,7 @@ struct ContentView: View {
         Task {
             defer { rendering = false }
             do {
-                let (url, ms) = try await document.engine.render(camera: camera, width: Int(size.x * k), height: Int(size.y * k), samples: 128)
+                let (url, ms) = try await document.engine.render(camera: camera, width: Int(size.x * k), height: Int(size.y * k), samples: quality.rawValue)
                 render = RenderResult(url: url, ms: ms)
             } catch {
                 render = RenderResult(url: nil, ms: 0, error: error.localizedDescription)

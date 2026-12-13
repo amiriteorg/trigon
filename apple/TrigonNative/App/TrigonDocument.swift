@@ -21,6 +21,8 @@ final class TrigonDocument: ReferenceFileDocument {
     @Published private(set) var timeline: [Feature] = []
     /// Every body, shown or hidden (the scene has only the shown ones).
     @Published private(set) var bodies: [BodyState] = []
+    /// Materials, lighting and background for rendering.
+    @Published private(set) var looks = Looks()
     /// The curves of the finished sketches that are shown, as world polylines.
     @Published private(set) var shownSketches: [[SIMD3<Double>]] = []
     @Published private(set) var sketch: SketchInfo?
@@ -100,6 +102,25 @@ final class TrigonDocument: ReferenceFileDocument {
         await run("browser.visibility", params)
     }
 
+    /// Changes the looks (a material on a body, the lighting): one undo step, which also tells
+    /// the system to save them with the design.
+    func setLook(_ change: [String: Any], undo: UndoManager?, name: String = "Appearance") async {
+        let back = looks.inverse(of: change)
+        do {
+            looks = try await engine.setLook(change)
+            message = nil
+            if let undo, let back {
+                undo.registerUndo(withTarget: self) { doc in
+                    Task { @MainActor in await doc.setLook(back, undo: undo, name: name) }
+                }
+                undo.setActionName(name)
+            }
+        } catch {
+            message = error.localizedDescription
+        }
+        await refresh()
+    }
+
     /// The Edit menu's name for a command's step: "Undo Extrude", "Undo Line".
     static func actionName(_ command: String) -> String {
         let last = command.split(separator: ".").last.map(String.init) ?? command
@@ -140,6 +161,7 @@ final class TrigonDocument: ReferenceFileDocument {
         timeline = await engine.timeline()
         bodies = await engine.bodies()
         shownSketches = await engine.shownSketches()
+        looks = await engine.looks()
         sketch = await engine.sketch()
         let url = Self.temporary("trigon")
         if (try? await engine.save(url)) != nil, let data = try? Data(contentsOf: url) { files.withLock { $0.saved = data } }
