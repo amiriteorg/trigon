@@ -27,16 +27,20 @@ Rules for every step:
 Each phase is ordered by how often people need the command.
 
 ### 1. Foundation
-- [ ] Data-driven `CommandSpec` and generic dialog. Existing commands move onto it, with no
+- [x] Data-driven `CommandSpec` and generic dialog. Existing commands move onto it, with no
       change in behaviour (the existing tests stay green).
-- [ ] **Combine**: join, cut, intersect bodies (`solid.combine`); keep tools.
+- [x] **Combine**: join, cut, intersect bodies (`solid.combine`); keep tools.
 
 ### 2. Sketching
-- [ ] Sketch on a planar face (exists), on an origin plane or construction plane, and edit an
-      existing sketch (`sketch.edit`).
+- [x] Sketch on any face: a flat one is the plane, a curved one its tangent plane at the tap
+      (`trigon.sketch_on_face`); Emboss wraps the sketch onto a cylinder.
+      Known kernel limit: an emboss profile may not cross a cylinder's seam. The engine's
+      cylinder is two faces joined at 45° and 225°. Fix that in the SolidCraft kernel.
+- [x] Tools: line, 2-point and centre rectangle, circle, 3-point circle, 3-point and centre
+      arc, polygon, slot, point.
+- [ ] Sketch on an origin plane or construction plane, and edit an existing sketch (`sketch.edit`).
 - [ ] Project to a curved surface (`sketch.project_to_surface`) and project edges (`sketch.project`).
-- [ ] Tools: arc (3-point, centre, tangent), slot, polygon, ellipse, spline, point, text,
-      construction line.
+- [ ] More tools: tangent arc, ellipse, spline, text, construction line, 3-point rectangle.
 - [ ] Modify: trim, extend, offset, fillet, chamfer, mirror, rectangular and circular pattern,
       move, scale, copy and paste.
 - [ ] Constraints: horizontal/vertical, coincident, tangent, equal, parallel, perpendicular,

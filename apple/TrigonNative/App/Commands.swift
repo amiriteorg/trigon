@@ -90,7 +90,7 @@ enum ModelCommand: String, CaseIterable, Identifiable {
     case sketch = "New Sketch", extrude = "Extrude", revolve = "Revolve", hole = "Hole"
     case box = "Box", cylinder = "Cylinder", sphere = "Sphere"
     case fillet = "Fillet", chamfer = "Chamfer", shell = "Shell", pressPull = "Press Pull"
-    case combine = "Combine"
+    case combine = "Combine", emboss = "Emboss"
     case move = "Move / Copy", mirror = "Mirror", pattern = "Pattern"
     case parameters = "Parameters", offsetPlane = "Offset Plane"
 
@@ -113,7 +113,8 @@ enum ModelCommand: String, CaseIterable, Identifiable {
         switch self {
         case .sketch:
             return CommandSpec(icon: "sc_new", picks: [PickField(key: "plane", label: "Plane or face", accepts: .faceOrPlane, single: true, empty: "XY plane")]) { i in
-                if let f = i.picks("plane").first { return ("sketch.create", ["plane": ["face": CommandInputs.point(f)]]) }
+                // On a face: a flat one is the plane, a curved one its tangent plane where tapped.
+                if let f = i.picks("plane").first { return ("trigon.sketch_on_face", ["face": CommandInputs.point(f)]) }
                 return ("sketch.create", ["plane": "XY"])
             }
         case .extrude:
@@ -178,6 +179,19 @@ enum ModelCommand: String, CaseIterable, Identifiable {
                 let tools = i.names("tools").filter { $0 != target }
                 guard !tools.isEmpty else { return nil }
                 return ("solid.combine", ["target": target, "tools": tools, "operation": i.choice("operation"), "keep_tools": i.choice("keep") == "yes"])
+            }
+        case .emboss:
+            // A sketch's profiles raised from (or cut into) a face, wrapped round a cylinder.
+            return CommandSpec(icon: "sc_emboss",
+                               picks: [PickField(key: "profiles", label: "Profiles", accepts: .profiles),
+                                       PickField(key: "face", label: "Face", accepts: .faces, single: true, empty: "Inferred")],
+                               values: [("Depth", 1, "mm")],
+                               choices: [("mode", "Mode", [("emboss", "Emboss"), ("deboss", "Deboss")])]) { i in
+                guard let sketch = i.dialog.sketch else { return nil }
+                var p: [String: Any] = ["sketch": sketch, "depth": i.v("Depth"), "mode": i.choice("mode")]
+                if let f = i.picks("face").first { p["face"] = CommandInputs.point(f) }
+                if !i.profiles.isEmpty { p["profiles"] = i.profiles }
+                return ("solid.emboss", p)
             }
         case .mirror:
             return CommandSpec(icon: "sc_mirror", picks: [Self.bodies()], choices: [("plane", "Plane", Self.planes)]) { i in

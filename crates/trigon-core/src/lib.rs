@@ -109,7 +109,25 @@ impl Core {
 
     /// Runs one engine command with JSON parameters, as the toolbar, scripts and agents do.
     pub fn execute(&mut self, command: &str, params: &Value) -> Result<Value, String> {
-        self.session.execute(command, params).map_err(|e| e.to_string())
+        match command {
+            // Trigon's own commands, built on the engine's.
+            "trigon.sketch_on_face" => self.sketch_on_face(params),
+            _ => self.session.execute(command, params).map_err(|e| e.to_string()),
+        }
+    }
+
+    /// New Sketch on a face, `{face: [x, y, z]}` (a point on it): a flat face is the sketch's
+    /// plane; a curved one is sketched on the plane tangent to it at that point (a construction
+    /// plane the sketch follows).
+    fn sketch_on_face(&mut self, p: &Value) -> Result<Value, String> {
+        let face = p.get("face").ok_or("a sketch on a face needs `face`: a point on it")?;
+        let flat = self.session.execute("sketch.create", &json!({ "plane": { "face": face } }));
+        if flat.is_ok() {
+            return flat.map_err(|e| e.to_string());
+        }
+        let plane = self.session.execute("construct.plane.tangent", &json!({ "face": { "face": face } })).map_err(|e| e.to_string())?;
+        let name = plane["name"].as_str().ok_or("the tangent plane has no name")?.to_owned();
+        self.session.execute("sketch.create", &json!({ "plane": name })).map_err(|e| e.to_string())
     }
 
     /// Changes whenever the design does (render-only changes too).
@@ -1226,5 +1244,46 @@ mod tests {
             curves = now;
         }
         Ok(())
+    }
+
+    /// New Sketch on a face: a flat face is the sketch's plane; a curved one (a cylinder's
+    /// side) is sketched on the plane tangent to it where it was tapped, not refused.
+    #[test]
+    fn a_sketch_on_a_curved_face_is_on_its_tangent_plane() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("solid.cylinder", &json!({ "radius": 10, "height": 30 }))?;
+        core.execute("trigon.sketch_on_face", &json!({ "face": [10.0, 0.0, 15.0] }))?;
+        let plane = core.sketch()["plane"].clone();
+        let v = |k: &str, i: usize| plane[k][i].as_f64().unwrap_or(f64::NAN);
+        let (x, y) = ([v("x", 0), v("x", 1), v("x", 2)], [v("y", 0), v("y", 1), v("y", 2)]);
+        let normal = [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]];
+        if (v("origin", 0) - 10.0).abs() > 1e-6 || (normal[0].abs() - 1.0).abs() > 1e-6 {
+            return Err(format!("not tangent at the tap: {plane}"));
+        }
+        core.execute("sketch.finish", &json!({}))?;
+        let before = core.timeline()["features"].as_array().map_or(0, Vec::len);
+        core.execute("trigon.sketch_on_face", &json!({ "face": [0.0, 0.0, 30.0] }))?;
+        let added = core.timeline()["features"].as_array().map_or(0, Vec::len) - before;
+        if (v("origin", 2) - 30.0).abs() > 1e-6 && (core.sketch()["plane"]["origin"][2].as_f64().unwrap_or(0.0) - 30.0).abs() > 1e-6 {
+            return Err(format!("the flat top is not the plane: {}", core.sketch()["plane"]));
+        }
+        if added != 1 { Err(format!("a flat face made {added} features, not just the sketch")) } else { Ok(()) }
+    }
+
+    /// Sketching on a curved surface end to end: a sketch on a cylinder's side (its tangent
+    /// plane), a rectangle on it, embossed onto the cylinder as the app sends it: the body
+    /// grows outward past the radius.
+    #[test]
+    fn a_sketch_embosses_onto_a_cylinder() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("solid.cylinder", &json!({ "radius": 10, "height": 30 }))?;
+        core.execute("trigon.sketch_on_face", &json!({ "face": [10.0, 0.0, 15.0] }))?;
+        let name = core.sketch()["name"].as_str().ok_or("no sketch")?.to_owned();
+        core.execute("sketch.rectangle.center", &json!({ "center": [0.0, 0.0], "corner": [3.0, 4.0] }))?;
+        core.execute("sketch.finish", &json!({}))?;
+        core.execute("solid.emboss", &json!({ "sketch": name, "depth": 1.0, "mode": "emboss", "face": [10.0, 0.0, 15.0] }))?;
+        let scene = core.scene();
+        let reach = scene.max[0].max(-scene.min[0]);
+        if (reach - 11.0).abs() > 0.05 { Err(format!("the emboss reaches x = {reach}, not 11")) } else { Ok(()) }
     }
 }

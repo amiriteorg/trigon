@@ -40,8 +40,26 @@ final class CommandTests: XCTestCase {
         var d = CommandDialog(.sketch)
         XCTAssertEqual(try XCTUnwrap(d.engineCommand(bodies: bodies, profilePoints: [])).1["plane"] as? String, "XY")
         d.toggle(face(4))
-        let plane = try XCTUnwrap(d.engineCommand(bodies: bodies, profilePoints: [])).1["plane"] as? [String: Any]
-        XCTAssertEqual(plane?["face"] as? [Double], [0, 0, 4])
+        // On a face, flat or curved: Trigon's command picks the face's plane or its tangent plane.
+        let (command, params) = try XCTUnwrap(d.engineCommand(bodies: bodies, profilePoints: []))
+        XCTAssertEqual(command, "trigon.sketch_on_face")
+        XCTAssertEqual(params["face"] as? [Double], [0, 0, 4])
+    }
+
+    /// Emboss takes the sketch's profiles and, optionally, the face to wrap onto; it sends
+    /// the depth and whether it raises or cuts.
+    func testEmbossWrapsTheSketchOntoAFace() throws {
+        XCTAssertNil(CommandDialog(.emboss).engineCommand(bodies: bodies, profilePoints: []), "no sketch")
+        var d = CommandDialog(.emboss, sketch: "Sketch2")
+        d.values["Depth"] = 0.5; d.choices["mode"] = "deboss"
+        var (command, params) = try XCTUnwrap(d.engineCommand(bodies: bodies, profilePoints: []))
+        XCTAssertEqual(command, "solid.emboss")
+        XCTAssertEqual(params["sketch"] as? String, "Sketch2")
+        XCTAssertEqual(params["mode"] as? String, "deboss")
+        XCTAssertNil(params["face"], "the face is inferred when none is picked")
+        d.toggle(face(7))
+        (_, params) = try XCTUnwrap(d.engineCommand(bodies: bodies, profilePoints: []))
+        XCTAssertEqual(params["face"] as? [Double], [0, 0, 7])
     }
 
     /// Extrude needs a sketch; the profiles picked go as their inside points, none picked sends

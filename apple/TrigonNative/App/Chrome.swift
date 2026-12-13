@@ -296,7 +296,7 @@ struct Ribbon: View {
         let match = { (c: ModelCommand) in search.isEmpty || c.rawValue.lowercased().contains(search) }
         switch tab {
         case .solid:
-            let create: [ModelCommand] = [.sketch, .extrude, .revolve, .hole, .box, .cylinder, .sphere, .pattern, .mirror]
+            let create: [ModelCommand] = [.sketch, .extrude, .revolve, .hole, .box, .cylinder, .sphere, .emboss, .pattern, .mirror]
             let modify: [ModelCommand] = [.pressPull, .fillet, .chamfer, .shell, .combine, .move, .parameters]
             if !create.filter(match).isEmpty { RibbonGroup(title: "Create", commands: create.filter(match), run: run) }
             if !modify.filter(match).isEmpty { RibbonGroup(title: "Modify", commands: modify.filter(match), run: run) }
@@ -466,6 +466,8 @@ enum FeatureIcon {
         case "Chamfer": "sc_chamfer"
         case "Box": "sc_box"
         case "Combine": "sc_combine"
+        case "Emboss": "sc_emboss"
+        case let k where k.contains("Plane"): "sc_plane"
         case "Cylinder": "sc_cylinder"
         case "Sphere": "sc_sphere"
         case "Hole": "sc_hole"
