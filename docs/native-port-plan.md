@@ -94,8 +94,9 @@ Each phase is ordered by how often people need the command.
 - [x] Drawing: views, sheet, PDF and DXF.
 - [x] Animation: turntable clip to movie.
 - [x] Simulation: pressure loads.
-- [ ] Simulation: several load cases, gravity, more materials; the wind tunnel
-      (trigon-flow).
+- [x] Simulation: gravity (the body's own weight from its material's density), alone or with
+      a force or pressure; results to three significant figures.
+- [ ] Simulation: several load cases, more materials; the wind tunnel (trigon-flow).
 - [ ] Render: face materials, decals, environment preview in the viewport.
 - [ ] Animation: exploded views and motion studies in the clip.
 - [ ] Drawing: section and detail views, BOM, hole tables, more sheets.

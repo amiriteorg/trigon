@@ -198,6 +198,35 @@ final class CommandTests: XCTestCase {
         XCTAssertNil(load["force"])
     }
 
+    /// A study's numbers keep three significant figures, however small.
+    func testStudyNumbersKeepThreeFigures() {
+        XCTAssertEqual(StressResult.figures(0.0255, "MPa"), "0.0255 MPa")
+        XCTAssertEqual(StressResult.figures(0.00000183, "mm"), "0.00000183 mm")
+        XCTAssertEqual(StressResult.figures(123.456, "MPa"), "123 MPa")
+        XCTAssertEqual(StressResult.figures(9817.2), "9817")
+        XCTAssertEqual(StressResult.figures(2.5), "2.50")
+        XCTAssertEqual(StressResult.figures(0), "0")
+    }
+
+    /// Gravity adds the body's own weight (down Z, the engine's up axis) to the loads, and is
+    /// enough on its own: a study needs fixed faces and something pulling.
+    func testAStressStudyTakesGravity() throws {
+        let one = [0: "Beam"]
+        var s = StressStudy()
+        s.toggle(Pick(kind: .face, body: 0, index: 2, point: .zero))
+        XCTAssertNil(s.json(bodies: one), "nothing loads it yet")
+        s.gravity = true
+        var loads = try XCTUnwrap(s.json(bodies: one)?["loads"] as? [[String: Any]])
+        XCTAssertEqual(loads.count, 1)
+        XCTAssertEqual(loads[0]["gravity"] as? [Double], [0, 0, -9.81])
+        s.picking = .load
+        s.toggle(Pick(kind: .face, body: 0, index: 5, point: .zero))
+        loads = try XCTUnwrap(s.json(bodies: one)?["loads"] as? [[String: Any]])
+        XCTAssertEqual(loads.count, 2)
+        XCTAssertEqual(loads[0]["faces"] as? [Int], [5])
+        XCTAssertEqual(loads[1]["gravity"] as? [Double], [0, 0, -9.81])
+    }
+
     /// The batch ported on the spec sends what trigon-core's test proves the engine runs.
     func testTheSolidBatchSendsWhatTheEngineTakes() throws {
         func send(_ c: ModelCommand, _ fill: (inout CommandDialog) -> Void) throws -> (String, [String: Any]) {

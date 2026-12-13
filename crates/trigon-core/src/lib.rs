@@ -552,7 +552,8 @@ impl Core {
     }
 
     /// Runs a static stress study on one body: `{body, material (steel, aluminium, abs…),
-    /// fixed: [faces], loads: [{faces, force: [x, y, z] N} | {faces, pressure: MPa}],
+    /// fixed: [faces], loads: [{faces, force: [x, y, z] N} | {faces, pressure: MPa} |
+    /// {gravity: [x, y, z] m/s²}, the body's own weight from its material's density],
     /// elements?}`. Answers the numbers (largest stress and displacement, safety factor,
     /// reaction and applied force); the field shows on the body (see [`Core::set_sim_field`]).
     pub fn simulate(&mut self, p: &Value) -> Result<Value, String> {
@@ -569,7 +570,12 @@ impl Core {
         let mut loads = Vec::new();
         for l in p["loads"].as_array().into_iter().flatten() {
             let on = faces(&l["faces"]);
-            if let Some(f) = l["force"].as_array() {
+            if let Some(g) = l["gravity"].as_array() {
+                let v: Vec<f64> = g.iter().filter_map(Value::as_f64).collect();
+                let [x, y, z] = v[..] else { return Err("gravity is [x, y, z] m/s²".into()) };
+                let density = trigon_sim::Material::density(material_name).ok_or("the material has no density")?;
+                loads.push(trigon_sim::Load::Gravity { density, acceleration: [x, y, z] });
+            } else if let Some(f) = l["force"].as_array() {
                 let v: Vec<f64> = f.iter().filter_map(Value::as_f64).collect();
                 let [x, y, z] = v[..] else { return Err("a force is [x, y, z] newtons".into()) };
                 loads.push(trigon_sim::Load::Force { faces: on, force: [x, y, z] });
@@ -1323,6 +1329,23 @@ mod tests {
             return Err(format!("applied {applied} N, reaction {reaction} N"));
         }
         Ok(())
+    }
+
+    /// A study with a force and the body's own weight: the applied load is both together, with
+    /// the weight from the material's density (60 × 10 × 10 mm of steel is 0.462 N).
+    #[test]
+    fn a_study_takes_gravity_with_a_force() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 60, "width": 10, "height": 10 }))?;
+        let name = core.bodies()["bodies"][0]["name"].as_str().ok_or("no body")?.to_string();
+        let faces = core.sim_faces(&name)?;
+        let face = |i: usize| faces["faces"][i]["face"].as_u64().ok_or("no face");
+        let r = core.simulate(&json!({ "body": name, "material": "steel", "fixed": [face(0)?],
+            "loads": [{ "faces": [face(1)?], "force": [0.0, 0.0, -1.0] }, { "gravity": [0.0, 0.0, -9.81] }],
+            "elements": 3000 }))?;
+        let applied = r["applied_force"][2].as_f64().ok_or("no applied force")?;
+        let weight = 7850.0e-9 * 9.81 * 6000.0;
+        if (applied + 1.0 + weight).abs() > 0.02 { Err(format!("applied {applied} N, not -{}", 1.0 + weight)) } else { Ok(()) }
     }
 
     /// The commands the native app sends for Draft, Offset Face, Split Body, Thread, Scale,

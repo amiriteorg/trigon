@@ -16,6 +16,8 @@ struct StressStudy: Equatable {
     /// `force` (newtons, in `direction`) or `pressure` (MPa, pushing into the faces).
     var loadKind = "force"
     var pressure = 1.0
+    /// The body's own weight, pulling down Z (the engine's up).
+    var gravity = false
     var elements = 20000
 
     static let materials = ["steel", "stainless", "aluminium", "titanium", "abs", "pla", "nylon"]
@@ -50,16 +52,20 @@ struct StressStudy: Equatable {
 
     /// The study as `tc_simulate` takes it, or nil while something is missing.
     func json(bodies: [Int: String]) -> [String: Any]? {
-        guard let b = body, let name = bodies[b], !fixed.isEmpty, !loaded.isEmpty else { return nil }
-        let load: [String: Any]
-        if loadKind == "pressure" {
-            guard pressure != 0 else { return nil }
-            load = ["faces": loaded.map(\.index), "pressure": pressure]
-        } else {
-            guard force > 0 else { return nil }
-            load = ["faces": loaded.map(\.index), "force": vector]
+        guard let b = body, let name = bodies[b], !fixed.isEmpty else { return nil }
+        var loads: [[String: Any]] = []
+        if !loaded.isEmpty {
+            if loadKind == "pressure" {
+                guard pressure != 0 else { return nil }
+                loads.append(["faces": loaded.map(\.index), "pressure": pressure])
+            } else {
+                guard force > 0 else { return nil }
+                loads.append(["faces": loaded.map(\.index), "force": vector])
+            }
         }
-        return ["body": name, "material": material, "fixed": fixed.map(\.index), "loads": [load], "elements": elements]
+        if gravity { loads.append(["gravity": [0, 0, -9.81]]) }
+        guard !loads.isEmpty else { return nil }
+        return ["body": name, "material": material, "fixed": fixed.map(\.index), "loads": loads, "elements": elements]
     }
 }
 
@@ -74,6 +80,14 @@ struct StressResult: Equatable {
     var error: String?
 
     init(error: String) { self.error = error }
+
+    /// `value` to three significant figures, without an exponent, then `unit`: a study's numbers
+    /// run from a self-weight's micrometres to a bracket's hundreds of MPa.
+    static func figures(_ value: Double, _ unit: String = "") -> String {
+        let decimals = value == 0 || !value.isFinite ? 0 : min(10, max(0, 2 - Int(floor(log10(abs(value))))))
+        let number = String(format: "%.\(decimals)f", value)
+        return unit.isEmpty ? number : "\(number) \(unit)"
+    }
 
     init(json: [String: Any], seconds: Double) {
         func d(_ k: String) -> Double? { (json[k] as? NSNumber)?.doubleValue }

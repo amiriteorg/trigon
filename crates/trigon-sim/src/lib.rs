@@ -118,6 +118,20 @@ impl Material {
         };
         Some(Material { youngs_modulus: e, poisson_ratio: nu, yield_strength: Some(yield_strength) })
     }
+
+    /// The density, kg/m³, of a material [`Material::named`] knows.
+    pub fn density(name: &str) -> Option<f64> {
+        Some(match name {
+            "steel" => 7850.0,
+            "stainless" => 8000.0,
+            "aluminium" | "aluminum" => 2700.0,
+            "titanium" => 4430.0,
+            "abs" => 1050.0,
+            "pla" => 1240.0,
+            "nylon" => 1140.0,
+            _ => return None,
+        })
+    }
 }
 
 /// A load applied to one or more CAD faces.
@@ -127,6 +141,9 @@ pub enum Load {
     Force { faces: Vec<u32>, force: [f64; 3] },
     /// A pressure (MPa) acting against the faces' outward normals (positive pushes in).
     Pressure { faces: Vec<u32>, pressure: f64 },
+    /// The body's own weight: `density` kg/m³ accelerated by `acceleration` m/s² (gravity is
+    /// `[0, 0, -9.81]` with Z up), spread over the whole volume.
+    Gravity { density: f64, acceleration: [f64; 3] },
 }
 
 /// How finely to voxelise the body.
@@ -353,6 +370,11 @@ fn validate_study(study: &Study, info: &MeshInfo) -> Result<(), SimError> {
                     return Err(SimError::InvalidStudy("pressure is not finite".into()));
                 }
             }
+            Load::Gravity { density, acceleration } => {
+                if !(density.is_finite() && *density > 0.0) || acceleration.iter().any(|v| !v.is_finite()) {
+                    return Err(SimError::InvalidStudy("gravity needs a positive density and a finite acceleration".into()));
+                }
+            }
         }
     }
     match study.resolution {
@@ -479,6 +501,21 @@ pub fn solve(mesh: &Mesh, study: &Study, cancel: &AtomicBool, progress: &mut dyn
         let (faces, kind) = match load {
             Load::Force { faces, force } => (faces, Ok(*force)),
             Load::Pressure { faces, pressure } => (faces, Err(*pressure)),
+            Load::Gravity { density, acceleration } => {
+                // Each element's weight (kg/m³ → kg/mm³), an eighth to each corner.
+                let mass = density * 1e-9 * grid.h[0] * grid.h[1] * grid.h[2];
+                for nodes in &topo.elem_nodes {
+                    for &n in nodes {
+                        for d in 0..3 {
+                            f[3 * n as usize + d] += mass * acceleration[d] / 8.0;
+                        }
+                    }
+                }
+                for d in 0..3 {
+                    applied[d] += mass * acceleration[d] * topo.elem_nodes.len() as f64;
+                }
+                continue;
+            }
         };
         let tris = face_triangles(mesh, faces);
         let total_area: f64 = tris

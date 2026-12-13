@@ -64,6 +64,10 @@ struct StressPanel: View {
                 .labelsHidden().pickerStyle(.segmented)
             }
             }
+            row("Gravity") {
+                Toggle("Own weight", isOn: $study.gravity)
+                    .font(.system(size: 12)).tint(Theme.accent)
+            }
             Button(action: solve) {
                 HStack(spacing: 6) {
                     if solving { ProgressView().controlSize(.small) }
@@ -91,9 +95,9 @@ struct StressPanel: View {
             Text(e).font(.system(size: 11)).foregroundStyle(Theme.dim)
         } else {
             VStack(alignment: .leading, spacing: 6) {
-                number("Largest stress", String(format: "%.1f MPa", r.maxStress))
-                number("Largest displacement", String(format: "%.4f mm", r.maxDisplacement))
-                if let s = r.safetyFactor { number("Safety factor", String(format: "%.2f", s), strong: true) }
+                number("Largest stress", StressResult.figures(r.maxStress, "MPa"))
+                number("Largest displacement", StressResult.figures(r.maxDisplacement, "mm"))
+                if let s = r.safetyFactor { number("Safety factor", StressResult.figures(s), strong: true) }
                 Text(String(format: "%d elements, %.1f s", r.elements, r.seconds)).font(.system(size: 10)).foregroundStyle(Theme.dim)
             }
             Picker("Show", selection: $field) {
@@ -112,7 +116,7 @@ struct StressPanel: View {
                     HStack {
                         Text("0").font(.system(size: 10))
                         Spacer()
-                        Text(field == "displacement" ? String(format: "%.4f mm", r.maxDisplacement) : String(format: "%.1f MPa", r.maxStress))
+                        Text(field == "displacement" ? StressResult.figures(r.maxDisplacement, "mm") : StressResult.figures(r.maxStress, "MPa"))
                             .font(.system(size: 10))
                     }
                     .foregroundStyle(Theme.dim)

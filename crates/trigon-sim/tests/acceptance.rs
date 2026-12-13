@@ -164,6 +164,27 @@ fn pressure_on_plate_totals_p_times_area() -> Result<(), String> {
     Ok(())
 }
 
+/// A bar hanging from its top under its own weight: the weight is ρ g V and the bar stretches
+/// ρ g L² / 2E.
+#[test]
+fn a_hanging_bar_stretches_under_its_own_weight() -> Result<(), String> {
+    let (length, density, g) = (100.0, 7850.0, 9.81);
+    let mesh = box_mesh([10.0, 10.0, length], 2);
+    let mut study = Study::new(steel(), vec![PLUS_Z], vec![Load::Gravity { density, acceleration: [0.0, 0.0, -g] }]);
+    study.resolution = Resolution::VoxelSize(2.5);
+    let r = run(&mesh, &study)?;
+    let weight = density * 1e-9 * g * 10.0 * 10.0 * length;
+    let stretch = density * 1e-9 * g * length * length / (2.0 * 210_000.0);
+    let applied_err = (-r.applied_force[2] - weight).abs() / weight;
+    let reaction_err = (r.reaction_force[2] - weight).abs() / weight;
+    let stretch_err = (r.max_displacement - stretch).abs() / stretch;
+    println!("hanging bar: weight {weight} N, applied {:?}, stretch {} vs {stretch} mm", r.applied_force, r.max_displacement);
+    if applied_err > 0.01 || reaction_err > 0.01 || stretch_err > 0.1 {
+        return Err(format!("weight off {applied_err:.2e}, reaction {reaction_err:.2e}, stretch {stretch_err:.2e}"));
+    }
+    Ok(())
+}
+
 #[test]
 fn hostile_input_returns_errors() -> Result<(), String> {
     let good = box_mesh([10.0, 10.0, 10.0], 1);
