@@ -226,4 +226,24 @@ final class CommandTests: XCTestCase {
         XCTAssertEqual(name, "construct.plane.midplane")
         XCTAssertEqual((p["b"] as? [String: Any])?["face"] as? [Double], [0, 0, 7], "the second face goes into the second field")
     }
+
+    /// Measure keeps two picks at most (a third replaces the first), sends them as the engine's
+    /// selections, and reads its answer as rows: a distance and angle between two, areas of each.
+    func testMeasureSendsSelectionsAndReadsRows() throws {
+        var m = Measurement()
+        XCTAssertTrue(m.params(bodies: bodies).isEmpty, "nothing picked measures the design")
+        m.toggle(face(1)); m.toggle(face(2)); m.toggle(edge(3))
+        XCTAssertEqual(m.picks.map(\.index), [2, 3])
+        let items = try XCTUnwrap(m.params(bodies: bodies)["items"] as? [[String: Any]])
+        XCTAssertEqual(items.first?["type"] as? String, "face")
+        XCTAssertEqual(items.last?["type"] as? String, "edge")
+        XCTAssertEqual(items.first?["index"] as? Int, 2)
+        let rows = Measurement.rows(["distance_mm": 20.0, "angle_deg": 0.0,
+                                     "items": [["area_mm2": 1200.0], ["area_mm2": 1200.0]]])
+        XCTAssertEqual(rows.first?.0, "Distance")
+        XCTAssertEqual(rows.first?.1, "20.000 mm")
+        XCTAssertTrue(rows.contains { $0.0 == "Area 2" })
+        let design = Measurement.rows(["bodies": [["name": "Body1", "volume_mm3": 24000.0, "mass_g": 31.0]]])
+        XCTAssertEqual(design.first?.1, "24000.0 mm³")
+    }
 }

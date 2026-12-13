@@ -63,7 +63,9 @@ Each phase is ordered by how often people need the command.
 - [ ] Configurations (`config.*`).
 
 ### 5. Inspect
-- [ ] Measure (distance, angle, area, volume), centre of mass, properties.
+- [x] Measure: area, length, diameter, distance and angle of one or two faces or edges; the
+      design's volume, area and mass with nothing picked.
+- [ ] Centre of mass shown in the viewport, component properties.
 - [ ] Section view.
 - [ ] Interference, draft analysis, zebra, curvature map, curvature comb.
 

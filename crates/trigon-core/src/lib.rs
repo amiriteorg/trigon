@@ -1339,4 +1339,30 @@ mod tests {
         shaft.execute("solid.thread", &json!({ "face": [4.0, 0.0, 10.0], "modeled": false })).map_err(|e| format!("solid.thread: {e}"))?;
         Ok(())
     }
+
+    /// Measure as the app asks: a face by body, index and a point on it gives its area; two
+    /// parallel faces their distance; nothing, the whole design's volume.
+    #[test]
+    fn measure_takes_the_apps_selections() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 40, "width": 30, "height": 20, "operation": "new" }))?;
+        let scene = core.scene();
+        let b = &scene.bodies[0];
+        // The face of the triangle whose corners are all at z = 20 (the top), and at z = 0.
+        let face_at = |z: f32| -> Option<u32> {
+            b.indices.chunks(3).zip(&b.tri_face).find(|(t, _)| t.iter().all(|&v| (b.positions[v as usize * 3 + 2] - z).abs() < 1e-4)).map(|(_, f)| *f)
+        };
+        let (top, bottom) = (face_at(20.0).ok_or("no top")?, face_at(0.0).ok_or("no bottom")?);
+        let sel = |f: u32, z: f64| json!({ "type": "face", "body": "Body1", "index": f, "point": [20.0, 15.0, z] });
+        let one = core.execute("inspect.measure", &json!({ "items": [sel(top, 20.0)] }))?;
+        let two = core.execute("inspect.measure", &json!({ "items": [sel(top, 20.0), sel(bottom, 0.0)] }))?;
+        let all = core.execute("inspect.measure", &json!({}))?;
+        if one["items"][0]["area_mm2"] != json!(1200.0) {
+            return Err(format!("top area: {one}"));
+        }
+        if (two["distance_mm"].as_f64().unwrap_or(0.0) - 20.0).abs() > 1e-6 {
+            return Err(format!("top to bottom: {two}"));
+        }
+        if (all["bodies"][0]["volume_mm3"].as_f64().unwrap_or(0.0) - 24000.0).abs() > 1e-3 { Err(format!("{all}")) } else { Ok(()) }
+    }
 }

@@ -238,6 +238,8 @@ struct Ribbon: View {
     @Binding var workspace: Workspace
     /// The Render workspace's groups (APPEARANCE, SCENE, RENDER).
     var renderGroups: [(String, [RibbonItem])] = []
+    /// Groups after the Solid tab's commands (INSPECT).
+    var toolGroups: [(String, [RibbonItem])] = []
     let sketching: Bool
     @Binding var tool: SketchTool
     var search: String
@@ -302,6 +304,10 @@ struct Ribbon: View {
             if !modify.filter(match).isEmpty { RibbonGroup(title: "Modify", commands: modify.filter(match), run: run) }
             let construct: [ModelCommand] = [.offsetPlane, .planeAngle, .midplane]
             if !construct.filter(match).isEmpty { RibbonGroup(title: "Construct", commands: construct.filter(match), run: run) }
+            ForEach(toolGroups, id: \.0) { title, items in
+                let shown = items.filter { search.isEmpty || $0.label.lowercased().contains(search) }
+                if !shown.isEmpty { RibbonGroup(title: title, items: shown) }
+            }
         default:
             Text("\(tab.rawValue) tools come to the native app next; Solid has what it does now.")
                 .font(.system(size: 11)).foregroundStyle(Theme.dim).padding(.horizontal, 14).frame(height: 52)

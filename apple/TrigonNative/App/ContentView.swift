@@ -38,6 +38,9 @@ struct ContentView: View {
     @State private var clipTask: Task<Void, Never>?
     @State private var movie: URL?
     @State private var clipError: String?
+    @State private var measuring = false
+    @State private var measurement = Measurement()
+    @State private var measureRows: [(String, String)] = []
     @State private var drawing: DrawingResult?
 
     var body: some View {
@@ -56,7 +59,8 @@ struct ContentView: View {
                         .padding(.leading, 72) // the window's close, minimise and zoom buttons
                         #endif
                     Rectangle().fill(Theme.border).frame(height: 1)
-                    Ribbon(tab: $tab, workspace: $workspace, renderGroups: workspaceGroups, sketching: viewport.isSketching, tool: $viewport.drawing.tool, search: search, run: open,
+                    Ribbon(tab: $tab, workspace: $workspace, renderGroups: workspaceGroups,
+                           toolGroups: [("Inspect", [RibbonItem(id: "measure", icon: "sc_measure", label: "Measure") { startMeasuring() }])], sketching: viewport.isSketching, tool: $viewport.drawing.tool, search: search, run: open,
                            finishSketch: { run("sketch.finish") }, endShape: { viewport.endShape() })
                         .padding(.horizontal, 4)
                 }
@@ -139,6 +143,8 @@ struct ContentView: View {
             syncDialog()
         }
         .onChange(of: study) { syncDialog() }
+        .onChange(of: measurement) { syncDialog() }
+        .onChange(of: measuring) { syncDialog() }
         .onChange(of: sheetOptions) { makeSheet() }
         .onChange(of: document.scene.revision) { if workspace == .drawing { makeSheet() } }
         .sheet(item: Binding(get: { shareSheet.map(SharedFile.init) }, set: { shareSheet = $0?.url })) { f in
@@ -190,6 +196,7 @@ struct ContentView: View {
     /// selection field goes in (pick, then command, as in SolidCraft).
     private func open(_ command: ModelCommand) {
         guard command.available else { return }
+        measuring = false
         feature = nil
         var d = CommandDialog(command, sketch: offeredSketch ?? document.timeline.last(where: { $0.kind == "Sketch" })?.name)
         if let pick = viewport.selection, d.takes(pick) { d.toggle(pick) }
@@ -203,6 +210,10 @@ struct ContentView: View {
             viewport.dialogTakes = { pick in study.takes(pick) }
             viewport.onDialogPick = { pick in study.toggle(pick) }
             viewport.dialogPicks = study.fixed + study.loaded
+        } else if measuring {
+            viewport.dialogTakes = { pick in pick.kind == .face || pick.kind == .edge }
+            viewport.onDialogPick = { pick in measurement.toggle(pick); remeasure() }
+            viewport.dialogPicks = measurement.picks
         } else if let d = dialog {
             viewport.dialogTakes = { pick in d.takes(pick) }
             viewport.onDialogPick = { pick in dialog?.toggle(pick) }
@@ -387,6 +398,23 @@ struct ContentView: View {
         }
     }
 
+    /// Opens Measure: with nothing picked it shows the design's volume, area and mass.
+    private func startMeasuring() {
+        dialog = nil; feature = nil
+        measurement = Measurement()
+        measuring = true
+        remeasure()
+    }
+
+    /// Measures what is picked (the engine's `inspect.measure`; not a step in the history).
+    private func remeasure() {
+        let params = measurement.params(bodies: bodyNames)
+        Task {
+            let answer = (try? await document.engine.execute("inspect.measure", params)) as? [String: Any] ?? [:]
+            measureRows = Measurement.rows(answer)
+        }
+    }
+
     /// The body selected in the viewport, by name.
     private var selectedBody: String? { viewport.selection.flatMap { bodyNames[$0.body] } }
 
@@ -415,6 +443,9 @@ struct ContentView: View {
             case nil:
                 EmptyView()
             }
+        } else if measuring {
+            MeasurePanel(count: measurement.picks.count, rows: measureRows,
+                         clear: { measurement = Measurement(); remeasure() }, close: { measuring = false })
         } else if let d = dialog {
             DialogPanel(dialog: Binding(get: { dialog ?? d }, set: { dialog = $0 }), profileCount: viewport.profiles.count,
                         ok: confirm, cancel: { dialog = nil }, canOK: pendingCommand(d) != nil)
@@ -743,5 +774,36 @@ struct ShareSheetView: View {
             }
         }
         .frame(minWidth: 360, minHeight: 240)
+    }
+}
+
+/// The Measure panel: what is picked, and what it measures.
+struct MeasurePanel: View {
+    let count: Int
+    let rows: [(String, String)]
+    var clear: () -> Void
+    var close: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            PanelHeader(icon: "sc_measure", title: "Measure", close: close)
+            Text(count == 0 ? "The whole design. Tap one or two faces or edges to measure them." : "\(count) picked. A third tap replaces the first.")
+                .font(.system(size: 11)).foregroundStyle(Theme.dim)
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                HStack {
+                    Text(row.0).font(.system(size: 12)).foregroundStyle(Theme.dim)
+                    Spacer()
+                    Text(row.1).font(.system(size: 13).monospacedDigit()).textSelection(.enabled)
+                }
+            }
+            if count > 0 {
+                Button("Clear", action: clear).font(.system(size: 12, weight: .semibold)).buttonStyle(.plain)
+                    .padding(.horizontal, 12).padding(.vertical, 5).background(Theme.field, in: Capsule())
+            }
+        }
+        .padding(14)
+        .frame(width: 300, alignment: .leading)
+        .foregroundStyle(Theme.text)
+        .glassPane()
     }
 }
