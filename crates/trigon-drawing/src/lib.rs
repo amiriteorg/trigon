@@ -90,7 +90,7 @@ mod view;
 pub use drawing::{Anchor, Drawing, DrawingOptions, Entity, Layer, PlacedView, make_drawing};
 pub use geom::Rect;
 pub use hlr::{Circle2, Segment2, ViewProjection, project_view};
-pub use mesh::{EdgeOptions, Mesh};
+pub use mesh::{EdgeOptions, Mesh, WELD_MM};
 pub use sheet::{Orientation, Projection, STANDARD_SCALES, Scale, SheetSize};
 pub use view::ViewKind;
 

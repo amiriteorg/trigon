@@ -20,6 +20,56 @@ pub struct Mesh {
     pub tri_face: Vec<u32>,
 }
 
+/// Corners closer than this (mm) are one vertex. SolidCraft's tessellation can leave a face's
+/// boundary and its neighbour's ~10⁻⁷ mm apart, joined by slivers; unwelded, a drawing shows
+/// such an edge twice and loses the circle of a hole's rim.
+pub const WELD_MM: f64 = 1e-5;
+
+impl Mesh {
+    /// A mesh with corners within [`WELD_MM`] made one vertex and the zero-area slivers a
+    /// tessellation can leave dropped (they carry no area and no edge).
+    pub fn welded(positions: &[[f64; 3]], triangles: &[[u32; 3]], tri_face: &[u32]) -> Mesh {
+        let mut out = Mesh { positions: Vec::new(), normals: None, triangles: Vec::new(), tri_face: Vec::new() };
+        let mut cells: std::collections::HashMap<[i64; 3], Vec<u32>> = Default::default();
+        let key = |p: [f64; 3]| p.map(|x| (x / WELD_MM).floor() as i64);
+        let ids: Vec<u32> = positions
+            .iter()
+            .map(|&p| {
+                let k = key(p);
+                for dx in -1..=1 {
+                    for dy in -1..=1 {
+                        for dz in -1..=1 {
+                            let near = cells.get(&[k[0] + dx, k[1] + dy, k[2] + dz]).into_iter().flatten();
+                            for &id in near {
+                                let Some(q) = out.positions.get(id as usize) else { continue };
+                                if (0..3).map(|i| (q[i] - p[i]).powi(2)).sum::<f64>() <= WELD_MM * WELD_MM {
+                                    return id;
+                                }
+                            }
+                        }
+                    }
+                }
+                let id = u32::try_from(out.positions.len()).unwrap_or(u32::MAX);
+                out.positions.push(p);
+                cells.entry(k).or_default().push(id);
+                id
+            })
+            .collect();
+        for (i, t) in triangles.iter().enumerate() {
+            let [Some(&a), Some(&b), Some(&c)] = t.map(|v| ids.get(v as usize)) else { continue };
+            let [Some(pa), Some(pb), Some(pc)] = [a, b, c].map(|v| out.positions.get(v as usize).copied()) else { continue };
+            let (e1, e2) = ([pb[0] - pa[0], pb[1] - pa[1], pb[2] - pa[2]], [pc[0] - pa[0], pc[1] - pa[1], pc[2] - pa[2]]);
+            let n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+            if a == b || b == c || a == c || (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt() <= 1e-12 {
+                continue;
+            }
+            out.triangles.push([a, b, c]);
+            out.tri_face.push(tri_face.get(i).copied().unwrap_or(0));
+        }
+        out
+    }
+}
+
 /// Which mesh edges count as drawn edges.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct EdgeOptions {
