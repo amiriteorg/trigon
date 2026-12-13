@@ -194,5 +194,6 @@ Each phase is ordered by how often people need the command.
 - [x] Drawing: a half section (Sheet ▸ Half section): the view's right half cut and hatched, the
       left drawn whole; the cutting plane from the middle across the cut half, one arrow.
 - [ ] Drawing: offset sections, choosing the detail's place by tapping, more sheets.
-- [ ] Drawing: a known flaw: a half section can draw a short doubled line just right of the
-      middle where an edge meets it (seen on Speaker's base ceiling).
+- [ ] Drawing: a known flaw: Speaker's half section draws six short lines, the mesh rows of the
+      base's inner fillet, from the middle to the next row vertex (3.2 mm) as if they were
+      creases. Not the sliver dropping (snapping clip points instead left them unchanged).
