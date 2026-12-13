@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import simd
 
 /// A design's window, laid out as SolidCraft's: the top bar and the ribbon, the viewport with
@@ -31,6 +32,7 @@ struct ContentView: View {
     @State private var sheetError: String?
     @State private var makingSheet = false
     @State private var shareSheet: URL?
+    @State private var importing = false
     @State private var animPanel = true
     @State private var preview: Task<Void, Never>?
     @State private var previewStart: Camera?
@@ -134,6 +136,9 @@ struct ContentView: View {
         // The whole screen for the design, as pro apps on iPad have it: the app bar at the top.
         .statusBarHidden()
         #endif
+        .fileImporter(isPresented: $importing,
+                      allowedContentTypes: (Interchange.cadExtensions + Interchange.meshExtensions).compactMap { UTType(filenameExtension: $0) },
+                      onCompletion: { insert($0.map { [$0] }) })
         .sheet(item: $render) { r in RenderSheet(result: r) }
         .sheet(item: $drawing) { d in DrawingSheet(result: d) }
         .task { await document.load() }
@@ -606,6 +611,11 @@ struct ContentView: View {
         Menu {
             Button("Render", systemImage: "camera.aperture") { renderView() }.keyboardShortcut("r", modifiers: .command)
             Button("Drawing", systemImage: "doc.richtext") { makeDrawing() }.keyboardShortcut("d", modifiers: .command)
+            Divider()
+            Button("Insert…", systemImage: "square.and.arrow.down") { importing = true }.keyboardShortcut("i", modifiers: [.command, .shift])
+            Menu("Export", systemImage: "square.and.arrow.up") {
+                ForEach(Interchange.exports, id: \.0) { ext, label in Button(label) { export(ext) } }
+            }
         } label: {
             HStack(spacing: 3) {
                 Text("File").font(.system(size: 13))
@@ -617,6 +627,28 @@ struct ContentView: View {
         .menuIndicator(.hidden)
         .buttonStyle(.plain)
         .fixedSize()
+    }
+
+    /// Brings a picked file in: copied into the app's own space first (a file from Files or
+    /// iCloud is only lent while it is read), then inserted as one undo step.
+    private func insert(_ result: Result<[URL], Error>) {
+        guard case let .success(urls) = result, let picked = urls.first else { return }
+        let lent = picked.startAccessingSecurityScopedResource()
+        defer { if lent { picked.stopAccessingSecurityScopedResource() } }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("insert-\(UUID().uuidString)")
+        let copy = folder.appendingPathComponent(picked.lastPathComponent)
+        guard (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)) != nil,
+              (try? FileManager.default.copyItem(at: picked, to: copy)) != nil,
+              let (command, params) = Interchange.insert(copy) else { return }
+        run(command, params)
+    }
+
+    /// Exports the design as `ext` and offers the file to share or save.
+    private func export(_ ext: String) {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("export-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let (command, params) = Interchange.export(ext, name: title, in: folder)
+        Task { if let url = await document.export(command, params) { shareSheet = url } }
     }
 
     /// Renders the view as it is with Trigon's path tracer, on this device's GPU.

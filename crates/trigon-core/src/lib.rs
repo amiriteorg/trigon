@@ -1461,6 +1461,27 @@ mod tests {
         if names(&core) != ["A", "S", "C"] { Err(format!("undo did not bring C back: {:?}", names(&core))) } else { Ok(()) }
     }
 
+    /// Export and Insert as the app sends them: a box out as STEP and as STL, each back into a
+    /// new design as a body.
+    #[test]
+    fn the_apps_export_and_insert_round_trip() -> Result<(), String> {
+        let dir = std::env::temp_dir().join(format!("trigon-io-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 12, "width": 8, "height": 5 }))?;
+        for (ext, insert) in [("step", "file.insert_step"), ("stl", "file.insert_mesh")] {
+            let path = dir.join(format!("Part.{ext}"));
+            core.execute("file.export", &json!({ "path": path.to_string_lossy() }))?;
+            let mut other = Core::default();
+            other.execute(insert, &json!({ "path": path.to_string_lossy() }))?;
+            let scene = other.scene();
+            if (scene.max[0] - scene.min[0] - 12.0).abs() > 0.01 {
+                return Err(format!("the {ext} came back {:?} to {:?}", scene.min, scene.max));
+            }
+        }
+        std::fs::remove_dir_all(&dir).map_err(|e| e.to_string())
+    }
+
     /// Loft as the app sends it: the sections are sketches, by name, in the order tapped.
     #[test]
     fn the_apps_loft_runs() -> Result<(), String> {

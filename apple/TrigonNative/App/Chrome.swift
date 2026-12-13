@@ -483,6 +483,7 @@ enum FeatureIcon {
         case "Combine": "sc_combine"
         case "Emboss": "sc_emboss"
         case "Loft": "sc_loft"
+        case let k where k.contains("Import") || k.contains("Mesh"): "sc_import"
         case "Sweep": "sc_sweep"
         case let k where k.contains("Draft"): "sc_draft"
         case let k where k.contains("Thread"): "sc_thread"

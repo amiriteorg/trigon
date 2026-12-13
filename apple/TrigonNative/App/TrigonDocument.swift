@@ -88,6 +88,19 @@ final class TrigonDocument: ReferenceFileDocument {
         return answer
     }
 
+    /// Writes the design to a file (`file.export`), which changes nothing in it: no undo step.
+    /// Returns the file, or nil (and says why) when it failed.
+    func export(_ command: String, _ params: [String: Any]) async -> URL? {
+        do {
+            try await engine.execute(command, params)
+            message = nil
+            return (params["path"] as? String).map(URL.init(fileURLWithPath:))
+        } catch {
+            message = error.localizedDescription
+            return nil
+        }
+    }
+
     /// Shows or hides (`browser.visibility`). The engine keeps it out of its history, so the undo
     /// step here sets it back; it is also the change that tells the system to save the design.
     func setVisibility(_ params: [String: Any], undo: UndoManager?) async {

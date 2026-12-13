@@ -95,7 +95,9 @@ Each phase is ordered by how often people need the command.
 - [ ] Contact sets and interference.
 
 ### 8. Insert and manage
-- [ ] Insert STEP, mesh, DXF and SVG; canvases and decals.
+- [x] Insert (File menu): STEP, IGES, FreeCAD, Rhino as solid bodies; 3MF, STL, OBJ, glTF as
+      meshes; one undo step. Export: STEP, STL, 3MF, OBJ, to share or save.
+- [ ] Insert DXF and SVG into a sketch; canvases and decals.
 - [ ] Units, materials, checkpoints, saved views.
 
 ### 9. Workspaces, deeper

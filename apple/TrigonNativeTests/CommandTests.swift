@@ -365,4 +365,19 @@ final class CommandTests: XCTestCase {
         XCTAssertEqual(c.0, "timeline.suppress"); XCTAssertEqual(c.1["suppressed"] as? Bool, false)
         XCTAssertEqual(FeatureAction.suppress.title(suppressed: true), "Unsuppress")
     }
+
+    /// A picked file goes in by its kind: CAD as solid bodies, meshes as mesh bodies; anything
+    /// else is refused. Export names the file after the design.
+    func testInsertAndExportByFileKind() throws {
+        let step = try XCTUnwrap(Interchange.insert(URL(fileURLWithPath: "/tmp/Bracket.STEP")))
+        XCTAssertEqual(step.0, "file.insert_step"); XCTAssertEqual(step.1["path"] as? String, "/tmp/Bracket.STEP")
+        XCTAssertEqual(Interchange.insert(URL(fileURLWithPath: "/tmp/a.igs"))?.0, "file.insert_step")
+        XCTAssertEqual(Interchange.insert(URL(fileURLWithPath: "/tmp/a.3dm"))?.0, "file.insert_step")
+        XCTAssertEqual(Interchange.insert(URL(fileURLWithPath: "/tmp/a.stl"))?.0, "file.insert_mesh")
+        XCTAssertEqual(Interchange.insert(URL(fileURLWithPath: "/tmp/a.glb"))?.0, "file.insert_mesh")
+        XCTAssertNil(Interchange.insert(URL(fileURLWithPath: "/tmp/a.pdf")))
+        XCTAssertTrue(Interchange.cadExtensions.contains("step") && Interchange.meshExtensions.contains("3mf"))
+        let out = Interchange.export("step", name: "My Part", in: URL(fileURLWithPath: "/tmp"))
+        XCTAssertEqual(out.0, "file.export"); XCTAssertEqual(out.1["path"] as? String, "/tmp/My Part.step")
+    }
 }
