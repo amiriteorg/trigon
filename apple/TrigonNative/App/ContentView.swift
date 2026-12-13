@@ -11,6 +11,7 @@ struct ContentView: View {
     @State private var feature: Feature.ID?
     @State private var render: RenderResult?
     @State private var rendering = false
+    @State private var drawing: DrawingResult?
 
     var body: some View {
         NavigationSplitView {
@@ -74,6 +75,7 @@ struct ContentView: View {
             .inspector(isPresented: $showInspector) { inspector }
         }
         .sheet(item: $render) { r in RenderSheet(result: r) }
+        .sheet(item: $drawing) { d in DrawingSheet(result: d) }
         .task { await document.load() }
         .onChange(of: document.scene.revision) { viewport.show(document.scene) }
         .onChange(of: document.sketch) { viewport.show(sketch: document.sketch) }
@@ -120,6 +122,20 @@ struct ContentView: View {
         }
     }
 
+    /// An engineering drawing of the design, as PDF to show and DXF to share.
+    private func makeDrawing() {
+        Task {
+            do {
+                let name = "Drawing"
+                let (pdf, note) = try await document.engine.drawing(ext: "pdf", name: name)
+                let dxf = try? await document.engine.drawing(ext: "dxf", name: name).url
+                drawing = DrawingResult(pdf: pdf, dxf: dxf, note: note)
+            } catch {
+                drawing = DrawingResult(pdf: nil, dxf: nil, note: "", error: error.localizedDescription)
+            }
+        }
+    }
+
     /// The finished sketch at the end of the history, when nothing is being sketched.
     private var offeredSketch: String? {
         guard document.sketch == nil, let last = document.timeline.last, last.kind == "Sketch", !last.rolledBack else { return nil }
@@ -160,6 +176,9 @@ struct ContentView: View {
             Button { renderView() } label: { Label("Render", systemImage: rendering ? "hourglass" : "camera.aperture") }
                 .disabled(rendering || document.scene.isEmpty)
                 .keyboardShortcut("r", modifiers: .command)
+            Button { makeDrawing() } label: { Label("Drawing", systemImage: "doc.richtext") }
+                .disabled(document.scene.isEmpty)
+                .keyboardShortcut("d", modifiers: .command)
             Button { viewport.fit(document.scene) } label: { Label("Fit", systemImage: "arrow.up.left.and.down.right.magnifyingglass") }
                 .keyboardShortcut("f", modifiers: [])
             Button { showInspector.toggle() } label: { Label("Inspector", systemImage: "sidebar.trailing") }

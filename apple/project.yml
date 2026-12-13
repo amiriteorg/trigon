@@ -145,6 +145,7 @@ targets:
     dependencies:
       - sdk: Metal.framework
       - sdk: MetalKit.framework
+      - sdk: PDFKit.framework
 
   TrigonNativeMac:
     type: application
@@ -201,6 +202,7 @@ targets:
     dependencies:
       - sdk: Metal.framework
       - sdk: MetalKit.framework
+      - sdk: PDFKit.framework
 
   # The viewport's navigation and picking math, tested on the Mac without a device or GPU.
   TrigonNativeTests:

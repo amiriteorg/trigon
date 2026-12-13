@@ -150,6 +150,12 @@ pub extern "C" fn tc_render(
     })
 }
 
+/// An engineering drawing of the design to `out` (PDF, SVG or DXF by its extension).
+#[unsafe(no_mangle)]
+pub extern "C" fn tc_drawing(core: *mut Core, out: *const c_char) -> *mut c_char {
+    with(core, |c| c.drawing(arg(out).ok_or("no path")?))
+}
+
 /// Changes whenever the design does; 0 without a core.
 #[unsafe(no_mangle)]
 pub extern "C" fn tc_revision(core: *const Core) -> u64 {

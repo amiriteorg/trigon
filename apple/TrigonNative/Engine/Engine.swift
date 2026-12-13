@@ -79,6 +79,15 @@ actor Engine {
         return (url, (answer?["render_ms"] as? NSNumber)?.doubleValue ?? 0)
     }
 
+    /// An engineering drawing of the design (PDF, SVG or DXF by `ext`) in the temporary
+    /// folder, and the sheet and scale it was drawn at.
+    func drawing(ext: String, name: String) throws -> (url: URL, note: String) {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(name).\(ext)")
+        let answer = try result(tc_drawing(core, url.path)) as? [String: Any]
+        let note = [answer?["sheet"] as? String, answer?["scale"] as? String].compactMap { $0 }.joined(separator: ", ")
+        return (url, note)
+    }
+
     /// The history, in order.
     func timeline() -> [Feature] {
         guard let value = try? result(tc_timeline(core)) as? [String: Any], let list = value["features"] as? [[String: Any]] else { return [] }

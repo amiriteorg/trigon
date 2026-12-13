@@ -219,6 +219,37 @@ impl Core {
         Ok(exported)
     }
 
+    /// An engineering drawing of the visible bodies (front, top, right and isometric views with
+    /// hidden lines, dimensions and hole callouts, at the largest standard scale that fits) to
+    /// `out`: PDF, SVG or DXF by its extension. Says the sheet and scale used.
+    pub fn drawing(&mut self, out: &str) -> Result<Value, String> {
+        self.session.execute("render.scene", &json!({})).map_err(|e| e.to_string())?;
+        let scene = solidcraft_engine::product_scene::extract(&self.session).map_err(|e| e.to_string())?;
+        let meshes: Vec<trigon_drawing::Mesh> = scene
+            .meshes
+            .iter()
+            .map(|m| {
+                let positions: Vec<[f64; 3]> = m.mesh.positions.iter().map(|p| [p.x, p.y, p.z]).collect();
+                trigon_drawing::Mesh::welded(&positions, &m.mesh.triangles, &m.mesh.tri_face)
+            })
+            .filter(|m| !m.triangles.is_empty())
+            .collect();
+        if meshes.is_empty() {
+            return Err("nothing to draw: the design has no visible bodies".into());
+        }
+        let name = self.session.doc.name.clone();
+        let mut options = trigon_drawing::DrawingOptions { title: name.clone(), part_name: name, ..Default::default() };
+        options.edges.tangent_angle_deg = 12.0;
+        let d = trigon_drawing::make_drawing(&meshes, &options).map_err(|e| e.to_string())?;
+        let bytes = match out.rsplit('.').next().map(str::to_ascii_lowercase).as_deref() {
+            Some("svg") => d.to_svg().into_bytes(),
+            Some("dxf") => d.to_dxf().into_bytes(),
+            _ => d.to_pdf(),
+        };
+        std::fs::write(out, bytes).map_err(|e| format!("{out}: {e}"))?;
+        Ok(json!({ "path": out, "sheet": d.sheet.name(), "scale": d.scale.to_string() }))
+    }
+
     /// The visible bodies as flat arrays for the GPU.
     pub fn scene(&self) -> Scene {
         let world = self.session.world_state();
@@ -624,6 +655,25 @@ mod tests {
         let reply = core.execute("sketch.line", &json!({ "points": [[0, 0], [20, 0]], "infer": true }))?;
         let constraints = reply["created"]["constraints"].as_array().map_or(0, Vec::len);
         if constraints >= 1 { Ok(()) } else { Err(format!("no constraint in {reply}")) }
+    }
+
+    /// A box draws to a PDF, and its SVG shows its true sizes.
+    #[test]
+    fn a_box_draws() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 100, "width": 40, "height": 10 }))?;
+        let dir = std::env::temp_dir().join(format!("trigon-core-drawing-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).got()?;
+        let pdf = dir.join("box.pdf").display().to_string();
+        let svg = dir.join("box.svg").display().to_string();
+        core.drawing(&pdf)?;
+        let said = core.drawing(&svg)?;
+        let (pdf_bytes, svg_text) = (std::fs::read(&pdf).got()?, std::fs::read_to_string(&svg).got()?);
+        let _ = std::fs::remove_dir_all(&dir);
+        if !pdf_bytes.starts_with(b"%PDF") || !svg_text.contains(">100<") || !svg_text.contains(">40<") {
+            return Err(format!("not a drawing of the box ({said})"));
+        }
+        Ok(())
     }
 
     /// Saved and opened again, a design is the same; a Trigon document too.
