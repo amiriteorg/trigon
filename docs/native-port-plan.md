@@ -41,15 +41,20 @@ Each phase is ordered by how often people need the command.
 - [x] Sketch on an origin plane or a construction plane (a Plane menu; every menu of origin
       planes offers the design's construction planes), and edit an existing sketch.
 - [ ] Project to a curved surface (`sketch.project_to_surface`) and project edges (`sketch.project`).
-- [ ] More tools: tangent arc, ellipse, spline, text, construction line, 3-point rectangle.
+- [x] Ellipse (centre, long axis, a point on the short side).
+- [ ] More tools: tangent arc, spline, text, construction line, 3-point rectangle.
 - [x] Modify: trim and extend (a tap), offset (the curve's chain, then the side), fillet (two
       curves); distance and radius in the sketch panel.
-- [ ] Modify: chamfer, mirror, rectangular and circular pattern, move, scale, copy and paste.
+- [x] Modify: chamfer (two lines, the panel's distance); mirror (Select the curves, then the
+      mirror line last).
+- [ ] Modify: rectangular and circular pattern, move, scale, copy and paste.
 - [x] Select tool: tap curves; constraints offered for what fits (horizontal/vertical,
       parallel, perpendicular, equal, tangent, coincident); a curve's dimension (length,
       diameter, radius); construction; delete. Edit Sketch from the Browser or History.
-- [ ] Constraints: concentric, midpoint, symmetric, fix; dimensions between two curves; showing
-      constraints and dimensions on the sketch.
+- [x] Constraints: concentric (two circles or arcs), symmetric (two curves, then the line),
+      fix (anything selected).
+- [ ] Constraints: midpoint; dimensions between two curves; showing constraints and dimensions
+      on the sketch.
 - [ ] 3D sketch: line, spline, point.
 
 ### 3. Solid

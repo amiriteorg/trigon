@@ -1599,6 +1599,45 @@ mod tests {
     }
 
     /// The sketch modify tools as the app sends them: trim the piece around a tap, extend the
+    /// More sketch tools as the app sends them: a chamfer where two lines meet, an ellipse,
+    /// a mirror of a circle about a line, and the concentric, symmetry and fix constraints.
+    #[test]
+    fn the_apps_sketch_extras_run() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("sketch.create", &json!({ "plane": "XY" }))?;
+        let curves = |core: &Core| core.sketch()["curves"].as_array().cloned().unwrap_or_default();
+        let last_id = |core: &Core| curves(core).last().and_then(|c| c["id"].as_str().map(str::to_owned)).ok_or("no curve".to_string());
+        core.execute("sketch.line", &json!({ "points": [[0.0, 0.0], [20.0, 0.0]] }))?;
+        let a = last_id(&core)?;
+        core.execute("sketch.line", &json!({ "points": [[20.0, 0.0], [20.0, 20.0]] }))?;
+        let b = last_id(&core)?;
+        let before = curves(&core).len();
+        core.execute("sketch.chamfer.equal_distance", &json!({ "a": a, "b": b, "distance": 3.0 }))?;
+        if curves(&core).len() != before + 1 {
+            return Err(format!("a chamfer adds a line: {} → {}", before, curves(&core).len()));
+        }
+        core.execute("sketch.ellipse", &json!({ "center": [50.0, 0.0], "major": [60.0, 0.0], "minor": [50.0, 4.0] }))?;
+        if curves(&core).last().and_then(|c| c["kind"].as_str()) != Some("ellipse") {
+            return Err(format!("no ellipse: {:?}", curves(&core).last()));
+        }
+        core.execute("sketch.line", &json!({ "points": [[0.0, 40.0], [0.0, 60.0]] }))?;
+        let axis = last_id(&core)?;
+        core.execute("sketch.circle.center", &json!({ "center": [-10.0, 50.0], "radius": 3.0 }))?;
+        let circle = last_id(&core)?;
+        core.execute("sketch.mirror", &json!({ "entities": [circle], "line": axis }))?;
+        let mirrored = curves(&core).last().cloned().unwrap_or_default();
+        if mirrored["kind"] != "circle" {
+            return Err(format!("the mirror is no circle: {mirrored}"));
+        }
+        core.execute("sketch.circle.center", &json!({ "center": [-10.0, 51.0], "radius": 1.0 }))?;
+        let inner = last_id(&core)?;
+        core.execute("sketch.constraint.concentric", &json!({ "a": circle, "b": inner }))?;
+        let mirror_id = mirrored["id"].as_str().unwrap_or_default().to_owned();
+        core.execute("sketch.constraint.symmetry", &json!({ "a": circle, "b": mirror_id, "line": axis }))?;
+        core.execute("sketch.constraint.fix", &json!({ "entities": [a] }))?;
+        Ok(())
+    }
+
     /// end nearest a tap, offset a curve toward a point, fillet two lines.
     #[test]
     fn the_apps_sketch_modify_tools_run() -> Result<(), String> {

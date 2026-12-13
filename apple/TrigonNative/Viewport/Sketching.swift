@@ -65,15 +65,15 @@ enum SketchTool: String, CaseIterable, Identifiable {
     case line = "Line", rectangle = "Rectangle", centerRectangle = "Center Rectangle"
     case circle = "Circle", threePointCircle = "3-Point Circle"
     case threePointArc = "3-Point Arc", centerArc = "Center Arc"
-    case polygon = "Polygon", slot = "Slot", point = "Point"
+    case polygon = "Polygon", slot = "Slot", ellipse = "Ellipse", point = "Point"
     /// Picks curves to constrain, dimension or delete.
     case select = "Select"
     /// Change curves already drawn, by tapping them.
-    case trim = "Trim", extend = "Extend", offset = "Offset", fillet = "Fillet"
+    case trim = "Trim", extend = "Extend", offset = "Offset", fillet = "Fillet", chamfer = "Chamfer"
     var id: String { rawValue }
 
     /// A modify tool: taps pick curves (see `SketchDrawing.modify`) rather than place points.
-    var modifies: Bool { [.trim, .extend, .offset, .fillet].contains(self) }
+    var modifies: Bool { [.trim, .extend, .offset, .fillet, .chamfer].contains(self) }
 
     /// SolidCraft's icon.
     var icon: String {
@@ -93,14 +93,16 @@ enum SketchTool: String, CaseIterable, Identifiable {
         case .extend: "sc_extend"
         case .offset: "sc_offset"
         case .fillet: "sc_sketch_fillet"
+        case .chamfer: "sc_sketch_chamfer"
+        case .ellipse: "sc_ellipse"
         }
     }
 
     /// How many points the shape takes (a drag gives the first two).
     var clicks: Int {
         switch self {
-        case .point, .select, .trim, .extend, .offset, .fillet: 1
-        case .threePointCircle, .threePointArc, .centerArc: 3
+        case .point, .select, .trim, .extend, .offset, .fillet, .chamfer: 1
+        case .threePointCircle, .threePointArc, .centerArc, .ellipse: 3
         default: 2
         }
     }
@@ -123,6 +125,8 @@ enum SketchTool: String, CaseIterable, Identifiable {
         case .extend: ["a curve near the end to extend"]
         case .offset: ["the curve", "the side to offset to"]
         case .fillet: ["one curve", "the curve it meets"]
+        case .chamfer: ["one line", "the line it meets"]
+        case .ellipse: ["the centre", "the end of the long axis", "a point on the short side"]
         }
     }
 }
@@ -143,7 +147,7 @@ struct SketchDrawing {
     /// A slot's width (mm) and a polygon's sides.
     var width = 5.0
     var sides = 6
-    /// An offset's distance or a fillet's radius, mm.
+    /// An offset's distance, a fillet's radius or a chamfer's distance, mm.
     var amount = 2.0
 
     /// A modify tool's tap, on curve `curve` (nil: on nothing) at sketch point `q`: the command
@@ -160,11 +164,12 @@ struct SketchDrawing {
             }
             selected = curve.map { [$0] } ?? []
             return nil
-        case .fillet:
+        case .fillet, .chamfer:
             guard let curve else { selected = []; return nil }
             if let first = selected.first, first != curve {
                 selected = []
-                return ("sketch.fillet", ["a": first, "b": curve, "radius": amount])
+                return tool == .fillet ? ("sketch.fillet", ["a": first, "b": curve, "radius": amount])
+                    : ("sketch.chamfer.equal_distance", ["a": first, "b": curve, "distance": amount])
             }
             selected = [curve]
             return nil
@@ -218,8 +223,10 @@ struct SketchDrawing {
         guard simd_distance(a, end) > 1e-6, !wantsMore(after: end) else { return nil }
         let mid = through.first ?? end
         switch tool {
-        case .point, .select, .trim, .extend, .offset, .fillet:
+        case .point, .select, .trim, .extend, .offset, .fillet, .chamfer:
             return nil
+        case .ellipse:
+            return ("sketch.ellipse", ["center": p(a), "major": p(mid), "minor": p(end)])
         case .centerRectangle:
             return ("sketch.rectangle.center", ["center": p(a), "corner": p(end)])
         case .threePointCircle:
@@ -253,8 +260,19 @@ struct SketchDrawing {
             (0...64).map { i in sketch.world(center + SIMD2(cos(from + sweep * Double(i) / 64), sin(from + sweep * Double(i) / 64)) * r) }
         }
         switch tool {
-        case .point, .select, .trim, .extend, .offset, .fillet:
+        case .point, .select, .trim, .extend, .offset, .fillet, .chamfer:
             return []
+        case .ellipse:
+            // The long axis to the major point; the short half-axis as far as the cursor is
+            // from that axis.
+            guard let m = through.first else { return [[sketch.world(a), sketch.world(c)]] }
+            let u = m - a, major = simd_length(u)
+            guard major > 1e-9 else { return [] }
+            let dir = u / major, normal = SIMD2(-dir.y, dir.x), minor = max(abs(simd_dot(c - a, normal)), 1e-6)
+            return [(0...64).map { i in
+                let t = Double(i) / 64 * 2 * .pi
+                return sketch.world(a + dir * (cos(t) * major) + normal * (sin(t) * minor))
+            }]
         case .centerRectangle:
             let d = c - a
             let corners = [a - d, SIMD2(a.x + d.x, a.y - d.y), a + d, SIMD2(a.x - d.x, a.y + d.y), a - d]
@@ -315,6 +333,9 @@ extension SketchInfo {
 enum SketchConstraint: String, CaseIterable, Identifiable {
     case horizontalVertical = "Horizontal / Vertical", parallel = "Parallel", perpendicular = "Perpendicular"
     case equal = "Equal", tangent = "Tangent", coincident = "Coincident"
+    case concentric = "Concentric", symmetry = "Symmetry", fix = "Fix"
+    /// Not a constraint: the curves picked first mirrored about the line picked last.
+    case mirror = "Mirror"
     var id: String { rawValue }
 
     var icon: String {
@@ -325,6 +346,10 @@ enum SketchConstraint: String, CaseIterable, Identifiable {
         case .equal: "sc_c_equal"
         case .tangent: "sc_c_tangent"
         case .coincident: "sc_c_coincident"
+        case .concentric: "sc_c_concentric"
+        case .symmetry: "sc_c_symmetry"
+        case .fix: "sc_c_fix"
+        case .mirror: "sc_sketch_mirror"
         }
     }
 
@@ -345,6 +370,14 @@ enum SketchConstraint: String, CaseIterable, Identifiable {
             return ("sketch.constraint.tangent", ["a": picked[0].id, "b": picked[1].id])
         case (.coincident, 2) where picked.allSatisfy({ $0.kind == "line" }):
             return ("sketch.constraint.coincident", ["a": picked[0].id, "b": picked[1].id])
+        case (.concentric, 2) where picked.allSatisfy({ round($0.kind) }):
+            return ("sketch.constraint.concentric", ["a": picked[0].id, "b": picked[1].id])
+        case (.symmetry, 3) where picked[2].kind == "line":
+            return ("sketch.constraint.symmetry", ["a": picked[0].id, "b": picked[1].id, "line": picked[2].id])
+        case (.fix, 1...):
+            return ("sketch.constraint.fix", ["entities": picked.map(\.id)])
+        case (.mirror, 2...) where picked.last?.kind == "line":
+            return ("sketch.mirror", ["entities": picked.dropLast().map(\.id), "line": picked[picked.count - 1].id])
         default:
             return nil
         }

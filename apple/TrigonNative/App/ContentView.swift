@@ -618,9 +618,9 @@ struct ContentView: View {
                         Stepper(value: $viewport.drawing.width, in: 0.5...500, step: 0.5) {
                             Text(String(format: "Width %.1f mm", viewport.drawing.width)).font(.system(size: 12))
                         }
-                    } else if viewport.drawing.tool == .offset || viewport.drawing.tool == .fillet {
+                    } else if [.offset, .fillet, .chamfer].contains(viewport.drawing.tool) {
                         Stepper(value: $viewport.drawing.amount, in: 0.1...500, step: 0.5) {
-                            Text(String(format: "%@ %.1f mm", viewport.drawing.tool == .offset ? "Distance" : "Radius", viewport.drawing.amount))
+                            Text(String(format: "%@ %.1f mm", viewport.drawing.tool == .fillet ? "Radius" : "Distance", viewport.drawing.amount))
                                 .font(.system(size: 12))
                         }
                     } else if viewport.drawing.tool == .polygon {

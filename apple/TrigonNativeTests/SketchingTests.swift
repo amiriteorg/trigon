@@ -214,4 +214,41 @@ final class SketchingTests: XCTestCase {
         XCTAssertEqual(c.params["radius"] as? Double, 1.5)
         XCTAssertTrue(SketchTool.fillet.modifies); XCTAssertFalse(SketchTool.line.modifies)
     }
+
+    /// Chamfer, Ellipse, Mirror and the further constraints send what trigon-core's
+    /// sketch-extras test runs.
+    func testSketchExtrasSendWhatTheEngineRuns() throws {
+        var d = SketchDrawing(tool: .chamfer)
+        d.amount = 3
+        XCTAssertNil(d.modify(curve: "a", at: SIMD2(0, 0)), "the first line waits for the second")
+        let chamfer = try XCTUnwrap(d.modify(curve: "b", at: SIMD2(20, 5)))
+        XCTAssertEqual(chamfer.name, "sketch.chamfer.equal_distance")
+        XCTAssertEqual(chamfer.params["a"] as? String, "a"); XCTAssertEqual(chamfer.params["b"] as? String, "b")
+        XCTAssertEqual(chamfer.params["distance"] as? Double, 3)
+        XCTAssertTrue(SketchTool.chamfer.modifies)
+
+        var e = SketchDrawing(tool: .ellipse, anchor: SIMD2(50, 0))
+        XCTAssertTrue(e.wantsMore(after: SIMD2(60, 0)), "the major axis, then a point on the minor side")
+        e.through = [SIMD2(60, 0)]
+        let ellipse = try XCTUnwrap(e.command(to: SIMD2(50, 4)))
+        XCTAssertEqual(ellipse.name, "sketch.ellipse")
+        XCTAssertEqual(ellipse.params["center"] as? [Double], [50, 0])
+        XCTAssertEqual(ellipse.params["major"] as? [Double], [60, 0])
+        XCTAssertEqual(ellipse.params["minor"] as? [Double], [50, 4])
+        e.cursor = SIMD2(50, 4)
+        XCTAssertFalse(e.preview(on: SketchInfo()).isEmpty, "a rubber band while drawing")
+
+        let circle = (id: "c1", kind: "circle"), inner = (id: "c2", kind: "circle"), axis = (id: "l1", kind: "line")
+        var m = try XCTUnwrap(SketchConstraint.mirror.command([circle, inner, axis]))
+        XCTAssertEqual(m.0, "sketch.mirror"); XCTAssertEqual(m.1["entities"] as? [String], ["c1", "c2"]); XCTAssertEqual(m.1["line"] as? String, "l1")
+        XCTAssertNil(SketchConstraint.mirror.command([axis, circle]), "the mirror line is picked last")
+        m = try XCTUnwrap(SketchConstraint.concentric.command([circle, inner]))
+        XCTAssertEqual(m.0, "sketch.constraint.concentric")
+        XCTAssertNil(SketchConstraint.concentric.command([circle, axis]))
+        m = try XCTUnwrap(SketchConstraint.symmetry.command([circle, inner, axis]))
+        XCTAssertEqual(m.0, "sketch.constraint.symmetry"); XCTAssertEqual(m.1["line"] as? String, "l1")
+        XCTAssertEqual(m.1["a"] as? String, "c1"); XCTAssertEqual(m.1["b"] as? String, "c2")
+        m = try XCTUnwrap(SketchConstraint.fix.command([axis]))
+        XCTAssertEqual(m.0, "sketch.constraint.fix"); XCTAssertEqual(m.1["entities"] as? [String], ["l1"])
+    }
 }
