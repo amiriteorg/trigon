@@ -2,8 +2,8 @@
 //! file formats, and hostile input.
 
 use trigon_drawing::{
-    DrawingError, DrawingOptions, EdgeOptions, Entity, Mesh, Orientation, PartsRow, Projection, Rect, STANDARD_SCALES, Scale, Section, Segment2,
-    SheetSize, ViewKind, make_drawing, project_view, section_view,
+    DetailSpec, DrawingError, DrawingOptions, EdgeOptions, Entity, Mesh, Orientation, PartsRow, Projection, Rect, STANDARD_SCALES, Scale, Section,
+    Segment2, SheetSize, ViewKind, make_drawing, project_view, section_view,
 };
 
 /// A test's way to take a value or fail with why (the workspace lints forbid unwrap()).
@@ -294,6 +294,7 @@ fn check_layout(d: &trigon_drawing::Drawing) -> Result<(), String> {
         check(!v.extent.overlaps(&d.title_block), || format!("{:?} overlaps the title block", v.view))?;
         check(d.parts_list.is_empty() || !v.extent.overlaps(&d.parts_list), || format!("{:?} overlaps the parts list", v.view))?;
         check(d.hole_table.is_empty() || !v.extent.overlaps(&d.hole_table), || format!("{:?} overlaps the hole table", v.view))?;
+        check(d.detail.is_empty() || !v.extent.overlaps(&d.detail), || format!("{:?} overlaps the detail view", v.view))?;
         check(v.extent.contains(&v.geometry), || format!("{:?} geometry outside its extent", v.view))?;
         for w in d.views.iter().skip(i + 1) {
             check(!v.extent.overlaps(&w.extent), || format!("{:?} overlaps {:?}", v.view, w.view))?;
@@ -570,6 +571,43 @@ fn a_hole_table_lists_the_holes() -> Result<(), String> {
     let d = make_drawing(&[block_with_hole(40.0, 25.0, 10.0, 4.0, 32)], &both).got()?;
     check_layout(&d)?;
     check(near(d.hole_table.min[1], d.parts_list.max[1]), || format!("hole table {:?} on parts list {:?}", d.hole_table, d.parts_list))
+}
+
+/// A detail view: the top view's hole (its smallest circle, by default) circled and lettered
+/// on the view, and drawn again twice as large in a free part of the sheet, with its label.
+#[test]
+fn a_detail_view_magnifies_the_hole() -> Result<(), String> {
+    let opts =
+        DrawingOptions { detail: Some(DetailSpec { view: ViewKind::Top, center: None, radius: None, factor: 2.0 }), ..DrawingOptions::default() };
+    let d = make_drawing(&[block_with_hole(40.0, 25.0, 10.0, 4.0, 32)], &opts).got()?;
+    check_layout(&d)?;
+    check(!d.detail.is_empty() && d.frame.contains(&d.detail), || format!("detail {:?}", d.detail))?;
+    let k = d.scale.factor();
+    let circles: Vec<(f64, [f64; 2])> = d
+        .entities
+        .iter()
+        .filter_map(|e| match e {
+            Entity::Circle { radius, center, .. } => Some((*radius, *center)),
+            _ => None,
+        })
+        .collect();
+    // The hole, twice its size on the sheet, inside the detail.
+    let hole = circles.iter().find(|(r, c)| (r - 4.0 * k * 2.0).abs() < 1e-6 && d.detail.contains(&Rect::new(*c, *c)));
+    check(hole.is_some(), || format!("no doubled hole in the detail: {circles:?}"))?;
+    let texts = d.texts();
+    // Twice the sheet's scale, as a ratio in lowest terms.
+    let (num, den) = (d.scale.num * 2, d.scale.den);
+    let gcd = (1..=num.min(den)).rev().find(|g| num % g == 0 && den % g == 0).unwrap_or(1);
+    let label = format!("DETAIL A ({}:{})", num / gcd, den / gcd);
+    check(texts.contains(&label.as_str()), || format!("no {label}: {texts:?}"))?;
+    check(texts.iter().filter(|t| **t == "A").count() == 1, || format!("the letter on the top view: {texts:?}"))?;
+    // The letter is clear of the view's other text (the hole's diameter label).
+    let letter = d.entities.iter().find(|e| matches!(e, Entity::Text { text, .. } if text == "A")).map(Entity::bounds).got()?;
+    let clash = d.entities.iter().find(|e| matches!(e, Entity::Text { text, .. } if text != "A") && e.bounds().overlaps(&letter));
+    check(clash.is_none(), || format!("the letter at {letter:?} sits on {clash:?}"))?;
+    // Without one, no detail.
+    let plain = make_drawing(&[block_with_hole(40.0, 25.0, 10.0, 4.0, 32)], &DrawingOptions::default()).got()?;
+    check(plain.detail.is_empty(), || "a detail nobody asked for".into())
 }
 
 // ---------------------------------------------------------------- 5. file formats

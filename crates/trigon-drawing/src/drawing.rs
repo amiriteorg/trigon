@@ -224,6 +224,25 @@ pub struct DrawingOptions {
     /// each at its position from the view's lower left corner, with its size.
     #[serde(default)]
     pub hole_table: Option<ViewKind>,
+    /// An area of a principal view drawn again larger in a free part of the sheet.
+    #[serde(default)]
+    pub detail: Option<DetailSpec>,
+}
+
+/// A detail view: the area of `view` within `radius` of `center` (model mm in the view's
+/// coordinates), drawn `factor` times the sheet's scale.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DetailSpec {
+    /// The principal view it details.
+    pub view: ViewKind,
+    /// Its centre; `None`: the smallest circle the view shows, else the view's middle.
+    #[serde(default)]
+    pub center: Option<[f64; 2]>,
+    /// Its radius; `None`: three times that circle's, else a quarter of the view's larger side.
+    #[serde(default)]
+    pub radius: Option<f64>,
+    /// How many times the sheet's scale.
+    pub factor: f64,
 }
 
 /// A row of the parts list.
@@ -261,6 +280,7 @@ impl Default for DrawingOptions {
             parts_list: Vec::new(),
             section: None,
             hole_table: None,
+            detail: None,
         }
     }
 }
@@ -288,6 +308,8 @@ pub struct Drawing {
     pub parts_list: Rect,
     /// The hole table on the parts list or the title block; empty when there is none.
     pub hole_table: Rect,
+    /// The detail view (its circle and label); empty when there is none.
+    pub detail: Rect,
     /// The views as placed.
     pub views: Vec<PlacedView>,
     /// Everything to draw.
@@ -343,6 +365,7 @@ const CUT_OVERRUN: f64 = 3.0;
 const CUT_ARROW: f64 = 7.0;
 const CUT_THICK: f64 = 4.0;
 const SECTION_TEXT: f64 = 5.0;
+const DETAIL_LETTER: &str = "A";
 // Balloons (ISO 6433): radius, their clearance from the part, number height.
 const BALLOON: f64 = 5.0;
 const BALLOON_GAP: f64 = 8.0;
@@ -411,6 +434,19 @@ pub fn make_drawing(bodies: &[Mesh], opts: &DrawingOptions) -> Result<Drawing, D
         Rect::new([title_block.min[0], below_table], [title_block.max[0], below_table + (hole_rows.len() + 1) as f64 * PARTS_ROW])
     };
     let above = if hole_table.is_empty() { below_table } else { hole_table.max[1] };
+    // The detail's view, centre and radius (model mm).
+    let detail = match opts.detail {
+        Some(spec) => {
+            let Some(i) = views.iter().position(|x| *x == spec.view).filter(|_| spec.view.is_principal()) else {
+                return Err(DrawingError::InvalidOption(format!("the detail's view, {}, is not a principal view on the sheet", spec.view.name())));
+            };
+            if !(spec.factor > 1.0 && spec.factor <= 50.0) {
+                return Err(DrawingError::InvalidOption("a detail is drawn more than 1 and at most 50 times larger".into()));
+            }
+            projections.get(i).map(|p| (i, spec, detail_area(p, &spec)))
+        }
+        None => None,
+    };
     let area = Rect::new([frame.min[0] + AREA_MARGIN, above + AREA_MARGIN], [frame.max[0] - AREA_MARGIN, frame.max[1] - AREA_MARGIN]);
     let sheet_name = format!("{} {}", opts.sheet.name(), if opts.orientation == Orientation::Landscape { "landscape" } else { "portrait" });
     if area.is_empty() {
@@ -429,10 +465,35 @@ pub fn make_drawing(bodies: &[Mesh], opts: &DrawingOptions) -> Result<Drawing, D
             .map(|(i, p)| {
                 let here = if i == balloon_view { balloons.as_slice() } else { &[] };
                 let tags = if opts.hole_table == Some(p.view) { Some(hole_tags.as_slice()) } else { None };
-                view_block(p, k, dims.get(i).map(Vec::as_slice).unwrap_or(&[]), cut_lines.get(i).copied().flatten(), here, tags, opts)
+                let mut b = view_block(p, k, dims.get(i).map(Vec::as_slice).unwrap_or(&[]), cut_lines.get(i).copied().flatten(), here, tags, opts);
+                if let Some((v, _, (c, r))) = detail
+                    && v == i
+                {
+                    // Where the detail is taken from: circled, lettered.
+                    let letters = tags_clear(&[(DETAIL_LETTER.to_string(), c, r)], k, &b.entities, SECTION_TEXT);
+                    let (c, r) = (scale2(c, k), r * k);
+                    b.entities.push(Entity::Circle { layer: Layer::Dim, center: c, radius: r });
+                    b.extent.union(&Rect::new([c[0] - r, c[1] - r], [c[0] + r, c[1] + r]));
+                    for letter in letters {
+                        b.extent.union(&letter.bounds());
+                        b.entities.push(letter);
+                    }
+                }
+                b
             })
             .collect();
         let Some(origins) = arrangements.iter().find_map(|cells| layout(&blocks, cells, &area)) else { continue };
+        // The detail itself, in the first free place on the sheet (else a smaller scale).
+        let detail_drawn = match detail {
+            Some((i, spec, (c, r))) => {
+                let Some(p) = projections.get(i) else { continue };
+                let block = detail_block(p, c, r, k * spec.factor, &detail_scale(scale, spec.factor));
+                let taken: Vec<Rect> = blocks.iter().zip(&origins).map(|(b, o)| b.extent.translated(*o)).collect();
+                let Some(at) = free_place(&block.extent, &taken, &area) else { continue };
+                Some((block, at))
+            }
+            None => None,
+        };
         let mut entities = Vec::new();
         entities.extend(frame_lines(&frame));
         let date = opts.date.clone().unwrap_or_else(today);
@@ -442,6 +503,11 @@ pub fn make_drawing(bodies: &[Mesh], opts: &DrawingOptions) -> Result<Drawing, D
         }
         if !hole_table.is_empty() {
             entities.extend(table_entities(&hole_table, &HOLE_COLUMNS, ["TAG", "X", "Y", "SIZE"], &hole_rows));
+        }
+        let mut detail_rect = Rect::empty();
+        if let Some((block, at)) = detail_drawn {
+            detail_rect = block.extent.translated(at);
+            entities.extend(block.entities.into_iter().map(|e| e.translated(at)));
         }
         let mut placed = Vec::new();
         for ((block, origin), proj) in blocks.into_iter().zip(origins).zip(projections) {
@@ -465,6 +531,7 @@ pub fn make_drawing(bodies: &[Mesh], opts: &DrawingOptions) -> Result<Drawing, D
             title_block,
             parts_list,
             hole_table,
+            detail: detail_rect,
             views: placed,
             entities,
         });
@@ -1131,12 +1198,121 @@ fn table_entities(r: &Rect, columns: &[(f64, f64); 4], header: [&str; 4], rows: 
     v
 }
 
+/// The detail's centre and radius on its view (model mm): as given, else around the smallest
+/// circle the view shows (three times its radius), else the view's middle (a quarter of its larger
+/// side).
+fn detail_area(p: &ViewProjection, spec: &DetailSpec) -> (V2, f64) {
+    let smallest = p.visible_circles.iter().chain(&p.hidden_circles).min_by(|a, b| a.radius.total_cmp(&b.radius));
+    let middle = [(p.bounds.min[0] + p.bounds.max[0]) / 2.0, (p.bounds.min[1] + p.bounds.max[1]) / 2.0];
+    let center = spec.center.or(smallest.map(|c| c.center)).unwrap_or(middle);
+    let radius = spec.radius.or(smallest.map(|c| c.radius * 3.0)).unwrap_or(p.bounds.width().max(p.bounds.height()) / 4.0);
+    (center, radius.max(1e-6))
+}
+
+/// The detail's scale: the sheet's times `factor`, as a ratio.
+fn detail_scale(sheet: Scale, factor: f64) -> String {
+    let num = f64::from(sheet.num) * factor;
+    if (num - num.round()).abs() < 1e-9 {
+        let (mut a, mut b) = (num.round() as u64, u64::from(sheet.den));
+        let (mut x, mut y) = (a, b);
+        while y != 0 {
+            (x, y) = (y, x % y);
+        }
+        if x > 1 {
+            a /= x;
+            b /= x;
+        }
+        format!("{a}:{b}")
+    } else {
+        format!("{}:{}", format_mm(num), sheet.den)
+    }
+}
+
+/// The detail drawn at `k` sheet mm per model mm, centred on the origin: the view's lines and
+/// whole circles within `r` of `c`, its boundary circle, and its label below.
+fn detail_block(p: &ViewProjection, c: V2, r: f64, k: f64, scale: &str) -> Block {
+    let mut entities = Vec::new();
+    let to = |q: V2| scale2(sub2(q, c), k);
+    for (segs, layer) in [(&p.hidden, Layer::Hidden), (&p.visible, Layer::Visible)] {
+        for s in segs {
+            if let Some((a, b)) = clip_to_circle(s.a, s.b, c, r) {
+                entities.push(Entity::Line { layer, a: to(a), b: to(b) });
+            }
+        }
+    }
+    for (circles, layer) in [(&p.hidden_circles, Layer::Hidden), (&p.visible_circles, Layer::Visible)] {
+        for ci in circles.iter().filter(|ci| len2(sub2(ci.center, c)) + ci.radius <= r * (1.0 + 1e-9)) {
+            entities.push(Entity::Circle { layer, center: to(ci.center), radius: ci.radius * k });
+        }
+    }
+    let outer = r * k;
+    entities.push(Entity::Circle { layer: Layer::Dim, center: [0.0, 0.0], radius: outer });
+    let geometry = Rect::new([-outer, -outer], [outer, outer]);
+    let label = Entity::Text {
+        layer: Layer::Dim,
+        pos: [0.0, -outer - 3.0 - SECTION_TEXT],
+        height: SECTION_TEXT,
+        rotation_deg: 0.0,
+        anchor: Anchor::Center,
+        text: format!("DETAIL {DETAIL_LETTER} ({scale})"),
+    };
+    let mut extent = geometry;
+    extent.union(&label.bounds());
+    entities.push(label);
+    Block { entities, geometry, extent }
+}
+
+/// The part of a–b within `r` of `c`, if any.
+fn clip_to_circle(a: V2, b: V2, c: V2, r: f64) -> Option<(V2, V2)> {
+    let d = sub2(b, a);
+    let f = sub2(a, c);
+    let (qa, qb, qc) = (dot2(d, d), 2.0 * dot2(f, d), dot2(f, f) - r * r);
+    if qa < 1e-18 {
+        return None;
+    }
+    let disc = qb * qb - 4.0 * qa * qc;
+    if disc <= 0.0 {
+        return None;
+    }
+    let s = disc.sqrt();
+    let (t0, t1) = (((-qb - s) / (2.0 * qa)).max(0.0), ((-qb + s) / (2.0 * qa)).min(1.0));
+    (t1 - t0 > 1e-9).then(|| (add2(a, scale2(d, t0)), add2(a, scale2(d, t1))))
+}
+
+/// Where a block with extent `e` (relative to its origin) fits in `area` clear of `taken`:
+/// tried on a 5 mm grid from the top right.
+fn free_place(e: &Rect, taken: &[Rect], area: &Rect) -> Option<V2> {
+    let step = 5.0;
+    let (w, h) = (e.width(), e.height());
+    let nx = ((area.width() - w) / step).floor().max(-1.0) as i64;
+    let ny = ((area.height() - h) / step).floor().max(-1.0) as i64;
+    for iy in 0..=ny {
+        for ix in 0..=nx {
+            let min = [area.max[0] - w - ix as f64 * step, area.max[1] - h - iy as f64 * step];
+            let at = sub2(min, e.min);
+            let r = e.translated(at);
+            let clear = Rect::new([r.min[0] - VIEW_GAP, r.min[1] - VIEW_GAP], [r.max[0] + VIEW_GAP, r.max[1] + VIEW_GAP]);
+            if area.contains(&r) && !taken.iter().any(|t| t.overlaps(&clear)) {
+                return Some(at);
+            }
+        }
+    }
+    None
+}
+
 /// A hole's tag in the hole table, its centre and radius on its view (model units).
 type HoleTag = (String, V2, f64);
 
 /// Each hole's tag beside it (sheet millimetres): on the first diagonal, nearest first, where
 /// it crosses none of the view's lines and circles nor another tag (else up and right).
 fn hole_tags(tags: &[HoleTag], k: f64, view: &[Entity]) -> Vec<Entity> {
+    tags_clear(tags, k, view, HOLE_TAG)
+}
+
+/// Each tag beside its circle (sheet millimetres) at `height`: on the first diagonal, nearest
+/// first, where it crosses none of the view's lines and circles nor overlaps its text or
+/// another tag (else up and right).
+fn tags_clear(tags: &[HoleTag], k: f64, view: &[Entity], height: f64) -> Vec<Entity> {
     let lines: Vec<(V2, V2)> = view
         .iter()
         .filter_map(|e| match e {
@@ -1164,14 +1340,14 @@ fn hole_tags(tags: &[HoleTag], k: f64, view: &[Entity]) -> Vec<Entity> {
             })
     };
     let mut out: Vec<Entity> = Vec::new();
-    let mut taken: Vec<Rect> = Vec::new();
+    let mut taken: Vec<Rect> = view.iter().filter(|e| matches!(e, Entity::Text { .. })).map(Entity::bounds).collect();
     for (tag, c, r) in tags {
         let centre = scale2(*c, k);
         let text = |dir: V2, d: f64| {
             let anchor = if dir[0] > 0.0 { Anchor::Left } else { Anchor::Right };
             // Below the hole the text hangs down from its corner; above it stands on it.
-            let pos = add2(centre, [dir[0] * d, dir[1] * d - if dir[1] < 0.0 { HOLE_TAG } else { 0.0 }]);
-            Entity::Text { layer: Layer::Dim, pos, height: HOLE_TAG, rotation_deg: 0.0, anchor, text: tag.clone() }
+            let pos = add2(centre, [dir[0] * d, dir[1] * d - if dir[1] < 0.0 { height } else { 0.0 }]);
+            Entity::Text { layer: Layer::Dim, pos, height, rotation_deg: 0.0, anchor, text: tag.clone() }
         };
         let start = r * k * 0.75 + 0.8;
         let chosen = (0..12)

@@ -176,4 +176,6 @@ Each phase is ordered by how often people need the command.
       clear of the part and of each other, a leader to a dot on the part.
 - [x] Drawing: a hole table (the top view's holes tagged A1… clear of the part's lines, listed
       with X, Y from the view's corner and size, on the parts list or title block).
-- [ ] Drawing: offset and half sections, detail views, more sheets.
+- [x] Drawing: a detail view (the top view's smallest hole, or its middle, circled and lettered,
+      drawn twice as large where the sheet has room, labelled with its scale).
+- [ ] Drawing: offset and half sections, choosing the detail's place by tapping, more sheets.

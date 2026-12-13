@@ -1402,6 +1402,21 @@ mod tests {
         if svg.contains(">TAG<") && svg.contains(">A1<") { Ok(()) } else { Err("no hole table".into()) }
     }
 
+    /// A detail view as the app asks for it: the top view's hole drawn twice as large.
+    #[test]
+    fn a_drawing_details_the_hole() -> Result<(), String> {
+        let dir = std::env::temp_dir().join(format!("trigon-core-detail-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).got()?;
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 40, "width": 20, "height": 10 }))?;
+        core.execute("solid.hole", &json!({ "position": [12.0, 10.0, 10.0], "diameter": 6.0, "depth": 10.0 }))?;
+        let out = dir.join("detail.svg");
+        core.drawing_with(&out.display().to_string(), &json!({ "detail": { "view": "Top", "factor": 2.0 } }))?;
+        let svg = std::fs::read_to_string(&out).unwrap_or_default();
+        let _ = std::fs::remove_dir_all(&dir);
+        if svg.contains(">DETAIL A (") { Ok(()) } else { Err("no detail view".into()) }
+    }
+
     /// The parts list: an assembly's components counted from its bill of materials, two of one
     /// part as one row of two; a design without components lists its bodies.
     #[test]

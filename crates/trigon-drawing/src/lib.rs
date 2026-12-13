@@ -73,7 +73,9 @@
 //!   the viewer (another part in front of that corner is not seen to).
 //! - One section view, cut square to a principal view's line of sight (full sections only:
 //!   no offset, half or broken-out sections); its cut face is hatched at 45°.
-//! - No centre lines, auxiliary views, detail views, tolerances or GD&T. Only
+//! - One detail view: a circled area of a principal view drawn larger where the sheet has room
+//!   (lines clipped to the circle; circles only whole).
+//! - No centre lines, auxiliary views, tolerances or GD&T. Only
 //!   overall sizes and circle diameters are dimensioned, and dimension placement does not avoid
 //!   crossing geometry.
 //! - Tangent edges between faces that meet at an angle of more than 0.5° are drawn as visible
@@ -93,7 +95,7 @@ mod sheet;
 mod svg;
 mod view;
 
-pub use drawing::{Anchor, Drawing, DrawingOptions, Entity, Layer, PartsRow, PlacedView, make_drawing};
+pub use drawing::{Anchor, DetailSpec, Drawing, DrawingOptions, Entity, Layer, PartsRow, PlacedView, make_drawing};
 pub use geom::Rect;
 pub use hlr::{Circle2, Segment2, ViewProjection, project_view};
 pub use mesh::{EdgeOptions, Mesh, WELD_MM};
