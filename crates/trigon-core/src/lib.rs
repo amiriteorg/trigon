@@ -1312,4 +1312,31 @@ mod tests {
         }
         Ok(())
     }
+
+    /// The commands the native app sends for Draft, Offset Face, Split Body, Thread, Scale,
+    /// Torus, Plane at Angle and Midplane, as it sends them, all run.
+    #[test]
+    fn the_native_solid_batch_runs() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 40, "width": 30, "height": 20, "operation": "new" }))?;
+        let body = core.bodies()["bodies"][0]["name"].as_str().ok_or("no body")?.to_string();
+        let steps = [
+            // The box spans 0..40, 0..30, 0..20.
+            ("solid.offset_face", json!({ "faces": [[20.0, 15.0, 20.0]], "distance": 2.0 })),
+            ("solid.draft", json!({ "faces": [[40.0, 15.0, 10.0]], "angle": "3 deg", "neutral": "XY" })),
+            ("construct.plane.at_angle", json!({ "base": "XY", "axis": "X", "angle": "30 deg" })),
+            ("construct.plane.midplane", json!({ "a": { "face": [20.0, 0.0, 10.0] }, "b": { "face": [20.0, 30.0, 10.0] } })),
+            ("solid.scale", json!({ "bodies": [body], "factor": 1.5 })),
+            ("solid.torus", json!({ "major": 20.0, "minor": 4.0, "operation": "new" })),
+            // Through the point the body was tapped at, across X.
+            ("solid.split_body", json!({ "body": body, "plane": { "origin": [30.0, 15.0, 10.0], "normal": [1.0, 0.0, 0.0] } })),
+        ];
+        for (command, params) in steps {
+            core.execute(command, &params).map_err(|e| format!("{command}: {e}"))?;
+        }
+        let mut shaft = Core::default();
+        shaft.execute("solid.cylinder", &json!({ "radius": 4, "height": 20, "operation": "new" }))?;
+        shaft.execute("solid.thread", &json!({ "face": [4.0, 0.0, 10.0], "modeled": false })).map_err(|e| format!("solid.thread: {e}"))?;
+        Ok(())
+    }
 }

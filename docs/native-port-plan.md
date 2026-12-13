@@ -50,10 +50,11 @@ Each phase is ordered by how often people need the command.
 ### 3. Solid
 - [ ] Revolve, extrude to object, two sides and taper (options on the existing commands).
 - [ ] Sweep, loft, rib, web, thread, coil, emboss.
-- [ ] Draft, split body, split face, offset face, replace face, delete face, scale, thicken.
+- [x] Draft, split body (through the tapped point), offset face, scale, torus, thread.
+- [ ] Split face, replace face, delete face, thicken.
 - [ ] Align, pattern on path, mirror features.
-- [ ] Construct: planes (at angle, midplane, tangent, 3 points, 2 edges, perpendicular, along
-      path), axes, points.
+- [x] Construct: offset plane, plane at angle, midplane, tangent plane (via a sketch on a curve).
+- [ ] Construct: planes through 3 points, 2 edges, perpendicular, along path; axes; points.
 
 ### 4. History and parameters
 - [ ] Edit any feature in its dialog (the inspector exists today), delete, reorder, roll back
@@ -86,7 +87,8 @@ Each phase is ordered by how often people need the command.
 - [x] Simulation: static stress (fixed faces, forces).
 - [x] Drawing: views, sheet, PDF and DXF.
 - [x] Animation: turntable clip to movie.
-- [ ] Simulation: pressure, several load cases, gravity, more materials; the wind tunnel
+- [x] Simulation: pressure loads.
+- [ ] Simulation: several load cases, gravity, more materials; the wind tunnel
       (trigon-flow).
 - [ ] Render: face materials, decals, environment preview in the viewport.
 - [ ] Animation: exploded views and motion studies in the clip.

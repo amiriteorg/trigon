@@ -91,6 +91,8 @@ enum ModelCommand: String, CaseIterable, Identifiable {
     case box = "Box", cylinder = "Cylinder", sphere = "Sphere"
     case fillet = "Fillet", chamfer = "Chamfer", shell = "Shell", pressPull = "Press Pull"
     case combine = "Combine", emboss = "Emboss"
+    case draft = "Draft", offsetFace = "Offset Face", splitBody = "Split Body", thread = "Thread", scale = "Scale"
+    case torus = "Torus", planeAngle = "Plane at Angle", midplane = "Midplane"
     case move = "Move / Copy", mirror = "Mirror", pattern = "Pattern"
     case parameters = "Parameters", offsetPlane = "Offset Plane"
 
@@ -192,6 +194,57 @@ enum ModelCommand: String, CaseIterable, Identifiable {
                 if let f = i.picks("face").first { p["face"] = CommandInputs.point(f) }
                 if !i.profiles.isEmpty { p["profiles"] = i.profiles }
                 return ("solid.emboss", p)
+            }
+        case .draft:
+            return CommandSpec(icon: "sc_draft", picks: [PickField(key: "faces", label: "Faces", accepts: .faces)],
+                               values: [("Angle", 3, "deg")], choices: [("neutral", "Neutral", Self.planes)]) { i in
+                let faces = i.picks("faces")
+                guard !faces.isEmpty else { return nil }
+                return ("solid.draft", ["faces": faces.map(CommandInputs.point), "angle": "\(i.v("Angle")) deg", "neutral": i.choice("neutral")])
+            }
+        case .offsetFace:
+            return CommandSpec(icon: "sc_offset_face", picks: [PickField(key: "faces", label: "Faces", accepts: .faces)],
+                               values: [("Distance", 1, "mm")]) { i in
+                let faces = i.picks("faces")
+                guard !faces.isEmpty else { return nil }
+                return ("solid.offset_face", ["faces": faces.map(CommandInputs.point), "distance": i.v("Distance")])
+            }
+        case .splitBody:
+            // Tap the body where to cut: the plane goes through that point, across the axis chosen.
+            return CommandSpec(icon: "sc_split_body", picks: [PickField(key: "body", label: "Body, where", accepts: .bodies, single: true)],
+                               choices: [("across", "Across", Self.world)]) { i in
+                guard let at = i.picks("body").first, let name = i.bodies[at.body] else { return nil }
+                let normal: [Double] = switch i.choice("across") { case "Y": [0, 1, 0]; case "Z": [0, 0, 1]; default: [1, 0, 0] }
+                return ("solid.split_body", ["body": name, "plane": ["origin": CommandInputs.point(at), "normal": normal]])
+            }
+        case .thread:
+            return CommandSpec(icon: "sc_thread", picks: [PickField(key: "face", label: "Cylinder", accepts: .faces, single: true)],
+                               choices: [("kind", "Thread", [("cosmetic", "Cosmetic"), ("modeled", "Modeled")])]) { i in
+                guard let f = i.picks("face").first else { return nil }
+                return ("solid.thread", ["face": CommandInputs.point(f), "modeled": i.choice("kind") == "modeled"])
+            }
+        case .scale:
+            return CommandSpec(icon: "sc_scale", picks: [Self.bodies()], values: [("Factor", 2, "×")]) { i in
+                let names = i.names("bodies")
+                guard !names.isEmpty, i.v("Factor") > 0 else { return nil }
+                return ("solid.scale", ["bodies": names, "factor": i.v("Factor")])
+            }
+        case .torus:
+            return CommandSpec(icon: "sc_torus", values: [("Major radius", 20, "mm"), ("Minor radius", 4, "mm")], operation: true) { i in
+                guard i.v("Minor radius") > 0, i.v("Major radius") > i.v("Minor radius") else { return nil }
+                return ("solid.torus", ["major": i.v("Major radius"), "minor": i.v("Minor radius"), "operation": i.dialog.operation])
+            }
+        case .planeAngle:
+            return CommandSpec(icon: "sc_plane_angle", values: [("Angle", 30, "deg")],
+                               choices: [("base", "Base", Self.planes), ("axis", "About", Self.world)]) { i in
+                ("construct.plane.at_angle", ["base": i.choice("base"), "axis": i.choice("axis"), "angle": "\(i.v("Angle")) deg"])
+            }
+        case .midplane:
+            return CommandSpec(icon: "sc_plane_midplane",
+                               picks: [PickField(key: "a", label: "First face", accepts: .faces, single: true),
+                                       PickField(key: "b", label: "Second face", accepts: .faces, single: true)]) { i in
+                guard let a = i.picks("a").first, let b = i.picks("b").first else { return nil }
+                return ("construct.plane.midplane", ["a": ["face": CommandInputs.point(a)], "b": ["face": CommandInputs.point(b)]])
             }
         case .mirror:
             return CommandSpec(icon: "sc_mirror", picks: [Self.bodies()], choices: [("plane", "Plane", Self.planes)]) { i in

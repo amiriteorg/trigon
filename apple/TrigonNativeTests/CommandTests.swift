@@ -197,4 +197,33 @@ final class CommandTests: XCTestCase {
         XCTAssertEqual(load["pressure"] as? Double, 2.5)
         XCTAssertNil(load["force"])
     }
+
+    /// The batch ported on the spec sends what trigon-core's test proves the engine runs.
+    func testTheSolidBatchSendsWhatTheEngineTakes() throws {
+        func send(_ c: ModelCommand, _ fill: (inout CommandDialog) -> Void) throws -> (String, [String: Any]) {
+            var d = CommandDialog(c)
+            fill(&d)
+            return try XCTUnwrap(d.engineCommand(bodies: bodies, profilePoints: []), c.rawValue)
+        }
+        var (name, p) = try send(.draft) { $0.toggle(face(1)) }
+        XCTAssertEqual(name, "solid.draft"); XCTAssertEqual(p["angle"] as? String, "3.0 deg"); XCTAssertEqual(p["neutral"] as? String, "XY")
+        (name, p) = try send(.offsetFace) { $0.toggle(face(2)) }
+        XCTAssertEqual(name, "solid.offset_face"); XCTAssertEqual(p["distance"] as? Double, 1)
+        (name, p) = try send(.splitBody) { $0.toggle(face(3)); $0.choices["across"] = "Z" }
+        XCTAssertEqual(name, "solid.split_body")
+        let plane = try XCTUnwrap(p["plane"] as? [String: Any])
+        XCTAssertEqual(plane["origin"] as? [Double], [0, 0, 3], "through the tapped point")
+        XCTAssertEqual(plane["normal"] as? [Double], [0, 0, 1])
+        (name, p) = try send(.thread) { $0.toggle(face(4)) }
+        XCTAssertEqual(name, "solid.thread"); XCTAssertEqual(p["modeled"] as? Bool, false)
+        (name, p) = try send(.scale) { $0.toggle(face(5)) }
+        XCTAssertEqual(name, "solid.scale"); XCTAssertEqual(p["bodies"] as? [String], ["Body1"])
+        (name, p) = try send(.torus) { _ in }
+        XCTAssertEqual(name, "solid.torus"); XCTAssertEqual(p["major"] as? Double, 20)
+        (name, p) = try send(.planeAngle) { _ in }
+        XCTAssertEqual(name, "construct.plane.at_angle"); XCTAssertEqual(p["angle"] as? String, "30.0 deg")
+        (name, p) = try send(.midplane) { $0.toggle(face(6)); $0.toggle(face(7)) }
+        XCTAssertEqual(name, "construct.plane.midplane")
+        XCTAssertEqual((p["b"] as? [String: Any])?["face"] as? [Double], [0, 0, 7], "the second face goes into the second field")
+    }
 }

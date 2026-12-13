@@ -296,11 +296,12 @@ struct Ribbon: View {
         let match = { (c: ModelCommand) in search.isEmpty || c.rawValue.lowercased().contains(search) }
         switch tab {
         case .solid:
-            let create: [ModelCommand] = [.sketch, .extrude, .revolve, .hole, .box, .cylinder, .sphere, .emboss, .pattern, .mirror]
-            let modify: [ModelCommand] = [.pressPull, .fillet, .chamfer, .shell, .combine, .move, .parameters]
+            let create: [ModelCommand] = [.sketch, .extrude, .revolve, .hole, .box, .cylinder, .sphere, .torus, .thread, .emboss, .pattern, .mirror]
+            let modify: [ModelCommand] = [.pressPull, .fillet, .chamfer, .shell, .draft, .offsetFace, .scale, .combine, .splitBody, .move, .parameters]
             if !create.filter(match).isEmpty { RibbonGroup(title: "Create", commands: create.filter(match), run: run) }
             if !modify.filter(match).isEmpty { RibbonGroup(title: "Modify", commands: modify.filter(match), run: run) }
-            if match(.offsetPlane) { RibbonGroup(title: "Construct", commands: [.offsetPlane], run: run) }
+            let construct: [ModelCommand] = [.offsetPlane, .planeAngle, .midplane]
+            if !construct.filter(match).isEmpty { RibbonGroup(title: "Construct", commands: construct.filter(match), run: run) }
         default:
             Text("\(tab.rawValue) tools come to the native app next; Solid has what it does now.")
                 .font(.system(size: 11)).foregroundStyle(Theme.dim).padding(.horizontal, 14).frame(height: 52)
@@ -467,6 +468,12 @@ enum FeatureIcon {
         case "Box": "sc_box"
         case "Combine": "sc_combine"
         case "Emboss": "sc_emboss"
+        case let k where k.contains("Draft"): "sc_draft"
+        case let k where k.contains("Thread"): "sc_thread"
+        case let k where k.contains("Scale"): "sc_scale"
+        case let k where k.contains("Torus"): "sc_torus"
+        case let k where k.contains("Split"): "sc_split_body"
+        case let k where k.contains("Offset"): "sc_offset_face"
         case let k where k.contains("Plane"): "sc_plane"
         case "Cylinder": "sc_cylinder"
         case "Sphere": "sc_sphere"
