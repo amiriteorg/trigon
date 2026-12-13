@@ -38,6 +38,8 @@ final class Renderer: NSObject, MTKViewDelegate {
     private let gridState: MTLDepthStencilState
     /// Lines drawn over the model, each set in its colour and width (points).
     var overlays: [(points: [Float], color: SIMD4<Float>, width: Float)] = []
+    /// Lines that bodies hide (finished sketches shown in the Browser), unlike `overlays`.
+    var sceneLines: [(points: [Float], color: SIMD4<Float>, width: Float)] = []
 
     private struct GPUBody {
         let vertices: MTLBuffer
@@ -175,6 +177,9 @@ final class Renderer: NSObject, MTKViewDelegate {
         let ids = selectedIDs
         enc.setFragmentBytes(ids, length: ids.count * 4, index: 3)
         enc.setCullMode(.none)
+        // The engine's triangles wind counter-clockwise seen from outside; Metal's default is
+        // clockwise, which would light every face from behind.
+        enc.setFrontFacing(.counterClockwise)
         for (i, b) in bodies.enumerated() {
             var u = base
             u.body = UInt32(i)
@@ -225,6 +230,7 @@ final class Renderer: NSObject, MTKViewDelegate {
     }
 
     private func drawOverlays(_ enc: MTLRenderCommandEncoder, viewProj: simd_float4x4, size: SIMD2<Double>) {
+        drawLines(enc, sceneLines, state: gridState, viewProj: viewProj, size: size)
         drawLines(enc, overlays, state: overState, viewProj: viewProj, size: size)
     }
 

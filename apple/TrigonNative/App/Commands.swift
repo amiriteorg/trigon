@@ -21,10 +21,10 @@ extension View {
     /// A pane of Liquid Glass (a graphite material before iPadOS and macOS 26).
     @ViewBuilder func glassPane(_ radius: CGFloat = 14) -> some View {
         if #available(iOS 26, macOS 26, *) {
-            self.glassEffect(.regular.tint(Theme.graphite.opacity(0.45)), in: RoundedRectangle(cornerRadius: radius))
+            self.glassEffect(.regular.tint(Theme.graphite.opacity(0.72)), in: RoundedRectangle(cornerRadius: radius))
         } else {
             self.background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: radius))
-                .background(Theme.graphite.opacity(0.55), in: RoundedRectangle(cornerRadius: radius))
+                .background(Theme.graphite.opacity(0.75), in: RoundedRectangle(cornerRadius: radius))
                 .overlay(RoundedRectangle(cornerRadius: radius).stroke(Color.white.opacity(0.12)))
         }
     }

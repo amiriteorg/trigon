@@ -218,10 +218,13 @@ struct Ribbon: View {
 /// The Browser: the document's tree, floating over the viewport's top left.
 struct BrowserPanel: View {
     let name: String
-    let bodies: [SceneBody]
+    let bodies: [BodyState]
     let sketches: [Feature]
     let features: [Feature]
     var select: (Feature) -> Void
+    /// Shows or hides: `browser.visibility`'s parameters.
+    var setVisible: ([String: Any]) -> Void
+    var suppress: (Feature) -> Void
     @State private var open: Set<String> = ["Bodies"]
 
     var body: some View {
@@ -229,56 +232,95 @@ struct BrowserPanel: View {
             HStack {
                 Text("Browser").font(.system(size: 12, weight: .semibold))
                 Spacer()
-                Text("\(bodies.count) bod\(bodies.count == 1 ? "y" : "ies") ▾").font(.system(size: 11)).foregroundStyle(Theme.dim)
+                Text("\(bodies.count) bod\(bodies.count == 1 ? "y" : "ies")").font(.system(size: 11)).foregroundStyle(Theme.dim)
             }
             .padding(.horizontal, 10).padding(.vertical, 7)
             Divider().overlay(Theme.border)
             ScrollView {
-                VStack(alignment: .leading, spacing: 1) {
+                VStack(alignment: .leading, spacing: 0) {
                     row(name, icon: "sc_component", depth: 0)
-                    row("Document Settings", icon: "sc_settings", depth: 1)
-                    row("Named Views", icon: "sc_folder", depth: 1)
                     row("Origin", icon: "sc_origin", depth: 1)
-                    folder("Bodies") { ForEach(bodies) { b in row(b.name, icon: "sc_body", depth: 2) } }
-                    if !sketches.isEmpty {
-                        folder("Sketches") { ForEach(sketches) { s in row(s.name, icon: "sc_sketch", depth: 2).onTapGesture { select(s) } } }
+                    folder("Bodies", count: bodies.count, visible: bodies.isEmpty ? nil : bodies.contains(where: \.visible),
+                           toggle: { setVisible(["visible": $0, "folder": "bodies"]) }) {
+                        ForEach(bodies) { b in
+                            row(b.name, icon: "sc_body", depth: 2, dim: !b.visible,
+                                eye: (b.visible, { setVisible(["visible": !b.visible, "items": [b.name]]) }))
+                        }
                     }
-                    folder("Features") {
+                    if !sketches.isEmpty {
+                        folder("Sketches", count: sketches.count, visible: sketches.contains(where: \.visible),
+                               toggle: { setVisible(["visible": $0, "folder": "sketches"]) }) {
+                            ForEach(sketches) { s in
+                                row(s.name, icon: "sc_sketch", depth: 2, dim: !s.visible || s.rolledBack,
+                                    eye: (s.visible, { setVisible(["visible": !s.visible, "items": [s.name]]) }))
+                                    .onTapGesture { select(s) }
+                                    .contextMenu { featureMenu(s) }
+                            }
+                        }
+                    }
+                    folder("Features", count: features.count) {
                         ForEach(features) { f in
-                            row(f.name, icon: FeatureIcon.of(f.kind), depth: 2, dim: f.rolledBack || f.suppressed)
+                            row(f.name, icon: FeatureIcon.of(f.kind), depth: 2, dim: f.rolledBack || f.suppressed, strike: f.suppressed)
                                 .onTapGesture { select(f) }
+                                .contextMenu { featureMenu(f) }
                         }
                     }
                 }
                 .padding(.vertical, 4)
             }
-            .frame(maxHeight: 360)
+            .frame(maxHeight: 420)
+            .fixedSize(horizontal: false, vertical: true)
         }
-        .frame(width: 240)
+        .frame(width: 250)
         .foregroundStyle(Theme.text)
         .glassPane()
     }
 
-    private func row(_ title: String, icon: String, depth: Int, dim: Bool = false) -> some View {
+    @ViewBuilder private func featureMenu(_ f: Feature) -> some View {
+        Button("Edit", systemImage: "slider.horizontal.3") { select(f) }
+        Button(f.suppressed ? "Unsuppress" : "Suppress", systemImage: f.suppressed ? "eye" : "eye.slash") { suppress(f) }
+    }
+
+    private func row(_ title: String, icon: String, depth: Int, dim: Bool = false, strike: Bool = false,
+                     eye: (Bool, () -> Void)? = nil) -> some View {
         HStack(spacing: 6) {
             SCIcon(name: icon, size: 15)
-            Text(title).font(.system(size: 12)).lineLimit(1)
-            Spacer()
+            Text(title).font(.system(size: 12)).lineLimit(1).strikethrough(strike)
+            Spacer(minLength: 4)
+            if let (shown, flip) = eye { eyeButton(shown, flip) }
         }
-        .opacity(dim ? 0.45 : 1)
-        .padding(.leading, CGFloat(10 + depth * 14)).padding(.vertical, 3)
+        .opacity(dim ? 0.5 : 1)
+        .padding(.leading, CGFloat(10 + depth * 14)).padding(.trailing, 6)
+        .frame(minHeight: 30)
         .contentShape(Rectangle())
     }
 
-    private func folder<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
+    /// The eye: big enough for a finger (44 points across), drawn small.
+    private func eyeButton(_ shown: Bool, _ flip: @escaping () -> Void) -> some View {
+        Button(action: flip) {
+            Image(systemName: shown ? "eye" : "eye.slash")
+                .font(.system(size: 12))
+                .foregroundStyle(shown ? Theme.text : Theme.dim)
+                .frame(width: 36, height: 28)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(shown ? "Hide" : "Show")
+    }
+
+    private func folder<Content: View>(_ title: String, count: Int, visible: Bool? = nil, toggle: ((Bool) -> Void)? = nil,
+                                       @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
                 SCIcon(name: open.contains(title) ? "sc_disclosure_open" : "sc_disclosure_closed", size: 10)
                 SCIcon(name: "sc_folder", size: 15)
                 Text(title).font(.system(size: 12))
-                Spacer()
+                Text("\(count)").font(.system(size: 11)).foregroundStyle(Theme.dim)
+                Spacer(minLength: 4)
+                if let visible, let toggle { eyeButton(visible) { toggle(!visible) } }
             }
-            .padding(.leading, 18).padding(.vertical, 3)
+            .padding(.leading, 18).padding(.trailing, 6)
+            .frame(minHeight: 30)
             .contentShape(Rectangle())
             .onTapGesture { if open.contains(title) { open.remove(title) } else { open.insert(title) } }
             if open.contains(title) { content() }
@@ -339,27 +381,32 @@ struct HistoryBar: View {
     let features: [Feature]
     var select: (Feature) -> Void
     var roll: (Any) -> Void
+    var suppress: (Feature) -> Void = { _ in }
     var body: some View {
         let active = features.filter { !$0.rolledBack }.count
         HStack(spacing: 10) {
             Text("History").font(.system(size: 12, weight: .semibold))
-            HStack(spacing: 8) {
-                Button { roll(0) } label: { Image(systemName: "backward.end.fill") }
-                Button { roll(max(0, active - 1)) } label: { Image(systemName: "backward.fill") }
-                Button { roll(min(features.count, active + 1)) } label: { Image(systemName: "forward.fill") }
-                Button { roll("end") } label: { Image(systemName: "forward.end.fill") }
+            HStack(spacing: 0) {
+                step("backward.end.fill", "To the start") { roll(0) }
+                step("backward.fill", "Step back") { roll(max(0, active - 1)) }
+                step("forward.fill", "Step forward") { roll(min(features.count, active + 1)) }
+                step("forward.end.fill", "To the end") { roll("end") }
             }
-            .font(.system(size: 10))
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 4) {
                     ForEach(Array(features.enumerated()), id: \.element.id) { i, f in
                         Button { select(f) } label: {
-                            SCIcon(name: FeatureIcon.of(f.kind), size: 20)
-                                .padding(3)
+                            SCIcon(name: FeatureIcon.of(f.kind), size: 22)
+                                .padding(5)
                                 .background(f.error != nil ? Color.red.opacity(0.35) : Theme.field, in: RoundedRectangle(cornerRadius: 4))
                                 .opacity(f.rolledBack || f.suppressed ? 0.35 : 1)
                         }
                         .help(f.name)
+                        .contextMenu {
+                            Button("Edit", systemImage: "slider.horizontal.3") { select(f) }
+                            Button(f.suppressed ? "Unsuppress" : "Suppress", systemImage: f.suppressed ? "eye" : "eye.slash") { suppress(f) }
+                            Button("Roll History Here", systemImage: "arrow.uturn.backward") { roll(i + 1) }
+                        }
                         if i + 1 == active { Rectangle().fill(Theme.text).frame(width: 2, height: 24) }
                     }
                 }
@@ -367,8 +414,17 @@ struct HistoryBar: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(Theme.text)
-        .padding(.horizontal, 12).padding(.vertical, 6)
+        .padding(.horizontal, 12).padding(.vertical, 4)
         .glassPane()
+    }
+
+    /// A history step button: drawn small, big enough for a finger.
+    private func step(_ icon: String, _ label: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.system(size: 11)).frame(width: 34, height: 34).contentShape(Rectangle())
+        }
+        .accessibilityLabel(label)
+        .disabled(features.isEmpty)
     }
 }
 
@@ -428,7 +484,7 @@ struct DialogPanel: View {
             if dialog.command.hasOperation {
                 field("Operation") {
                     Picker("Operation", selection: $dialog.operation) {
-                        Text("New Body").tag("new")
+                        Text("New").tag("new")
                         Text("Join").tag("join")
                         Text("Cut").tag("cut")
                     }

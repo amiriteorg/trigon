@@ -104,6 +104,9 @@ targets:
         TARGETED_DEVICE_FAMILY: "2"
         INFOPLIST_KEY_UISupportsDocumentBrowser: YES
         INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
+        # Graphite throughout, the document browser included, with a silver accent.
+        INFOPLIST_KEY_UIUserInterfaceStyle: Dark
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64
         LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]: $(SRCROOT)/../target/aarch64-apple-ios-sim/$(TRIGON_PROFILE)
         LIBRARY_SEARCH_PATHS[sdk=iphoneos*]: $(SRCROOT)/../target/aarch64-apple-ios/$(TRIGON_PROFILE)

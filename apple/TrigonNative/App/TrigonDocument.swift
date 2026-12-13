@@ -19,6 +19,10 @@ final class TrigonDocument: ReferenceFileDocument {
     let engine = Engine()
     @Published private(set) var scene = SceneSnapshot()
     @Published private(set) var timeline: [Feature] = []
+    /// Every body, shown or hidden (the scene has only the shown ones).
+    @Published private(set) var bodies: [BodyState] = []
+    /// The curves of the finished sketches that are shown, as world polylines.
+    @Published private(set) var shownSketches: [[SIMD3<Double>]] = []
     @Published private(set) var sketch: SketchInfo?
     @Published private(set) var message: String?
     /// What the file held, until the window opens it; and the bytes the next save writes.
@@ -80,6 +84,22 @@ final class TrigonDocument: ReferenceFileDocument {
         return answer
     }
 
+    /// Shows or hides (`browser.visibility`). The engine keeps it out of its history, so the undo
+    /// step here sets it back; it is also the change that tells the system to save the design.
+    func setVisibility(_ params: [String: Any], undo: UndoManager?) async {
+        guard let visible = params["visible"] as? Bool else { return }
+        // Registered first, so the redraw after the change sees Undo available.
+        if let undo {
+            var back = params
+            back["visible"] = !visible
+            undo.registerUndo(withTarget: self) { doc in
+                Task { @MainActor in await doc.setVisibility(back, undo: undo) }
+            }
+            undo.setActionName(visible ? "Show" : "Hide")
+        }
+        await run("browser.visibility", params)
+    }
+
     /// The Edit menu's name for a command's step: "Undo Extrude", "Undo Line".
     static func actionName(_ command: String) -> String {
         let last = command.split(separator: ".").last.map(String.init) ?? command
@@ -118,6 +138,8 @@ final class TrigonDocument: ReferenceFileDocument {
     private func refresh() async {
         scene = await engine.scene()
         timeline = await engine.timeline()
+        bodies = await engine.bodies()
+        shownSketches = await engine.shownSketches()
         sketch = await engine.sketch()
         let url = Self.temporary("trigon")
         if (try? await engine.save(url)) != nil, let data = try? Data(contentsOf: url) { files.withLock { $0.saved = data } }

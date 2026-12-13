@@ -17,6 +17,8 @@ final class ViewportModel: ObservableObject {
     /// The last sketch's profiles, offered for Extrude, and which of them are picked.
     @Published private(set) var profiles: [SketchProfile] = []
     @Published var pickedProfiles: Set<Int> = []
+    /// The finished sketches shown in the Browser, drawn as lines on their planes.
+    var shownSketches: [[SIMD3<Double>]] = [] { didSet { updateOverlays(); redraw() } }
     /// Where finished sketch shapes go: the document runs them in the engine.
     var onCommand: ((String, [String: Any]) -> Void)?
     /// While a command's dialog is open, picks go to it (it says which it takes) instead of
@@ -65,9 +67,10 @@ final class ViewportModel: ObservableObject {
         redraw()
     }
 
-    /// How far up the screen the glass chrome reaches, as a fraction: fitted designs centre in
-    /// the space below it.
-    static let chromeShift = 0.12
+    /// How much more of the screen the glass chrome covers at the top (the ribbon) than at the
+    /// bottom (the navigation and History bars), as a fraction of its height: fitted designs
+    /// centre in the clear space between them.
+    static let chromeShift = 0.015
 
     // MARK: Sketching
 
@@ -162,6 +165,7 @@ final class ViewportModel: ObservableObject {
                 zip(line, line.dropFirst()).flatMap { a, b in [Float(a.x), Float(a.y), Float(a.z), Float(b.x), Float(b.y), Float(b.z)] }
             }
         }
+        renderer.sceneLines = [(segments(shownSketches), SIMD4(0.80, 0.82, 0.86, sketch == nil ? 0.95 : 0.6), 1.5)]
         guard let s = sketch else {
             // Outside a sketch: the profiles offered for Extrude, picked ones bright.
             let closed = { (r: [SIMD3<Double>]) in r + r.prefix(1) }

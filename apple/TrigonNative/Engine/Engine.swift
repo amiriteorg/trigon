@@ -10,6 +10,15 @@ struct Feature: Identifiable, Sendable, Equatable {
     let rolledBack: Bool
     let error: String?
     let warning: String?
+    /// Whether it is drawn (a sketch can be hidden; other features always are).
+    var visible = true
+}
+
+/// A body as the Browser lists it: shown or hidden.
+struct BodyState: Identifiable, Sendable, Equatable {
+    let name: String
+    let visible: Bool
+    var id: String { name }
 }
 
 enum EngineError: LocalizedError {
@@ -94,8 +103,23 @@ actor Engine {
         return list.compactMap { f in
             guard let id = (f["id"] as? NSNumber)?.uint64Value, let name = f["name"] as? String else { return nil }
             return Feature(id: id, name: name, kind: f["kind"] as? String ?? "", suppressed: f["suppressed"] as? Bool ?? false,
-                           rolledBack: f["rolled_back"] as? Bool ?? false, error: f["error"] as? String, warning: f["warning"] as? String)
+                           rolledBack: f["rolled_back"] as? Bool ?? false, error: f["error"] as? String, warning: f["warning"] as? String,
+                           visible: f["visible"] as? Bool ?? true)
         }
+    }
+
+    /// The finished sketches that are shown: each curve as a world polyline.
+    func shownSketches() -> [[SIMD3<Double>]] {
+        guard let value = try? result(tc_shown_sketches(core)) as? [String: Any], let list = value["sketches"] as? [[String: Any]] else { return [] }
+        return list.flatMap { s in
+            (s["polylines"] as? [[[Double]]] ?? []).map { line in line.compactMap { p in p.count == 3 ? SIMD3(p[0], p[1], p[2]) : nil } }
+        }
+    }
+
+    /// Every body, shown or hidden.
+    func bodies() -> [BodyState] {
+        guard let value = try? result(tc_bodies(core)) as? [String: Any], let list = value["bodies"] as? [[String: Any]] else { return [] }
+        return list.compactMap { b in (b["name"] as? String).map { BodyState(name: $0, visible: b["visible"] as? Bool ?? true) } }
     }
 
     /// The visible bodies, copied into Swift arrays.

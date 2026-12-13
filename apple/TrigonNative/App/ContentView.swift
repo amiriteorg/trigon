@@ -24,10 +24,13 @@ struct ContentView: View {
             VStack(spacing: 10) {
                 ribbon.glassPane(16)
                 HStack(alignment: .top) {
-                    BrowserPanel(name: title, bodies: document.scene.bodies,
+                    BrowserPanel(name: title, bodies: document.bodies,
                                  sketches: document.timeline.filter { $0.kind == "Sketch" },
                                  features: document.timeline.filter { $0.kind != "Sketch" },
-                                 select: { f in dialog = nil; feature = f.id })
+                                 select: { f in dialog = nil; feature = f.id },
+                                 // Showing and hiding is an undo step (Undo Hide), and saved with the design.
+                                 setVisible: { params in Task { await document.setVisibility(params, undo: undo) } },
+                                 suppress: { f in run("timeline.suppress", ["feature": f.name, "suppressed": !f.suppressed]) })
                     Spacer()
                     VStack(alignment: .trailing, spacing: 10) {
                         AxisTriad(axes: viewport.triad) { viewport.look(along: $0, scene: document.scene) }
@@ -40,7 +43,8 @@ struct ContentView: View {
                            view: { viewport.setView($0, scene: document.scene) })
                     HStack {
                         HistoryBar(features: document.timeline, select: { f in dialog = nil; feature = f.id },
-                                   roll: { position in run("timeline.rollback", ["position": position]) })
+                                   roll: { position in run("timeline.rollback", ["position": position]) },
+                                   suppress: { f in run("timeline.suppress", ["feature": f.name, "suppressed": !f.suppressed]) })
                         Spacer(minLength: 0)
                     }
                 }
@@ -58,23 +62,17 @@ struct ContentView: View {
         .background(Theme.bar)
         .preferredColorScheme(.dark)
         #if os(iOS)
-        // iPadOS keeps DocumentGroup's bar (Back and the document's title, with its rename
-        // and move menu), so the tabs and the document's controls go in it, as Apple has it.
-        .toolbar {
-            ToolbarItem(placement: .principal) { RibbonTabs(tab: $tab, sketching: viewport.isSketching) }
-            ToolbarItemGroup(placement: .primaryAction) {
-                fileMenu
-                Button { undo?.undo() } label: { SCIcon(name: "sc_undo", size: 17) }.disabled(!(undo?.canUndo ?? false))
-                Button { undo?.redo() } label: { SCIcon(name: "sc_redo", size: 17) }.disabled(!(undo?.canRedo ?? false))
-            }
-        }
-        .toolbarRole(.editor)
+        // DocumentGroup's bar (Back and the title, whose tap renames the file) would sit above
+        // the ribbon, which has Home and the document's controls; SwiftUI's toolbar modifiers
+        // leave it there, so the navigation controller hides it.
+        .background(SystemBarHider())
         #endif
         .sheet(item: $render) { r in RenderSheet(result: r) }
         .sheet(item: $drawing) { d in DrawingSheet(result: d) }
         .task { await document.load() }
         .onChange(of: document.scene.revision) { viewport.show(document.scene) }
         .onChange(of: document.sketch) { viewport.show(sketch: document.sketch) }
+        .onChange(of: document.shownSketches) { viewport.shownSketches = document.shownSketches }
         .onChange(of: dialog) { syncDialog() }
         .task(id: offeredSketch.map { "\($0)-\(document.scene.revision)" } ?? "none") {
             // A finished sketch at the end of the history offers its profiles (for Extrude).
@@ -157,7 +155,7 @@ struct ContentView: View {
         } else if let id = feature, let f = document.timeline.first(where: { $0.id == id }) {
             panel { Form { FeatureInspector(document: document, feature: f) { feature = nil } }.formStyle(.grouped).scrollContentBackground(.hidden) }
         } else if let s = document.sketch {
-            panel {
+            panel(fits: true) {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 8) { SCIcon(name: "sc_sketch", size: 18); Text(s.name).font(.system(size: 13, weight: .semibold)) }
                     Text(viewport.drawing.anchor == nil ? "Drag to draw a \(viewport.drawing.tool.rawValue.lowercased()), or tap its points." : "Tap or release where it ends.")
@@ -179,27 +177,31 @@ struct ContentView: View {
         }
     }
 
-    private func panel<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        content()
-            .frame(width: 290)
-            .frame(maxHeight: 420)
-            .foregroundStyle(Theme.text)
-            .glassPane()
+    /// A glass panel on the right. One that `fits` is as tall as what it holds; otherwise (a
+    /// form that scrolls) up to 420 points.
+    @ViewBuilder private func panel<Content: View>(fits: Bool = false, @ViewBuilder _ content: () -> Content) -> some View {
+        if fits {
+            content()
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(width: 290)
+                .foregroundStyle(Theme.text)
+                .glassPane()
+        } else {
+            content()
+                .frame(width: 290)
+                .frame(maxHeight: 420)
+                .foregroundStyle(Theme.text)
+                .glassPane()
+        }
     }
 
-    /// The ribbon: on iPad its tabs are in the system bar above; on the Mac its first row holds
-    /// the app's controls and the tabs.
+    /// The ribbon: its first row holds the app's controls and the tabs.
     @ViewBuilder private var ribbon: some View {
-        #if os(iOS)
-        Ribbon(tab: $tab, sketching: viewport.isSketching, tool: $viewport.drawing.tool, run: open,
-               finishSketch: { run("sketch.finish") }, endShape: { viewport.endShape() }, showsTabs: false)
-        #else
         Ribbon(tab: $tab, sketching: viewport.isSketching, tool: $viewport.drawing.tool, run: open,
                finishSketch: { run("sketch.finish") }, endShape: { viewport.endShape() },
                controls: AnyView(AppControls(onUndo: { undo?.undo() }, onRedo: { undo?.redo() },
                                              canUndo: undo?.canUndo ?? false, canRedo: undo?.canRedo ?? false,
                                              fileMenu: AnyView(fileMenu))))
-        #endif
     }
 
     private var fileMenu: some View {
@@ -376,3 +378,25 @@ extension View {
     }
 }
 
+
+#if os(iOS)
+import UIKit
+
+/// Hides the navigation bar of the document's navigation controller while the document is open.
+struct SystemBarHider: UIViewControllerRepresentable {
+    final class Controller: UIViewController {
+        override func viewWillAppear(_ animated: Bool) {
+            super.viewWillAppear(animated)
+            navigationController?.setNavigationBarHidden(true, animated: false)
+        }
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            navigationController?.setNavigationBarHidden(true, animated: false)
+        }
+    }
+    func makeUIViewController(context: Context) -> Controller { Controller() }
+    func updateUIViewController(_ controller: Controller, context: Context) {
+        controller.navigationController?.setNavigationBarHidden(true, animated: false)
+    }
+}
+#endif

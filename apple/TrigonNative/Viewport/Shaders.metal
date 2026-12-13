@@ -65,8 +65,10 @@ fragment float4 mesh_fragment(VOut in [[stage_in]], uint prim [[primitive_id]], 
     float3 key = normalize(float3(-0.45, 0.60, 0.66));
     float3 fill = normalize(float3(0.70, 0.05, 0.45));
     float wrapKey = saturate((dot(n, key) + 0.15) / 1.15);
-    float diffuse = wrapKey * 0.82 + saturate(dot(n, fill)) * 0.26;
-    float hemi = mix(0.14, 0.34, n.y * 0.5 + 0.5);
+    // Balanced so a face square to the key is light grey, not white: tops read lightest, the
+    // sides in two steps darker, as SolidCraft shows a part.
+    float diffuse = wrapKey * 0.62 + saturate(dot(n, fill)) * 0.24;
+    float hemi = mix(0.10, 0.26, n.y * 0.5 + 0.5);
     float3 h = normalize(key + v);
     // Rougher, broader highlight; a metal's is its own colour, and it mirrors a studio (a
     // bright sky above, a dark floor below, a soft horizon) instead of scattering light.
@@ -108,8 +110,9 @@ inline EOut edge_quad(uint vid, uint seg, constant Uniforms &u, device const flo
     float2 offset = (side * s + (atB ? dir : -dir) * u.edgeWidth * 0.5) / (u.viewport * 0.5) * p.w;
     EOut o;
     o.position = float4(p.xy + offset, p.z, p.w);
-    // Lift toward the eye (reverse Z: larger is nearer) so an edge wins over its own faces.
-    o.position.z += 2e-5 * p.w;
+    // Lift toward the eye (reverse Z: larger is nearer) so an edge wins over its own faces: by
+    // a fraction of its depth, so hidden edges just behind a corner stay hidden.
+    o.position.z *= 1.0008;
     o.edge = ids[seg];
     return o;
 }
@@ -189,7 +192,8 @@ vertex LOut line_vertex(uint vid [[vertex_id]], uint seg [[instance_id]], consta
     float4 p = atB ? pb : pa;
     float2 offset = (side * s + (atB ? dir : -dir) * u.width * 0.5) / (u.viewport * 0.5) * p.w;
     LOut o;
-    o.position = float4(p.xy + offset, p.z, p.w);
+    // A line on a face (a sketch on it) is lifted a fraction of its depth to win over the face.
+    o.position = float4(p.xy + offset, p.z * 1.0008, p.w);
     return o;
 }
 
