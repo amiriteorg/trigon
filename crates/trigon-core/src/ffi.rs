@@ -150,6 +150,16 @@ pub extern "C" fn tc_set_sim_field(core: *mut Core, field: *const c_char) -> *mu
     with(core, |c| c.set_sim_field(arg(field)))
 }
 
+/// An engineering drawing to `out` with sheet options (`options`: JSON, see
+/// `Core::drawing_with`).
+#[unsafe(no_mangle)]
+pub extern "C" fn tc_drawing_with(core: *mut Core, out: *const c_char, options: *const c_char) -> *mut c_char {
+    with(core, |c| {
+        let options: Value = serde_json::from_str(arg(options).unwrap_or("{}")).map_err(|e| e.to_string())?;
+        c.drawing_with(arg(out).ok_or("no path")?, &options)
+    })
+}
+
 /// The finished sketches that are shown, as JSON (`{"ok": {"sketches": [{name, polylines}]}}`).
 #[unsafe(no_mangle)]
 pub extern "C" fn tc_shown_sketches(core: *mut Core) -> *mut c_char {

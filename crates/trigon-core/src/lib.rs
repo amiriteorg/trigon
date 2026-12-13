@@ -357,6 +357,13 @@ impl Core {
     /// hidden lines, dimensions and hole callouts, at the largest standard scale that fits) to
     /// `out`: PDF, SVG or DXF by its extension. Says the sheet and scale used.
     pub fn drawing(&mut self, out: &str) -> Result<Value, String> {
+        self.drawing_with(out, &json!({}))
+    }
+
+    /// As [`Core::drawing`], with sheet options laid over the defaults: any of `sheet` (A4…A0,
+    /// ANSI sizes), `orientation` (Landscape, Portrait), `projection` (FirstAngle, ThirdAngle),
+    /// `views`, `scale` ({num, den}), `dimensions`, `hole_diameters`, `drawn_by`.
+    pub fn drawing_with(&mut self, out: &str, options: &Value) -> Result<Value, String> {
         self.session.execute("render.scene", &json!({})).map_err(|e| e.to_string())?;
         let scene = solidcraft_engine::product_scene::extract(&self.session).map_err(|e| e.to_string())?;
         let meshes: Vec<trigon_drawing::Mesh> = scene
@@ -378,7 +385,18 @@ impl Core {
             .map(|n| n.to_string_lossy().into_owned())
             .filter(|n| !n.is_empty())
             .unwrap_or_else(|| self.session.doc.name.clone());
-        let mut options = trigon_drawing::DrawingOptions { title: name.clone(), part_name: name, ..Default::default() };
+        let base = trigon_drawing::DrawingOptions { title: name.clone(), part_name: name, ..Default::default() };
+        let mut merged = serde_json::to_value(&base).map_err(|e| e.to_string())?;
+        if let (Some(m), Some(given)) = (merged.as_object_mut(), options.as_object()) {
+            for (k, v) in given {
+                if m.contains_key(k) {
+                    m.insert(k.clone(), v.clone());
+                } else {
+                    return Err(format!("no drawing option `{k}`"));
+                }
+            }
+        }
+        let mut options: trigon_drawing::DrawingOptions = serde_json::from_value(merged).map_err(|e| format!("drawing options: {e}"))?;
         options.edges.tangent_angle_deg = 12.0;
         let d = trigon_drawing::make_drawing(&meshes, &options).map_err(|e| e.to_string())?;
         let bytes = match out.rsplit('.').next().map(str::to_ascii_lowercase).as_deref() {
@@ -1119,5 +1137,24 @@ mod tests {
         }
         core.execute("solid.box", &json!({ "length": 5, "width": 5, "height": 5 }))?;
         if core.scene().bodies.iter().any(|b| !b.values.is_empty()) { Err("results outlived the design they were for".into()) } else { Ok(()) }
+    }
+
+    /// The Drawing workspace's sheet options: given ones replace the defaults (an A4 portrait
+    /// third-angle sheet here), the rest stay; an unknown sheet is refused.
+    #[test]
+    fn a_drawing_takes_sheet_options() -> Result<(), String> {
+        let dir = std::env::temp_dir().join(format!("trigon-core-sheet-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).got()?;
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 20, "width": 10, "height": 5 }))?;
+        let out = dir.join("Sheet.svg").display().to_string();
+        let r = core.drawing_with(&out, &json!({ "sheet": "A4", "orientation": "Portrait", "projection": "ThirdAngle" }))?;
+        let svg = std::fs::read_to_string(&out).got()?;
+        let bad = core.drawing_with(&out, &json!({ "sheet": "B9" }));
+        let _ = std::fs::remove_dir_all(&dir);
+        if r["sheet"] != json!("A4") || !svg.to_uppercase().contains("THIRD ANGLE") {
+            return Err(format!("options not taken: {r}"));
+        }
+        if bad.is_ok() { Err("an unknown sheet was taken".into()) } else { Ok(()) }
     }
 }
