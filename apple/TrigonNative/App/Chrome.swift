@@ -193,7 +193,7 @@ enum Workspace: String, CaseIterable, Identifiable {
         }
     }
     /// Whether the native app has it yet.
-    var available: Bool { self != .animation }
+    var available: Bool { true }
 }
 
 /// The ribbon's tabs, small capitals with the open one underlined (Sketch first while a

@@ -22,6 +22,21 @@ struct LookScene: Equatable, Sendable {
     var background = "color"
     /// Linear RGB, for a `color` background.
     var backgroundColor = SIMD3<Double>(0.84, 0.87, 0.91)
+    /// The scene's clip, if it has one.
+    var clip: Clip?
+}
+
+/// A turntable clip: the camera turns about the model over its frames.
+struct Clip: Equatable, Sendable {
+    var frames = 72
+    var fps = 24
+    var turn = 360.0
+
+    var seconds: Double { Double(frames) / Double(max(fps, 1)) }
+    var json: [String: Any] { ["frames": frames, "fps": fps, "turn_degrees": turn] }
+
+    /// The camera's turn at `frame`, radians; frames are spaced so the clip loops.
+    func angle(at frame: Int) -> Double { turn * .pi / 180 * Double(min(frame, frames - 1)) / Double(max(frames, 1)) }
 }
 
 /// The Render workspace's state (`tc_looks`): the library, each body's material, the scene.
@@ -52,6 +67,10 @@ struct Looks: Equatable, Sendable {
             scene.intensity = d(s["intensity"]) ?? scene.intensity
             scene.rotation = d(s["rotation_deg"]) ?? scene.rotation
             scene.exposure = d(s["exposure_ev"]) ?? scene.exposure
+            if let a = s["animation"] as? [String: Any] {
+                scene.clip = Clip(frames: (a["frames"] as? NSNumber)?.intValue ?? 72, fps: (a["fps"] as? NSNumber)?.intValue ?? 24,
+                                  turn: d(a["turn_degrees"]) ?? 360)
+            }
             if let b = s["background"] as? [String: Any], let kind = b["kind"] as? String {
                 scene.background = kind
                 if let c = rgb(b["color"]) { scene.backgroundColor = c }
@@ -76,6 +95,7 @@ struct Looks: Equatable, Sendable {
                 case "rotation_deg": back[key] = scene.rotation
                 case "exposure_ev": back[key] = scene.exposure
                 case "background": back[key] = LookScene.backgroundJSON(scene.background, scene.backgroundColor)
+                case "animation": back[key] = scene.clip?.json ?? NSNull()
                 default: break
                 }
             }

@@ -1,0 +1,132 @@
+import AVFoundation
+import CoreGraphics
+import ImageIO
+import SwiftUI
+
+/// The Animation panel: the clip (frames, rate, turn), a live preview in the viewport, and
+/// the clip rendered frame by frame with Trigon's path tracer into a movie.
+struct AnimationPanel: View {
+    let clip: Clip
+    var set: (Clip) -> Void
+    let playing: Bool
+    var play: () -> Void
+    let progress: (done: Int, total: Int)?
+    var render: () -> Void
+    var cancel: () -> Void
+    let movie: URL?
+    let error: String?
+    var close: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            PanelHeader(icon: "sc_ws_animate", title: "Turntable", close: close)
+            row("Length") {
+                Picker("Length", selection: Binding(get: { clip.frames }, set: { var c = clip; c.frames = $0; set(c) })) {
+                    ForEach([2, 3, 5, 8], id: \.self) { s in Text("\(s) s").tag(s * clip.fps) }
+                }
+                .labelsHidden().pickerStyle(.segmented)
+            }
+            row("Rate") {
+                Picker("Rate", selection: Binding(get: { clip.fps }, set: { fps in
+                    var c = clip; c.frames = Int((clip.seconds * Double(fps)).rounded()); c.fps = fps; set(c)
+                })) {
+                    ForEach([24, 30, 60], id: \.self) { Text("\($0) fps").tag($0) }
+                }
+                .labelsHidden().pickerStyle(.segmented)
+            }
+            row("Turn") {
+                Picker("Turn", selection: Binding(get: { clip.turn }, set: { var c = clip; c.turn = $0; set(c) })) {
+                    Text("90°").tag(90.0); Text("180°").tag(180.0); Text("360°").tag(360.0); Text("720°").tag(720.0)
+                }
+                .labelsHidden().pickerStyle(.segmented)
+            }
+            Text(String(format: "%d frames, %.1f s", clip.frames, clip.seconds)).font(.system(size: 11)).foregroundStyle(Theme.dim)
+            HStack(spacing: 8) {
+                Button(action: play) {
+                    Label(playing ? "Stop" : "Preview", systemImage: playing ? "stop.fill" : "play.fill")
+                        .font(.system(size: 13, weight: .semibold)).frame(maxWidth: .infinity).padding(.vertical, 8)
+                        .background(Theme.field, in: RoundedRectangle(cornerRadius: 8))
+                }
+                .disabled(progress != nil)
+                Button(action: progress == nil ? render : cancel) {
+                    Text(progress.map { "Cancel \($0.done)/\($0.total)" } ?? "Render Clip")
+                        .font(.system(size: 13, weight: .semibold)).frame(maxWidth: .infinity).padding(.vertical, 8)
+                        .foregroundStyle(Theme.graphite)
+                        .background(Theme.accent, in: RoundedRectangle(cornerRadius: 8))
+                }
+            }
+            .buttonStyle(.plain)
+            if let p = progress {
+                ProgressView(value: Double(p.done), total: Double(max(p.total, 1))).tint(Theme.accent)
+            }
+            if let movie {
+                ShareLink(item: movie) { Label("Share \(movie.lastPathComponent)", systemImage: "square.and.arrow.up") }
+                    .font(.system(size: 12, weight: .semibold)).buttonStyle(.plain)
+            }
+            if let error { Text(error).font(.system(size: 11)).foregroundStyle(Theme.dim) }
+        }
+        .padding(14)
+        .frame(width: 300)
+        .foregroundStyle(Theme.text)
+        .glassPane()
+    }
+
+    private func row<C: View>(_ label: String, @ViewBuilder _ content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(label).font(.system(size: 11)).foregroundStyle(Theme.dim)
+            content()
+        }
+    }
+}
+
+/// Writes rendered frames (PNG files) into an H.264 QuickTime movie.
+enum MovieWriter {
+    enum Failure: LocalizedError {
+        case setup(String)
+        var errorDescription: String? { if case let .setup(why) = self { why } else { nil } }
+    }
+
+    static func write(frames: [URL], fps: Int, to url: URL) async throws {
+        guard let first = frames.first, let size = image(first).map({ CGSize(width: $0.width, height: $0.height) }) else {
+            throw Failure.setup("no frames to write")
+        }
+        try? FileManager.default.removeItem(at: url)
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
+        // H.264 wants even dimensions.
+        let w = Int(size.width) & ~1, h = Int(size.height) & ~1
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: w, AVVideoHeightKey: h,
+        ])
+        input.expectsMediaDataInRealTime = false
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: w, kCVPixelBufferHeightKey as String: h,
+        ])
+        guard writer.canAdd(input) else { throw Failure.setup("cannot write the movie") }
+        writer.add(input)
+        guard writer.startWriting() else { throw writer.error ?? Failure.setup("cannot start the movie") }
+        writer.startSession(atSourceTime: .zero)
+        for (i, frame) in frames.enumerated() {
+            while !input.isReadyForMoreMediaData { try await Task.sleep(nanoseconds: 2_000_000) }
+            guard let img = image(frame), let pool = adaptor.pixelBufferPool else { continue }
+            var buffer: CVPixelBuffer?
+            CVPixelBufferPoolCreatePixelBuffer(nil, pool, &buffer)
+            guard let buffer else { continue }
+            CVPixelBufferLockBaseAddress(buffer, [])
+            if let ctx = CGContext(data: CVPixelBufferGetBaseAddress(buffer), width: w, height: h, bitsPerComponent: 8,
+                                   bytesPerRow: CVPixelBufferGetBytesPerRow(buffer), space: CGColorSpaceCreateDeviceRGB(),
+                                   bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) {
+                ctx.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h))
+            }
+            CVPixelBufferUnlockBaseAddress(buffer, [])
+            adaptor.append(buffer, withPresentationTime: CMTime(value: CMTimeValue(i), timescale: CMTimeScale(fps)))
+        }
+        input.markAsFinished()
+        await writer.finishWriting()
+        if writer.status != .completed { throw writer.error ?? Failure.setup("the movie did not finish") }
+    }
+
+    private static func image(_ url: URL) -> CGImage? {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        return CGImageSourceCreateImageAtIndex(src, 0, nil)
+    }
+}

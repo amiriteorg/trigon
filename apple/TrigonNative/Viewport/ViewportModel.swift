@@ -67,6 +67,25 @@ final class ViewportModel: ObservableObject {
         redraw()
     }
 
+    /// The camera now (nil before the viewport is up).
+    var camera: Camera? { renderer?.camera }
+
+    /// A turntable's frame: `start` turned about the world's up axis through `pivot` (the
+    /// design's centre, so it stays put on screen).
+    func turn(from start: Camera, by angle: Double, about pivot: SIMD3<Double>) {
+        guard let renderer else { return }
+        var cam = start
+        cam.rotate(by: simd_quatd(angle: angle, axis: Camera.up), about: pivot)
+        renderer.camera = cam
+        redraw()
+    }
+
+    /// Puts the camera back (after a preview).
+    func setCamera(_ cam: Camera) {
+        renderer?.camera = cam
+        redraw()
+    }
+
     /// What Fit and the standard views frame: the bodies and the sketches shown with them.
     func framed(_ scene: SceneSnapshot) -> (SIMD3<Double>, SIMD3<Double>)? {
         var points = shownSketches.flatMap { $0 }

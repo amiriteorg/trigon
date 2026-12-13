@@ -1,4 +1,5 @@
 import SwiftUI
+import simd
 
 /// A design's window, laid out as SolidCraft's: the top bar and the ribbon, the viewport with
 /// the Browser over its top left, the dialog or inspector on the right, the navigation bar
@@ -30,6 +31,13 @@ struct ContentView: View {
     @State private var sheetError: String?
     @State private var makingSheet = false
     @State private var shareSheet: URL?
+    @State private var animPanel = true
+    @State private var preview: Task<Void, Never>?
+    @State private var previewStart: Camera?
+    @State private var clipProgress: (done: Int, total: Int)?
+    @State private var clipTask: Task<Void, Never>?
+    @State private var movie: URL?
+    @State private var clipError: String?
     @State private var drawing: DrawingResult?
 
     var body: some View {
@@ -125,6 +133,7 @@ struct ContentView: View {
             dialog = nil; feature = nil
             if workspace == .render, renderPanel == nil { renderPanel = .appearance }
             if workspace == .drawing { makeSheet() }
+            if workspace != .animation, preview != nil { togglePreview() }
             // Results colour the body in Simulation only.
             Task { await document.setSimField(workspace == .simulation && stressResult != nil ? simField : nil) }
             syncDialog()
@@ -228,6 +237,13 @@ struct ContentView: View {
     private var workspaceGroups: [(String, [RibbonItem])] {
         switch workspace {
         case .simulation: simulationGroups
+        case .animation:
+            [
+                ("Clip", [RibbonItem(id: "turntable", icon: "sc_ws_animate", label: "Turntable") { animPanel = true }]),
+                ("Play", [RibbonItem(id: "preview", icon: preview == nil ? "sc_play" : "sc_stop", label: preview == nil ? "Preview" : "Stop",
+                                     enabled: clipProgress == nil) { togglePreview() }]),
+                ("Render", [RibbonItem(id: "render-clip", icon: "sc_render_image", label: "Render Clip", enabled: clipProgress == nil) { renderClip() }]),
+            ]
         case .drawing:
             [
                 ("Sheet", [RibbonItem(id: "update-sheet", icon: "sc_update", label: "Update Drawing", enabled: !makingSheet) { makeSheet() }]),
@@ -237,6 +253,76 @@ struct ContentView: View {
                 ]),
             ]
         default: renderGroups
+        }
+    }
+
+    private var clip: Clip { document.looks.scene.clip ?? Clip() }
+
+    /// Plays the turntable in the viewport, or stops it and puts the camera back.
+    private func togglePreview() {
+        if let p = preview {
+            p.cancel()
+            preview = nil
+            if let s = previewStart { viewport.setCamera(s) }
+            return
+        }
+        guard let start = viewport.camera else { return }
+        previewStart = start
+        let c = clip
+        let pivot = turntablePivot(start)
+        preview = Task { @MainActor in
+            var frame = 0
+            while !Task.isCancelled {
+                viewport.turn(from: start, by: c.angle(at: frame), about: pivot)
+                frame = (frame + 1) % max(c.frames, 1)
+                try? await Task.sleep(nanoseconds: UInt64(1_000_000_000 / max(c.fps, 1)))
+            }
+        }
+    }
+
+    /// What a turntable turns about: the centre of what is framed (bodies and shown sketches),
+    /// at the height the camera looks at.
+    private func turntablePivot(_ cam: Camera) -> SIMD3<Double> {
+        guard let (lo, hi) = viewport.framed(document.scene) else { return cam.focus }
+        let c = (lo + hi) / 2
+        return SIMD3(c.x, c.y, cam.focus.z)
+    }
+
+    /// Renders the clip frame by frame with the path tracer (draft quality, 1280 wide) and
+    /// writes the movie.
+    private func renderClip() {
+        if preview != nil { togglePreview() }
+        guard let start = viewport.camera else { return }
+        let c = clip
+        let pivot = turntablePivot(start)
+        let aspect = viewport.size.x / max(viewport.size.y, 1)
+        let width = 1280, height = Int((1280 / max(aspect, 0.1)).rounded()) & ~1
+        movie = nil
+        clipError = nil
+        clipProgress = (0, c.frames)
+        clipTask = Task {
+            defer { clipProgress = nil; clipTask = nil }
+            var frames: [URL] = []
+            for f in 0..<c.frames {
+                if Task.isCancelled { return }
+                var cam = start
+                cam.rotate(by: simd_quatd(angle: c.angle(at: f), axis: Camera.up), about: pivot)
+                do {
+                    frames.append(try await document.engine.render(camera: cam, width: width, height: max(height, 2), samples: RenderQuality.draft.rawValue).url)
+                } catch {
+                    clipError = error.localizedDescription
+                    return
+                }
+                clipProgress = (f + 1, c.frames)
+            }
+            let out = FileManager.default.temporaryDirectory.appendingPathComponent("\(title) turntable.mov")
+            do {
+                try await MovieWriter.write(frames: frames, fps: c.fps, to: out)
+                movie = out
+            } catch {
+                clipError = error.localizedDescription
+            }
+            for f in frames { try? FileManager.default.removeItem(at: f) }
         }
     }
 
@@ -297,7 +383,14 @@ struct ContentView: View {
     private var selectedBody: String? { viewport.selection.flatMap { bodyNames[$0.body] } }
 
     @ViewBuilder private var rightPanel: some View {
-        if workspace == .simulation {
+        if workspace == .animation {
+            if animPanel {
+                AnimationPanel(clip: clip, set: { c in setLook(["scene": ["animation": c.json]], name: "Animation") },
+                               playing: preview != nil, play: togglePreview,
+                               progress: clipProgress, render: renderClip, cancel: { clipTask?.cancel() },
+                               movie: movie, error: clipError, close: { animPanel = false })
+            }
+        } else if workspace == .simulation {
             if stressPanel {
                 StressPanel(study: $study, bodyName: study.body.flatMap { bodyNames[$0] }, result: stressResult, solving: solving,
                             field: $simField, solve: solve, close: { stressPanel = false })
