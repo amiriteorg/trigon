@@ -45,6 +45,10 @@ final class ViewportModel: ObservableObject {
     var markers: [[SIMD3<Double>]] = [] { didSet { updateOverlays(); redraw() } }
     /// Marks drawn over the model, seen through it (the centre of mass, inside the part).
     var pointMarkers: [[SIMD3<Double>]] = [] { didSet { updateOverlays(); redraw() } }
+    /// Extrude's pull handle while its dialog is open, and what a drag of it sets (the distance).
+    var pullHandle: PullHandle? { didSet { if pullHandle != oldValue { updateOverlays(); redraw() } } }
+    var onPull: ((Double) -> Void)?
+    private var pulling = false
     /// Where finished sketch shapes go: the document runs them in the engine.
     var onCommand: ((String, [String: Any]) -> Void)?
     /// While a command's dialog is open, picks go to it (it says which it takes) instead of
@@ -396,7 +400,25 @@ final class ViewportModel: ObservableObject {
             // Outside a sketch: the profiles offered for Extrude, picked ones bright.
             let closed = { (r: [SIMD3<Double>]) in r + r.prefix(1) }
             let rings = { (p: SketchProfile) in [closed(p.outline)] + p.holes.map(closed) }
+            // The pull handle: the extrusion as lines, and the arrow to drag (a shaft, a head
+            // and a square grip at its tip, sized on screen).
+            var handle: [[SIMD3<Double>]] = []
+            var outcome: [[SIMD3<Double>]] = []
+            if let h = pullHandle {
+                let cam = renderer.camera
+                let k = cam.scale(atDepth: max(cam.depth(of: h.tip), 1e-6), height: size.y)
+                let side = simd_length(simd_cross(cam.back, h.normal)) > 1e-6 ? simd_normalize(simd_cross(cam.back, h.normal)) : cam.right
+                let head = h.distance >= 0 ? -h.normal : h.normal
+                handle = [[h.base, h.tip],
+                          [h.tip, h.tip + (head * 1.6 + side) * 7 * k], [h.tip, h.tip + (head * 1.6 - side) * 7 * k],
+                          [h.tip + (side + cam.upward) * 5 * k, h.tip + (side - cam.upward) * 5 * k, h.tip + (-side - cam.upward) * 5 * k,
+                           h.tip + (-side + cam.upward) * 5 * k, h.tip + (side + cam.upward) * 5 * k]]
+                let chosen = pickedProfiles.isEmpty ? profiles : pickedProfiles.sorted().filter { $0 < profiles.count }.map { profiles[$0] }
+                outcome = h.preview(chosen)
+            }
             renderer.overlays = [
+                (segments(outcome), SIMD4(0.9, 0.92, 0.95, 0.55), 1.25),
+                (segments(handle), SIMD4(1, 1, 1, 1), 3),
                 (segments(profiles.indices.filter { !pickedProfiles.contains($0) }.flatMap { rings(profiles[$0]) }), SIMD4(0.75, 0.78, 0.82, 0.8), 1.25),
                 (segments(pickedProfiles.sorted().flatMap { rings(profiles[$0]) }), SIMD4(0.97, 0.98, 1.0, 1), 3),
                 (segments(pointMarkers), SIMD4(1, 1, 1, 1), 3),
@@ -661,7 +683,26 @@ final class ViewportModel: ObservableObject {
     // MARK: One finger or the mouse, by the drag mode
 
     /// Starts a one-finger (or mouse) drag at `p`: it turns, slides or zooms by `dragMode`.
+    /// Whether the view looks (nearly) straight along `direction`.
+    func looksAlong(_ direction: SIMD3<Double>) -> Bool {
+        guard let cam = renderer?.camera else { return false }
+        return abs(simd_dot(simd_normalize(direction), cam.back)) > 0.95
+    }
+
+    /// Whether screen point `p` is on the pull handle: within a fingertip of its arrow.
+    private func grabsHandle(_ p: SIMD2<Double>) -> Bool {
+        guard let h = pullHandle, let cam = renderer?.camera,
+              let a = cam.project(h.base, size: size), let b = cam.project(h.tip, size: size) else { return false }
+        let d = b - a, l2 = simd_length_squared(d)
+        let f = l2 > 0 ? min(max(simd_dot(p - a, d) / l2, 0), 1) : 0
+        return simd_distance(a + d * f, p) <= 26 || simd_distance(b, p) <= 34
+    }
+
     func beginDrag(_ p: SIMD2<Double>) {
+        if grabsHandle(p) {
+            pulling = true
+            return
+        }
         switch dragMode {
         case .orbit: beginOrbit(p)
         case .pan, .zoom:
@@ -671,6 +712,21 @@ final class ViewportModel: ObservableObject {
     }
 
     func moveDrag(_ p: SIMD2<Double>) {
+        if pulling {
+            // The distance where the finger's ray passes nearest the handle's line, on the
+            // zoom's grid so it lands on round sizes.
+            guard var h = pullHandle, let cam = renderer?.camera else { return }
+            let (o, d) = cam.ray(through: p, size: size)
+            guard let t = h.along(rayOrigin: o, direction: d) else { return }
+            let step = SketchDrawing.gridStep(mmPerPoint: cam.scale(atDepth: max(cam.depth(of: h.tip), 1e-6), height: size.y))
+            let v = PullHandle.snapped(t, step: step)
+            if v != h.distance {
+                h.distance = v
+                pullHandle = h
+                onPull?(v)
+            }
+            return
+        }
         guard let start = dragStart else { moveOrbit(p); return }
         if dragMode == .pan {
             let d = p - start
@@ -683,6 +739,7 @@ final class ViewportModel: ObservableObject {
     }
 
     func endDrag() {
+        if pulling { pulling = false; return }
         if dragStart != nil { dragStart = nil; endGrab() } else { endOrbit() }
     }
 

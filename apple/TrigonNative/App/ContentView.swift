@@ -232,6 +232,7 @@ struct ContentView: View {
         .onChange(of: document.sketch) { viewport.show(sketch: document.sketch) }
         .onChange(of: document.shownSketches) { viewport.shownSketches = document.shownSketches }
         .onChange(of: dialog) { syncDialog() }
+        .onChange(of: viewport.pickedProfiles) { syncPullHandle() }
         .onChange(of: workspace) {
             dialog = nil; feature = nil
             if workspace == .render, renderPanel == nil { renderPanel = .appearance }
@@ -531,6 +532,26 @@ struct ContentView: View {
             viewport.onDialogPick = nil
             viewport.dialogPicks = []
         }
+        syncPullHandle()
+    }
+
+    /// Extrude's pull handle: on the profiles while its dialog extrudes a distance, setting
+    /// the dialog's distance as it is dragged.
+    private func syncPullHandle() {
+        guard workspace == .design, let d = dialog, d.command == .extrude, (d.choices["extent"] ?? "distance") == "distance",
+              let h = PullHandle(profiles: viewport.profiles, picked: viewport.pickedProfiles, distance: d.values["Distance"] ?? 10,
+                                 flipped: d.choices["direction"] == "negative") else {
+            viewport.pullHandle = nil
+            viewport.onPull = nil
+            return
+        }
+        // Seen end-on (straight down at the sketch) the arrow can't be dragged: turn to the
+        // isometric view as the handle first appears, as Fusion does.
+        if viewport.pullHandle == nil, viewport.looksAlong(h.normal) {
+            viewport.setView("Isometric", scene: document.scene)
+        }
+        viewport.pullHandle = h
+        viewport.onPull = { v in dialog?.values["Distance"] = v }
     }
 
     /// Selection and view bars above the history.
