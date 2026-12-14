@@ -3,7 +3,7 @@
 
 use trigon_drawing::{
     DetailSpec, DrawingError, DrawingOptions, EdgeOptions, Entity, Mesh, Orientation, PartsRow, Projection, Rect, STANDARD_SCALES, Scale, Section,
-    Segment2, SheetSize, ViewKind, make_drawing, project_view, section_view,
+    Segment2, SheetSize, Step, ViewKind, make_drawing, project_view, section_view,
 };
 
 /// A test's way to take a value or fail with why (the workspace lints forbid unwrap()).
@@ -64,7 +64,7 @@ fn cube(s: f64) -> Mesh {
 #[test]
 fn a_half_section_cuts_the_right_half() -> Result<(), String> {
     let part = [block_with_hole(40.0, 25.0, 10.0, 4.0, 32)];
-    let half = Section { view: ViewKind::Front, offset: 0.0, half: true };
+    let half = Section { view: ViewKind::Front, offset: 0.0, half: true, steps: Vec::new() };
     let v = section_view(&part, &half, &EdgeOptions::default()).got()?;
     let close = |a: f64, b: f64| (a - b).abs() < 1e-3;
     let mut cut = Rect::empty();
@@ -217,7 +217,7 @@ fn hole_is_a_circle_along_its_axis_and_two_hidden_lines_from_the_side() -> Resul
 #[test]
 fn a_section_through_the_hole_shows_its_far_wall() -> Result<(), String> {
     let part = [block_with_hole(40.0, 25.0, 10.0, 4.0, 32)];
-    let v = section_view(&part, &Section { view: ViewKind::Front, offset: 0.0, half: false }, &EdgeOptions::default()).got()?;
+    let v = section_view(&part, &Section { view: ViewKind::Front, offset: 0.0, half: false, steps: Vec::new() }, &EdgeOptions::default()).got()?;
     check(v.hidden.is_empty() && v.hidden_circles.is_empty(), || format!("a section shows hidden lines: {:?}", v.hidden))?;
     let close = |a: f64, b: f64| (a - b).abs() < 1e-3;
     let vertical = |x: f64| v.visible.iter().any(|s| close(s.a[0], x) && close(s.b[0], x) && close((s.a[1] - s.b[1]).abs(), 10.0));
@@ -232,13 +232,74 @@ fn a_section_through_the_hole_shows_its_far_wall() -> Result<(), String> {
     let crosses_hole = v.cut.iter().any(|s| s.a[0].abs() < 3.9 && s.b[0].abs() < 3.9);
     check(!crosses_hole, || "the cut face spans the hole".into())?;
     // Seen from the side, the same part's front half is cut away: depth 12.5, not 25.
-    let side = section_view(&part, &Section { view: ViewKind::Right, offset: 0.0, half: false }, &EdgeOptions::default()).got()?;
+    let side = section_view(&part, &Section { view: ViewKind::Right, offset: 0.0, half: false, steps: Vec::new() }, &EdgeOptions::default()).got()?;
     check(close(side.bounds.width(), 25.0) && !side.cut.is_empty(), || format!("right section bounds {:?}", side.bounds))?;
     // A plane off the part, or a section of the isometric view, is refused.
-    let off = section_view(&part, &Section { view: ViewKind::Front, offset: 50.0, half: false }, &EdgeOptions::default());
+    let off = section_view(&part, &Section { view: ViewKind::Front, offset: 50.0, half: false, steps: Vec::new() }, &EdgeOptions::default());
     check(matches!(off, Err(DrawingError::InvalidOption(_))), || format!("a plane off the part: {off:?}"))?;
-    let iso = section_view(&part, &Section { view: ViewKind::Isometric, offset: 0.0, half: false }, &EdgeOptions::default());
+    let iso = section_view(&part, &Section { view: ViewKind::Isometric, offset: 0.0, half: false, steps: Vec::new() }, &EdgeOptions::default());
     check(matches!(iso, Err(DrawingError::InvalidOption(_))), || format!("an isometric section: {iso:?}"))
+}
+
+/// `m` moved by `d`.
+fn moved(mut m: Mesh, d: [f64; 3]) -> Mesh {
+    for p in &mut m.positions {
+        for k in 0..3 {
+            p[k] += d[k];
+        }
+    }
+    m
+}
+
+/// An offset (stepped) section (ISO 128-44): two blocks side by side, staggered in depth, each
+/// with a hole, so no one plane passes through both holes. The plane runs through hole A
+/// (y = -8) on the left and steps to hole B (y = +8) on the right: both holes show cut, their
+/// far walls visible, the cut face never across either. Inside one part, a step draws no
+/// line. A plane that does not step through B leaves B uncut. On the sheet, the cutting
+/// plane on the top view jogs between its two depths.
+#[test]
+fn an_offset_section_steps_through_both_holes() -> Result<(), String> {
+    let part =
+        [moved(block_with_hole(30.0, 30.0, 10.0, 4.0, 32), [-15.0, -8.0, 0.0]), moved(block_with_hole(30.0, 30.0, 10.0, 4.0, 32), [15.0, 8.0, 0.0])];
+    let close = |a: f64, b: f64| (a - b).abs() < 1e-3;
+    // The front view looks along +Y; toward the viewer is -Y, so y = -8 is 8 toward the viewer.
+    let stepped = Section { view: ViewKind::Front, offset: 8.0, half: false, steps: vec![Step { at: 0.0, offset: -8.0 }] };
+    let v = section_view(&part, &stepped, &EdgeOptions::default()).got()?;
+    let vertical = |x: f64| v.visible.iter().any(|s| close(s.a[0], x) && close(s.b[0], x) && close((s.a[1] - s.b[1]).abs(), 10.0));
+    check([-19.0, -11.0, 11.0, 19.0].into_iter().all(vertical), || format!("both holes' far walls: {:?}", v.visible))?;
+    for hole in [-15.0, 15.0] {
+        let across = v.cut.iter().any(|s| (s.a[0] - hole).abs() < 3.9 && (s.b[0] - hole).abs() < 3.9);
+        check(!across, || format!("the cut face spans the hole at x = {hole}"))?;
+    }
+    let mut cut = Rect::empty();
+    for s in &v.cut {
+        cut.include(s.a);
+        cut.include(s.b);
+    }
+    check(close(cut.width(), 60.0) && close(cut.height(), 10.0), || format!("stepped cut face {cut:?}"))?;
+    // Inside one part, where the plane steps from one depth to another, both sides are cut:
+    // the step, seen edge-on, draws no line (one block, stepped at x = 10, clear of its hole).
+    let block = [block_with_hole(60.0, 30.0, 10.0, 4.0, 32)];
+    let one = Section { view: ViewKind::Front, offset: 0.0, half: false, steps: vec![Step { at: 10.0, offset: 5.0 }] };
+    let b = section_view(&block, &one, &EdgeOptions::default()).got()?;
+    let at_step = b.cut.iter().filter(|s| (s.a[0] - 10.0).abs() < 0.01 && (s.b[0] - 10.0).abs() < 0.01).count();
+    check(at_step == 0, || format!("{at_step} lines where the plane steps inside the block"))?;
+    // One plane, through hole A only: block B stays uncut.
+    let flat = section_view(&part, &Section { steps: Vec::new(), ..stepped.clone() }, &EdgeOptions::default()).got()?;
+    check(flat.cut.iter().all(|s| s.a[0] < 0.01 && s.b[0] < 0.01), || "a flat plane at y = -8 cuts block B".into())?;
+    // On the sheet: labelled, laid out clean, and the cutting plane on the top view jogs at
+    // x = 0 from y = -8 to y = +8 (a line along y there, in sheet millimetres).
+    let opts = DrawingOptions { section: Some(stepped), ..DrawingOptions::default() };
+    let d = make_drawing(&part, &opts).got()?;
+    check_layout(&d)?;
+    check(d.texts().contains(&"SECTION A-A"), || "no label".into())?;
+    let top = d.views.iter().find(|v| v.view == ViewKind::Top).got()?;
+    let k = d.scale.factor();
+    let jog = d.entities.iter().any(|e| match e {
+        Entity::Line { a, b, .. } => close(a[0], b[0]) && close((a[0] - top.origin[0]) / k, 0.0) && ((a[1] - b[1]).abs() / k - 16.0).abs() < 1e-3,
+        _ => false,
+    });
+    check(jog, || "no jog in the cutting plane on the top view".into())
 }
 
 /// On the sheet, the cut view is hatched (none across the hole), labelled SECTION A-A, and the
@@ -246,7 +307,8 @@ fn a_section_through_the_hole_shows_its_far_wall() -> Result<(), String> {
 #[test]
 fn a_drawing_with_a_section_hatches_and_labels_it() -> Result<(), String> {
     let part = [block_with_hole(40.0, 25.0, 10.0, 4.0, 32)];
-    let opts = DrawingOptions { section: Some(Section { view: ViewKind::Front, offset: 0.0, half: false }), ..DrawingOptions::default() };
+    let opts =
+        DrawingOptions { section: Some(Section { view: ViewKind::Front, offset: 0.0, half: false, steps: Vec::new() }), ..DrawingOptions::default() };
     let d = make_drawing(&part, &opts).got()?;
     check_layout(&d)?;
     let front = d.views.iter().find(|v| v.view == ViewKind::Front).got()?;
@@ -275,7 +337,7 @@ fn a_drawing_with_a_section_hatches_and_labels_it() -> Result<(), String> {
     // Cut either way, no line runs through any text and no other text overlaps a letter (the
     // views' dimensions are where the cutting plane's ends would be).
     for view in [ViewKind::Front, ViewKind::Right] {
-        let opts = DrawingOptions { section: Some(Section { view, offset: 0.0, half: false }), ..DrawingOptions::default() };
+        let opts = DrawingOptions { section: Some(Section { view, offset: 0.0, half: false, steps: Vec::new() }), ..DrawingOptions::default() };
         let d = make_drawing(&part, &opts).got()?;
         check_layout(&d)?;
         for e in &d.entities {

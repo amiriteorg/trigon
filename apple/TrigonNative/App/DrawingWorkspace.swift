@@ -16,8 +16,15 @@ struct SheetOptions: Equatable {
     var detail = false
     /// The view drawn cut through the part's middle (SECTION A-A); empty for none.
     var section = ""
-    /// Only the view's right half cut (a half section).
-    var halfSection = false
+    /// Full (one plane through the middle), half (only the view's right half cut) or offset
+    /// (the plane stepping between depths along the view, through features not in line).
+    var sectionKind = "full"
+    /// The plane's distance from the part's middle, toward the viewer (mm): for an offset
+    /// section, where it starts, left of the first step.
+    var sectionDepth = 0.0
+    /// An offset section's steps, left to right: from `at` (mm from the part's middle, along
+    /// the view) on, the plane is `depth` from the middle.
+    var sectionSteps: [SectionStep] = [SectionStep(at: 0, depth: 10)]
 
     static let sheets = ["A4", "A3", "A2", "A1", "A0"]
     /// The views a section can cut: the principal views on the sheet.
@@ -28,11 +35,25 @@ struct SheetOptions: Equatable {
         var j: [String: Any] = ["sheet": sheet, "orientation": landscape ? "Landscape" : "Portrait",
                                 "projection": thirdAngle ? "ThirdAngle" : "FirstAngle",
                                 "dimensions": dimensions, "hole_diameters": holes, "parts_list": partsList]
-        if !section.isEmpty { j["section"] = ["view": section, "offset": 0.0, "half": halfSection] }
+        if !section.isEmpty {
+            let offset = sectionKind == "half" ? 0.0 : sectionDepth
+            var cut: [String: Any] = ["view": section, "offset": offset, "half": sectionKind == "half"]
+            if sectionKind == "offset" {
+                cut["steps"] = sectionSteps.sorted { $0.at < $1.at }.map { ["at": $0.at, "offset": $0.depth] }
+            }
+            j["section"] = cut
+        }
         if holeTable { j["hole_table"] = "Top" }
         if detail { j["detail"] = ["view": "Top", "factor": 2.0] }
         return j
     }
+}
+
+/// A step of an offset section.
+struct SectionStep: Equatable, Identifiable {
+    var id = UUID()
+    var at: Double
+    var depth: Double
 }
 
 /// The drawing on its sheet, filling the workspace: pinch and scroll to read it.
@@ -94,7 +115,32 @@ struct SheetPanel: View {
                 .labelsHidden().pickerStyle(.segmented)
             }
             if !options.section.isEmpty {
-                Toggle("Half section", isOn: $options.halfSection).font(.system(size: 12)).tint(Theme.accent)
+                Picker("Cut", selection: $options.sectionKind) {
+                    Text("Full").tag("full"); Text("Half").tag("half"); Text("Offset").tag("offset")
+                }
+                .labelsHidden().pickerStyle(.segmented)
+                if options.sectionKind != "half" {
+                    number(options.sectionKind == "offset" ? "Plane starts at" : "Plane at", $options.sectionDepth, "mm toward you")
+                }
+                if options.sectionKind == "offset" {
+                    ForEach($options.sectionSteps) { $step in
+                        HStack(spacing: 6) {
+                            number("Step at", $step.at, "mm")
+                            number("to", $step.depth, "mm")
+                            Button { options.sectionSteps.removeAll { $0.id == step.id } } label: {
+                                Image(systemName: "minus.circle").font(.system(size: 12)).frame(width: 24, height: 24)
+                            }
+                            .buttonStyle(.plain).foregroundStyle(Theme.dim)
+                            .disabled(options.sectionSteps.count < 2)
+                            .accessibilityLabel("Remove step")
+                        }
+                    }
+                    Button {
+                        let last = options.sectionSteps.map(\.at).max() ?? 0
+                        options.sectionSteps.append(SectionStep(at: last + 10, depth: 0))
+                    } label: { Label("Add step", systemImage: "plus").font(.system(size: 12, weight: .medium)) }
+                    .buttonStyle(.plain)
+                }
             }
             Toggle("Overall dimensions", isOn: $options.dimensions).font(.system(size: 12)).tint(Theme.accent)
             Toggle("Hole diameters", isOn: $options.holes).font(.system(size: 12)).tint(Theme.accent)
@@ -113,6 +159,22 @@ struct SheetPanel: View {
         .frame(width: 300)
         .foregroundStyle(Theme.text)
         .glassPane()
+    }
+
+    /// A number in mm with its label.
+    private func number(_ label: String, _ value: Binding<Double>, _ unit: String) -> some View {
+        HStack(spacing: 4) {
+            Text(label).font(.system(size: 11)).foregroundStyle(Theme.dim)
+            TextField(label, value: value, format: .number)
+                .textFieldStyle(.plain).font(.system(size: 12).monospacedDigit())
+                #if os(iOS)
+                .keyboardType(.numbersAndPunctuation)
+                #endif
+                .frame(minWidth: 36)
+            Text(unit).font(.system(size: 10)).foregroundStyle(Theme.dim)
+        }
+        .padding(.horizontal, 7).padding(.vertical, 4)
+        .background(Theme.field, in: RoundedRectangle(cornerRadius: 5))
     }
 
     private func row<C: View>(_ label: String, @ViewBuilder _ content: () -> C) -> some View {

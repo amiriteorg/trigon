@@ -25,7 +25,7 @@ Legend: **=** about level, **−** has less, **+** has more, **·** missing.
 | Animation | storyboards with keyed moves, camera paths | Inventor Studio: keyed joints, cameras | **−** turntable, a motion study driving one joint, rendered to a movie | several keyed joints, camera moves, exploding in the clip |
 | Simulation, structural | static stress, modal, thermal, buckling, nonlinear (cloud) | static stress and modal, on the machine | **=** against Inventor's static stress: fixed faces, forces, pressure, gravity, load cases, 14 materials and custom ones | modal, thermal and buckling studies |
 | Simulation, flow | Autodesk CFD is a separate product | none built in | **+** a lattice Boltzmann wind tunnel on the device: drag, lift, coefficients, surface pressure, several bodies, a speed slice | streamlines; choosing the slice's plane |
-| Drawings | views, sections, details, parts lists, balloons, hole tables | the strongest of the three | **−** views, full and half section views, detail views, parts lists, balloons, hole tables, PDF and DXF | offset sections, placing the detail by tap, more sheets |
+| Drawings | views, sections, details, parts lists, balloons, hole tables | the strongest of the three | **−** views, full, half and offset section views, detail views, parts lists, balloons, hole tables, PDF and DXF | placing the detail by tap, more sheets, aligned and broken-out sections |
 | Files | STEP, IGES, many meshes, cloud data | STEP, IGES, AnyCAD | **=** for exchange: STEP, IGES, FreeCAD, Rhino, 3MF, STL, OBJ, glTF, DXF, SVG in; STEP, STL, 3MF, OBJ out | canvases; checkpoints and saved views |
 | Platforms | Windows and Mac, cloud account | Windows | **+** native iPad (finger and Pencil first) and Mac, open source, files stay on the device | |
 
@@ -37,5 +37,4 @@ Legend: **=** about level, **−** has less, **+** has more, **·** missing.
 - It is behind in the depth of each area rather than in missing areas: every workspace exists,
   and each "lacks" cell above is a list of commands, not a missing workspace.
 - The largest gaps by how often people need them: 3D sketch and sketch dimensions between
-  curves, and the
-  drawing's offset sections and sheets. `native-port-plan.md` orders them that way.
+  curves, and the drawing's further sheets. `native-port-plan.md` orders them that way.

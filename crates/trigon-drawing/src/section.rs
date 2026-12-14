@@ -11,7 +11,7 @@ use crate::view::ViewKind;
 use serde::{Deserialize, Serialize};
 
 /// Where a view is cut.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Section {
     /// The principal view drawn cut; the plane is square to its line of sight.
     pub view: ViewKind,
@@ -22,18 +22,46 @@ pub struct Section {
     /// A half section: only the half on the view's right of the part's middle is cut.
     #[serde(default)]
     pub half: bool,
+    /// An offset (stepped) section, ISO 128-44: where the plane steps to another depth, along
+    /// the view's right axis, so one section passes through features that are not in line.
+    /// `offset` holds left of the first step.
+    #[serde(default)]
+    pub steps: Vec<Step>,
+}
+
+/// A step of an offset section: from `at` (mm from the part's middle along the view's right
+/// axis) on, the plane is `offset` from the middle along the line of sight.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Step {
+    pub at: f64,
+    pub offset: f64,
+}
+
+/// A band of the view (along its right axis, from `lo` to `hi`) and where the plane cuts it
+/// (its depth along the toward-the-viewer axis), or `None` where it is not cut.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Band {
+    pub lo: f64,
+    pub hi: f64,
+    pub depth: Option<f64>,
 }
 
 impl Section {
-    /// The plane's depth along the view's toward-the-viewer axis, for these bodies.
-    pub(crate) fn depth(&self, bodies: &[Mesh], toward: V3) -> f64 {
+    /// The plane's depth along the view's toward-the-viewer axis, for these bodies, at
+    /// `offset` from the middle.
+    fn depth_at(bodies: &[Mesh], toward: V3, offset: f64) -> f64 {
         let (lo, hi) = bodies.iter().flat_map(|m| &m.positions).fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), &p| {
             let d = dot3(p, toward);
             (lo.min(d), hi.max(d))
         });
         // Nudged off the middle by a hair, so the plane does not run exactly through the
         // vertices a symmetric part has there.
-        (lo + hi) / 2.0 + self.offset + (hi - lo) * 1.234_567e-7
+        (lo + hi) / 2.0 + offset + (hi - lo) * 1.234_567e-7
+    }
+
+    /// The plane's depth along the view's toward-the-viewer axis (its first, left of any step).
+    pub(crate) fn depth(&self, bodies: &[Mesh], toward: V3) -> f64 {
+        Self::depth_at(bodies, toward, self.offset)
     }
 
     /// A half section's middle along the view's right axis `r`: where the cut half begins,
@@ -45,6 +73,36 @@ impl Section {
         });
         (lo + hi) / 2.0 + (hi - lo) * 1.234_567e-7
     }
+
+    /// The view's bands, left to right along its right axis: one cut band for a full section,
+    /// an uncut and a cut half for a half section, one per step for an offset section.
+    pub(crate) fn bands(&self, bodies: &[Mesh]) -> Result<Vec<Band>, DrawingError> {
+        let (r, _, toward) = self.view.basis();
+        let middle = self.middle(bodies, r);
+        if self.half {
+            if !self.steps.is_empty() {
+                return Err(DrawingError::InvalidOption("a section is a half section or an offset one, not both".into()));
+            }
+            return Ok(vec![
+                Band { lo: f64::NEG_INFINITY, hi: middle, depth: None },
+                Band { lo: middle, hi: f64::INFINITY, depth: Some(self.depth(bodies, toward)) },
+            ]);
+        }
+        if self.steps.windows(2).any(|w| w[1].at <= w[0].at) || self.steps.iter().any(|s| !s.at.is_finite() || !s.offset.is_finite()) {
+            return Err(DrawingError::InvalidOption("an offset section's steps go left to right, each further along than the last".into()));
+        }
+        let mut bands = Vec::with_capacity(self.steps.len() + 1);
+        let mut lo = f64::NEG_INFINITY;
+        let mut offset = self.offset;
+        for step in &self.steps {
+            let at = middle + step.at;
+            bands.push(Band { lo, hi: at, depth: Some(Self::depth_at(bodies, toward, offset)) });
+            lo = at;
+            offset = step.offset;
+        }
+        bands.push(Band { lo, hi: f64::INFINITY, depth: Some(Self::depth_at(bodies, toward, offset)) });
+        Ok(bands)
+    }
 }
 
 /// The section's view: the bodies cut, their edges with those behind the cut face removed,
@@ -55,34 +113,32 @@ pub fn section_view(bodies: &[Mesh], section: &Section, opts: &EdgeOptions) -> R
     }
     // Checked whole first, so a hostile mesh is refused as it would be uncut.
     let whole = Model::build(bodies, opts)?;
-    let (_, _, toward) = section.view.basis();
-    let depth = section.depth(bodies, toward);
-    let (r, u, _) = section.view.basis();
-    let half = section.half.then(|| (r, section.middle(bodies, r)));
-    let (kept, cut3) = cut(bodies, toward, depth, half, whole.diag);
+    let (r, u, toward) = section.view.basis();
+    let bands = section.bands(bodies)?;
+    let (kept, cut3) = cut(bodies, toward, r, &bands, whole.diag);
     if kept.is_empty() || cut3.is_empty() {
         return Err(DrawingError::InvalidOption(format!("the section plane, {} mm from the middle, misses the part", section.offset)));
     }
     let flat = |p: V3| [dot3(p, r), dot3(p, u)];
-    let mut outline: Vec<Segment2> = cut3.iter().map(|&(a, b)| Segment2 { a: flat(a), b: flat(b) }).collect();
-    if let Some((_, mid)) = half {
-        close_at_middle(&mut outline, mid, whole.diag * 1e-9);
+    let banded: Vec<(usize, Segment2)> = cut3.iter().map(|&(band, a, b)| (band, Segment2 { a: flat(a), b: flat(b) })).collect();
+    let mut outline: Vec<Segment2> = banded.iter().map(|(_, s)| *s).collect();
+    // Where one band meets the next, the cut faces are closed along the boundary, except where
+    // both sides are cut there (an offset section's step, seen edge-on, draws no line).
+    for (i, pair) in bands.windows(2).enumerate() {
+        close_at(&mut outline, &banded, i, pair[0].hi, whole.diag * 1e-9);
     }
     let model = Model::build(&kept, opts)?;
     Ok(project_cut(&model, section.view, &outline))
 }
 
-/// Each body cut by the plane `dot(p, toward) = depth`, keeping the far side, and the
-/// segments where the plane meets the surface. With `half` (the view's right axis and the
-/// part's middle along it), only the material right of the middle is cut, and the outline
-/// stops there. Slivers the cut leaves (too small, or with an edge that would weld shut) are
-/// dropped.
-fn cut(bodies: &[Mesh], toward: V3, depth: f64, half: Option<(V3, f64)>, diag: f64) -> (Vec<Mesh>, Vec<(V3, V3)>) {
+/// Each body cut band by band (along the view's right axis `r`), keeping in each the far side
+/// of its plane `dot(p, toward) = depth` (all of it in an uncut band), and the segments where
+/// each plane meets the surface, with their band. Slivers the cut leaves (too small, or with
+/// an edge that would weld shut) are dropped.
+fn cut(bodies: &[Mesh], toward: V3, r: V3, bands: &[Band], diag: f64) -> (Vec<Mesh>, Vec<(usize, V3, V3)>) {
     let min_area = (diag * 1e-7) * (diag * 1e-7);
     // Ten times the model's weld tolerance: a shorter edge would weld shut.
     let min_edge = diag * 1e-8;
-    let side = |p: V3| dot3(p, toward) - depth;
-    let right = |p: V3| half.map_or(1.0, |(r, mid)| dot3(p, r) - mid);
     let mut kept = Vec::new();
     let mut outline = Vec::new();
     for m in bodies {
@@ -93,27 +149,37 @@ fn cut(bodies: &[Mesh], toward: V3, depth: f64, half: Option<(V3, f64)>, diag: f
                 (p, m.normals.as_ref().and_then(|n| n.get(i as usize).copied()).unwrap_or([0.0; 3]))
             };
             let tri: Vec<(V3, V3)> = t.iter().map(|&i| corner(i)).collect();
-            // Kept: the far side of the plane, and with a half section all left of the middle.
-            let pieces = match half {
-                None => vec![clip(&tri, side)],
-                Some(_) => vec![clip(&tri, right), clip(&clip(&tri, |p| -right(p)), side)],
-            };
-            // Where the plane crosses the triangle, on the cut half only.
-            let crossings: Vec<V3> = (0..3)
-                .filter_map(|k| {
-                    let (p, q) = (tri[k].0, tri[(k + 1) % 3].0);
-                    let (s, sq) = (side(p), side(q));
-                    ((s <= 0.0) != (sq <= 0.0)).then(|| lerp3(p, q, s / (s - sq)))
-                })
-                .collect();
-            if let [a, b] = crossings[..]
-                && let Some(seg) = clip_segment(a, b, right)
-            {
-                outline.push(seg);
-            }
-            for poly in pieces {
-                for i in 1..poly.len().saturating_sub(1) {
-                    let tri = [poly[0], poly[i], poly[i + 1]];
+            for (bi, band) in bands.iter().enumerate() {
+                let mut poly = tri.clone();
+                if band.lo.is_finite() {
+                    poly = clip(&poly, |p| band.lo - dot3(p, r));
+                }
+                if band.hi.is_finite() {
+                    poly = clip(&poly, |p| dot3(p, r) - band.hi);
+                }
+                if poly.len() < 3 {
+                    continue;
+                }
+                let piece = match band.depth {
+                    None => poly,
+                    Some(depth) => {
+                        let side = |p: V3| dot3(p, toward) - depth;
+                        // Where the plane crosses this part of the triangle.
+                        let crossings: Vec<V3> = (0..poly.len())
+                            .filter_map(|k| {
+                                let (p, q) = (poly[k].0, poly[(k + 1) % poly.len()].0);
+                                let (s, sq) = (side(p), side(q));
+                                ((s <= 0.0) != (sq <= 0.0)).then(|| lerp3(p, q, s / (s - sq)))
+                            })
+                            .collect();
+                        if let [a, b] = crossings[..] {
+                            outline.push((bi, a, b));
+                        }
+                        clip(&poly, side)
+                    }
+                };
+                for i in 1..piece.len().saturating_sub(1) {
+                    let tri = [piece[0], piece[i], piece[i + 1]];
                     let area = len3(cross3(sub3(tri[1].0, tri[0].0), sub3(tri[2].0, tri[0].0)));
                     let short = (0..3).any(|k| len3(sub3(tri[(k + 1) % 3].0, tri[k].0)) < min_edge);
                     if area <= min_area || short {
@@ -154,24 +220,29 @@ fn clip(poly: &[(V3, V3)], f: impl Fn(V3) -> f64) -> Vec<(V3, V3)> {
     out
 }
 
-/// The part of a→b where `f ≥ 0`, or none.
-fn clip_segment(a: V3, b: V3, f: impl Fn(V3) -> f64) -> Option<(V3, V3)> {
-    let (fa, fb) = (f(a), f(b));
-    match (fa >= 0.0, fb >= 0.0) {
-        (true, true) => Some((a, b)),
-        (false, false) => None,
-        (true, false) => Some((a, lerp3(a, b, fa / (fa - fb)))),
-        (false, true) => Some((lerp3(a, b, fa / (fa - fb)), b)),
+/// Closes the cut faces along the boundary `x = at` (in the view) between band `left` and the
+/// next: each side's ends there (bottom up, a vertex shared by two of its segments once)
+/// joined in pairs, where only one side's face reaches. Where both sides' faces end at the
+/// same point the boundary is inside the cut, so their closing lines cancel.
+fn close_at(outline: &mut Vec<Segment2>, banded: &[(usize, Segment2)], left: usize, at: f64, tol: f64) {
+    let ends = |band: usize| {
+        let mut e: Vec<V2> = banded.iter().filter(|(b, _)| *b == band).flat_map(|(_, s)| [s.a, s.b]).filter(|p| (p[0] - at).abs() <= tol).collect();
+        e.sort_by(|a, b| a[1].total_cmp(&b[1]));
+        e.dedup_by(|a, b| (a[1] - b[1]).abs() <= tol);
+        e
+    };
+    let mut all = ends(left);
+    all.extend(ends(left + 1));
+    all.sort_by(|a, b| a[1].total_cmp(&b[1]));
+    let mut kept: Vec<V2> = Vec::with_capacity(all.len());
+    for p in all {
+        if kept.last().is_some_and(|q| (q[1] - p[1]).abs() <= tol) {
+            kept.pop();
+        } else {
+            kept.push(p);
+        }
     }
-}
-
-/// Closes a half section's outline along the middle (`x = mid` in the view): the ends that
-/// stop there, from the bottom up, joined in pairs.
-fn close_at_middle(outline: &mut Vec<Segment2>, mid: f64, tol: f64) {
-    let mut ends: Vec<V2> = outline.iter().flat_map(|s| [s.a, s.b]).filter(|p| (p[0] - mid).abs() <= tol).collect();
-    ends.sort_by(|a, b| a[1].total_cmp(&b[1]));
-    ends.dedup_by(|a, b| (a[1] - b[1]).abs() <= tol);
-    for &[a, b] in ends.as_chunks::<2>().0 {
+    for &[a, b] in kept.as_chunks::<2>().0 {
         outline.push(Segment2 { a, b });
     }
 }
@@ -328,7 +399,8 @@ mod tests {
             tri_face: vec![0],
         };
         // The plane misses (all on its far side): only the split at x = 0 clips.
-        let (kept, _) = cut(&[m], [0.0, 1.0, 0.0], 5.0, Some(([1.0, 0.0, 0.0], 0.0)), 25.0);
+        let half = [Band { lo: f64::NEG_INFINITY, hi: 0.0, depth: None }, Band { lo: 0.0, hi: f64::INFINITY, depth: Some(5.0) }];
+        let (kept, _) = cut(&[m], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0], &half, 25.0);
         match Model::build(&kept, &EdgeOptions::default()) {
             Err(DrawingError::DegenerateTriangle { body, triangle }) => Err(format!("body {body} triangle {triangle} welds to nothing")),
             _ => Ok(()),

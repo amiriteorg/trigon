@@ -71,8 +71,9 @@
 //! - A parts list holds the rows given; rows that name their bodies get a balloon on the
 //!   isometric view (or the first view), its leader to a point near the body's corner nearest
 //!   the viewer (another part in front of that corner is not seen to).
-//! - One section view, cut square to a principal view's line of sight (full sections only:
-//!   no offset, half or broken-out sections); its cut face is hatched at 45°.
+//! - One section view, cut square to a principal view's line of sight: full, half, or offset
+//!   (the plane stepping between depths along the view; ISO 128-44), not broken-out or
+//!   aligned (turned) sections; its cut face is hatched at 45°.
 //! - One detail view: a circled area of a principal view drawn larger where the sheet has room
 //!   (lines clipped to the circle; circles only whole).
 //! - No centre lines, auxiliary views, tolerances or GD&T. Only
@@ -99,7 +100,7 @@ pub use drawing::{Anchor, DetailSpec, Drawing, DrawingOptions, Entity, Layer, Pa
 pub use geom::Rect;
 pub use hlr::{Circle2, Segment2, ViewProjection, project_view};
 pub use mesh::{EdgeOptions, Mesh, WELD_MM};
-pub use section::{Section, section_view};
+pub use section::{Section, Step, section_view};
 pub use sheet::{Orientation, Projection, STANDARD_SCALES, Scale, SheetSize};
 pub use view::ViewKind;
 

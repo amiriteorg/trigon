@@ -1776,6 +1776,24 @@ mod tests {
         if svg.contains(">SECTION A-A<") && letters == 1 { Ok(()) } else { Err(format!("a half section with {letters} letters")) }
     }
 
+    /// An offset section as the app asks for it: the plane steps from 5 mm behind the middle to
+    /// 5 mm in front of it half way along; the sheet is cut and labelled, with both letters.
+    #[test]
+    fn a_drawing_cuts_an_offset_section() -> Result<(), String> {
+        let dir = std::env::temp_dir().join(format!("trigon-core-offset-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).got()?;
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 40, "width": 20, "height": 10 }))?;
+        let out = dir.join("offset.svg");
+        let section = json!({ "view": "Front", "offset": -5.0, "half": false, "steps": [{ "at": 0.0, "offset": 5.0 }] });
+        let said = core.drawing_with(&out.display().to_string(), &json!({ "section": section }));
+        let svg = std::fs::read_to_string(&out).unwrap_or_default();
+        let _ = std::fs::remove_dir_all(&dir);
+        said?;
+        let letters = svg.matches(">A<").count();
+        if svg.contains(">SECTION A-A<") && letters == 2 { Ok(()) } else { Err(format!("an offset section with {letters} letters")) }
+    }
+
     /// Measure with nothing picked gives each body's centre of mass and mass, which the app
     /// combines: a 40 × 20 × 10 box from the origin balances at its middle.
     #[test]

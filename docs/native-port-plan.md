@@ -189,6 +189,8 @@ Each phase is ordered by how often people need the command.
 - [x] Drawing: a section view (Front, Top or Right cut through the middle): what is behind
       the cut face hidden, the face hatched, SECTION A-A, the cutting plane with arrows on the
       neighbouring view.
+- [x] Drawing: half and offset sections (the plane stepping between depths along the view,
+      ISO 128-44; the cutting plane jogs between them on the neighbouring view).
 - [x] Drawing: balloons on the isometric view, one per parts list row, numbered as the list,
       clear of the part and of each other, a leader to a dot on the part.
 - [x] Drawing: a hole table (the top view's holes tagged A1… clear of the part's lines, listed
