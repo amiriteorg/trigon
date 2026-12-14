@@ -441,6 +441,7 @@ struct BrowserPanel: View {
     /// Runs a Browser command (Delete), one undo step.
     var run: ((String, [String: Any])) -> Void = { _ in }
     var act: (Feature, FeatureAction) -> Void = { _, _ in }
+    var rename: (Feature) -> Void = { _ in }
     /// Opens a sketch to change it.
     var editSketch: (Feature) -> Void = { _ in }
     /// Bodies selected whole, and bodies with a face or an edge selected.
@@ -525,6 +526,7 @@ struct BrowserPanel: View {
                         ForEach(features) { f in
                             row(f.name, icon: FeatureIcon.of(f.kind), depth: 2, dim: f.rolledBack || f.suppressed, strike: f.suppressed,
                                 lit: selectedFeature == f.id ? .selected : nil)
+                                .overlay(alignment: .trailing) { problemMark(f) }
                                 .onTapGesture { select(f) }
                                 .contextMenu { featureMenu(f) }
                         }
@@ -541,7 +543,18 @@ struct BrowserPanel: View {
     }
 
     @ViewBuilder private func featureMenu(_ f: Feature) -> some View {
-        FeatureMenu(feature: f, timeline: timeline, select: select, editSketch: editSketch, act: act)
+        FeatureMenu(feature: f, timeline: timeline, select: select, editSketch: editSketch, act: act, rename: rename)
+    }
+
+    /// A feature that fails to build (or warns) is marked; its menu says why.
+    @ViewBuilder private func problemMark(_ f: Feature) -> some View {
+        if f.error != nil || f.warning != nil {
+            Image(systemName: f.error != nil ? "exclamationmark.triangle.fill" : "exclamationmark.circle")
+                .font(.system(size: 11))
+                .foregroundStyle(f.error != nil ? Color(red: 1, green: 0.42, blue: 0.38) : Theme.dim)
+                .padding(.trailing, 12)
+                .accessibilityLabel(f.error != nil ? "Fails to build" : "Warning")
+        }
     }
 
     /// How a row shows the selection: its thing selected, or something on it (a face of a body).
@@ -810,11 +823,17 @@ struct FeatureMenu: View {
     var select: (Feature) -> Void
     var editSketch: (Feature) -> Void
     var act: (Feature, FeatureAction) -> Void
+    var rename: (Feature) -> Void = { _ in }
 
     var body: some View {
         let index = timeline.firstIndex { $0.id == feature.id } ?? 0
+        // Why it fails (or warns), first.
+        if let problem = feature.error ?? feature.warning {
+            Section(feature.error != nil ? "Fails to build" : "Warning") { Text(EngineMessage.friendly(problem)) }
+        }
         if feature.kind == "Sketch" { Button("Edit Sketch", systemImage: "pencil") { editSketch(feature) } }
         Button("Edit", systemImage: "slider.horizontal.3") { select(feature) }
+        Button("Rename…", systemImage: "character.cursor.ibeam") { rename(feature) }
         ForEach(FeatureAction.allCases) { a in
             Button(a.title(suppressed: feature.suppressed), systemImage: a.icon(suppressed: feature.suppressed),
                    role: a == .delete ? .destructive : nil) { act(feature, a) }
@@ -831,6 +850,7 @@ struct HistoryBar: View {
     var roll: (Any) -> Void
     var act: (Feature, FeatureAction) -> Void = { _, _ in }
     var editSketch: (Feature) -> Void = { _ in }
+    var rename: (Feature) -> Void = { _ in }
     /// Where a drag of the marker has rolled history to while the engine catches up, and where
     /// the marker was when the drag began.
     @State private var scrubTo: Int?
@@ -866,7 +886,7 @@ struct HistoryBar: View {
                             }
                             .help(f.name)
                             .contextMenu {
-                                FeatureMenu(feature: f, timeline: features, select: select, editSketch: editSketch, act: act)
+                                FeatureMenu(feature: f, timeline: features, select: select, editSketch: editSketch, act: act, rename: rename)
                                 Button("Roll History Here", systemImage: "arrow.uturn.backward") { roll(i + 1) }
                             }
                             .id(i)

@@ -831,7 +831,7 @@ struct CommandDialog: Equatable {
 
 /// What a feature's menu (in the Browser and the History bar) does to it, as engine commands.
 enum FeatureAction: String, CaseIterable, Identifiable {
-    case suppress = "Suppress", moveEarlier = "Move Earlier", moveLater = "Move Later", delete = "Delete"
+    case suppress = "Suppress", moveEarlier = "Move Earlier", moveLater = "Move Later", rollHere = "Roll History to Here", delete = "Delete"
     var id: String { rawValue }
 
     func title(suppressed: Bool) -> String { self == .suppress && suppressed ? "Unsuppress" : rawValue }
@@ -841,6 +841,7 @@ enum FeatureAction: String, CaseIterable, Identifiable {
         case .suppress: suppressed ? "eye" : "eye.slash"
         case .moveEarlier: "arrow.left"
         case .moveLater: "arrow.right"
+        case .rollHere: "backward.end.alt"
         case .delete: "trash"
         }
     }
@@ -852,8 +853,22 @@ enum FeatureAction: String, CaseIterable, Identifiable {
         case .suppress: ("timeline.suppress", ["feature": name, "suppressed": !suppressed])
         case .moveEarlier: index > 0 ? ("timeline.reorder", ["feature": name, "position": index - 1]) : nil
         case .moveLater: index + 1 < count ? ("timeline.reorder", ["feature": name, "position": index + 1]) : nil
+        case .rollHere: ("timeline.roll_to", ["feature": name])
         case .delete: ("timeline.delete", ["feature": name])
         }
+    }
+
+    /// Renames feature `name` (what refers to it follows); nil for a blank or the same name.
+    static func rename(_ name: String, to new: String) -> (String, [String: Any])? {
+        let n = new.trimmingCharacters(in: .whitespaces)
+        guard !n.isEmpty, n != name else { return nil }
+        return ("timeline.rename", ["feature": name, "name": n])
+    }
+
+    /// What deleting a feature takes with it and what fails without it, from
+    /// `timeline.dependents`'s answer.
+    static func affected(_ json: [String: Any]) -> [String] {
+        (json["deleted_with_it"] as? [String] ?? []) + (json["would_fail"] as? [String] ?? [])
     }
 }
 

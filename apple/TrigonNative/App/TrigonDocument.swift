@@ -90,6 +90,11 @@ final class TrigonDocument: ReferenceFileDocument {
     /// Shows a line of guidance where errors show, until the next command.
     func explain(_ text: String) { message = text }
 
+    /// Asks the engine something that changes nothing (no undo step, no message on failure).
+    func query(_ command: String, _ params: [String: Any] = [:]) async -> Any? {
+        try? await engine.execute(command, params)
+    }
+
     /// Takes the message away (tapped, timed out, or the next thing done).
     func dismissMessage() { message = nil }
 

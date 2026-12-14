@@ -59,6 +59,11 @@ struct ContentView: View {
     @State private var measuring = false
     @State private var showingParameters = false
     @State private var showingConfigurations = false
+    /// A feature being renamed, and the name typed.
+    @State private var renamingFeature: Feature?
+    @State private var featureName = ""
+    /// A feature to delete that others depend on, and those others.
+    @State private var deleting: (feature: Feature, affected: [String])?
     @State private var measurement = Measurement()
     @State private var measureRows: [(String, String)] = []
     @State private var sectioning = false
@@ -198,6 +203,27 @@ struct ContentView: View {
                       allowedContentTypes: (decalFace == nil ? Interchange.allExtensions : Interchange.pictureExtensions)
                           .compactMap { UTType(filenameExtension: $0) },
                       onCompletion: { insert($0.map { [$0] }) })
+        .alert("Rename Feature", isPresented: Binding(get: { renamingFeature != nil }, set: { if !$0 { renamingFeature = nil } })) {
+            TextField("Name", text: $featureName)
+            Button("Rename") {
+                if let f = renamingFeature, let (c, p) = FeatureAction.rename(f.name, to: featureName) { run(c, p) }
+                renamingFeature = nil
+            }
+            Button("Cancel", role: .cancel) { renamingFeature = nil }
+        }
+        .confirmationDialog(deleting.map { "Delete \($0.feature.name)?" } ?? "", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                            titleVisibility: .visible) {
+            Button("Delete", role: .destructive) {
+                if let d = deleting, let (c, p) = FeatureAction.delete.command(name: d.feature.name, suppressed: d.feature.suppressed, index: 0, count: 1) {
+                    if feature == d.feature.id { feature = nil }
+                    run(c, p)
+                }
+                deleting = nil
+            }
+            Button("Cancel", role: .cancel) { deleting = nil }
+        } message: {
+            Text(deleting.map { "Built on it: \($0.affected.joined(separator: ", ")). They will fail or go with it; Undo brings it back." } ?? "")
+        }
         .sheet(item: $render) { r in RenderSheet(result: r) }
         .sheet(item: $drawing) { d in DrawingSheet(result: d) }
         .task { await document.load() }
@@ -265,10 +291,27 @@ struct ContentView: View {
     }
 
     /// A feature's menu item: suppress, move or delete it (one undo step each).
+    private func startRename(_ f: Feature) {
+        featureName = f.name
+        renamingFeature = f
+    }
+
     private func act(_ f: Feature, _ action: FeatureAction) {
         let index = document.timeline.firstIndex { $0.id == f.id } ?? 0
         guard let (command, params) = action.command(name: f.name, suppressed: f.suppressed, index: index, count: document.timeline.count) else { return }
-        if action == .delete, feature == f.id { feature = nil }
+        if action == .delete {
+            // Deleting what others are built on asks first, naming them.
+            Task {
+                let affected = (await document.query("timeline.dependents", ["feature": f.name]) as? [String: Any]).map(FeatureAction.affected) ?? []
+                if affected.isEmpty {
+                    if feature == f.id { feature = nil }
+                    run(command, params)
+                } else {
+                    deleting = (f, affected)
+                }
+            }
+            return
+        }
         run(command, params)
     }
 
@@ -496,7 +539,7 @@ struct ContentView: View {
             if workspace == .design { HStack {
                 HistoryBar(features: document.timeline, select: { f in dialog = nil; feature = f.id },
                            roll: { position in run("timeline.rollback", ["position": position]) },
-                           act: act, editSketch: { f in editSketch(f) })
+                           act: act, editSketch: { f in editSketch(f) }, rename: startRename)
                 Spacer(minLength: 0)
             } }
         }
@@ -1044,7 +1087,7 @@ struct ContentView: View {
                      setVisible: { params in Task { await document.setVisibility(params, undo: undo) } },
                      timeline: document.timeline,
                      components: document.occurrences, ground: { o in run(o.groundCommand.0, o.groundCommand.1) },
-                     run: { c in run(c.0, c.1) }, act: act,
+                     run: { c in run(c.0, c.1) }, act: act, rename: startRename,
                      editSketch: { f in editSketch(f) },
                      selectedBodies: Set(viewport.selections.filter { $0.kind == .body }.compactMap { bodyNames[$0.body] }),
                      touchedBodies: Set(viewport.selections.filter { $0.kind != .body }.compactMap { bodyNames[$0.body] }),

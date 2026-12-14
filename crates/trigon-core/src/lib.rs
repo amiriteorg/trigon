@@ -3426,7 +3426,9 @@ mod tests {
             )?;
             Ok(core)
         };
-        let cases: [(&str, bool, &[(&str, f64)]); 4] = [
+        // Operation, whether the tools are kept, and each body left with its volume.
+        type Case<'a> = (&'a str, bool, &'a [(&'a str, f64)]);
+        let cases: [Case; 4] = [
             ("join", false, &[("A", 12000.0)]),
             ("cut", false, &[("A", 4000.0)]),
             ("cut", true, &[("A", 4000.0), ("B", 8000.0)]),
@@ -3457,6 +3459,30 @@ mod tests {
         core.execute("solid.extrude", &json!({ "sketch": sketch, "distance": 5.0, "operation": "join" }))?;
         let got = bodies(&mut core)?;
         if got.len() == 1 && (got[0].1 - 8500.0).abs() < 1e-3 { Ok(()) } else { Err(format!("extrude join: {got:?}, not one body of 8500")) }
+    }
+
+    /// The feature tree's commands as the app sends them: a feature renamed (the fillet on it
+    /// still builds), what fails without it, rolled back to just after it, and back to the end.
+    #[test]
+    fn the_feature_tree_commands_run() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 20, "width": 20, "height": 20, "operation": "new" }))?;
+        core.execute("solid.fillet", &json!({ "edges": [[10.0, 0.0, 20.0]], "radius": 2.0 }))?;
+        core.execute("timeline.rename", &json!({ "feature": "Box1", "name": "Base Block" }))?;
+        let features = |core: &Core| core.timeline()["features"].as_array().cloned().unwrap_or_default();
+        let names: Vec<String> = features(&core).iter().filter_map(|f| f["name"].as_str().map(str::to_owned)).collect();
+        if names != ["Base Block", "Fillet1"] || features(&core).iter().any(|f| !f["error"].is_null()) {
+            return Err(format!("after the rename: {:?}", core.timeline()));
+        }
+        let d = core.execute("timeline.dependents", &json!({ "feature": "Base Block" }))?;
+        if d["would_fail"] != json!(["Fillet1"]) {
+            return Err(format!("dependents {d}"));
+        }
+        core.execute("timeline.roll_to", &json!({ "feature": "Base Block" }))?;
+        let rolled: Vec<bool> = features(&core).iter().map(|f| f["rolled_back"] == true).collect();
+        core.execute("timeline.roll_to", &json!({ "position": "end" }))?;
+        let back: Vec<bool> = features(&core).iter().map(|f| f["rolled_back"] == true).collect();
+        if rolled == [false, true] && back == [false, false] { Ok(()) } else { Err(format!("rolled {rolled:?}, back {back:?}")) }
     }
 
     /// A grounded base with two arms, each on a revolute joint (A, B) to the base's top.

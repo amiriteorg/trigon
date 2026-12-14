@@ -593,6 +593,19 @@ final class CommandTests: XCTestCase {
 
     /// A feature's menu: suppress or unsuppress, move a step earlier or later (not past either
     /// end), delete; each as trigon-core's test runs it.
+    /// The feature tree's other commands, as trigon-core's `the_feature_tree_commands_run` runs
+    /// them: roll the history to just after a feature; rename one (nothing for a blank or the
+    /// same name); and what deleting one takes or breaks, from `timeline.dependents`.
+    func testFeatureTreeCommands() throws {
+        let (roll, p) = try XCTUnwrap(FeatureAction.rollHere.command(name: "Box1", suppressed: false, index: 0, count: 2))
+        XCTAssertEqual(roll, "timeline.roll_to"); XCTAssertEqual(p["feature"] as? String, "Box1")
+        let (rename, q) = try XCTUnwrap(FeatureAction.rename("Box1", to: " Base Block "))
+        XCTAssertEqual(rename, "timeline.rename"); XCTAssertEqual(q["name"] as? String, "Base Block")
+        XCTAssertNil(FeatureAction.rename("Box1", to: "  ")); XCTAssertNil(FeatureAction.rename("Box1", to: "Box1"))
+        XCTAssertEqual(FeatureAction.affected(["deleted_with_it": ["Sketch2"], "would_fail": ["Fillet1", "Shell1"]]), ["Sketch2", "Fillet1", "Shell1"])
+        XCTAssertEqual(FeatureAction.affected([:]), [])
+    }
+
     func testFeatureActionsSendTimelineCommands() throws {
         var c = try XCTUnwrap(FeatureAction.moveEarlier.command(name: "S", suppressed: false, index: 2, count: 3))
         XCTAssertEqual(c.0, "timeline.reorder"); XCTAssertEqual(c.1["feature"] as? String, "S"); XCTAssertEqual(c.1["position"] as? Int, 1)
