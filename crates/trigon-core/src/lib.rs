@@ -3339,6 +3339,51 @@ mod tests {
         if (before - after - 600.0).abs() > 1e-3 { Err(format!("through all cut {} mm³, not 600", before - after)) } else { Ok(()) }
     }
 
+    /// Revolve's options as the app sends them, turning a 10 × 10 profile 10 to 20 mm from the
+    /// Z axis: the volume is the turn's share of the whole ring (π (20² − 10²) 10), and where it
+    /// lies shows the side: One Side 90° (into +Y), Flipped (−Y), Symmetric 90° (±45°), Two
+    /// Sides 60° and 30°, and To Object up to a face lying in the YZ plane, a quarter turn.
+    #[test]
+    fn the_apps_revolve_options_run() -> Result<(), String> {
+        let ring = std::f64::consts::PI * (400.0 - 100.0) * 10.0;
+        let cases: [(&str, Value, f64, [f32; 2]); 5] = [
+            ("one side", json!({ "angle": "90 deg" }), 0.25, [0.0, 20.0]),
+            ("flipped", json!({ "angle": "-90 deg" }), 0.25, [-20.0, 0.0]),
+            ("symmetric", json!({ "angle": "90 deg", "direction": "symmetric" }), 0.25, [-14.142, 14.142]),
+            ("two sides", json!({ "angle": "60 deg", "angle2": "30 deg" }), 0.25, [-10.0, 17.32]),
+            ("to object", json!({ "to": [0.0, 20.0, 5.0] }), 0.25, [0.0, 20.0]),
+        ];
+        for (what, extra, share, ys) in cases {
+            let mut core = Core::default();
+            if what == "to object" {
+                core.execute(
+                    "solid.box",
+                    &json!({ "length": 10, "width": 30, "height": 10, "corner": [-10, 5, 0], "operation": "new", "body_name": "Stop" }),
+                )?;
+            }
+            let r = core.execute("sketch.create", &json!({ "plane": "XZ" }))?;
+            let sketch = r["name"].as_str().ok_or("no sketch")?.to_string();
+            core.execute("sketch.rectangle.two_point", &json!({ "p0": [10.0, 0.0], "p1": [20.0, 10.0] }))?;
+            core.execute("sketch.finish", &json!({}))?;
+            let mut p = json!({ "sketch": sketch, "axis": "Z", "operation": "new", "body_name": "Ring" });
+            for (k, v) in extra.as_object().into_iter().flatten() {
+                p[k] = v.clone();
+            }
+            core.execute("solid.revolve", &p).map_err(|e| format!("{what}: {e}"))?;
+            let m = core.execute("inspect.measure", &json!({}))?;
+            let volume =
+                m["bodies"].as_array().and_then(|b| b.iter().find(|b| b["name"] == "Ring")).and_then(|b| b["volume_mm3"].as_f64()).unwrap_or(0.0);
+            let scene = core.scene();
+            let y: Vec<f32> =
+                scene.bodies.iter().filter(|b| b.name == "Ring").flat_map(|b| b.positions.chunks(3).map(|p| p[1]).collect::<Vec<_>>()).collect();
+            let got = [y.iter().copied().fold(f32::MAX, f32::min), y.iter().copied().fold(f32::MIN, f32::max)];
+            if (volume / ring - share).abs() > 0.01 || (got[0] - ys[0]).abs() > 0.1 || (got[1] - ys[1]).abs() > 0.1 {
+                return Err(format!("{what}: {:.3} of the ring, y {got:?} (want {share}, {ys:?})", volume / ring));
+            }
+        }
+        Ok(())
+    }
+
     /// A grounded base with two arms, each on a revolute joint (A, B) to the base's top.
     fn two_hinges() -> Result<Core, String> {
         let mut core = Core::default();

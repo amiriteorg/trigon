@@ -127,6 +127,29 @@ final class CommandTests: XCTestCase {
         XCTAssertEqual(p["taper"] as? String, "-10.0 deg"); XCTAssertEqual(p["start_offset"] as? Double, 5)
     }
 
+    /// Revolve's options, as trigon-core's `the_apps_revolve_options_run` runs them: an angle
+    /// one way by default; Flipped turns the other way, Symmetric splits it, Two Sides adds a
+    /// second angle; To Object needs its face and sends no angle.
+    func testRevolveOptionsSendWhatTheEngineRuns() throws {
+        func send(_ set: (inout CommandDialog) -> Void) -> [String: Any]? {
+            var d = CommandDialog(.revolve, sketch: "Sketch1")
+            set(&d)
+            return d.engineCommand(bodies: bodies, profilePoints: [])?.1
+        }
+        var p = try XCTUnwrap(send { _ in })
+        XCTAssertEqual(p["angle"] as? String, "360.0 deg"); XCTAssertEqual(p["axis"] as? String, "x")
+        for key in ["direction", "angle2", "to"] { XCTAssertNil(p[key], key) }
+        p = try XCTUnwrap(send { $0.values["Angle"] = 90; $0.choices["direction"] = "negative" })
+        XCTAssertEqual(p["angle"] as? String, "-90.0 deg")
+        p = try XCTUnwrap(send { $0.values["Angle"] = 90; $0.choices["direction"] = "symmetric" })
+        XCTAssertEqual(p["direction"] as? String, "symmetric"); XCTAssertEqual(p["angle"] as? String, "90.0 deg")
+        p = try XCTUnwrap(send { $0.values["Angle"] = 60; $0.values["Angle 2"] = 30; $0.choices["direction"] = "two" })
+        XCTAssertEqual(p["angle2"] as? String, "30.0 deg")
+        XCTAssertNil(send { $0.choices["extent"] = "to" }, "To Object needs its face")
+        p = try XCTUnwrap(send { $0.choices["extent"] = "to"; $0.toggle(face(5)) })
+        XCTAssertEqual(p["to"] as? [Double], [0, 0, 5]); XCTAssertNil(p["angle"])
+    }
+
     /// Every command in the ribbon runs now; Parameters opens its table (the panel sends the
     /// changes), so its dialog has no engine command of its own.
     func testEveryCommandIsAvailable() {

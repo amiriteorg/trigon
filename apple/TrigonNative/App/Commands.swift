@@ -518,10 +518,30 @@ enum ModelCommand: String, CaseIterable, Identifiable {
                 return Self.extrudeLike("solid.extrude", i, p)
             }
         case .revolve:
-            return CommandSpec(icon: "tg_revolve", picks: [PickField(key: "profiles", label: "Profiles", accepts: .profiles)],
-                               values: [("Angle", 360, "deg")],
-                               choices: [("axis", "Axis", [("x", "Sketch X"), ("y", "Sketch Y")] + Self.world)], operation: true) { i in
-                Self.extrudeLike("solid.revolve", i, ["axis": i.choice("axis"), "angle": "\(i.v("Angle")) deg"])
+            // How far (an angle, or up to a tapped face) and which way (one side, flipped, split
+            // either side, or a second angle back).
+            return CommandSpec(icon: "tg_revolve",
+                               picks: [PickField(key: "profiles", label: "Profiles", accepts: .profiles),
+                                       PickField(key: "to", label: "To face", accepts: .faces, single: true, empty: "For To Object")],
+                               values: [("Angle", 360, "deg"), ("Angle 2", 30, "deg")],
+                               choices: [("axis", "Axis", [("x", "Sketch X"), ("y", "Sketch Y")] + Self.world),
+                                         ("extent", "Extent", [("angle", "Angle"), ("to", "To Object")]),
+                                         ("direction", "Direction", [("positive", "One Side"), ("negative", "Flipped"), ("symmetric", "Symmetric"), ("two", "Two Sides")])],
+                               operation: true) { i in
+                var p: [String: Any] = ["axis": i.choice("axis")]
+                if i.choice("extent") == "to" {
+                    guard let f = i.picks("to").first else { return nil }
+                    p["to"] = CommandInputs.point(f)
+                } else {
+                    let angle = i.choice("direction") == "negative" ? -i.v("Angle") : i.v("Angle")
+                    p["angle"] = "\(angle) deg"
+                    switch i.choice("direction") {
+                    case "symmetric": p["direction"] = "symmetric"
+                    case "two": p["angle2"] = "\(i.v("Angle 2")) deg"
+                    default: break
+                    }
+                }
+                return Self.extrudeLike("solid.revolve", i, p)
             }
         case .hole:
             return CommandSpec(icon: "tg_hole", picks: [PickField(key: "face", label: "Face", accepts: .faces, single: true)],
