@@ -133,13 +133,19 @@ struct ContentView: View {
                                      dragged: { viewport.cubeDragged($0) },
                                      dragEnded: { viewport.cubeDragEnded() })
                             // Clear of the on-screen keyboard, never above the ribbon.
-                            rightPanel.clearOfKeyboard(ceiling: 160)
+                            rightPanel
+                                .id(panelID)
+                                .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
+                                .clearOfKeyboard(ceiling: 160)
                         }
                     }
                     Spacer()
                     bottomBars
                 }
                 .padding(10)
+                // A panel slides in from the side it lives on, and out again; only when which panel
+                // is shown changes, not while one is used.
+                .animation(reduceMotion ? .easeInOut(duration: 0.15) : Theme.spring, value: panelID)
                 }
             }
             #if os(macOS)
@@ -921,6 +927,29 @@ struct ContentView: View {
     private var selectedBody: String? { viewport.selection.flatMap { bodyNames[$0.body] } }
     /// The face selected in the viewport, by its index in its body.
     private var selectedFace: Int? { viewport.selection.flatMap { $0.kind == .face ? $0.index : nil } }
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// Which right-hand panel is shown, as `rightPanel` chooses it: a new one animates in.
+    private var panelID: String {
+        switch workspace {
+        case .animation: return animPanel ? "animation" : ""
+        case .robotics: return robotPanel ? "robot" : ""
+        case .simulation: return windPanel ? "wind" : stressPanel ? "stress" : ""
+        case .render: return renderPanel.map { "render \($0)" } ?? ""
+        default:
+            if sectioning { return "section" }
+            if interference != nil { return "interference" }
+            if analysis != nil { return "analysis" }
+            if measuring { return "measure" }
+            if dialog != nil { return "dialog" }
+            if showingParameters { return "parameters" }
+            if showingConfigurations { return "configurations" }
+            if let feature { return "feature \(feature)" }
+            if document.sketch != nil { return "sketch" }
+            return "rest"
+        }
+    }
 
     @ViewBuilder private var rightPanel: some View {
         if workspace == .animation {
