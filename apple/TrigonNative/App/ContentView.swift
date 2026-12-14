@@ -141,6 +141,19 @@ struct ContentView: View {
             // Up into the hidden title bar: the window's buttons sit in the app bar's row.
             .ignoresSafeArea(.container, edges: .top)
             #endif
+            if document.opening {
+                // While the engine builds the model: a glass pill over the empty viewport, so
+                // the wait reads as opening, not as an empty design.
+                HStack(spacing: 10) {
+                    ProgressView().controlSize(.small).tint(Theme.text)
+                    Text("Opening \(title)…").font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.text)
+                }
+                .padding(.horizontal, 18).padding(.vertical, 11)
+                .glassPane(22)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .allowsHitTesting(false)
+                .accessibilityLabel("Opening \(title)")
+            }
             if let message = document.message {
                 Text(message)
                     .font(.callout)

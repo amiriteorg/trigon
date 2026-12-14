@@ -33,6 +33,9 @@ final class TrigonDocument: ReferenceFileDocument {
     @Published private(set) var occurrences: [Occurrence] = []
     @Published private(set) var sketch: SketchInfo?
     @Published private(set) var message: String?
+    /// The file is being opened: the engine is reading it and building its model (a design
+    /// saved by an older engine rebuilds its whole timeline, which can take a while).
+    @Published private(set) var opening = false
     /// What the file held, until the window opens it; and the bytes the next save writes.
     /// SwiftUI reads and saves documents off the main thread, so these two live behind a lock.
     private struct Files { var pending: (data: Data, ext: String)?; var saved = Data() }
@@ -64,6 +67,7 @@ final class TrigonDocument: ReferenceFileDocument {
         // empty file: nothing to open, so it starts blank.
         if let (data, ext) = files.withLock({ f in defer { f.pending = nil }; return f.pending }), !data.isEmpty {
             let url = Self.temporary(ext)
+            opening = true
             do {
                 try data.write(to: url)
                 try await engine.open(url)
@@ -71,6 +75,9 @@ final class TrigonDocument: ReferenceFileDocument {
                 message = error.localizedDescription
             }
             try? FileManager.default.removeItem(at: url)
+            await refresh()
+            opening = false
+            return
         }
         await refresh()
     }
