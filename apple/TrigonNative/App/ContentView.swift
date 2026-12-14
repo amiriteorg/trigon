@@ -48,6 +48,8 @@ struct ContentView: View {
     @State private var decalFace: Pick?
     @State private var animPanel = true
     @State private var preview: Task<Void, Never>?
+    /// The dialog's live preview, debounced while its values change.
+    @State private var dialogPreview: Task<Void, Never>?
     @State private var previewStart: Camera?
     /// The Animation clip's kind, and its motion study.
     @State private var clipKind = ClipKind.turntable
@@ -245,7 +247,8 @@ struct ContentView: View {
         .onChange(of: document.looks.scene) { syncStudio() }
         .onChange(of: document.sketch) { viewport.show(sketch: document.sketch) }
         .onChange(of: document.shownSketches) { viewport.shownSketches = document.shownSketches }
-        .onChange(of: dialog) { syncDialog() }
+        .onChange(of: dialog) { syncDialog(); previewDialog() }
+        .onChange(of: document.previewing) { viewport.previewing = document.previewing }
         .onChange(of: viewport.pickedProfiles) { syncPullHandle() }
         .onChange(of: workspace) {
             dialog = nil; feature = nil
@@ -288,6 +291,15 @@ struct ContentView: View {
             }
         }
         .onAppear {
+            // A dialog's tap while its result is previewed: back to the design first, then the
+            // tap picks what is really there (the preview comes back after the pick).
+            viewport.restForPick = { p in
+                Task { @MainActor in
+                    await document.rest()
+                    viewport.show(document.scene)
+                    viewport.tap(p)
+                }
+            }
             viewport.onCommand = { command, params in
                 let tool = viewport.drawing.tool
                 Task {
@@ -621,8 +633,33 @@ struct ContentView: View {
 
     private func confirm() {
         guard let d = dialog, let (command, params) = pendingCommand(d) else { return }
+        dialogPreview?.cancel()
+        dialogPreview = nil
         dialog = nil
+        // Done for real: the engine puts the preview away first, so this is one undo step.
         run(command, params)
+    }
+
+    /// The open dialog's result, shown live as its values change (a moment after the last
+    /// change); nothing to show, or no dialog, puts the design back.
+    private func previewDialog() {
+        dialogPreview?.cancel()
+        let pending = dialog.flatMap(pendingCommand)
+        guard dialog != nil else {
+            document.previewProblem = nil
+            if document.previewing { Task { await document.rest() } }
+            return
+        }
+        dialogPreview = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(150))
+            guard !Task.isCancelled else { return }
+            if let (command, params) = pending, CommandPreview.previews(command) {
+                await document.preview(command, params)
+            } else {
+                document.previewProblem = nil
+                if document.previewing { await document.rest() }
+            }
+        }
     }
 
     // MARK: Panels
@@ -1061,7 +1098,7 @@ struct ContentView: View {
                          clear: { measurement = Measurement(); remeasure() }, close: { measuring = false; viewport.pointMarkers = [] })
         } else if let d = dialog {
             DialogPanel(dialog: Binding(get: { dialog ?? d }, set: { dialog = $0 }), profileCount: viewport.profiles.count,
-                        ok: confirm, cancel: { dialog = nil }, canOK: pendingCommand(d) != nil)
+                        ok: confirm, cancel: { dialog = nil }, canOK: pendingCommand(d) != nil, problem: document.previewProblem)
         } else if showingParameters {
             ParametersPanel(rows: document.parameters, run: run, close: { showingParameters = false })
         } else if showingConfigurations {

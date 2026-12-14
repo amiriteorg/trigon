@@ -24,7 +24,7 @@ exposure and background only reach the path tracer. In Render, the viewport beco
       aluminium's sides still read darker than in a render).
 - [ ] Materials read as materials: metals mirror the environment, plastics show a soft gloss,
       glass is see-through, each with its roughness.
-- [ ] Changing a material on a body or face shows at once, before any render.
+- [x] Changing a material on a body or face shows at once, before any render.
 - [ ] A camera for the render: framing, focal length, depth of field, saved with the scene.
 - [ ] Progressive path tracing in the viewport (refines while still), stoppable at any time.
 - [ ] Your own HDR environment from Files.
@@ -53,6 +53,9 @@ exposure and background only reach the path tracer. In Render, the viewport beco
 
 ## 3. Tooling that is quicker and clearer
 
+- [x] Every modelling dialog previews its result live as its values change (no undo step
+      until OK; Cancel puts the design back; a tap for the dialog picks the real geometry, not
+      the preview), and says why when its values cannot make the feature.
 - [ ] Every feature edits in its own dialog from the timeline (not only the inspector).
 - [ ] Direct manipulation everywhere a value is a length or angle: drag handles for fillet,
       chamfer, shell, offset, revolve angle, move/rotate (a gizmo), as Extrude has.

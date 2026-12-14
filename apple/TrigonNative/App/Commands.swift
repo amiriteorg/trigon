@@ -956,3 +956,13 @@ enum Interchange {
         ("file.export", ["path": folder.appendingPathComponent("\(name).\(ext)").path])
     }
 }
+
+/// Which commands a dialog previews live (the result shown as the values change, before OK):
+/// those that shape the model. Not files, sketches, decals or imports, which act beyond the
+/// design or change what the app is doing, nor joints, which move parts as a pose would.
+enum CommandPreview {
+    static func previews(_ command: String) -> Bool {
+        let shaping = ["solid.", "surface.", "sheet.", "plastic.", "construct."]
+        return shaping.contains { command.hasPrefix($0) }
+    }
+}

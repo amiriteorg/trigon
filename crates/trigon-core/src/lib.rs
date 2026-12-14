@@ -308,7 +308,7 @@ impl Core {
         // While a pose is shown, a command that changes the design or its history (an edit,
         // undo, redo) is for the design at rest: rest first and run it there, or rest would
         // later put back the design from before the pose and drop it. Queries run on the pose.
-        if self.motion_rest.is_some() && !matches!(command, "trigon.motion_pose" | "trigon.robot_pose" | "trigon.motion_rest") {
+        if self.motion_rest.is_some() && !matches!(command, "trigon.motion_pose" | "trigon.robot_pose" | "trigon.motion_rest" | "trigon.preview") {
             let state = |s: &Session| (std::sync::Arc::as_ptr(&s.doc), top_of(&s.undo), top_of(&s.redo), s.undo.len(), s.redo.len());
             let before = state(&self.session);
             let result = self.run(command, params);
@@ -340,6 +340,7 @@ impl Core {
             "trigon.convert_mesh" => self.convert_mesh(params),
             "trigon.motion_pose" => self.motion_pose(params),
             "trigon.motion_rest" => Ok(self.motion_rest()),
+            "trigon.preview" => self.preview(params),
             "trigon.explode" => self.explode(params),
             "trigon.wind_tunnel" => self.wind_tunnel(params),
             "trigon.curvature_map" => self.curvature_map(params),
@@ -373,6 +374,27 @@ impl Core {
         let result = self.session.execute("motion.play", &json!({ "study": study, "step": step, "quiet": true }));
         self.settle_pose();
         result.map_err(|e| e.to_string())
+    }
+
+    /// A dialog's result shown before OK, `{command, params}`: the command run on the design at
+    /// rest, kept on show with no undo step (as a pose is), in place of any earlier preview.
+    /// `trigon.motion_rest` takes it away; running the command for real rests first, so it is
+    /// one undo step on the design as it was. A preview that fails leaves the design at rest.
+    fn preview(&mut self, p: &Value) -> Result<Value, String> {
+        let command = p.get("command").and_then(Value::as_str).ok_or("a preview needs `command`")?.to_owned();
+        if matches!(command.as_str(), "trigon.preview" | "trigon.motion_pose" | "trigon.robot_pose" | "trigon.motion_rest") {
+            return Err(format!("`{command}` cannot be previewed"));
+        }
+        let params = p.get("params").cloned().unwrap_or_else(|| json!({}));
+        self.motion_rest();
+        self.begin_pose();
+        let result = self.run(&command, &params);
+        if result.is_err() {
+            self.motion_rest();
+        } else {
+            self.settle_pose();
+        }
+        result
     }
 
     /// Remembers the design at rest before the first pose.
@@ -4427,6 +4449,49 @@ mod tests {
             return Err("a colour of 2 was taken".into());
         }
         Ok(())
+    }
+
+    /// A dialog's result previewed before OK: the command's effect shown with no undo step,
+    /// each new preview in place of the last; rest takes it away; the command run for real
+    /// after a preview is one undo step on the design as it was; a preview that fails leaves
+    /// the design as it was.
+    #[test]
+    fn a_dialog_previews_its_result() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 20, "width": 20, "height": 10, "operation": "new", "body_name": "Base" }))?;
+        let (undo, height) = (undo_tops(&core), |core: &Core| core.scene().max[2]);
+        for h in [30.0, 50.0] {
+            core.execute(
+                "trigon.preview",
+                &json!({ "command": "solid.box", "params": { "length": 5, "width": 5, "height": h, "operation": "new" } }),
+            )?;
+            if (height(&core) - h).abs() > 1e-6 || undo_tops(&core) != undo || core.scene().bodies.len() != 2 {
+                return Err(format!(
+                    "previewing {h}: top {}, {} bodies, undo {} steps",
+                    height(&core),
+                    core.scene().bodies.len(),
+                    core.session.undo.len()
+                ));
+            }
+        }
+        core.execute("trigon.motion_rest", &json!({}))?;
+        if (height(&core) - 10.0).abs() > 1e-6 || core.scene().bodies.len() != 1 {
+            return Err(format!("after rest: top {}, {} bodies", height(&core), core.scene().bodies.len()));
+        }
+        if core.execute("trigon.preview", &json!({ "command": "solid.fillet", "params": { "edges": [[999.0, 0.0, 0.0]], "radius": 1 } })).is_ok() {
+            return Err("a preview of a fillet on no edge worked".into());
+        }
+        if core.scene().bodies.len() != 1 || undo_tops(&core) != undo {
+            return Err("a failed preview changed the design".into());
+        }
+        core.execute("trigon.preview", &json!({ "command": "solid.box", "params": { "length": 5, "width": 5, "height": 40, "operation": "new" } }))?;
+        core.execute("solid.box", &json!({ "length": 5, "width": 5, "height": 40, "operation": "new" }))?;
+        core.execute("edit.undo", &json!({}))?;
+        if core.scene().bodies.len() == 1 && undo_tops(&core) == undo {
+            Ok(())
+        } else {
+            Err("the command after a preview was not one undo step".into())
+        }
     }
 
     /// Fills undo to the engine's limit with cheap steps (a parameter each).

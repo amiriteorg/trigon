@@ -266,11 +266,36 @@ final class TrigonDocument: ReferenceFileDocument {
         }
     }
 
-    /// The design as it was before the first pose.
+    /// The design as it was before the first pose (or preview).
     func rest() async {
+        previewing = false
         _ = try? await engine.execute("trigon.motion_rest")
         await refresh()
     }
+
+    /// A dialog's result is on show (not yet done): see `preview`.
+    @Published private(set) var previewing = false
+
+    /// Shows what `command` would make, before OK: no undo step, nothing saved; the next
+    /// preview replaces it, `rest` takes it away, running the command does it for real. False
+    /// (and the design as it was) when the command would fail with these values.
+    @discardableResult
+    func preview(_ command: String, _ params: [String: Any]) async -> Bool {
+        do {
+            try await engine.execute("trigon.preview", ["command": command, "params": params])
+            previewing = true
+            previewProblem = nil
+        } catch {
+            previewing = false
+            previewProblem = EngineMessage.friendly(error.localizedDescription)
+        }
+        scene = await engine.scene().dressed(looks.faceLooks)
+        return previewing
+    }
+
+    /// Why the dialog's values cannot make its feature, as its preview found; nil when they can
+    /// (or nothing was previewed).
+    @Published var previewProblem: String?
 
     private func step(_ command: String) async {
         do {

@@ -990,6 +990,8 @@ struct DialogPanel: View {
     var ok: () -> Void
     var cancel: () -> Void
     var canOK: Bool
+    /// Why these values cannot make the feature (its live preview failed), shown above OK.
+    var problem: String? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -1051,6 +1053,12 @@ struct DialogPanel: View {
                     .labelsHidden()
                     .pickerStyle(.segmented)
                 }
+            }
+            if let problem {
+                Label(problem, systemImage: "exclamationmark.triangle.fill")
+                    .font(.system(size: 11)).foregroundStyle(Theme.danger)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .transition(.opacity)
             }
             HStack {
                 Spacer()

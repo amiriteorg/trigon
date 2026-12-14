@@ -638,8 +638,19 @@ final class ViewportModel: ObservableObject {
             .min { profiles[$0].area < profiles[$1].area }
     }
 
+    /// A dialog's result is on show: a tap for the dialog first puts the design back, so it
+    /// picks what is really there, not the preview (see `restForPick`).
+    var previewing = false { didSet { if previewing != oldValue { lightSelection() } } }
+    /// Puts the design back from its preview, then taps at the point again.
+    var restForPick: ((SIMD2<Double>) -> Void)?
+
     func tap(_ p: SIMD2<Double>, extend: Bool = false) {
         navigation.stop()
+        if previewing, dialogTakes != nil, let rest = restForPick {
+            previewing = false
+            rest(p)
+            return
+        }
         // A dialog that takes sketch curves (Loft, Sweep) gets the nearest shown one first.
         if let takes = dialogTakes, let renderer, let curve = ShownSketch.curve(in: shownSketches, near: p, radius: 22,
                                                                                project: { [size] in renderer.camera.project($0, size: size) }),
@@ -703,7 +714,9 @@ final class ViewportModel: ObservableObject {
     /// Lights what is selected, or what the open dialog holds.
     private func lightSelection() {
         // Sketch curves are lit by the overlays; the renderer lights bodies, faces and edges.
-        renderer?.selection = dialogPicks.isEmpty ? selections : dialogPicks.filter { $0.kind != .curve }
+        // A previewed result numbers its faces and edges anew: the picks (made on the design at
+        // rest) would light the wrong ones, so the preview itself shows what was picked.
+        renderer?.selection = previewing ? [] : dialogPicks.isEmpty ? selections : dialogPicks.filter { $0.kind != .curve }
         redraw()
     }
 
