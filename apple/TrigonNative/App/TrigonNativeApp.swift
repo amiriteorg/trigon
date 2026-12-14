@@ -21,6 +21,26 @@ struct TrigonNativeApp: App {
         #if os(macOS)
         // The app bar carries the document's name and controls, as on iPad: no title bar above it.
         .windowStyle(.hiddenTitleBar)
+        .commands { ExampleCommands() }
         #endif
     }
 }
+
+#if os(macOS)
+/// File > Open Example: the example designs the app carries.
+struct ExampleCommands: Commands {
+    @Environment(\.openDocument) private var openDocument
+
+    var body: some Commands {
+        CommandGroup(after: .newItem) {
+            Menu("Open Example") {
+                ForEach(Examples.installed, id: \.self) { url in
+                    Button(url.deletingPathExtension().lastPathComponent) {
+                        Task { try? await openDocument(at: url) }
+                    }
+                }
+            }
+        }
+    }
+}
+#endif

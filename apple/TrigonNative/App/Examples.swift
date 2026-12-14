@@ -1,8 +1,8 @@
 import CryptoKit
 import Foundation
 
-/// The example designs the app carries, put where the document browser shows them: an Examples
-/// folder in the app's documents. An example is written when it is new, or when a newer one
+/// The example designs the app carries, put where the user finds them: an Examples folder in the
+/// app's documents on iPad, in Trigon's Application Support on the Mac. An example is written when it is new, or when a newer one
 /// ships and the copy there is still as it was installed; one the user changed is left as they
 /// have it, and one they deleted stays deleted.
 enum Examples {
@@ -15,14 +15,33 @@ enum Examples {
     static let bundleFolder = "examples"
     private static let recordKey = "examples.installed"
 
+    /// Where the examples go. On iPad, the app's own documents, which its browser shows; on the
+    /// Mac (where the app is not sandboxed and Documents is the user's) Trigon's Application
+    /// Support folder, opened from File > Open Example.
+    static var installedFolder: URL? {
+        #if os(macOS)
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("Trigon", isDirectory: true).appendingPathComponent(folderName, isDirectory: true)
+        #else
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?.appendingPathComponent(folderName, isDirectory: true)
+        #endif
+    }
+
+    /// The installed examples, by name.
+    static var installed: [URL] {
+        guard let folder = installedFolder,
+              let files = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) else { return [] }
+        return files.filter { $0.pathExtension == "trigon" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+    }
+
     /// Installs the app's bundled examples (`*.trigon` in its `examples` resource folder).
     static func installBundled() {
         // A folder of resources (not one file), which `url(forResource:withExtension:)` misses.
         guard let source = Bundle.main.resourceURL?.appendingPathComponent(bundleFolder, isDirectory: true),
-              let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
+              let folder = installedFolder else { return }
         let defaults = UserDefaults.standard
         let record = defaults.dictionary(forKey: recordKey) as? Record ?? [:]
-        let updated = install(from: source, to: documents.appendingPathComponent(folderName), record: record)
+        let updated = install(from: source, to: folder, record: record)
         if updated != record { defaults.set(updated, forKey: recordKey) }
     }
 
