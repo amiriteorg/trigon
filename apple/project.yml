@@ -162,6 +162,7 @@ targets:
       - path: TrigonNative/App/Motion.swift
       - path: TrigonNative/App/UndoStep.swift
       - path: TrigonNative/App/WindStudy.swift
+      - path: TrigonNative/App/DocumentRename.swift
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES

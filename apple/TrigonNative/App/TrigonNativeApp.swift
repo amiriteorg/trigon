@@ -9,7 +9,7 @@ struct TrigonNativeApp: App {
             // The on-screen keyboard covers the bottom; the bars, panels and model stay put
             // (the reader takes the whole screen, so nothing re-centres when it appears).
             GeometryReader { _ in
-                ContentView(document: file.document, title: file.fileURL?.deletingPathExtension().lastPathComponent ?? "Untitled")
+                ContentView(document: file.document, title: file.fileURL?.deletingPathExtension().lastPathComponent ?? "Untitled", fileURL: file.fileURL)
             }
             .ignoresSafeArea(.keyboard)
         }

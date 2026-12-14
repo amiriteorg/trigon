@@ -18,8 +18,8 @@ struct ViewCube: View {
     @State private var pressed: SIMD3<Int>?
     @State private var dragging = false
 
-    private let side: CGFloat = 112
-    private var radius: Double { 25 }
+    private let side: CGFloat = 120
+    private var radius: Double { 28 }
     private var centre: SIMD2<Double> { SIMD2(Double(side) / 2 + 2, Double(side) / 2 + 2) }
 
     var body: some View {
@@ -81,6 +81,23 @@ struct ViewCube: View {
 
     private func point(_ p: CGPoint) -> SIMD2<Double> { SIMD2(Double(p.x), Double(p.y)) }
 
+    /// The outline of all the drawn facets (their convex hull: the cube is convex).
+    private func silhouette(_ cells: [CubeGeometry.Cell]) -> [SIMD2<Double>]? {
+        let pts = cells.flatMap(\.outline).sorted { $0.x == $1.x ? $0.y < $1.y : $0.x < $1.x }
+        guard pts.count > 2 else { return nil }
+        func cross(_ o: SIMD2<Double>, _ a: SIMD2<Double>, _ b: SIMD2<Double>) -> Double { (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x) }
+        var lower: [SIMD2<Double>] = [], upper: [SIMD2<Double>] = []
+        for p in pts {
+            while lower.count >= 2, cross(lower[lower.count - 2], lower[lower.count - 1], p) <= 0 { lower.removeLast() }
+            lower.append(p)
+        }
+        for p in pts.reversed() {
+            while upper.count >= 2, cross(upper[upper.count - 2], upper[upper.count - 1], p) <= 0 { upper.removeLast() }
+            upper.append(p)
+        }
+        return Array(lower.dropLast() + upper.dropLast())
+    }
+
     private func path(_ pts: [SIMD2<Double>]) -> Path {
         Path { p in
             guard let first = pts.first else { return }
@@ -91,44 +108,30 @@ struct ViewCube: View {
     }
 
     private func draw(_ cells: [CubeGeometry.Cell], in ctx: inout GraphicsContext) {
-        // Faces lit by how squarely they face the viewer, like the model under its key light.
-        for (k, face) in CubeGeometry.faces.enumerated() {
+        // Flat and clean, as Fusion's: light faces lit a little by how they face the light, the
+        // thin chamfers a step darker, a fine outline, and the part under the pointer white.
+        for cell in cells {
+            let shade = CubeGeometry.light(cell.normal, axes: axes)
+            let outline = path(cell.outline)
+            let lit = cell.part == pressed || cell.part == hovered
+            let tone = cell.face != nil ? 0.66 + 0.22 * shade : 0.50 + 0.22 * shade
+            ctx.fill(outline, with: .color(lit ? Color(white: cell.part == pressed ? 0.80 : 0.97) : Color(white: tone)))
+            ctx.stroke(outline, with: .color(Color(white: 0.12).opacity(0.7)), lineWidth: 0.75)
+            guard let k = cell.face else { continue }
+            // The face's name, upright on it and sized to fit it.
+            let face = CubeGeometry.faces[k]
             let facing = CubeGeometry.towardViewer(face.normal, axes: axes)
-            guard facing > 1e-6 else { continue }
-            let n = SIMD3<Double>(face.normal), u = SIMD3<Double>(face.u), v = SIMD3<Double>(face.v)
-            let outline = [(-1.0, -1.0), (1, -1), (1, 1), (-1, 1)].map {
-                CubeGeometry.screen(n + u * $0.0 + v * $0.1, axes: axes, centre: centre, radius: radius)
-            }
-            let shade = 0.30 + 0.32 * facing
-            ctx.fill(path(outline), with: .color(Color(white: shade)))
-            for cell in cells where cell.face == k && (cell.part == hovered || cell.part == pressed) {
-                ctx.fill(path(cell.outline), with: .color(.white.opacity(cell.part == pressed ? 0.85 : 0.55)))
-            }
-            ctx.stroke(path(outline), with: .color(Color(white: 0.08)), lineWidth: 1.4)
-            // The label, laid on the face (its right along u, its down along v).
-            if facing > 0.25 {
-                let o = CubeGeometry.screen(n, axes: axes, centre: centre, radius: radius)
-                let su = CubeGeometry.screen(n + u, axes: axes, centre: centre, radius: radius) - o
-                let sv = CubeGeometry.screen(n + v, axes: axes, centre: centre, radius: radius) - o
-                var label = ctx
-                let scale = 1.0 / 21
-                label.concatenate(CGAffineTransform(a: su.x * scale, b: su.y * scale, c: sv.x * scale, d: sv.y * scale, tx: o.x, ty: o.y))
-                label.opacity = min(1, (facing - 0.25) / 0.3)
-                label.draw(Text(face.label).font(.system(size: 11, weight: .bold)).foregroundColor(Color(white: 0.08)), at: .zero)
-            }
+            guard facing > 0.3 else { continue }
+            let label = ctx.resolve(Text(face.label).font(.system(size: 20, weight: .bold)).foregroundColor(Color(white: 0.16)))
+            let size = label.measure(in: CGSize(width: 400, height: 100))
+            let width = 2 * (1 - CubeGeometry.chamfer) * 0.84
+            let k2 = min(width / max(size.width, 1), 0.44 / max(size.height, 1))
+            var on = ctx
+            on.concatenate(CGAffineTransform(a: cell.su.x * k2, b: cell.su.y * k2, c: cell.sv.x * k2, d: cell.sv.y * k2,
+                                             tx: cell.origin.x, ty: cell.origin.y))
+            on.opacity = min(1, (facing - 0.3) / 0.25)
+            on.draw(label, at: .zero)
         }
-        // The world axes along the cube's edges from its front-left-bottom corner.
-        let origin = SIMD3<Double>(-1, -1, -1)
-        let o = CubeGeometry.screen(origin, axes: axes, centre: centre, radius: radius)
-        for (i, name) in ["X", "Y", "Z"].enumerated() {
-            var d = SIMD3<Double>(0, 0, 0)
-            d[i] = 2.5
-            let tip = CubeGeometry.screen(origin + d, axes: axes, centre: centre, radius: radius)
-            var line = Path()
-            line.move(to: CGPoint(x: o.x, y: o.y))
-            line.addLine(to: CGPoint(x: tip.x, y: tip.y))
-            ctx.stroke(line, with: .color(Color(white: axes[i].1 >= 0 ? 0.92 : 0.6)), lineWidth: 1.6)
-            ctx.draw(Text(name).font(.system(size: 9, weight: .bold)).foregroundColor(Color(white: 0.92)), at: CGPoint(x: tip.x, y: tip.y))
-        }
+        if let hull = silhouette(cells) { ctx.stroke(path(hull), with: .color(Color(white: 0.06).opacity(0.8)), lineWidth: 1) }
     }
 }

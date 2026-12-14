@@ -15,6 +15,8 @@ struct SCIcon: View {
 /// left, Home, File, Undo and Redo, the document's name in the middle and Search on the right.
 struct AppBar: View {
     let title: String
+    /// Renames the document (nil: it has no file yet); throws why a name can't be used.
+    var rename: ((String) async throws -> Void)?
     var onUndo: () -> Void
     var onRedo: () -> Void
     var canUndo: Bool
@@ -22,6 +24,9 @@ struct AppBar: View {
     var fileMenu: AnyView
     @Binding var search: String
     @Environment(\.dismiss) private var dismiss
+    @State private var renaming = false
+    @State private var draft = ""
+    @State private var renameProblem: String?
 
     var body: some View {
         // Three columns: the left and right ones share what the name leaves, so the name sits in
@@ -38,16 +43,46 @@ struct AppBar: View {
                 BarButton(icon: "tg_redo", label: "Redo", action: onRedo).disabled(!canRedo)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Text(title)
-                .font(.system(size: 12, weight: .medium))
-                .lineLimit(1)
-                .truncationMode(.middle)
+            // The document's name: tap it to rename the file.
+            Button {
+                draft = title
+                renameProblem = nil
+                renaming = true
+            } label: {
+                HStack(spacing: 5) {
+                    Text(title).font(.system(size: 12, weight: .medium)).lineLimit(1).truncationMode(.middle)
+                    if rename != nil { Image(systemName: "pencil").font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.dim) }
+                }
                 .padding(.horizontal, 16).padding(.vertical, 5)
                 .background(Theme.field, in: Capsule())
                 .overlay(Capsule().stroke(Theme.border))
-                .frame(maxWidth: 260)
-                .fixedSize(horizontal: false, vertical: true)
-                .layoutPriority(1)
+                .contentShape(Capsule())
+            }
+            .disabled(rename == nil)
+            .help("Rename")
+            .accessibilityLabel("Document name, \(title)")
+            .accessibilityHint("Renames the file")
+            .frame(maxWidth: 260)
+            .fixedSize(horizontal: false, vertical: true)
+            .layoutPriority(1)
+            .alert("Rename", isPresented: $renaming) {
+                TextField("Name", text: $draft)
+                Button("Rename") {
+                    let name = draft
+                    Task {
+                        do { try await rename?(name) } catch {
+                            renameProblem = error.localizedDescription
+                            // Ask again, with why.
+                            try? await Task.sleep(for: .milliseconds(300))
+                            renaming = true
+                        }
+                    }
+                }
+                .keyboardShortcut(.defaultAction)
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(renameProblem ?? "The file is renamed where it is.")
+            }
             HStack(spacing: 5) {
                 Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(Theme.dim)
                 TextField("Search commands", text: $search).textFieldStyle(.plain).font(.system(size: 12))
@@ -743,8 +778,20 @@ struct HistoryBar: View {
     var roll: (Any) -> Void
     var act: (Feature, FeatureAction) -> Void = { _, _ in }
     var editSketch: (Feature) -> Void = { _ in }
+    /// Where a drag of the marker has rolled history to while the engine catches up, and where
+    /// the marker was when the drag began.
+    @State private var scrubTo: Int?
+    @State private var dragFrom: Int?
+
+    /// One feature's width in the strip (icon, padding and spacing): a drag this far is a step.
+    private static let itemWidth: CGFloat = 32
+    private static let gap: CGFloat = 6
+    private static var stepWidth: CGFloat { itemWidth + gap }
+    private static let inset: CGFloat = 8
+
     var body: some View {
         let active = features.filter { !$0.rolledBack }.count
+        let shown = scrubTo ?? active
         HStack(spacing: 10) {
             Text("HISTORY").font(.system(size: 10, weight: .semibold)).tracking(0.8).foregroundStyle(Theme.dim)
             HStack(spacing: 0) {
@@ -753,29 +800,80 @@ struct HistoryBar: View {
                 step("forward.fill", "Step forward") { roll(min(features.count, active + 1)) }
                 step("forward.end.fill", "To the end") { roll("end") }
             }
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 4) {
-                    ForEach(Array(features.enumerated()), id: \.element.id) { i, f in
-                        Button { select(f) } label: {
-                            SCIcon(name: FeatureIcon.of(f.kind), size: 22)
-                                .padding(5)
-                                .background(f.error != nil ? Color.red.opacity(0.35) : Theme.field, in: RoundedRectangle(cornerRadius: 4))
-                                .opacity(f.rolledBack || f.suppressed ? 0.35 : 1)
+            ScrollViewReader { reader in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: Self.gap) {
+                        ForEach(Array(features.enumerated()), id: \.element.id) { i, f in
+                            Button { select(f) } label: {
+                                SCIcon(name: FeatureIcon.of(f.kind), size: 22)
+                                    .padding(5)
+                                    .background(f.error != nil ? Color.red.opacity(0.35) : Theme.field, in: RoundedRectangle(cornerRadius: 4))
+                                    .opacity(i >= shown || f.suppressed ? 0.35 : 1)
+                                    .animation(.easeOut(duration: 0.12), value: shown)
+                            }
+                            .help(f.name)
+                            .contextMenu {
+                                FeatureMenu(feature: f, timeline: features, select: select, editSketch: editSketch, act: act)
+                                Button("Roll History Here", systemImage: "arrow.uturn.backward") { roll(i + 1) }
+                            }
+                            .id(i)
                         }
-                        .help(f.name)
-                        .contextMenu {
-                            FeatureMenu(feature: f, timeline: features, select: select, editSketch: editSketch, act: act)
-                            Button("Roll History Here", systemImage: "arrow.uturn.backward") { roll(i + 1) }
-                        }
-                        if i + 1 == active { Rectangle().fill(Theme.text).frame(width: 2, height: 24) }
                     }
+                    .padding(.horizontal, Self.inset)
+                    .padding(.trailing, 12) // room for the marker after the last feature
+                    // The marker slides over the strip (one view throughout, so a drag never breaks),
+                    // in the gap after the last feature in effect.
+                    .overlay(alignment: .leading) {
+                        marker(active: active)
+                            .offset(x: Self.inset + CGFloat(shown) * Self.stepWidth - Self.gap / 2 - 13)
+                            .animation(dragFrom == nil ? .spring(duration: 0.25) : .interactiveSpring(duration: 0.12), value: shown)
+                    }
+                    .coordinateSpace(.named("history"))
                 }
+                .onChange(of: shown) { withAnimation(.easeOut(duration: 0.15)) { reader.scrollTo(max(0, shown - 1), anchor: .center) } }
             }
         }
         .buttonStyle(.plain)
         .foregroundStyle(Theme.text)
         .padding(.horizontal, 12).padding(.vertical, 4)
         .glassPane()
+        // The engine has rolled to where the marker was dragged: the marker is history's again.
+        .onChange(of: active) { if active == scrubTo, dragFrom == nil { scrubTo = nil } }
+    }
+
+    /// History's marker: a handle to drag through the timeline, one feature per step, with a
+    /// tick at each; the model rolls as it goes.
+    private func marker(active: Int) -> some View {
+        VStack(spacing: 2) {
+            Circle().fill(Theme.text).frame(width: 9, height: 9)
+            Capsule().fill(Theme.text).frame(width: 3, height: 22)
+        }
+        .frame(width: 26, height: 40)
+        .contentShape(Rectangle())
+        .gesture(
+            DragGesture(minimumDistance: 2, coordinateSpace: .named("history"))
+                .onChanged { g in
+                    let from = dragFrom ?? (scrubTo ?? active)
+                    if dragFrom == nil { dragFrom = from }
+                    let to = max(0, min(features.count, from + Int((g.translation.width / Self.stepWidth).rounded())))
+                    guard to != (scrubTo ?? active) else { return }
+                    scrubTo = to
+                    Haptics.tick()
+                    roll(to)
+                }
+                .onEnded { _ in
+                    dragFrom = nil
+                    if scrubTo == active { scrubTo = nil }
+                }
+        )
+        .help("Drag to roll history back and forward")
+        .accessibilityLabel("History marker")
+        .accessibilityValue("After \(scrubTo ?? active) of \(features.count)")
+        .accessibilityAdjustableAction { direction in
+            let now = scrubTo ?? active
+            let to = direction == .increment ? min(features.count, now + 1) : max(0, now - 1)
+            if to != now { roll(to) }
+        }
     }
 
     /// A history step button: drawn small, big enough for a finger.
@@ -785,6 +883,17 @@ struct HistoryBar: View {
         }
         .accessibilityLabel(label)
         .disabled(features.isEmpty)
+    }
+}
+
+/// A light tick under the finger (iPad) or on the trackpad (Mac) as something snaps.
+enum Haptics {
+    static func tick() {
+        #if os(iOS)
+        UISelectionFeedbackGenerator().selectionChanged()
+        #else
+        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        #endif
     }
 }
 

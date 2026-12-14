@@ -9,6 +9,10 @@ import simd
 struct ContentView: View {
     @ObservedObject var document: TrigonDocument
     var title = "Untitled"
+    /// The open file, for renaming it from its name in the app bar.
+    var fileURL: URL?
+    /// The file as renamed here (DocumentGroup's own URL catches up on its next pass).
+    @State private var renamed: URL?
     @StateObject private var viewport = ViewportModel()
     @Environment(\.undoManager) private var undo
     @State private var tab = RibbonTab.solid
@@ -75,7 +79,9 @@ struct ContentView: View {
                 // The application bar and the ribbon: one bar of graphite glass across the
                 // whole top, flush with the screen's (or window's) edge, as SolidCraft's.
                 VStack(spacing: 0) {
-                    AppBar(title: title, onUndo: { undo?.undo() }, onRedo: { undo?.redo() },
+                    AppBar(title: renamed?.deletingPathExtension().lastPathComponent ?? title,
+                           rename: (renamed ?? fileURL).map { url in { name in renamed = try await DocumentRename.renameInBackground(url, to: name) } },
+                           onUndo: { undo?.undo() }, onRedo: { undo?.redo() },
                            canUndo: undo?.canUndo ?? false, canRedo: undo?.canRedo ?? false,
                            fileMenu: AnyView(fileMenu), search: $search)
                         #if os(macOS)
