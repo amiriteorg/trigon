@@ -2,7 +2,7 @@
 
 # Trigon
 
-[SolidCraft](https://github.com/wckdboy/solidcraft)'s parametric CAD (sketches, constraint solver,
+[Trigon's engine](https://github.com/amiriteorg/trigon-engine)'s parametric CAD (sketches, constraint solver,
 feature timeline, B-rep kernel) as a native iPadOS app, with Apple Pencil as a first-class input.
 It also runs on macOS.
 
@@ -19,7 +19,7 @@ crates/trigon/src/pickers.rs  SolidCraft's Open/Save asks, answered by the view'
    │
    ▼
 SolidCraft (solidcraft-engine, solidcraft-ui-egui, solidcraft-pathtrace), pinned by commit in
-Cargo.toml to the trigon/integration branch of wckdboy/solidcraft
+Cargo.toml to amiriteorg/trigon-engine (derived from SolidCraft)
 ```
 
 `crates/trigon/src/setup.rs` is what both hosts do to SolidCraft: the brand, the services, the

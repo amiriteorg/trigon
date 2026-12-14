@@ -8,16 +8,15 @@ edition = "2024"
 license = "MIT OR Apache-2.0"
 rust-version = "1.95"
 
-# SolidCraft, pinned to trigon/batched-patterns (trigon/integration with batched pattern cuts and
-# saved models that open from the file).
+# Trigon's engine (amiriteorg/trigon-engine, derived from SolidCraft), pinned to one commit:
 # Bump all of these together, to the same commit.
 [workspace.dependencies]
-solidcraft-engine = { git = "https://github.com/wckdboy/solidcraft", rev = "0f880431ec9372c3e9854daa4645a6ec86461bdc" }
-solidcraft-ui-egui = { git = "https://github.com/wckdboy/solidcraft", rev = "0f880431ec9372c3e9854daa4645a6ec86461bdc" }
-solidcraft-mcp = { git = "https://github.com/wckdboy/solidcraft", rev = "0f880431ec9372c3e9854daa4645a6ec86461bdc" }
-solidcraft-gpu = { git = "https://github.com/wckdboy/solidcraft", rev = "0f880431ec9372c3e9854daa4645a6ec86461bdc" }
-solidcraft-geom = { git = "https://github.com/wckdboy/solidcraft", rev = "0f880431ec9372c3e9854daa4645a6ec86461bdc" }
-solidcraft-render = { git = "https://github.com/wckdboy/solidcraft", rev = "0f880431ec9372c3e9854daa4645a6ec86461bdc" }
+solidcraft-engine = { git = "https://github.com/amiriteorg/trigon-engine", rev = "0f880431ec9372c3e9854daa4645a6ec86461bdc" }
+solidcraft-ui-egui = { git = "https://github.com/amiriteorg/trigon-engine", rev = "0f880431ec9372c3e9854daa4645a6ec86461bdc" }
+solidcraft-mcp = { git = "https://github.com/amiriteorg/trigon-engine", rev = "0f880431ec9372c3e9854daa4645a6ec86461bdc" }
+solidcraft-gpu = { git = "https://github.com/amiriteorg/trigon-engine", rev = "0f880431ec9372c3e9854daa4645a6ec86461bdc" }
+solidcraft-geom = { git = "https://github.com/amiriteorg/trigon-engine", rev = "0f880431ec9372c3e9854daa4645a6ec86461bdc" }
+solidcraft-render = { git = "https://github.com/amiriteorg/trigon-engine", rev = "0f880431ec9372c3e9854daa4645a6ec86461bdc" }
 # The same wgpu as egui-wgpu (SolidCraft's).
 wgpu = { version = "30", default-features = false, features = ["std", "wgsl"] }
 eframe = { version = "0.36", default-features = false, features = ["persistence", "default_fonts", "wgpu", "accesskit"] }
@@ -53,9 +52,9 @@ debug = "line-tables-only"
 # SolidCraft's own patches: [patch] only applies at the root workspace, so they are repeated here,
 # from the same commit as the dependencies above.
 [patch.crates-io]
-truck-geometry = { git = "https://github.com/wckdboy/solidcraft", rev = "0f880431ec9372c3e9854daa4645a6ec86461bdc" }
-truck-shapeops = { git = "https://github.com/wckdboy/solidcraft", rev = "0f880431ec9372c3e9854daa4645a6ec86461bdc" }
-truck-stepio = { git = "https://github.com/wckdboy/solidcraft", rev = "0f880431ec9372c3e9854daa4645a6ec86461bdc" }
-truck-meshalgo = { git = "https://github.com/wckdboy/solidcraft", rev = "0f880431ec9372c3e9854daa4645a6ec86461bdc" }
-matext4cgmath = { git = "https://github.com/wckdboy/solidcraft", rev = "0f880431ec9372c3e9854daa4645a6ec86461bdc" }
-egui-wgpu = { git = "https://github.com/wckdboy/solidcraft", rev = "0f880431ec9372c3e9854daa4645a6ec86461bdc" }
+truck-geometry = { git = "https://github.com/amiriteorg/trigon-engine", rev = "0f880431ec9372c3e9854daa4645a6ec86461bdc" }
+truck-shapeops = { git = "https://github.com/amiriteorg/trigon-engine", rev = "0f880431ec9372c3e9854daa4645a6ec86461bdc" }
+truck-stepio = { git = "https://github.com/amiriteorg/trigon-engine", rev = "0f880431ec9372c3e9854daa4645a6ec86461bdc" }
+truck-meshalgo = { git = "https://github.com/amiriteorg/trigon-engine", rev = "0f880431ec9372c3e9854daa4645a6ec86461bdc" }
+matext4cgmath = { git = "https://github.com/amiriteorg/trigon-engine", rev = "0f880431ec9372c3e9854daa4645a6ec86461bdc" }
+egui-wgpu = { git = "https://github.com/amiriteorg/trigon-engine", rev = "0f880431ec9372c3e9854daa4645a6ec86461bdc" }
