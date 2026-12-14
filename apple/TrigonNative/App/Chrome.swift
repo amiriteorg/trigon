@@ -438,6 +438,8 @@ struct BrowserPanel: View {
     /// The placed components, and grounding one (or freeing it).
     var components: [Occurrence] = []
     var ground: (Occurrence) -> Void = { _ in }
+    /// Runs a Browser command (Delete), one undo step.
+    var run: ((String, [String: Any])) -> Void = { _ in }
     var act: (Feature, FeatureAction) -> Void = { _, _ in }
     /// Opens a sketch to change it.
     var editSketch: (Feature) -> Void = { _ in }
@@ -477,6 +479,12 @@ struct BrowserPanel: View {
                                     Button(b.visible ? "Hide" : "Show", systemImage: b.visible ? "eye.slash" : "eye") {
                                         setVisible(["visible": !b.visible, "items": [b.name]])
                                     }
+                                    Divider()
+                                    // The selected bodies when this one is among them, else this one.
+                                    let doomed = selectedBodies.contains(b.name) ? bodies.map(\.name).filter(selectedBodies.contains) : [b.name]
+                                    Button(doomed.count > 1 ? "Delete \(doomed.count) Bodies" : "Delete", systemImage: "trash", role: .destructive) {
+                                        run(Occurrence.deleteBodies(doomed))
+                                    }
                                 }
                                 .accessibilityAddTraits(selectedBodies.contains(b.name) ? [.isButton, .isSelected] : .isButton)
                         }
@@ -493,6 +501,10 @@ struct BrowserPanel: View {
                                     }
                                     .contextMenu {
                                         Button(o.grounded ? "Unground" : "Ground", systemImage: o.grounded ? "pin.slash" : "pin") { ground(o) }
+                                        if let delete = o.deleteCommand {
+                                            Divider()
+                                            Button("Delete Component", systemImage: "trash", role: .destructive) { run(delete) }
+                                        }
                                     }
                             }
                         }
@@ -614,6 +626,7 @@ enum FeatureIcon {
         case "Box": "tg_box"
         case "Combine": "tg_combine"
         case "Emboss": "tg_emboss"
+        case "Remove": "tg_remove"
         case "Rib": "tg_rib"
         case "Web": "tg_web"
         case "Coil": "tg_coil"
@@ -746,6 +759,8 @@ struct SelectionBar: View {
     let count: Int
     var clear: () -> Void
     var selectAll: () -> Void
+    /// Deletes what is selected (whole bodies), with the Delete key; nil when nothing can be.
+    var deleteSelected: (() -> Void)?
     /// Esc clears the selection (not while a dialog has Esc for Cancel).
     var escapeClears = true
 
@@ -782,6 +797,7 @@ struct SelectionBar: View {
             // Esc clears, ⌘A selects every body (hidden buttons, so the shortcuts work anywhere).
             if escapeClears { Button("", action: clear).keyboardShortcut(.escape, modifiers: []).hidden() }
             Button("", action: selectAll).keyboardShortcut("a", modifiers: .command).hidden()
+            if let deleteSelected { Button("", action: deleteSelected).keyboardShortcut(.delete, modifiers: []).hidden() }
         }
     }
 }

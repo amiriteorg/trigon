@@ -193,6 +193,7 @@ impl Core {
             // Trigon's own commands, built on the engine's.
             "trigon.sketch_on_face" => self.sketch_on_face(params),
             "trigon.decal" => self.decal(params),
+            "trigon.delete_component" => self.delete_component(params),
             "trigon.convert_mesh" => self.convert_mesh(params),
             "trigon.motion_pose" => self.motion_pose(params),
             "trigon.motion_rest" => Ok(self.motion_rest()),
@@ -301,6 +302,34 @@ impl Core {
             }
         }
         best.map(|(_, p)| [p.x, p.y, p.z])
+    }
+
+    /// Delete from the Browser, `{component: id}`: the component and its bodies, as one undo
+    /// step. The engine's `component.delete` takes the component's own features, the transfer
+    /// that put its bodies in it among them, so its bodies fall back into the parent; they are
+    /// then removed too, as deleting a component in the Browser means.
+    fn delete_component(&mut self, p: &Value) -> Result<Value, String> {
+        let id = p.get("component").and_then(Value::as_u64).ok_or("delete needs `component`: its id")?;
+        let list = self.session.execute("component.list", &json!({})).map_err(|e| e.to_string())?;
+        let bodies: Vec<Value> = list["components"]
+            .as_array()
+            .and_then(|c| c.iter().find(|c| c["id"].as_u64() == Some(id)))
+            .and_then(|c| c["bodies"].as_array().cloned())
+            .unwrap_or_default();
+        let depth = self.session.undo.len();
+        let deleted = self.session.execute("component.delete", &json!({ "component": id })).map_err(|e| e.to_string())?;
+        if !bodies.is_empty() {
+            if let Err(e) = self.session.execute("solid.remove", &json!({ "bodies": bodies })) {
+                // Leave nothing half done: the component comes back as it was.
+                let _ = self.session.execute("edit.undo", &json!({}));
+                return Err(e.to_string());
+            }
+            // One step: undo goes back to before the component was deleted.
+            if self.session.undo.len() == depth + 2 {
+                self.session.undo.truncate(depth + 1);
+            }
+        }
+        Ok(json!({ "deleted": deleted, "bodies": bodies }))
     }
 
     /// Decal on a tapped face, `{path, face: [x, y, z], body, index, width?}`: the picture
@@ -3130,6 +3159,38 @@ mod tests {
             [image] if image.decal && image.size == [4, 2] => Ok(()),
             other => Err(format!("{} pictures after opening it again", other.len())),
         }
+    }
+
+    /// Delete from the Browser as the app sends it: a body by name (gone from there on), and
+    /// a component by the id its placement names, its body with it; one undo brings the
+    /// component and its body back.
+    #[test]
+    fn the_browser_deletes_bodies_and_components() -> Result<(), String> {
+        let names = |core: &Core| -> Vec<String> {
+            core.bodies()["bodies"].as_array().into_iter().flatten().filter_map(|b| b["name"].as_str().map(str::to_owned)).collect()
+        };
+        let mut core = Core::default();
+        for (name, length) in [("Base", 40), ("Arm", 20), ("Loose", 10)] {
+            core.execute("solid.box", &json!({ "length": length, "width": 4, "height": 4, "operation": "new", "body_name": name }))?;
+        }
+        core.execute("component.from_bodies", &json!({ "bodies": ["Base", "Arm"] }))?;
+        core.execute("solid.remove", &json!({ "bodies": ["Loose"] }))?;
+        if names(&core).contains(&"Loose".to_string()) {
+            return Err(format!("Loose is still there: {:?}", names(&core)));
+        }
+        let list = core.execute("component.list", &json!({}))?;
+        let arm = list["components"][0]["children"]
+            .as_array()
+            .and_then(|c| c.iter().find(|o| o["name"] == "Arm:1"))
+            .and_then(|o| o["component"].as_u64())
+            .ok_or("no Arm placement")?;
+        let deleted = core.execute("trigon.delete_component", &json!({ "component": arm }))?;
+        if names(&core) != ["Base"] {
+            return Err(format!("left {:?}, not just Base: {deleted} {}", names(&core), core.execute("component.list", &json!({}))?));
+        }
+        core.execute("edit.undo", &json!({}))?;
+        let placed = core.execute("component.list", &json!({}))?.to_string().contains("Arm:1");
+        if names(&core).len() == 2 && placed { Ok(()) } else { Err(format!("undo brought back {:?}, Arm:1 placed: {placed}", names(&core))) }
     }
 
     /// A grounded base with two arms, each on a revolute joint (A, B) to the base's top.

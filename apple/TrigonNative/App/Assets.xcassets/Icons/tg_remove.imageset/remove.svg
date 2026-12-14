@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Remove</title>
+  <polyline points="32.00,29.00 51.05,40.00 32.00,51.00 12.95,40.00 32.00,29.00" fill="none" stroke="#8a8e96" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="3 3"/>
+  <polyline points="32.00,13.00 51.05,24.00 32.00,35.00 12.95,24.00 32.00,13.00" fill="none" stroke="#8a8e96" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="3 3"/>
+  <polyline points="12.95,40.00 12.95,24.00" fill="none" stroke="#8a8e96" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="3 3"/>
+  <polyline points="32.00,51.00 32.00,35.00" fill="none" stroke="#8a8e96" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="3 3"/>
+  <polyline points="51.05,40.00 51.05,24.00" fill="none" stroke="#8a8e96" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="3 3"/>
+  <polyline points="22.00,22.00 42.00,42.00" fill="none" stroke="#17171b" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="42.00,22.00 22.00,42.00" fill="none" stroke="#17171b" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="22.00,22.00 42.00,42.00" fill="none" stroke="#ffffff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="42.00,22.00 22.00,42.00" fill="none" stroke="#ffffff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

@@ -120,21 +120,7 @@ struct ContentView: View {
                         }
                     }
                     Spacer()
-                    VStack(spacing: 8) {
-                        HStack(spacing: 10) {
-                            SelectionBar(filter: $viewport.filter, adding: $viewport.adding, count: viewport.selections.count,
-                                         clear: { viewport.clearSelection() },
-                                         selectAll: { viewport.selectBodies(document.scene.bodies.map(\.id)) },
-                                         escapeClears: dialog == nil && !viewport.isSketching)
-                            NavBar(mode: $viewport.dragMode, fit: { viewport.fit(document.scene) }, view: { viewport.setView($0, scene: document.scene) })
-                        }
-                        if workspace == .design { HStack {
-                            HistoryBar(features: document.timeline, select: { f in dialog = nil; feature = f.id },
-                                       roll: { position in run("timeline.rollback", ["position": position]) },
-                                       act: act, editSketch: { f in editSketch(f) })
-                            Spacer(minLength: 0)
-                        } }
-                    }
+                    bottomBars
                 }
                 .padding(10)
                 }
@@ -461,6 +447,43 @@ struct ContentView: View {
             viewport.onDialogPick = nil
             viewport.dialogPicks = []
         }
+    }
+
+    /// Selection and view bars above the history.
+    private var bottomBars: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 10) {
+                SelectionBar(filter: $viewport.filter, adding: $viewport.adding, count: viewport.selections.count,
+                             clear: { viewport.clearSelection() },
+                             selectAll: { viewport.selectBodies(document.scene.bodies.map(\.id)) },
+                             deleteSelected: deleteSelected,
+                             escapeClears: dialog == nil && !viewport.isSketching)
+                NavBar(mode: $viewport.dragMode, fit: { viewport.fit(document.scene) }, view: { viewport.setView($0, scene: document.scene) })
+            }
+            if workspace == .design { HStack {
+                HistoryBar(features: document.timeline, select: { f in dialog = nil; feature = f.id },
+                           roll: { position in run("timeline.rollback", ["position": position]) },
+                           act: act, editSketch: { f in editSketch(f) })
+                Spacer(minLength: 0)
+            } }
+        }
+    }
+
+    /// The Delete key: deletes the bodies selected whole, outside dialogs and sketches.
+    private var deleteSelected: (() -> Void)? {
+        let names = deletableBodies
+        guard !names.isEmpty, dialog == nil, !viewport.isSketching else { return nil }
+        return {
+            let (command, params) = Occurrence.deleteBodies(names)
+            run(command, params)
+            viewport.clearSelection()
+        }
+    }
+
+    /// The bodies selected whole, by name, in the Browser's order: what Delete deletes.
+    private var deletableBodies: [String] {
+        let picked = Set(viewport.selections.filter { $0.kind == .body }.compactMap { bodyNames[$0.body] })
+        return document.bodies.map(\.name).filter(picked.contains)
     }
 
     private var bodyNames: [Int: String] {
@@ -983,7 +1006,8 @@ struct ContentView: View {
                      // Showing and hiding is an undo step (Undo Hide), and saved with the design.
                      setVisible: { params in Task { await document.setVisibility(params, undo: undo) } },
                      timeline: document.timeline,
-                     components: document.occurrences, ground: { o in run(o.groundCommand.0, o.groundCommand.1) }, act: act,
+                     components: document.occurrences, ground: { o in run(o.groundCommand.0, o.groundCommand.1) },
+                     run: { c in run(c.0, c.1) }, act: act,
                      editSketch: { f in editSketch(f) },
                      selectedBodies: Set(viewport.selections.filter { $0.kind == .body }.compactMap { bodyNames[$0.body] }),
                      touchedBodies: Set(viewport.selections.filter { $0.kind != .body }.compactMap { bodyNames[$0.body] }),

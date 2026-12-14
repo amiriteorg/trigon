@@ -841,4 +841,19 @@ final class CommandTests: XCTestCase {
         XCTAssertEqual(name, "occurrence.ground"); XCTAssertEqual(p["occurrence"] as? String, "Arm:1"); XCTAssertEqual(p["grounded"] as? Bool, true)
         XCTAssertEqual(all[0].groundCommand.1["grounded"] as? Bool, false)
     }
+
+    /// Delete in the Browser: a component by the component its placement names (trigon-core
+    /// takes its bodies with it, as one undo step), bodies by name.
+    func testBrowserDeleteSendsWhatTheEngineRuns() throws {
+        let json: [String: Any] = ["components": [
+            ["id": 0, "name": "Design", "children": [["id": 6, "name": "Arm:1", "component": 5, "grounded": false]]],
+        ]]
+        let arm = try XCTUnwrap(Occurrence.all(json).first)
+        XCTAssertEqual(arm.component, 5)
+        let (name, p) = try XCTUnwrap(arm.deleteCommand)
+        XCTAssertEqual(name, "trigon.delete_component"); XCTAssertEqual(p["component"] as? Int, 5)
+        XCTAssertNil(Occurrence(id: 1, name: "Old:1", grounded: false).deleteCommand, "no component, nothing to delete")
+        let (remove, q) = Occurrence.deleteBodies(["Body1", "Body3"])
+        XCTAssertEqual(remove, "solid.remove"); XCTAssertEqual(q["bodies"] as? [String], ["Body1", "Body3"])
+    }
 }

@@ -352,6 +352,17 @@ def i_decal():
     return [*box(-14, -14, 0, 28, 28, 14), poly(pic, HOT, w=1.8), poly(hill, RIGHT, w=1.4), ellipse(*P(4, -5, 14), 3.2, 1.9, fill=LEFT, w=1.2)]
 
 
+def i_remove():
+    # A body taken away: its outline ghosted, a cross over it.
+    P = iso
+    ghost = [line([P(-11, -11, 0), P(11, -11, 0), P(11, 11, 0), P(-11, 11, 0), P(-11, -11, 0)], DIM, 1.6, "3 3"),
+             line([P(-11, -11, 16), P(11, -11, 16), P(11, 11, 16), P(-11, 11, 16), P(-11, -11, 16)], DIM, 1.6, "3 3"),
+             line([P(-11, 11, 0), P(-11, 11, 16)], DIM, 1.6, "3 3"), line([P(11, 11, 0), P(11, 11, 16)], DIM, 1.6, "3 3"),
+             line([P(11, -11, 0), P(11, -11, 16)], DIM, 1.6, "3 3")]
+    return [*ghost, line([(22, 22), (42, 42)], INK, 7), line([(42, 22), (22, 42)], INK, 7),
+            line([(22, 22), (42, 42)], HOT, 3.6), line([(42, 22), (22, 42)], HOT, 3.6)]
+
+
 def i_text():
     return [text(32, 46, "Aa", 30, LINE)]
 
