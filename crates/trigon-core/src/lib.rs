@@ -32,7 +32,53 @@ pub struct Core {
     undo_steps: u64,
     /// The curvature map's radius, mm, while it is shown.
     curvature: Option<f64>,
+    /// Pictures decoded for the viewport, so a refresh does not decode them again.
+    pictures: std::sync::Mutex<PictureCache>,
 }
+
+/// Decoded pictures by their file's bytes and orientation: the pixels as the viewport takes
+/// them (turned upright, at most 2048 a side).
+#[derive(Default)]
+struct PictureCache {
+    decoded: std::collections::HashMap<PictureKey, std::sync::Arc<image::RgbaImage>>,
+    /// How many decodes there have been (for the test that a picture is decoded once).
+    decodes: usize,
+}
+
+impl PictureCache {
+    /// `bytes` (a PNG or JPEG) turned by `orientation`, decoded now or before; None when it
+    /// is not a picture. Its key comes back too, for [`PictureCache::keep`].
+    fn get(&mut self, bytes: &[u8], orientation: u8) -> Option<(PictureKey, std::sync::Arc<image::RgbaImage>)> {
+        use std::hash::{Hash, Hasher};
+        const MAX_SIDE: u32 = 2048;
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        bytes.hash(&mut h);
+        let key = (h.finish(), bytes.len(), orientation);
+        if let Some(found) = self.decoded.get(&key) {
+            return Some((key, found.clone()));
+        }
+        let mut picture = match image::guess_format(bytes) {
+            Ok(image::ImageFormat::Png | image::ImageFormat::Jpeg) => image::load_from_memory(bytes).ok()?,
+            _ => return None,
+        };
+        self.decodes += 1;
+        solidcraft_engine::render::image_orientation::turn(&mut picture, orientation);
+        if picture.width() > MAX_SIDE || picture.height() > MAX_SIDE {
+            picture = picture.thumbnail(MAX_SIDE, MAX_SIDE);
+        }
+        let rgba = std::sync::Arc::new(picture.to_rgba8());
+        self.decoded.insert(key, rgba.clone());
+        Some((key, rgba))
+    }
+
+    /// Forgets the pictures the design no longer shows.
+    fn keep(&mut self, used: &std::collections::HashSet<PictureKey>) {
+        self.decoded.retain(|k, _| used.contains(k));
+    }
+}
+
+/// A picture's file, as its bytes' hash and length, and its orientation.
+type PictureKey = (u64, usize, u8);
 
 /// The design before a motion study was posed.
 struct MotionRest {
@@ -723,7 +769,8 @@ impl Core {
     /// A decal (a picture on a face itself) covers only what its face shows of it; one its face
     /// no longer reaches is left out.
     pub fn images(&self) -> Vec<SceneImage> {
-        const MAX_SIDE: u32 = 2048;
+        let mut cache = self.pictures.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut used = std::collections::HashSet::new();
         let doc = &self.session.doc;
         let state = self.world();
         let (vals, _) = doc.param_values();
@@ -738,27 +785,19 @@ impl Core {
             if cover.as_ref().is_some_and(Vec::is_empty) {
                 continue;
             }
-            let bytes = c.bytes();
-            let decoded = match image::guess_format(bytes) {
-                Ok(image::ImageFormat::Png | image::ImageFormat::Jpeg) => image::load_from_memory(bytes).ok(),
-                _ => None,
-            };
-            let Some(mut picture) = decoded else { continue };
-            solidcraft_engine::render::image_orientation::turn(&mut picture, c.orientation);
-            if picture.width() > MAX_SIDE || picture.height() > MAX_SIDE {
-                picture = picture.thumbnail(MAX_SIDE, MAX_SIDE);
-            }
-            let rgba = picture.to_rgba8();
+            let Some((key, rgba)) = cache.get(c.bytes(), c.orientation) else { continue };
+            used.insert(key);
             out.push(SceneImage {
                 id: c.id,
                 corners: corners.map(|p| [p.x as f32, p.y as f32, p.z as f32]),
                 opacity: c.opacity.clamp(0.0, 1.0) as f32,
                 size: [rgba.width(), rgba.height()],
-                rgba: rgba.into_raw(),
+                rgba: rgba.as_raw().clone(),
                 cover: cover.unwrap_or_default().into_iter().map(|t| t.map(|p| p.map(|x| x as f32))).collect(),
                 decal,
             });
         }
+        cache.keep(&used);
         out
     }
 
@@ -4215,6 +4254,29 @@ mod tests {
         core.execute("solid.extrude", &json!({ "sketch": name, "distance": -10 }))?;
         let scene = core.scene();
         if (scene.min[2] + 10.0).abs() < 1e-6 && scene.max[2].abs() < 1e-6 { Ok(()) } else { Err(format!("{:?}..{:?}", scene.min, scene.max)) }
+    }
+
+    /// A picture is decoded once, not at every refresh of the scene: asked again, and after a
+    /// change elsewhere in the design, the same pixels come back without decoding.
+    #[test]
+    fn a_picture_is_decoded_once() -> Result<(), String> {
+        let dir = std::env::temp_dir().join(format!("trigon-decode-once-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let path = dir.join("logo.png");
+        image::RgbaImage::from_fn(8, 4, |x, _| image::Rgba([if x < 4 { 255 } else { 0 }, 0, 0, 255])).save(&path).map_err(|e| e.to_string())?;
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 40, "width": 40, "height": 10, "operation": "new" }))?;
+        let placed = core.execute("canvas.decal", &json!({ "path": path.to_string_lossy(), "face": [20.0, 20.0, 10.0], "width": 60.0 }));
+        std::fs::remove_dir_all(&dir).ok();
+        placed?;
+        let first = core.images();
+        core.execute("parameters.add", &json!({ "name": "elsewhere", "expression": "1 mm" }))?;
+        let again = core.images();
+        let decodes = core.pictures.lock().map_err(|e| e.to_string())?.decodes;
+        if first.len() != 1 || again.len() != 1 || first[0].rgba != again[0].rgba {
+            return Err(format!("{} then {} pictures", first.len(), again.len()));
+        }
+        if decodes == 1 { Ok(()) } else { Err(format!("decoded {decodes} times")) }
     }
 
     /// Fills undo to the engine's limit with cheap steps (a parameter each).
