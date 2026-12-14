@@ -1003,9 +1003,27 @@ struct ContentView: View {
     }
 
     private func renderView() {
-        guard let camera = viewport.renderer?.camera else { return }
+        guard var camera = viewport.renderer?.camera else { return }
         let scale = viewport.renderer?.scale ?? 2
         let size = viewport.size * scale
+        // With the whole design in view, the render frames it tightly from the same direction
+        // (the viewport leaves room for its glass panels); zoomed in on a detail, it renders the
+        // view as it is.
+        if let (lo, hi) = viewport.framed(document.scene), camera.shows(min: lo, max: hi, size: viewport.size) {
+            // The shown bodies' own points (up to 20 000 of them), so round parts frame as
+            // tightly as square ones.
+            let bodies = document.scene.bodies.filter { b in document.bodies.first { $0.name == b.name }?.visible ?? true }
+            let count = bodies.reduce(0) { $0 + $1.positions.count / 3 }
+            let stride = max(1, count / 20_000)
+            var points: [SIMD3<Double>] = []
+            for b in bodies {
+                for i in Swift.stride(from: 0, to: b.positions.count / 3, by: stride) {
+                    points.append(SIMD3(Double(b.positions[3 * i]), Double(b.positions[3 * i + 1]), Double(b.positions[3 * i + 2])))
+                }
+            }
+            camera = points.isEmpty ? camera.framing(min: lo, max: hi, aspect: size.x / max(size.y, 1))
+                : camera.framing(points, aspect: size.x / max(size.y, 1))
+        }
         let k = min(1, 2048 / max(size.x, size.y))
         rendering = true
         Task {

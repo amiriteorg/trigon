@@ -131,3 +131,45 @@ final class FingerOrderTests: XCTestCase {
         XCTAssertLessThan(simd_dot(swapped.upward, Camera.up), 0)
     }
 }
+
+/// A render frames the design tightly from the view's direction: every corner of its box shows
+/// and the box fills the frame on at least one side.
+final class RenderFramingTests: XCTestCase {
+    func testFramingFitsTheBoxTightly() throws {
+        let lo = SIMD3<Double>(-60, -60, 0), hi = SIMD3<Double>(60, 60, 61)
+        let size = SIMD2<Double>(1600, 1200)
+        let view = Camera.looking(at: SIMD3(5, 5, 20), distance: 900, yaw: -.pi / 4, pitch: 0.6)
+        XCTAssertTrue(view.shows(min: lo, max: hi, size: size), "far away, it all shows")
+        let shot = view.framing(min: lo, max: hi, aspect: size.x / size.y)
+        XCTAssertEqual(simd_dot(shot.back, view.back), 1, accuracy: 1e-12, "the same direction")
+        XCTAssertTrue(shot.shows(min: lo, max: hi, size: size))
+        var reach = 0.0
+        for i in 0..<8 {
+            let p = SIMD3(i & 1 == 0 ? lo.x : hi.x, i & 2 == 0 ? lo.y : hi.y, i & 4 == 0 ? lo.z : hi.z)
+            let s = try XCTUnwrap(shot.project(p, size: size))
+            reach = max(reach, abs(s.x - size.x / 2) / (size.x / 2), abs(s.y - size.y / 2) / (size.y / 2))
+        }
+        XCTAssertEqual(reach, 0.9, accuracy: 0.01, "the box fills 90% of the frame on its widest side")
+        XCTAssertLessThan(simd_distance(shot.eye, shot.focus), simd_distance(view.eye, view.focus) / 2, "much closer than the far view")
+    }
+}
+
+extension RenderFramingTests {
+    /// A round part frames by its own outline, not its box: a ring of points fills 90% of the
+    /// frame's height and sits in the middle.
+    func testARoundPartFillsTheFrameByItsOutline() throws {
+        let ring = (0..<360).map { k -> SIMD3<Double> in
+            let a = Double(k) * .pi / 180
+            return SIMD3(60 * cos(a), 60 * sin(a), 0)
+        }
+        let size = SIMD2<Double>(1600, 1200)
+        let view = Camera.looking(at: SIMD3(30, 0, 0), distance: 900, yaw: 0.3, pitch: 0.5)
+        let shot = view.framing(ring, aspect: size.x / size.y)
+        let pts = try ring.map { try XCTUnwrap(shot.project($0, size: size)) }
+        let xs = pts.map(\.x), ys = pts.map(\.y)
+        let reach = max((xs.max()! - xs.min()!) / size.x, (ys.max()! - ys.min()!) / size.y)
+        XCTAssertEqual(reach, 0.9, accuracy: 0.02, "the outline fills the frame")
+        XCTAssertEqual((xs.max()! + xs.min()!) / 2, size.x / 2, accuracy: 4, "centred across")
+        XCTAssertEqual((ys.max()! + ys.min()!) / 2, size.y / 2, accuracy: 4, "centred up and down")
+    }
+}

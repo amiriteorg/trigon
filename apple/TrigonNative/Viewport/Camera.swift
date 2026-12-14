@@ -50,6 +50,54 @@ struct Camera: Equatable {
         }
     }
 
+    /// The same view direction, closed in on the box `lo`…`hi` until its corners fill `fill` of
+    /// the view.
+    func framing(min lo: SIMD3<Double>, max hi: SIMD3<Double>, aspect: Double, fill: Double = 0.9) -> Camera {
+        framing((0..<8).map { i in SIMD3(i & 1 == 0 ? lo.x : hi.x, i & 2 == 0 ? lo.y : hi.y, i & 4 == 0 ? lo.z : hi.z) },
+                aspect: aspect, fill: fill)
+    }
+
+    /// The same view direction, closed in on `points` until they fill `fill` of the view on their
+    /// widest side, centred on screen: the tightest framing that still shows all of them (a
+    /// product shot of the design, its round parts as tight as its square ones).
+    func framing(_ points: [SIMD3<Double>], aspect: Double, fill: Double = 0.9) -> Camera {
+        guard let first = points.first else { return self }
+        let ty = tan(fov / 2) * fill, tx = ty * max(aspect, 1e-3)
+        let box = points.dropFirst().reduce((first, first)) { (simd_min($0.0, $1), simd_max($0.1, $1)) }
+        var c = (box.0 + box.1) / 2
+        var distance = 1e-3
+        // Fit the distance, centre the points' extent on screen, twice over, then fit once more.
+        for pass in 0..<3 {
+            distance = 1e-3
+            for p in points {
+                let d = p - c, along = simd_dot(d, back)
+                distance = Swift.max(distance, along + abs(simd_dot(d, right)) / tx, along + abs(simd_dot(d, upward)) / ty)
+            }
+            guard pass < 2 else { break }
+            var xr = (Double.infinity, -Double.infinity), yr = (Double.infinity, -Double.infinity)
+            for p in points {
+                let d = p - c, depth = Swift.max(distance - simd_dot(d, back), 1e-9)
+                let x = simd_dot(d, right) / depth, y = simd_dot(d, upward) / depth
+                xr = (Swift.min(xr.0, x), Swift.max(xr.1, x))
+                yr = (Swift.min(yr.0, y), Swift.max(yr.1, y))
+            }
+            c += right * ((xr.0 + xr.1) / 2 * distance) + upward * ((yr.0 + yr.1) / 2 * distance)
+        }
+        var cam = self
+        cam.focus = c
+        cam.eye = c + back * distance
+        return cam
+    }
+
+    /// Whether every corner of the box `lo`…`hi` is in front of the camera and on a screen of `size`.
+    func shows(min lo: SIMD3<Double>, max hi: SIMD3<Double>, size: SIMD2<Double>) -> Bool {
+        (0..<8).allSatisfy { i in
+            let p = SIMD3(i & 1 == 0 ? lo.x : hi.x, i & 2 == 0 ? lo.y : hi.y, i & 4 == 0 ? lo.z : hi.z)
+            guard let s = project(p, size: size) else { return false }
+            return s.x >= 0 && s.y >= 0 && s.x <= size.x && s.y <= size.y
+        }
+    }
+
     // MARK: Projection
 
     /// Depth of `p` in front of the eye (along the view direction).
