@@ -175,6 +175,7 @@ targets:
       - path: TrigonNative/App/KeyboardClearance.swift
       - path: TrigonNative/App/Messages.swift
       - path: TrigonNative/App/Robotics.swift
+      - path: TrigonNative/App/SaveGuard.swift
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES

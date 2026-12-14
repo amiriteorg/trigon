@@ -58,9 +58,9 @@ struct RoboticsPanel: View {
                 Slider(value: Binding(get: { dragging[j.name] ?? j.value }, set: { dragging[j.name] = $0 }), in: j.range) { editing in
                     // Driven once, when let go: one undo step.
                     guard !editing, let v = dragging[j.name] else { return }
-                    stop(rest: true)
+                    let settled = stop(rest: true)
                     let (c, p) = j.drive(to: v)
-                    Task { await document.run(c, p, undo: undo); dragging[j.name] = nil }
+                    Task { await settled.value; await document.run(c, p, undo: undo); dragging[j.name] = nil }
                 }
                 .tint(Theme.accent)
                 .disabled(running)
@@ -75,7 +75,7 @@ struct RoboticsPanel: View {
         Stepper(value: $seconds, in: 0.5...30, step: 0.5) { Text(String(format: "%.1f s", seconds)).font(.system(size: 12)) }
         Toggle("Gravity", isOn: $gravity).font(.system(size: 12)).tint(Theme.accent)
         HStack(spacing: 8) {
-            Button(running ? "Stop" : "Run") { running ? stop(rest: false) : start() }
+            Button(running ? "Stop" : "Run") { if running { stop(rest: false) } else { start() } }
                 .buttonStyle(.plain).font(.system(size: 12, weight: .semibold))
                 .padding(.horizontal, 14).frame(height: 30).background(Theme.field, in: RoundedRectangle(cornerRadius: 7))
                 .disabled(joints.isEmpty)
@@ -115,10 +115,12 @@ struct RoboticsPanel: View {
 
     /// Runs the simulation and plays it back in real time.
     private func start() {
-        stop(rest: true)
+        let settled = stop(rest: true)
         running = true
         let (c, p) = RobotRun.command(seconds: seconds, frames: max(Int(seconds * 30), 1), gravity: gravity)
         player = Task {
+            // From the design at rest, never from the last run's pose.
+            await settled.value
             guard let json = await document.query(c, p) as? [String: Any] else {
                 document.explain("The robot could not be simulated: are its parts joined, and one grounded?")
                 running = false
@@ -131,22 +133,33 @@ struct RoboticsPanel: View {
                 if Task.isCancelled { break }
                 let due = began + .milliseconds(Int(frame.time * 1000))
                 if clock.now < due { try? await Task.sleep(until: due, clock: clock) }
+                // Stopped while waiting: no pose after the stop (it would land after the rest).
+                if Task.isCancelled { break }
                 await document.poseRobot(frame)
                 time = frame.time
             }
-            running = false
+            // A stopped playback leaves `running` to whatever stopped it (a new run may have begun).
+            if !Task.isCancelled { running = false }
         }
     }
 
     /// Stops the playback; with `rest`, the design goes back to where it was before the run.
-    private func stop(rest: Bool) {
-        player?.cancel()
+    /// The task returned ends once the playback has posed its last frame and the design has
+    /// rested: whatever comes next waits for it, so no late pose lands on top.
+    @discardableResult
+    private func stop(rest: Bool) -> Task<Void, Never> {
+        let playing = player
+        playing?.cancel()
         player = nil
         running = false
-        if rest, run != nil {
+        let resting = rest && run != nil
+        if resting {
             run = nil
             time = nil
-            Task { await document.rest() }
+        }
+        return Task {
+            await playing?.value
+            if resting { await document.rest() }
         }
     }
 

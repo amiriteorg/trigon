@@ -96,7 +96,7 @@ struct ContentView: View {
                            rename: (renamed ?? fileURL).map { url in { name in renamed = try await DocumentRename.renameInBackground(url, to: name) } },
                            onUndo: { undo?.undo() }, onRedo: { undo?.redo() },
                            canUndo: undo?.canUndo ?? false, canRedo: undo?.canRedo ?? false,
-                           fileMenu: AnyView(fileMenu), search: $search)
+                           fileMenu: AnyView(fileMenu), notSaved: !document.savesChanges, search: $search)
                         #if os(macOS)
                         .padding(.leading, 72) // the window's close, minimise and zoom buttons
                         #endif

@@ -22,6 +22,8 @@ struct AppBar: View {
     var canUndo: Bool
     var canRedo: Bool
     var fileMenu: AnyView
+    /// The file could not be opened: what is done here is not saved to it.
+    var notSaved = false
     @Binding var search: String
     @Environment(\.dismiss) private var dismiss
     @State private var renaming = false
@@ -52,6 +54,9 @@ struct AppBar: View {
                 HStack(spacing: 5) {
                     Text(title).font(.system(size: 12, weight: .medium)).lineLimit(1).truncationMode(.middle)
                     if rename != nil { Image(systemName: "pencil").font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.dim) }
+                    if notSaved {
+                        Text("Not saved").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.danger).fixedSize()
+                    }
                 }
                 .padding(.horizontal, 16).padding(.vertical, 5)
                 .background(Theme.field, in: Capsule())
@@ -60,7 +65,7 @@ struct AppBar: View {
             }
             .disabled(rename == nil)
             .help("Rename")
-            .accessibilityLabel("Document name, \(title)")
+            .accessibilityLabel(notSaved ? "Document name, \(title), not saved: the file could not be opened" : "Document name, \(title)")
             .accessibilityHint("Renames the file")
             .frame(maxWidth: 260)
             .fixedSize(horizontal: false, vertical: true)

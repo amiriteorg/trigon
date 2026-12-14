@@ -37,9 +37,12 @@ final class TrigonDocument: ReferenceFileDocument {
     /// The file is being opened: the engine is reading it and building its model (a design
     /// saved by an older engine rebuilds its whole timeline, which can take a while).
     @Published private(set) var opening = false
+    /// False when the file could not be opened: it is kept as it was, and nothing done in the
+    /// window is saved to it (the title bar says so).
+    @Published private(set) var savesChanges = true
     /// What the file held, until the window opens it; and the bytes the next save writes.
     /// SwiftUI reads and saves documents off the main thread, so these two live behind a lock.
-    private struct Files { var pending: (data: Data, ext: String)?; var saved = Data() }
+    private struct Files { var pending: (data: Data, ext: String)?; var save = SaveGuard() }
     private nonisolated let files = OSAllocatedUnfairLock(initialState: Files())
 
     nonisolated init() {}
@@ -51,7 +54,7 @@ final class TrigonDocument: ReferenceFileDocument {
     }
 
     nonisolated func snapshot(contentType: UTType) throws -> Data {
-        files.withLock { $0.saved }
+        files.withLock { $0.save.bytes }
     }
 
     nonisolated func fileWrapper(snapshot: Data, configuration: WriteConfiguration) throws -> FileWrapper {
@@ -73,10 +76,17 @@ final class TrigonDocument: ReferenceFileDocument {
                 try data.write(to: url)
                 try await engine.open(url)
             } catch {
-                message = error.localizedDescription
+                // Nothing is saved over a file that would not open: it stays as it was.
+                files.withLock { $0.save.openFailed(data) }
+                savesChanges = false
+                // The engine's reason names temporary paths and formats: for the log, not the user.
+                Logger(subsystem: "org.amirite.trigon", category: "open").error("open failed: \(error.localizedDescription, privacy: .public)")
+                message = "This file couldn't be opened: it isn't a Trigon design, or it is damaged. It is left as it was, and nothing done here is saved to it."
             }
             try? FileManager.default.removeItem(at: url)
+            let failed = message
             await refresh()
+            if let failed { message = failed }
             opening = false
             return
         }
@@ -86,7 +96,6 @@ final class TrigonDocument: ReferenceFileDocument {
     /// Runs a command, then shows the result and keeps the bytes for the next save. Returns
     /// what the engine said (the ids a sketch shape created), nil when it failed. A change is
     /// one step on the system's undo stack (⌘Z, the Edit menu, three-finger undo).
-    @discardableResult
     /// Shows a line of guidance where errors show, until the next command.
     func explain(_ text: String) { message = text }
 
@@ -98,6 +107,7 @@ final class TrigonDocument: ReferenceFileDocument {
     /// Takes the message away (tapped, timed out, or the next thing done).
     func dismissMessage() { message = nil }
 
+    @discardableResult
     func run(_ command: String, _ params: [String: Any] = [:], undo: UndoManager? = nil) async -> Any? {
         var answer: Any?
         do {
@@ -292,7 +302,7 @@ final class TrigonDocument: ReferenceFileDocument {
         do {
             _ = try await engine.save(url)
             let data = try Data(contentsOf: url)
-            files.withLock { $0.saved = data }
+            files.withLock { $0.save.engineSaved(data) }
         } catch {
             // The file keeps its last good version; say so rather than lose the change quietly.
             message = "This change can't be saved yet: \(error.localizedDescription)"
