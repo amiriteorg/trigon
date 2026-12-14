@@ -243,6 +243,13 @@ struct SketchDrawing {
         }
     }
 
+    /// The engine refused `command`: a 3D line's chain goes back to the segment's start, where
+    /// the line really ends, so the next tap goes on from there.
+    mutating func refused(_ command: String, _ params: [String: Any]) {
+        guard command == "sketch.line3d", tool == .line3d, let start = (params["points"] as? [[Double]])?.first, start.count == 3 else { return }
+        points3 = [SIMD3(start[0], start[1], start[2])]
+    }
+
     /// The 3D spline through the points tapped, or nil while there are fewer than two.
     func spline3D() -> (name: String, params: [String: Any])? {
         guard tool == .spline3d, points3.count >= 2 else { return nil }

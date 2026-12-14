@@ -65,6 +65,17 @@ actor Engine {
         return try result(tc_execute(core, command, text))
     }
 
+    /// Runs a command and says whether it recorded an undo step. Counted within this one call
+    /// (no suspension), so another command running meanwhile is never taken for this one's step.
+    func executeRecording(_ command: String, _ params: [String: Any] = [:]) throws -> (answer: Any, recorded: Bool) {
+        let before = steps
+        let answer = try execute(command, params)
+        return (answer, steps != before)
+    }
+
+    /// How many undo steps the engine's commands have recorded.
+    private var steps: Int { ((try? execute("trigon.history")) as? [String: Any])?["steps"] as? Int ?? 0 }
+
     var revision: UInt64 { tc_revision(core) }
 
     /// Runs a stress study (see `Core::simulate`); blocks this actor while it solves.

@@ -111,12 +111,12 @@ final class TrigonDocument: ReferenceFileDocument {
     func run(_ command: String, _ params: [String: Any] = [:], undo: UndoManager? = nil) async -> Any? {
         var answer: Any?
         do {
-            let steps = await undoSteps()
-            answer = try await engine.execute(command, params)
+            let (said, recorded) = try await engine.executeRecording(command, params)
+            answer = said
             message = nil
             // Only a command the engine recorded is a step here (showing a view is none), so
             // Undo never steps the engine back past something else.
-            if let undo, await undoSteps() != steps { registerUndo(undo, name: Self.actionName(command)) }
+            if let undo, recorded { registerUndo(undo, name: Self.actionName(command)) }
         } catch {
             message = error.localizedDescription
         }
@@ -270,11 +270,6 @@ final class TrigonDocument: ReferenceFileDocument {
     func rest() async {
         _ = try? await engine.execute("trigon.motion_rest")
         await refresh()
-    }
-
-    /// How many undo steps the engine's commands have recorded.
-    private func undoSteps() async -> Int {
-        ((try? await engine.execute("trigon.history")) as? [String: Any])?["steps"] as? Int ?? 0
     }
 
     private func step(_ command: String) async {

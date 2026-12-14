@@ -50,4 +50,17 @@ final class Sketch3DTests: XCTestCase {
         XCTAssertEqual(name, "sketch.spline3d")
         XCTAssertEqual((p["points"] as? [[Double]])?.count, 3)
     }
+
+    /// A segment the engine refused leaves the chain where the line really ends: the next tap
+    /// goes on from the refused segment's start, not from its end.
+    func testARefusedSegmentKeepsTheChainsStart() throws {
+        var d = SketchDrawing()
+        d.tool = .line3d
+        _ = d.add3D(SIMD3(0, 0, 0))
+        let sent = try XCTUnwrap(d.add3D(SIMD3(10, 0, 0)))
+        d.refused(sent.name, sent.params)
+        XCTAssertEqual(d.points3, [SIMD3(0, 0, 0)])
+        let next = try XCTUnwrap(d.add3D(SIMD3(0, 10, 0)))
+        XCTAssertEqual((next.params["points"] as? [[Double]])?.first, [0, 0, 0])
+    }
 }

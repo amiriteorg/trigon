@@ -271,6 +271,7 @@ struct ContentView: View {
                 let tool = viewport.drawing.tool
                 Task {
                     let answer = await document.run(command, params, undo: undo)
+                    if answer == nil { viewport.drawing.refused(command, params) }
                     viewport.drawn = answer.flatMap { DrawnShape(tool: tool, params: params, result: $0) }
                 }
             }
@@ -1091,15 +1092,27 @@ struct ContentView: View {
     /// Brings a picked file in: copied into the app's own space first (a file from Files or
     /// iCloud is only lent while it is read), then inserted as one undo step.
     private func insert(_ result: Result<[URL], Error>) {
+        // A decal's face is for this pick only, whatever happens to it.
+        let face = decalFace
+        decalFace = nil
         guard case let .success(urls) = result, let picked = urls.first else { return }
         let lent = picked.startAccessingSecurityScopedResource()
         defer { if lent { picked.stopAccessingSecurityScopedResource() } }
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("insert-\(UUID().uuidString)")
         let copy = folder.appendingPathComponent(picked.lastPathComponent)
         guard (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)) != nil,
-              (try? FileManager.default.copyItem(at: picked, to: copy)) != nil,
-              let (command, params) = decalFace.map({ Interchange.decal(copy, on: $0, bodies: bodyNames) }) ?? Interchange.insert(copy) else { return }
-        decalFace = nil
+              (try? FileManager.default.copyItem(at: picked, to: copy)) != nil else {
+            document.explain("\(picked.lastPathComponent) couldn't be read.")
+            return
+        }
+        // A decal is a decal or nothing: never the picture inserted as a file instead.
+        let call = if let face { Interchange.decal(copy, on: face, bodies: bodyNames) } else { Interchange.insert(copy) }
+        guard let (command, params) = call else {
+            document.explain(face == nil
+                ? "Trigon can't insert \(picked.lastPathComponent): pick a design (STEP), mesh or drawing (SVG, DXF) file."
+                : "The decal needs a picture (PNG, JPEG, HEIC) and the face it goes on: select the face again, then choose Decal.")
+            return
+        }
         run(command, params)
     }
 

@@ -43,4 +43,15 @@ final class ExamplesTests: XCTestCase {
         XCTAssertEqual(installed("Speaker.trigon"), "s1")
         XCTAssertEqual(Set(record.keys), ["Gearbox.trigon", "Speaker.trigon"])
     }
+
+    /// An example the user deleted stays deleted when a newer version of it ships.
+    func testADeletedExampleStaysDeletedWhenANewerShips() throws {
+        try ship("Gearbox.trigon", "v1")
+        var record = Examples.install(from: source, to: folder, record: [:])
+        try FileManager.default.removeItem(at: folder.appendingPathComponent("Gearbox.trigon"))
+        try ship("Gearbox.trigon", "v2")
+        record = Examples.install(from: source, to: folder, record: record)
+        XCTAssertNil(installed("Gearbox.trigon"))
+        XCTAssertEqual(record["Gearbox.trigon"], Examples.hash(Data("v2".utf8)))
+    }
 }

@@ -57,6 +57,11 @@ enum Examples {
             // This version was installed before: whatever happened to it since is the user's.
             if record[name] == shipped { continue }
             let target = folder.appendingPathComponent(name)
+            if record[name] != nil, !fm.fileExists(atPath: target.path) {
+                // Installed once and gone since: the user deleted it, and it stays deleted.
+                record[name] = shipped
+                continue
+            }
             if let existing = try? Data(contentsOf: target), hash(existing) != record[name] {
                 // Changed since it was installed (or not ours): keep theirs.
                 record[name] = shipped

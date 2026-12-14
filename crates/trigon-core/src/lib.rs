@@ -453,6 +453,12 @@ impl Core {
 
     fn import_urdf_steps(&mut self, p: &Value) -> Result<Value, String> {
         let path = p.get("path").and_then(Value::as_str).ok_or("a robot needs `path`: its URDF file")?;
+        // A robot description is text, a few hundred kilobytes at most: a bigger file is not one.
+        const LARGEST: u64 = 16 * 1024 * 1024;
+        let size = std::fs::metadata(path).map_err(|e| format!("{path}: {e}"))?.len();
+        if size > LARGEST {
+            return Err(format!("{path} is too big for a URDF ({} MB; at most 16)", size / (1024 * 1024)));
+        }
         let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
         let robot = urdf::parse(&text)?;
         let (root, frames) = urdf::world_frames(&robot)?;
@@ -651,20 +657,30 @@ impl Core {
     }
 
     /// Where a URDF's mesh file is: `package://<package>/<path>` and plain paths are looked for
-    /// beside the URDF, a folder above it, and in a `meshes` folder beside it.
+    /// beside the URDF, a folder above it, and in a `meshes` folder beside it. Only there: a
+    /// path that climbs out (`..`) or is absolute is looked for by its file name alone, and
+    /// only mesh files are taken, so a URDF cannot reach other files.
     fn urdf_mesh(dir: &std::path::Path, file: &str) -> Option<std::path::PathBuf> {
+        use std::path::{Component, Path};
+        const MESHES: [&str; 8] = ["stl", "obj", "ply", "3mf", "dae", "glb", "gltf", "off"];
         let rest = file.strip_prefix("file://").unwrap_or(file);
         let in_package = rest.strip_prefix("package://").map(|r| r.split_once('/').map_or(r, |(_, p)| p));
-        let tail = in_package.unwrap_or(rest);
-        let name = std::path::Path::new(tail).file_name()?;
-        let candidates = [
-            dir.join(tail),
-            dir.parent().map(|d| d.join(tail)).unwrap_or_default(),
-            dir.join("meshes").join(name),
-            dir.join(name),
-            std::path::PathBuf::from(rest),
-        ];
-        candidates.into_iter().find(|c| c.is_file())
+        let tail = Path::new(in_package.unwrap_or(rest));
+        let name = tail.file_name()?;
+        let ext = Path::new(name).extension()?.to_str()?.to_ascii_lowercase();
+        if !MESHES.contains(&ext.as_str()) {
+            return None;
+        }
+        let tame = tail.components().all(|c| matches!(c, Component::Normal(_) | Component::CurDir));
+        let roots: Vec<std::path::PathBuf> = [Some(dir), dir.parent()].into_iter().flatten().filter_map(|d| d.canonicalize().ok()).collect();
+        let mut candidates = vec![dir.join("meshes").join(name), dir.join(name)];
+        if tame {
+            candidates.insert(0, dir.join(tail));
+            if let Some(up) = dir.parent() {
+                candidates.insert(1, up.join(tail));
+            }
+        }
+        candidates.into_iter().find(|c| c.is_file() && c.canonicalize().is_ok_and(|real| roots.iter().any(|r| real.starts_with(r))))
     }
 
     /// Decal on a tapped face, `{path, face: [x, y, z], body, index, width?}`: the picture
@@ -3860,6 +3876,40 @@ mod tests {
     <limit lower="0" upper="0.05" effort="5" velocity="0.1"/>
   </joint>
 </robot>"#;
+
+    /// A URDF's meshes are looked for beside it (and a folder up, as ROS packages lay them
+    /// out), never wherever its text points: not by `..` out of there, not at an absolute path,
+    /// and only mesh files. An oversized URDF is refused before it is read.
+    #[test]
+    fn a_urdf_reads_only_meshes_beside_it() -> Result<(), String> {
+        let root = std::env::temp_dir().join(format!("trigon-urdf-paths-{}", std::process::id()));
+        let dir = root.join("pkg").join("urdf");
+        std::fs::create_dir_all(dir.join("meshes")).map_err(|e| e.to_string())?;
+        std::fs::write(dir.join("meshes").join("arm.stl"), "solid a\nendsolid a\n").map_err(|e| e.to_string())?;
+        std::fs::write(root.join("secret.stl"), "solid s\nendsolid s\n").map_err(|e| e.to_string())?;
+        std::fs::write(dir.join("notes.txt"), "not a mesh").map_err(|e| e.to_string())?;
+        let found = |f: &str| Core::urdf_mesh(&dir, f).is_some();
+        let outside = root.join("secret.stl").display().to_string();
+        let cases = [
+            ("package://pkg/urdf/meshes/arm.stl", true),
+            ("meshes/arm.stl", true),
+            ("../../secret.stl", false),
+            (outside.as_str(), false),
+            ("notes.txt", false),
+        ];
+        let wrong: Vec<_> = cases.iter().filter(|(f, want)| found(f) != *want).map(|(f, _)| f.to_string()).collect();
+        let big = root.join("big.urdf");
+        std::fs::write(&big, vec![b' '; 17 * 1024 * 1024]).map_err(|e| e.to_string())?;
+        let refused = Core::default().execute("trigon.import_urdf", &json!({ "path": big.to_string_lossy() }));
+        std::fs::remove_dir_all(&root).ok();
+        if !wrong.is_empty() {
+            return Err(format!("looked up wrongly: {wrong:?}"));
+        }
+        match refused {
+            Err(e) if e.contains("too big") => Ok(()),
+            other => Err(format!("a 17 MB URDF: {other:?}")),
+        }
+    }
 
     /// A URDF robot comes in as one undo step: one undo takes the whole robot away.
     #[test]
