@@ -554,6 +554,20 @@ struct ContentView: View {
 
     /// What a turntable turns about: the centre of what is framed (bodies and shown sketches),
     /// at the height the camera looks at.
+    /// Up to `limit` points of the shown bodies (every so many of their vertices), for framing.
+    private func shownPoints(limit: Int) -> [SIMD3<Double>] {
+        let bodies = document.scene.bodies.filter { b in document.bodies.first { $0.name == b.name }?.visible ?? true }
+        let count = bodies.reduce(0) { $0 + $1.positions.count / 3 }
+        let stride = max(1, count / max(limit, 1))
+        var points: [SIMD3<Double>] = []
+        for b in bodies {
+            for i in Swift.stride(from: 0, to: b.positions.count / 3, by: stride) {
+                points.append(SIMD3(Double(b.positions[3 * i]), Double(b.positions[3 * i + 1]), Double(b.positions[3 * i + 2])))
+            }
+        }
+        return points
+    }
+
     private func turntablePivot(_ cam: Camera) -> SIMD3<Double> {
         guard let (lo, hi) = viewport.framed(document.scene) else { return cam.focus }
         let c = (lo + hi) / 2
@@ -564,10 +578,24 @@ struct ContentView: View {
     /// writes the movie.
     private func renderClip() {
         if preview != nil { togglePreview() }
-        guard let start = viewport.camera else { return }
+        guard var start = viewport.camera else { return }
         let c = clip, kind = clipKind, m = motion
-        let pivot = turntablePivot(start)
         let aspect = viewport.size.x / max(viewport.size.y, 1)
+        // With the whole design in view, the clip frames it tightly, as a render does: a
+        // turntable by everything the design sweeps through as it turns (its points turned about
+        // the turntable's axis), a motion study with room for its parts to move.
+        if let (lo, hi) = viewport.framed(document.scene), start.shows(min: lo, max: hi, size: viewport.size) {
+            let axis = turntablePivot(start)
+            var points = shownPoints(limit: 2_000)
+            if kind == .turntable {
+                points = (0..<16).flatMap { k in
+                    let q = simd_quatd(angle: Double(k) * .pi / 8, axis: Camera.up)
+                    return points.map { axis + q.act($0 - axis) }
+                }
+            }
+            if !points.isEmpty { start = start.framing(points, aspect: aspect, fill: kind == .turntable ? 0.9 : 0.8) }
+        }
+        let pivot = turntablePivot(start)
         let width = 1280, height = Int((1280 / max(aspect, 0.1)).rounded()) & ~1
         movie = nil
         clipError = nil
@@ -1017,17 +1045,8 @@ struct ContentView: View {
         // (the viewport leaves room for its glass panels); zoomed in on a detail, it renders the
         // view as it is.
         if let (lo, hi) = viewport.framed(document.scene), camera.shows(min: lo, max: hi, size: viewport.size) {
-            // The shown bodies' own points (up to 20 000 of them), so round parts frame as
-            // tightly as square ones.
-            let bodies = document.scene.bodies.filter { b in document.bodies.first { $0.name == b.name }?.visible ?? true }
-            let count = bodies.reduce(0) { $0 + $1.positions.count / 3 }
-            let stride = max(1, count / 20_000)
-            var points: [SIMD3<Double>] = []
-            for b in bodies {
-                for i in Swift.stride(from: 0, to: b.positions.count / 3, by: stride) {
-                    points.append(SIMD3(Double(b.positions[3 * i]), Double(b.positions[3 * i + 1]), Double(b.positions[3 * i + 2])))
-                }
-            }
+            // The shown bodies' own points, so round parts frame as tightly as square ones.
+            let points = shownPoints(limit: 20_000)
             camera = points.isEmpty ? camera.framing(min: lo, max: hi, aspect: size.x / max(size.y, 1))
                 : camera.framing(points, aspect: size.x / max(size.y, 1))
         }
