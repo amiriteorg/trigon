@@ -98,7 +98,7 @@ enum ModelCommand: String, CaseIterable, Identifiable {
     case sketch = "New Sketch", extrude = "Extrude", revolve = "Revolve", hole = "Hole"
     case box = "Box", cylinder = "Cylinder", sphere = "Sphere"
     case fillet = "Fillet", chamfer = "Chamfer", shell = "Shell", pressPull = "Press Pull"
-    case combine = "Combine", emboss = "Emboss"
+    case combine = "Combine", emboss = "Emboss", rib = "Rib", web = "Web", coil = "Coil"
     case draft = "Draft", offsetFace = "Offset Face", splitBody = "Split Body", thread = "Thread", scale = "Scale"
     case torus = "Torus", planeAngle = "Plane at Angle", midplane = "Midplane"
     case move = "Move / Copy", mirror = "Mirror", pattern = "Pattern"
@@ -535,6 +535,40 @@ enum ModelCommand: String, CaseIterable, Identifiable {
                 if let f = i.picks("face").first { p["face"] = CommandInputs.point(f) }
                 if !i.profiles.isEmpty { p["profiles"] = i.profiles }
                 return ("solid.emboss", p)
+            }
+        case .rib, .web:
+            // A wall along sketch curves, grown until it meets the part (or to a depth). A rib
+            // is one wall along all the curves; a web, a wall along each.
+            let rib = self == .rib
+            return CommandSpec(icon: rib ? "tg_rib" : "tg_web",
+                               picks: [PickField(key: "curves", label: "Curves", accepts: .curves, empty: "Tap sketch curves")],
+                               values: [("Thickness", 2, "mm"), ("Depth", 0, "mm")],
+                               choices: [("direction", "Grows", [("normal", "Into the part"), ("in_plane", "In the sketch plane")]),
+                                         ("side", "Side", [("one", "One side"), ("other", "Other side"), ("both", "Both sides")])]) { i in
+                let curves = i.picks("curves")
+                guard let sketch = curves.first?.sketch, i.v("Thickness") > 0 else { return nil }
+                var p: [String: Any] = ["sketch": sketch, "curves": curves.compactMap(\.curve), "thickness": i.v("Thickness"),
+                                        "direction": i.choice("direction")]
+                // 0: up to the part.
+                if i.v("Depth") > 0 { p["depth"] = i.v("Depth") }
+                switch i.choice("side") {
+                case "other": p["flip"] = true
+                case "both": p["symmetric"] = true
+                default: break
+                }
+                return (rib ? "solid.rib" : "solid.web", p)
+            }
+        case .coil:
+            // A spring or a thread-like helix about Z, from the origin.
+            return CommandSpec(icon: "tg_coil",
+                               values: [("Diameter", 40, "mm"), ("Turns", 2, ""), ("Pitch", 8, "mm"), ("Section size", 4, "mm")],
+                               choices: [("section", "Section", [("circular", "Round"), ("square", "Square"), ("triangle", "Triangle")])],
+                               operation: true) { i in
+                let d = i.v("Diameter"), turns = i.v("Turns"), pitch = i.v("Pitch"), size = i.v("Section size")
+                // The section must stay clear of the axis.
+                guard d > 0, turns > 0, pitch > 0, size > 0, size < d else { return nil }
+                return ("solid.coil", ["diameter": d, "revolutions": turns, "pitch": pitch, "section_size": size,
+                                       "section": i.choice("section"), "operation": i.dialog.operation])
             }
         case .draft:
             return CommandSpec(icon: "tg_draft", picks: [PickField(key: "faces", label: "Faces", accepts: .faces)],

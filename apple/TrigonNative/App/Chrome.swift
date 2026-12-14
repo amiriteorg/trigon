@@ -346,7 +346,7 @@ struct Ribbon: View {
         let match = { (c: ModelCommand) in search.isEmpty || c.rawValue.lowercased().contains(search) }
         switch tab {
         case .solid:
-            let create: [ModelCommand] = [.sketch, .extrude, .revolve, .sweep, .loft, .hole, .box, .cylinder, .sphere, .torus, .thread, .emboss, .pattern, .mirror]
+            let create: [ModelCommand] = [.sketch, .extrude, .revolve, .sweep, .loft, .hole, .box, .cylinder, .sphere, .torus, .thread, .emboss, .rib, .web, .coil, .pattern, .mirror]
             let modify: [ModelCommand] = [.pressPull, .fillet, .chamfer, .shell, .draft, .offsetFace, .scale, .combine, .splitBody, .move, .parameters]
             // The most used as icons, the rest in the group's menu; a search shows every match.
             if !create.filter(match).isEmpty { RibbonGroup(title: "Create", commands: create.filter(match), shown: search.isEmpty ? 9 : .max, run: run) }
@@ -614,6 +614,9 @@ enum FeatureIcon {
         case "Box": "tg_box"
         case "Combine": "tg_combine"
         case "Emboss": "tg_emboss"
+        case "Rib": "tg_rib"
+        case "Web": "tg_web"
+        case "Coil": "tg_coil"
         case "Loft": "tg_loft"
         case let k where k.contains("Boss"): "tg_boss"
         case let k where k.contains("Snap"): "tg_snap_fit"

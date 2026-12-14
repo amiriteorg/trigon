@@ -3095,6 +3095,43 @@ mod tests {
         Ok(())
     }
 
+    /// Rib, Web and Coil as the native app sends them: a 2 mm rib and a web down from lines
+    /// across the top of a shelled box, each adding material, and a coil of two turns.
+    #[test]
+    fn the_apps_rib_web_and_coil_run() -> Result<(), String> {
+        let volume = |core: &mut Core| {
+            let all = core.execute("inspect.measure", &json!({})).unwrap_or_default();
+            all["bodies"].as_array().into_iter().flatten().filter_map(|b| b["volume_mm3"].as_f64()).sum::<f64>()
+        };
+        for (command, side) in [("solid.rib", json!({})), ("solid.web", json!({ "symmetric": true }))] {
+            let mut core = Core::default();
+            core.execute("solid.box", &json!({ "length": 60, "width": 40, "height": 10, "operation": "new" }))?;
+            core.execute("solid.shell", &json!({ "faces": [[30.0, 20.0, 10.0]], "thickness": 1.0 }))?;
+            let r = core.execute("sketch.create", &json!({ "plane": { "origin": [0, 0, 10], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0] } }))?;
+            let sketch = r["name"].as_str().ok_or(format!("no sketch in {r}"))?.to_string();
+            let r = core.execute("sketch.line", &json!({ "points": [[30.0, 1.0], [30.0, 39.0]] }))?;
+            let line = r["created"]["curves"][0].as_str().ok_or(format!("no line in {r}"))?.to_string();
+            core.execute("sketch.finish", &json!({}))?;
+            let before = volume(&mut core);
+            let mut p = json!({ "sketch": sketch, "curves": [line], "thickness": 2.0, "direction": "normal" });
+            for (k, v) in side.as_object().into_iter().flatten() {
+                p[k] = v.clone();
+            }
+            core.execute(command, &p).map_err(|e| format!("{command}: {e}"))?;
+            let after = volume(&mut core);
+            if after.is_nan() || after <= before + 1.0 {
+                return Err(format!("{command} added no material: {before} → {after}"));
+            }
+        }
+        let mut core = Core::default();
+        core.execute(
+            "solid.coil",
+            &json!({ "diameter": 40.0, "revolutions": 2.0, "pitch": 8.0, "section_size": 4.0, "section": "square", "operation": "new" }),
+        )
+        .map_err(|e| format!("solid.coil: {e}"))?;
+        if core.bodies()["bodies"].as_array().map_or(0, Vec::len) != 1 { Err("no coil".into()) } else { Ok(()) }
+    }
+
     /// Measure as the app asks: a face by body, index and a point on it gives its area; two
     /// parallel faces their distance; nothing, the whole design's volume.
     #[test]

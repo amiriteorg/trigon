@@ -292,6 +292,44 @@ def i_emboss():
     return [*box(-14, -14, 0, 28, 28, 6, hot=None), text(32, 38, "T", 22, INK), text(32, 36, "T", 22, HOT)]
 
 
+def _open_box():
+    # A shelled box, open at the top: its wall tops light, its inside in shadow.
+    return [*box(-14, -14, 0, 28, 28, 14), poly([iso(-11, -11, 14), iso(11, -11, 14), iso(11, 11, 14), iso(-11, 11, 14)], "#3a3a40")]
+
+
+def _wall(y, x0, x1, t=1.6, z0=3, z1=14):
+    # A wall across the box at y, from x0 to x1, facing the viewer: its face white, its top light.
+    return [poly([iso(x0, y + t, z1), iso(x1, y + t, z1), iso(x1, y + t, z0), iso(x0, y + t, z0)], HOT, w=1.6),
+            poly([iso(x0, y - t, z1), iso(x1, y - t, z1), iso(x1, y + t, z1), iso(x0, y + t, z1)], TOP, w=1.6)]
+
+
+def _sides():
+    # The box's outer sides again, over what stands inside it.
+    return box(-14, -14, 0, 28, 28, 14)[:2]
+
+
+def i_rib():
+    return [*_open_box(), *_wall(-2, -11, 11), *_sides()]
+
+
+def i_web():
+    return [*_open_box(), *_wall(-8, -11, 11, t=1.2), *_wall(1, -11, 11, t=1.2), *_sides()]
+
+
+def i_coil():
+    # A helix of three turns, round wire: the back half of each turn dim, the front light.
+    # Each turn falls 12 from right to left over the back, then left to right under the front.
+    out = []
+    for k in range(3):
+        y = 12 + k * 12
+        out.append(path(f"M50,{y} A18,6 0 0 0 14,{y + 6}", stroke=DIM, w=4.5))
+    for k in range(3):
+        y = 12 + k * 12
+        d = f"M14,{y + 6} A18,6 0 0 0 50,{y + 12}"
+        out += [path(d, stroke=INK, w=7), path(d, stroke=TOP, w=4.2)]
+    return out
+
+
 def i_text():
     return [text(32, 46, "Aa", 30, LINE)]
 

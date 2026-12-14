@@ -334,6 +334,51 @@ final class CommandTests: XCTestCase {
         XCTAssertEqual((p["b"] as? [String: Any])?["face"] as? [Double], [0, 0, 7], "the second face goes into the second field")
     }
 
+    /// Rib and Web take curves of one sketch and send them with the sketch, down into the part
+    /// by default; a depth of 0 means up to the part, and Both sides makes the wall symmetric.
+    /// Coil sends its size, turns, pitch and section. What they send, trigon-core's
+    /// `the_apps_rib_web_and_coil_run` runs.
+    func testRibWebAndCoilSendWhatTheEngineTakes() throws {
+        func curve(_ id: String, _ sketch: String = "Sketch1") -> Pick {
+            Pick(kind: .curve, body: 0, index: 0, point: .zero, sketch: sketch, curve: id)
+        }
+        var rib = CommandDialog(.rib)
+        XCTAssertNil(rib.engineCommand(bodies: bodies, profilePoints: []), "no curves yet")
+        rib.toggle(curve("l1"))
+        rib.toggle(curve("l2", "Sketch2"))
+        rib.toggle(curve("l3"))
+        var (name, p) = try XCTUnwrap(rib.engineCommand(bodies: bodies, profilePoints: []))
+        XCTAssertEqual(name, "solid.rib")
+        XCTAssertEqual(p["sketch"] as? String, "Sketch1")
+        XCTAssertEqual(p["curves"] as? [String], ["l1", "l3"], "curves of the first sketch only")
+        XCTAssertEqual(p["thickness"] as? Double, 2)
+        XCTAssertEqual(p["direction"] as? String, "normal")
+        XCTAssertNil(p["depth"], "0 is up to the part")
+        XCTAssertNil(p["symmetric"]); XCTAssertNil(p["flip"])
+        var web = CommandDialog(.web)
+        web.toggle(curve("l1"))
+        web.values["Depth"] = 5
+        web.choices["side"] = "both"
+        (name, p) = try XCTUnwrap(web.engineCommand(bodies: bodies, profilePoints: []))
+        XCTAssertEqual(name, "solid.web")
+        XCTAssertEqual(p["depth"] as? Double, 5)
+        XCTAssertEqual(p["symmetric"] as? Bool, true)
+        web.choices["side"] = "other"
+        XCTAssertEqual(try XCTUnwrap(web.engineCommand(bodies: bodies, profilePoints: [])).1["flip"] as? Bool, true)
+        var coil = CommandDialog(.coil)
+        coil.choices["section"] = "square"
+        (name, p) = try XCTUnwrap(coil.engineCommand(bodies: bodies, profilePoints: []))
+        XCTAssertEqual(name, "solid.coil")
+        XCTAssertEqual(p["diameter"] as? Double, 40)
+        XCTAssertEqual(p["revolutions"] as? Double, 2)
+        XCTAssertEqual(p["pitch"] as? Double, 8)
+        XCTAssertEqual(p["section_size"] as? Double, 4)
+        XCTAssertEqual(p["section"] as? String, "square")
+        XCTAssertEqual(p["operation"] as? String, "new")
+        coil.values["Section size"] = 50
+        XCTAssertNil(coil.engineCommand(bodies: bodies, profilePoints: []), "a section reaching the axis")
+    }
+
     /// Measure keeps two picks at most (a third replaces the first), sends them as the engine's
     /// selections, and reads its answer as rows: a distance and angle between two, areas of each.
     func testMeasureSendsSelectionsAndReadsRows() throws {

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Coil</title>
+  <path d="M50,12 A18,6 0 0 0 14,18" fill="none" stroke="#8a8e96" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M50,24 A18,6 0 0 0 14,30" fill="none" stroke="#8a8e96" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M50,36 A18,6 0 0 0 14,42" fill="none" stroke="#8a8e96" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M14,18 A18,6 0 0 0 50,24" fill="none" stroke="#17171b" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M14,18 A18,6 0 0 0 50,24" fill="none" stroke="#d9dbe0" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M14,30 A18,6 0 0 0 50,36" fill="none" stroke="#17171b" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M14,30 A18,6 0 0 0 50,36" fill="none" stroke="#d9dbe0" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M14,42 A18,6 0 0 0 50,48" fill="none" stroke="#17171b" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M14,42 A18,6 0 0 0 50,48" fill="none" stroke="#d9dbe0" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
