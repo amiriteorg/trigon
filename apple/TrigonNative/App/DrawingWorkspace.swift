@@ -156,7 +156,7 @@ struct SheetPanel: View {
             .buttonStyle(.plain)
         }
         .padding(14)
-        .frame(width: 300)
+        .frame(width: Theme.panelWidth)
         .foregroundStyle(Theme.text)
         .glassPane()
     }

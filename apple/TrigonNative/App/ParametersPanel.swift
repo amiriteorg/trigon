@@ -40,7 +40,7 @@ struct ParametersPanel: View {
             .frame(height: min(420, listHeight))
         }
         .padding(14)
-        .frame(width: 340)
+        .frame(width: Theme.panelWidth)
         .foregroundStyle(Theme.text)
         .glassPane()
     }
@@ -52,7 +52,7 @@ struct ParametersPanel: View {
     }
 
     @ViewBuilder private func section(_ title: String, _ list: [Parameter]) -> some View {
-        Text(title.uppercased()).font(.system(size: 10, weight: .medium)).tracking(0.6).foregroundStyle(Theme.dim)
+        SectionCaption(title)
         if list.isEmpty {
             Text(title == "User" ? "None yet: add one above, then use its name in any value." : "Nothing modelled yet.")
                 .font(.system(size: 11)).foregroundStyle(Theme.dim)

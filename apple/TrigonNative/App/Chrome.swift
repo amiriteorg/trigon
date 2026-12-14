@@ -133,7 +133,9 @@ struct BarButton: View {
 struct RibbonButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(Theme.text.opacity(configuration.isPressed ? 0.14 : 0), in: RoundedRectangle(cornerRadius: 7))
+            .background(Theme.text.opacity(configuration.isPressed ? 0.14 : 0), in: RoundedRectangle(cornerRadius: Theme.chipRadius))
+            .scaleEffect(configuration.isPressed ? 0.94 : 1)
+            .animation(.spring(response: 0.2, dampingFraction: 0.7), value: configuration.isPressed)
             #if os(iOS)
             .hoverEffect(.highlight)
             #endif
@@ -398,7 +400,7 @@ struct Ribbon: View {
             .keyboardShortcut(.return, modifiers: .command)
             .help("Finish Sketch")
             .accessibilityLabel("Finish Sketch")
-            Text("FINISH SKETCH").font(.system(size: 10, weight: .medium)).tracking(0.6).foregroundStyle(Theme.dim).padding(.vertical, 2)
+            SectionCaption("FINISH SKETCH").padding(.vertical, 2)
         }
         .padding(.horizontal, 6)
     }
@@ -418,7 +420,7 @@ struct Ribbon: View {
                     .accessibilityLabel(t.rawValue)
                 }
             }
-            Text(title).font(.system(size: 10, weight: .medium)).tracking(0.6).foregroundStyle(Theme.dim).padding(.vertical, 2)
+            SectionCaption(title).padding(.vertical, 2)
         }
         .padding(.horizontal, 6)
         .overlay(alignment: .trailing) { Rectangle().fill(Theme.border).frame(width: 1).padding(.vertical, 8) }
@@ -459,7 +461,7 @@ struct BrowserPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text("BROWSER").font(.system(size: 10, weight: .semibold)).tracking(0.8).foregroundStyle(Theme.dim)
+                SectionCaption("BROWSER")
                 Spacer()
                 Text("\(bodies.count) bod\(bodies.count == 1 ? "y" : "ies")").font(.system(size: 10)).foregroundStyle(Theme.dim)
             }
@@ -540,7 +542,7 @@ struct BrowserPanel: View {
             .frame(maxHeight: 420)
             .fixedSize(horizontal: false, vertical: true)
         }
-        .frame(width: 250)
+        .frame(width: Theme.browserWidth)
         .foregroundStyle(Theme.text)
         .glassPane()
     }
@@ -554,7 +556,7 @@ struct BrowserPanel: View {
         if f.error != nil || f.warning != nil {
             Image(systemName: f.error != nil ? "exclamationmark.triangle.fill" : "exclamationmark.circle")
                 .font(.system(size: 11))
-                .foregroundStyle(f.error != nil ? Color(red: 1, green: 0.42, blue: 0.38) : Theme.dim)
+                .foregroundStyle(f.error != nil ? Theme.danger : Theme.dim)
                 .padding(.trailing, 12)
                 .accessibilityLabel(f.error != nil ? "Fails to build" : "Warning")
         }
@@ -869,7 +871,7 @@ struct HistoryBar: View {
         let active = features.filter { !$0.rolledBack }.count
         let shown = scrubTo ?? active
         HStack(spacing: 10) {
-            Text("HISTORY").font(.system(size: 10, weight: .semibold)).tracking(0.8).foregroundStyle(Theme.dim)
+            SectionCaption("HISTORY")
             HStack(spacing: 0) {
                 step("backward.end.fill", "To the start") { roll(0) }
                 step("backward.fill", "Step back") { roll(max(0, active - 1)) }
@@ -883,7 +885,7 @@ struct HistoryBar: View {
                             Button { select(f) } label: {
                                 SCIcon(name: FeatureIcon.of(f.kind), size: 22)
                                     .padding(5)
-                                    .background(f.error != nil ? Color.red.opacity(0.35) : Theme.field, in: RoundedRectangle(cornerRadius: 4))
+                                    .background(f.error != nil ? Theme.danger.opacity(0.35) : Theme.field, in: RoundedRectangle(cornerRadius: Theme.chipRadius))
                                     .opacity(i >= shown || f.suppressed ? 0.35 : 1)
                                     .animation(.easeOut(duration: 0.12), value: shown)
                             }
@@ -1062,7 +1064,7 @@ struct DialogPanel: View {
             .font(.system(size: 12, weight: .semibold))
         }
         .padding(14)
-        .frame(width: 312)
+        .frame(width: Theme.panelWidth)
         .foregroundStyle(Theme.text)
         .glassPane()
     }

@@ -15,6 +15,49 @@ enum Theme {
     static let dim = Color(white: 0.60)
     static let accent = Color(white: 0.82)
     static let ok = Color(white: 0.88)
+    /// Errors and destructive actions, the one colour that is not grey (a muted red).
+    static let danger = Color(red: 0.898, green: 0.404, blue: 0.373)
+
+    /// One width for every right-hand panel, and the Browser's.
+    static let panelWidth: CGFloat = 320
+    static let browserWidth: CGFloat = 264
+    /// Corner radii: panes, controls, chips (concentric with a pane's 4–6 pt inset).
+    static let paneRadius: CGFloat = 16
+    static let controlRadius: CGFloat = 10
+    static let chipRadius: CGFloat = 8
+    /// The one spring panels, chips and pressed controls move with.
+    static let spring = Animation.spring(response: 0.32, dampingFraction: 0.86)
+}
+
+/// A section's small capitals in a panel ("JOINTS", "SIMULATE"): one style everywhere.
+struct SectionCaption: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View {
+        Text(text.uppercased()).font(.system(size: 11, weight: .semibold)).tracking(0.6).foregroundStyle(Theme.dim)
+    }
+}
+
+/// A switch that reads on and off at a glance: on, a light track with a graphite knob; off, a
+/// dim track with a light knob.
+struct TrigonToggleStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack {
+            configuration.label
+            Spacer(minLength: 8)
+            ZStack(alignment: configuration.isOn ? .trailing : .leading) {
+                Capsule().fill(configuration.isOn ? Theme.accent : Color.white.opacity(0.16)).frame(width: 46, height: 28)
+                Circle().fill(configuration.isOn ? Theme.graphite : Color(white: 0.92)).frame(width: 22, height: 22).padding(3)
+                    .shadow(color: .black.opacity(0.25), radius: 1.5, y: 1)
+            }
+            .animation(Theme.spring, value: configuration.isOn)
+            .onTapGesture { configuration.isOn.toggle() }
+            // Read as a system switch; its own style set, or it would draw with this one again
+            // (and again, without end).
+            .accessibilityRepresentation { Toggle(isOn: configuration.$isOn) { configuration.label }.toggleStyle(.switch) }
+        }
+        .contentShape(Rectangle())
+    }
 }
 
 extension View {

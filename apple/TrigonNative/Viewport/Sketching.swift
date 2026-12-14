@@ -206,6 +206,20 @@ struct SketchDrawing {
     var textHeight = 5.0
     /// An offset's distance, a fillet's radius or a chamfer's distance, mm.
     var amount = 2.0
+    /// What the panels show of the drawing (not where the finger is): a change to it redraws them.
+    struct Shown: Equatable {
+        var tool: SketchTool
+        var anchor: SIMD2<Double>?
+        var through: [SIMD2<Double>]
+        var selected: [String]
+        var width: Double, sides: Int, text: String, textHeight: Double, amount: Double
+        var points3: Int
+    }
+    var shown: Shown {
+        Shown(tool: tool, anchor: anchor, through: through, selected: selected, width: width, sides: sides, text: text,
+              textHeight: textHeight, amount: amount, points3: points3.count)
+    }
+
     /// A 3D tool's points so far (a 3D line's last point, a 3D spline's all), and where the
     /// finger is in space.
     var points3: [SIMD3<Double>] = []

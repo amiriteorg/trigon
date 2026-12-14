@@ -9,6 +9,7 @@ struct RoboticsPanel: View {
     /// The design's name, for exported files; and where a file goes to be shared.
     var name: String
     var share: (URL) -> Void
+    var close: () -> Void = {}
     @State private var joints: [RobotJoint] = []
     @State private var dragging: [String: Double] = [:]
     @State private var seconds = 2.0
@@ -21,7 +22,7 @@ struct RoboticsPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            PanelHeader(icon: "tg_ws_robot", title: "Robot", close: {})
+            PanelHeader(icon: "tg_ws_robot", title: "Robot", close: close)
             jointsSection
             Rectangle().fill(Theme.border).frame(height: 1)
             simulateSection
@@ -29,7 +30,7 @@ struct RoboticsPanel: View {
             filesSection
         }
         .padding(14)
-        .frame(width: 340)
+        .frame(width: Theme.panelWidth)
         .foregroundStyle(Theme.text)
         .glassPane()
         .task(id: document.scene.revision) { await reload() }
@@ -42,7 +43,7 @@ struct RoboticsPanel: View {
     // MARK: Joints
 
     @ViewBuilder private var jointsSection: some View {
-        Text("JOINTS").font(.system(size: 10, weight: .medium)).tracking(0.6).foregroundStyle(Theme.dim)
+        SectionCaption("JOINTS")
         if joints.isEmpty {
             Text("No joints yet: import a URDF robot below, or join parts in Design (Assemble > Joint).")
                 .font(.system(size: 11)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
@@ -70,7 +71,7 @@ struct RoboticsPanel: View {
     // MARK: Simulate
 
     @ViewBuilder private var simulateSection: some View {
-        Text("SIMULATE").font(.system(size: 10, weight: .medium)).tracking(0.6).foregroundStyle(Theme.dim)
+        SectionCaption("SIMULATE")
         Stepper(value: $seconds, in: 0.5...30, step: 0.5) { Text(String(format: "%.1f s", seconds)).font(.system(size: 12)) }
         Toggle("Gravity", isOn: $gravity).font(.system(size: 12)).tint(Theme.accent)
         HStack(spacing: 8) {
@@ -92,7 +93,7 @@ struct RoboticsPanel: View {
     // MARK: Files
 
     @ViewBuilder private var filesSection: some View {
-        Text("ROBOT FILES").font(.system(size: 10, weight: .medium)).tracking(0.6).foregroundStyle(Theme.dim)
+        SectionCaption("ROBOT FILES")
         Button { importing = true } label: { Label("Import URDF…", systemImage: "square.and.arrow.down").font(.system(size: 12)) }
             .buttonStyle(.plain)
         Text("Pick the .urdf file, or its folder when it uses mesh files.").font(.system(size: 10)).foregroundStyle(Theme.dim)

@@ -107,7 +107,7 @@ struct StressPanel: View {
             if results.count > 1 { caseTable }
         }
         .padding(14)
-        .frame(width: 300)
+        .frame(width: Theme.panelWidth)
         .foregroundStyle(Theme.text)
         .glassPane()
     }
@@ -140,7 +140,7 @@ struct StressPanel: View {
     private var caseTable: some View {
         let worst = StressResult.worst(results)
         return VStack(alignment: .leading, spacing: 4) {
-            Text("CASES").font(.system(size: 10, weight: .medium)).tracking(0.6).foregroundStyle(Theme.dim)
+            SectionCaption("CASES")
             ForEach(study.cases.indices, id: \.self) { i in
                 let c = study.cases[i]
                 if let r = results[c.name] {
@@ -302,7 +302,7 @@ struct WindPanel: View {
             }
         }
         .padding(14)
-        .frame(width: 300)
+        .frame(width: Theme.panelWidth)
         .foregroundStyle(Theme.text)
         .glassPane()
     }

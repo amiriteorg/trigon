@@ -35,12 +35,12 @@ struct ConfigurationsPanel: View {
             }
             if let active = table.activeRow, !table.columns.isEmpty {
                 Rectangle().fill(Theme.border).frame(height: 1)
-                Text(active.name.uppercased()).font(.system(size: 10, weight: .medium)).tracking(0.6).foregroundStyle(Theme.dim)
+                SectionCaption(active.name)
                 ForEach(table.columns) { column in CellRow(row: active, column: column, run: run) }
             }
         }
         .padding(14)
-        .frame(width: 340)
+        .frame(width: Theme.panelWidth)
         .foregroundStyle(Theme.text)
         .glassPane()
         .alert("Rename Configuration", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {

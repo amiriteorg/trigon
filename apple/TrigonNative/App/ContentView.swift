@@ -59,6 +59,8 @@ struct ContentView: View {
     @State private var measuring = false
     @State private var showingParameters = false
     @State private var showingConfigurations = false
+    /// The Robotics workspace's panel is open (its ribbon's Robot button opens it again).
+    @State private var robotPanel = true
     /// A feature being renamed, and the name typed.
     @State private var renamingFeature: Feature?
     @State private var featureName = ""
@@ -85,18 +87,7 @@ struct ContentView: View {
                 .ignoresSafeArea()
                 // The shape's size while it is drawn, by the finger (above and right of it, clear
                 // of a fingertip).
-                .overlay(alignment: .topLeading) {
-                    if let live = viewport.live {
-                        Text(live.text)
-                            .font(.system(size: 12, weight: .semibold).monospacedDigit())
-                            .padding(.horizontal, 8).padding(.vertical, 4)
-                            .glassPane(8)
-                            .fixedSize()
-                            .position(x: live.at.x + 56, y: live.at.y - 34)
-                            .allowsHitTesting(false)
-                            .accessibilityLabel("Size \(live.text)")
-                    }
-                }
+                .overlay(alignment: .topLeading) { LiveSize(label: viewport.liveLabel) }
             VStack(spacing: 0) {
                 // The application bar and the ribbon: one bar of graphite glass across the
                 // whole top, flush with the screen's (or window's) edge, as SolidCraft's.
@@ -131,7 +122,7 @@ struct ContentView: View {
                         browser
                         Spacer()
                         VStack(alignment: .trailing, spacing: 10) {
-                            ViewCube(axes: viewport.triad,
+                            CubeHost(pose: viewport.cubePose,
                                      pick: { viewport.view(from: $0, scene: document.scene) },
                                      home: { viewport.setView("Isometric", scene: document.scene) },
                                      dragBegan: { viewport.cubeDragBegan() },
@@ -191,6 +182,8 @@ struct ContentView: View {
             }
         }
         .background(Theme.bar)
+        // One switch style everywhere: on and off read at a glance.
+        .toggleStyle(TrigonToggleStyle())
         .preferredColorScheme(.dark)
         #if os(iOS)
         // DocumentGroup's bar (Back and the title, whose tap renames the file) would sit above
@@ -641,7 +634,8 @@ struct ContentView: View {
                 ]),
             ]
         // Robotics works in its panel: joints, the run, robot files.
-        case .robotics: []
+        case .robotics:
+            [("Robot", [RibbonItem(id: "robot", icon: "tg_ws_robot", label: "Robot") { robotPanel = true }])]
         default: renderGroups
         }
     }
@@ -934,7 +928,9 @@ struct ContentView: View {
                     .onAppear { if !document.joints.contains(motion.joint) { motion.joint = document.joints.first ?? "" } }
             }
         } else if workspace == .robotics {
-            RoboticsPanel(document: document, undo: undo, name: title, share: { shareSheet = $0 })
+            if robotPanel {
+                RoboticsPanel(document: document, undo: undo, name: title, share: { shareSheet = $0 }, close: { robotPanel = false })
+            }
         } else if workspace == .simulation {
             if windPanel {
                 WindPanel(wind: $wind, bodyName: wind.bodies.isEmpty ? nil : wind.bodies.compactMap { bodyNames[$0] }.joined(separator: ", "), result: windResult, running: windRunning,
@@ -1063,7 +1059,7 @@ struct ContentView: View {
                 .glassPane()
         } else {
             content()
-                .frame(width: 290)
+                .frame(width: Theme.panelWidth)
                 .frame(maxHeight: 420)
                 .foregroundStyle(Theme.text)
                 .glassPane()
@@ -1330,7 +1326,7 @@ struct FeatureInspector: View {
                 }
             }
             if let problem = feature.error ?? feature.warning ?? problem {
-                Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).font(.callout)
+                Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(Theme.danger).font(.callout)
             }
         } header: {
             HStack {
@@ -1357,12 +1353,9 @@ struct FeatureInspector: View {
 
 extension View {
     /// Liquid Glass where the system has it, a material before.
+    /// The banner's glass: the panes' graphite tint, so it reads as part of the same chrome.
     @ViewBuilder func glass() -> some View {
-        if #available(iOS 26, macOS 26, *) {
-            self.glassEffect(.regular, in: .capsule)
-        } else {
-            self.background(.regularMaterial, in: .capsule)
-        }
+        self.glassPane(Theme.paneRadius)
     }
 }
 
@@ -1614,4 +1607,36 @@ struct SectionPanel: View {
 /// pattern, or moving, scaling and copying.
 enum SketchSelectionMode: String, CaseIterable {
     case constrain = "Constrain", pattern = "Pattern", move = "Move"
+}
+
+
+/// The view cube, redrawn as the camera turns without redrawing the rest of the screen.
+struct CubeHost: View {
+    @ObservedObject var pose: CubePose
+    var pick: (SIMD3<Int>) -> Void
+    var home: () -> Void
+    var dragBegan: () -> Void
+    var dragged: (CGSize) -> Void
+    var dragEnded: () -> Void
+    var body: some View {
+        ViewCube(axes: pose.axes, pick: pick, home: home, dragBegan: dragBegan, dragged: dragged, dragEnded: dragEnded)
+    }
+}
+
+/// The shape's size while it is drawn, by the finger (above and right of it, clear of a
+/// fingertip).
+struct LiveSize: View {
+    @ObservedObject var label: LiveLabel
+    var body: some View {
+        if let live = label.value {
+            Text(live.text)
+                .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                .padding(.horizontal, 8).padding(.vertical, 4)
+                .glassPane(8)
+                .fixedSize()
+                .position(x: live.at.x + 56, y: live.at.y - 34)
+                .allowsHitTesting(false)
+                .accessibilityLabel("Size \(live.text)")
+        }
+    }
 }

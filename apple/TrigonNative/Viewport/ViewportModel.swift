@@ -27,15 +27,26 @@ final class ViewportModel: ObservableObject {
     @Published private(set) var sceneRevision: UInt64 = 0
     /// The world's X, Y and Z axes as the camera sees them: screen directions (y down) and
     /// how much each points toward the viewer, for the axis triad.
-    @Published private(set) var triad: [(SIMD2<Double>, Double)] = []
+    /// The cube's pose: its own observable, so a frame of navigation redraws the cube alone,
+    /// not the whole screen.
+    let cubePose = CubePose()
     /// The sketch being edited (nil outside one), and the tool drawing on it.
     @Published private(set) var sketch: SketchInfo? { didSet { snapTargets = sketch.map(SnapTargets.init) ?? SnapTargets() } }
-    @Published var drawing = SketchDrawing()
+    /// The sketch tool's state. Published only when what the panels show changes (the tool, the
+    /// shape so far, its settings), not as the finger moves: the cursor and the grid step change
+    /// every move and are drawn by the viewport alone.
+    var drawing = SketchDrawing() {
+        willSet { if newValue.shown != drawing.shown { objectWillChange.send() } }
+    }
     /// What the sketch's points can snap to, and what the point being drawn snapped to last.
     private var snapTargets = SnapTargets()
     private var snapped: SketchSnap?
     /// The size of the shape being drawn and where the finger is (view points), to show by it.
-    @Published private(set) var live: (text: String, at: SIMD2<Double>)?
+    let liveLabel = LiveLabel()
+    private var live: (text: String, at: SIMD2<Double>)? {
+        get { liveLabel.value }
+        set { liveLabel.value = newValue }
+    }
     /// The last sketch's profiles, offered for Extrude, and which of them are picked.
     @Published private(set) var profiles: [SketchProfile] = []
     @Published var pickedProfiles: Set<Int> = []
@@ -57,6 +68,7 @@ final class ViewportModel: ObservableObject {
     var onDialogPick: ((Pick) -> Void)?
     var dialogPicks: [Pick] = [] {
         didSet {
+            guard dialogPicks != oldValue else { return }
             // Sketch curves are lit by the overlays; the renderer lights faces and edges.
             lightSelection()
             updateOverlays()
@@ -523,7 +535,7 @@ final class ViewportModel: ObservableObject {
 
     func redraw() {
         if let cam = renderer?.camera {
-            triad = [SIMD3<Double>(1, 0, 0), SIMD3(0, 1, 0), SIMD3(0, 0, 1)].map { a in
+            cubePose.axes = [SIMD3<Double>(1, 0, 0), SIMD3(0, 1, 0), SIMD3(0, 0, 1)].map { a in
                 (SIMD2(simd_dot(a, cam.right), -simd_dot(a, cam.upward)), simd_dot(a, cam.back))
             }
         }
@@ -793,4 +805,17 @@ extension MTKView {
         needsDisplay = true
         #endif
     }
+}
+
+
+/// The view cube's pose, as the camera turns.
+@MainActor
+final class CubePose: ObservableObject {
+    @Published var axes: [(SIMD2<Double>, Double)] = []
+}
+
+/// The size of the shape being drawn, by the finger: the label alone redraws as it changes.
+@MainActor
+final class LiveLabel: ObservableObject {
+    @Published var value: (text: String, at: SIMD2<Double>)?
 }

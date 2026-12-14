@@ -98,7 +98,7 @@ struct AppearancePanel: View {
             }
         }
         .padding(14)
-        .frame(width: 290)
+        .frame(width: Theme.panelWidth)
         .foregroundStyle(Theme.text)
         .glassPane()
     }
@@ -144,7 +144,7 @@ struct ScenePanel: View {
             }
         }
         .padding(14)
-        .frame(width: 300)
+        .frame(width: Theme.panelWidth)
         .foregroundStyle(Theme.text)
         .glassPane()
         .onAppear { sync() }
@@ -185,11 +185,15 @@ struct PanelHeader: View {
     var body: some View {
         HStack(spacing: 8) {
             SCIcon(name: icon, size: 20)
-            Text(title).font(.system(size: 13, weight: .semibold))
+            Text(title).font(.system(size: 15, weight: .semibold))
             Spacer()
-            Button(action: close) { Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).frame(width: 28, height: 28) }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Close")
+            // A fingertip's target, the glyph small.
+            Button(action: close) {
+                Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.dim)
+                    .frame(width: 36, height: 36).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Close")
         }
     }
 }

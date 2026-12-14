@@ -93,7 +93,7 @@ struct AnimationPanel: View {
             if let error { Text(error).font(.system(size: 11)).foregroundStyle(Theme.dim) }
         }
         .padding(14)
-        .frame(width: 300)
+        .frame(width: Theme.panelWidth)
         .foregroundStyle(Theme.text)
         .glassPane()
     }
