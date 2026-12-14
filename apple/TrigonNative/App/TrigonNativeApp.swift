@@ -4,6 +4,11 @@ import SwiftUI
 /// with autosave, versions and the system's undo.
 @main
 struct TrigonNativeApp: App {
+    init() {
+        // The example designs, in the documents' Examples folder.
+        Examples.installBundled()
+    }
+
     var body: some Scene {
         DocumentGroup(newDocument: { TrigonDocument() }) { file in
             // The on-screen keyboard covers the bottom; the bars, panels and model stay put
