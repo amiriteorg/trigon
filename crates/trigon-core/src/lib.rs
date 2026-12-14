@@ -37,8 +37,20 @@ pub struct Core {
 /// The design before a motion study was posed.
 struct MotionRest {
     before: solidcraft_engine::Snapshot,
-    undo: usize,
+    /// The whole undo list: a pose's joint drives push steps, and with undo full the engine
+    /// drops its oldest ones to make room, which a depth alone cannot bring back.
+    undo: Vec<solidcraft_engine::Snapshot>,
     redo: Vec<solidcraft_engine::Snapshot>,
+}
+
+/// Where an undo step's design is held: two steps are the same step when they hold the same one.
+fn doc_addr(s: &solidcraft_engine::Snapshot) -> usize {
+    std::sync::Arc::as_ptr(&s.doc) as *const () as usize
+}
+
+/// The top of an undo or redo stack, as [`doc_addr`].
+fn top_of(stack: &[solidcraft_engine::Snapshot]) -> Option<usize> {
+    stack.last().map(doc_addr)
 }
 
 /// A study's results carried onto a body's scene vertices.
@@ -178,12 +190,23 @@ impl Core {
 
     /// Runs one engine command with JSON parameters, as the toolbar, scripts and agents do.
     pub fn execute(&mut self, command: &str, params: &Value) -> Result<Value, String> {
+        // While a pose is shown, a command that changes the design or its history (an edit,
+        // undo, redo) is for the design at rest: rest first and run it there, or rest would
+        // later put back the design from before the pose and drop it. Queries run on the pose.
+        if self.motion_rest.is_some() && !matches!(command, "trigon.motion_pose" | "trigon.robot_pose" | "trigon.motion_rest") {
+            let state = |s: &Session| (std::sync::Arc::as_ptr(&s.doc), top_of(&s.undo), top_of(&s.redo), s.undo.len(), s.redo.len());
+            let before = state(&self.session);
+            let result = self.run(command, params);
+            if state(&self.session) == before {
+                return result;
+            }
+            self.motion_rest();
+        }
         // A step was recorded when the top of the undo stack is new (its depth stops growing
         // once the engine's limit is reached, so the depth alone cannot say).
-        let top = |s: &Session| s.undo.last().map(|u| std::sync::Arc::as_ptr(&u.doc));
-        let (depth, before) = (self.session.undo.len(), top(&self.session));
+        let (depth, before) = (self.session.undo.len(), top_of(&self.session.undo));
         let result = self.run(command, params);
-        if self.session.undo.len() >= depth && top(&self.session) != before {
+        if self.session.undo.len() >= depth && top_of(&self.session.undo) != before {
             self.undo_steps += 1;
         }
         result
@@ -229,20 +252,79 @@ impl Core {
     /// clip: the joints take the study's values there and no undo step is left. The design as
     /// it was before the first pose comes back with `trigon.motion_rest`.
     fn motion_pose(&mut self, p: &Value) -> Result<Value, String> {
+        self.begin_pose();
+        let study = p.get("study").cloned().ok_or("a pose needs `study`")?;
+        let step = p.get("step").cloned().ok_or("a pose needs `step`")?;
+        let result = self.session.execute("motion.play", &json!({ "study": study, "step": step, "quiet": true }));
+        self.settle_pose();
+        result.map_err(|e| e.to_string())
+    }
+
+    /// Remembers the design at rest before the first pose.
+    fn begin_pose(&mut self) {
         if self.motion_rest.is_none() {
             let redo = std::mem::take(&mut self.session.redo);
             let s = &self.session;
             let before = solidcraft_engine::Snapshot::of(s, "Motion");
-            self.motion_rest = Some(MotionRest { before, undo: s.undo.len(), redo });
+            self.motion_rest = Some(MotionRest { before, undo: s.undo.clone(), redo });
         }
-        let study = p.get("study").cloned().ok_or("a pose needs `study`")?;
-        let step = p.get("step").cloned().ok_or("a pose needs `step`")?;
-        let result = self.session.execute("motion.play", &json!({ "study": study, "step": step, "quiet": true }));
-        if let Some(rest) = &self.motion_rest {
-            self.session.undo.truncate(rest.undo);
-            self.session.redo.clear();
+    }
+
+    /// After a pose: undo as it was at rest (the steps the joint drives pushed taken off, and
+    /// any the engine dropped to make room put back), redo empty until rest.
+    fn settle_pose(&mut self) {
+        let Some(rest) = &self.motion_rest else { return };
+        let undo = &self.session.undo;
+        // The joint drives only push steps or drop the oldest: the list is intact when its first
+        // and last steps at rest are still where they were.
+        let n = rest.undo.len();
+        let kept =
+            n == 0 || (undo.len() >= n && doc_addr(&undo[0]) == doc_addr(&rest.undo[0]) && doc_addr(&undo[n - 1]) == doc_addr(&rest.undo[n - 1]));
+        if kept {
+            self.session.undo.truncate(rest.undo.len());
+        } else {
+            self.session.undo = rest.undo.clone();
         }
-        result.map_err(|e| e.to_string())
+        self.session.redo.clear();
+    }
+
+    /// Folds the undo steps pushed since the stack's top was `before` into the first of them, so
+    /// a command built of several engine commands is undone in one step. By the top rather than
+    /// the depth: with undo full the depth stays the same while steps are pushed.
+    fn fold_since(&mut self, before: Option<usize>) {
+        if let Some(start) = self.first_since(before) {
+            self.session.undo.truncate(start + 1);
+        }
+    }
+
+    /// Where the steps pushed since the stack's top was `before` start; None when that top is
+    /// gone (nothing to fold).
+    fn first_since(&self, before: Option<usize>) -> Option<usize> {
+        match before {
+            None => Some(0),
+            Some(top) => self.session.undo.iter().rposition(|u| doc_addr(u) == top).map(|i| i + 1),
+        }
+    }
+
+    /// Runs `f`, a command made of several engine commands, as one: one undo step when it
+    /// works; when it fails, each step it made is undone and undo and redo are as they were.
+    fn as_one_step(&mut self, f: impl FnOnce(&mut Self) -> Result<Value, String>) -> Result<Value, String> {
+        let (undo, redo) = (self.session.undo.clone(), self.session.redo.clone());
+        let before = top_of(&undo);
+        let result = f(self);
+        if result.is_ok() {
+            self.fold_since(before);
+            return result;
+        }
+        let made = self.first_since(before).map_or(self.session.undo.len(), |start| self.session.undo.len() - start);
+        for _ in 0..made {
+            if self.session.execute("edit.undo", &json!({})).is_err() {
+                break;
+            }
+        }
+        self.session.undo = undo;
+        self.session.redo = redo;
+        result
     }
 
     /// Puts the design back as it was before the first `trigon.motion_pose`, its undo and redo
@@ -252,7 +334,7 @@ impl Core {
         self.session.doc = rest.before.doc;
         self.session.active_sketch = rest.before.active_sketch;
         self.session.pending_moves = rest.before.pending_moves;
-        self.session.undo.truncate(rest.undo);
+        self.session.undo = rest.undo;
         self.session.redo = rest.redo;
         self.session.refresh();
         json!({ "rested": true })
@@ -274,9 +356,12 @@ impl Core {
                 return flat.map_err(|e| e.to_string());
             }
         }
-        let plane = self.session.execute("construct.plane.tangent", &json!({ "face": { "face": face } })).map_err(|e| e.to_string())?;
-        let name = plane["name"].as_str().ok_or("the tangent plane has no name")?.to_owned();
-        self.session.execute("sketch.create", &json!({ "plane": name })).map_err(|e| e.to_string())
+        let face = face.clone();
+        self.as_one_step(|core| {
+            let plane = core.session.execute("construct.plane.tangent", &json!({ "face": { "face": face } })).map_err(|e| e.to_string())?;
+            let name = plane["name"].as_str().ok_or("the tangent plane has no name")?.to_owned();
+            core.session.execute("sketch.create", &json!({ "plane": name })).map_err(|e| e.to_string())
+        })
     }
 
     /// `point` ([x, y, z]) put on the plane of the body triangle it is nearest, within half a
@@ -321,18 +406,17 @@ impl Core {
             .and_then(|c| c.iter().find(|c| c["id"].as_u64() == Some(id)))
             .and_then(|c| c["bodies"].as_array().cloned())
             .unwrap_or_default();
-        let depth = self.session.undo.len();
+        let (before, redo) = (top_of(&self.session.undo), self.session.redo.clone());
         let deleted = self.session.execute("component.delete", &json!({ "component": id })).map_err(|e| e.to_string())?;
         if !bodies.is_empty() {
             if let Err(e) = self.session.execute("solid.remove", &json!({ "bodies": bodies })) {
-                // Leave nothing half done: the component comes back as it was.
+                // Leave nothing half done: the component comes back as it was, redo too.
                 let _ = self.session.execute("edit.undo", &json!({}));
+                self.session.redo = redo;
                 return Err(e.to_string());
             }
             // One step: undo goes back to before the component was deleted.
-            if self.session.undo.len() == depth + 2 {
-                self.session.undo.truncate(depth + 1);
-            }
+            self.fold_since(before);
         }
         Ok(json!({ "deleted": deleted, "bodies": bodies }))
     }
@@ -345,14 +429,17 @@ impl Core {
         let values = p.get("values").cloned().ok_or("`values`: the cells to set")?;
         let active = self.session.execute("config.table", &json!({ "reply": "short" })).map_err(|e| e.to_string())?;
         let is_active = active["active"].as_str() == Some(row);
-        let depth = self.session.undo.len();
+        let (before, redo) = (top_of(&self.session.undo), self.session.redo.clone());
         let set = self.session.execute("config.row", &json!({ "name": row, "values": values })).map_err(|e| e.to_string())?;
         if !is_active {
             return Ok(set);
         }
         let applied = self.session.execute("config.activate", &json!({ "row": row }));
-        if self.session.undo.len() == depth + 2 {
-            self.session.undo.truncate(depth + 1);
+        self.fold_since(before);
+        if applied.is_err() && top_of(&self.session.undo) != before {
+            // The row is not kept with values the design cannot take.
+            let _ = self.session.execute("edit.undo", &json!({}));
+            self.session.redo = redo;
         }
         applied.map_err(|e| e.to_string())
     }
@@ -361,6 +448,10 @@ impl Core {
     /// placed by the joints' frames, each joint a Trigon joint made where the parts are, with its
     /// limits; the root link grounded. Says how many links and joints, and what it left out.
     fn import_urdf(&mut self, p: &Value) -> Result<Value, String> {
+        self.as_one_step(|core| core.import_urdf_steps(p))
+    }
+
+    fn import_urdf_steps(&mut self, p: &Value) -> Result<Value, String> {
         let path = p.get("path").and_then(Value::as_str).ok_or("a robot needs `path`: its URDF file")?;
         let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
         let robot = urdf::parse(&text)?;
@@ -547,12 +638,7 @@ impl Core {
     /// motion study's pose is shown: no undo step, and `trigon.motion_rest` puts the design back.
     fn robot_pose(&mut self, p: &Value) -> Result<Value, String> {
         let values = p.get("values").and_then(Value::as_object).ok_or("a pose needs `values`: each joint's")?.clone();
-        if self.motion_rest.is_none() {
-            let redo = std::mem::take(&mut self.session.redo);
-            let s = &self.session;
-            let before = solidcraft_engine::Snapshot::of(s, "Motion");
-            self.motion_rest = Some(MotionRest { before, undo: s.undo.len(), redo });
-        }
+        self.begin_pose();
         let mut result = Ok(json!({ "posed": values.len() }));
         for (joint, value) in &values {
             if let Err(e) = self.session.execute("joint.drive", &json!({ "joint": joint, "value": value })) {
@@ -560,10 +646,7 @@ impl Core {
                 break;
             }
         }
-        if let Some(rest) = &self.motion_rest {
-            self.session.undo.truncate(rest.undo);
-            self.session.redo.clear();
-        }
+        self.settle_pose();
         result
     }
 
@@ -3778,6 +3861,69 @@ mod tests {
   </joint>
 </robot>"#;
 
+    /// A URDF robot comes in as one undo step: one undo takes the whole robot away.
+    #[test]
+    fn a_urdf_import_is_one_step() -> Result<(), String> {
+        let dir = std::env::temp_dir().join(format!("trigon-urdf-step-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let path = dir.join("arm.urdf");
+        std::fs::write(&path, TEST_ARM_URDF).map_err(|e| e.to_string())?;
+        let mut core = Core::default();
+        let undo = undo_tops(&core);
+        let imported = core.execute("trigon.import_urdf", &json!({ "path": path.to_string_lossy() }));
+        std::fs::remove_dir_all(&dir).ok();
+        imported?;
+        core.execute("edit.undo", &json!({}))?;
+        let n = core.bodies()["bodies"].as_array().map_or(0, Vec::len);
+        if n == 0 && undo_tops(&core) == undo { Ok(()) } else { Err(format!("one undo left {n} bodies, undo {} steps", core.session.undo.len())) }
+    }
+
+    /// A failed import leaves nothing: no bodies, the same undo, and redo kept.
+    #[test]
+    fn a_failed_urdf_import_leaves_nothing() -> Result<(), String> {
+        let dir = std::env::temp_dir().join(format!("trigon-urdf-fail-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let bad = dir.join("bad.urdf");
+        let broken = r#"<robot name="broken">
+  <link name="base"><visual><geometry><box size="0.1 0.1 0.1"/></geometry></visual></link>
+  <link name="tool"><visual><geometry><mesh filename="tool.stl"/></geometry></visual></link>
+  <joint name="j" type="fixed"><parent link="base"/><child link="tool"/></joint>
+</robot>"#;
+        std::fs::write(&bad, broken).map_err(|e| e.to_string())?;
+        std::fs::write(dir.join("tool.stl"), "this is not a mesh").map_err(|e| e.to_string())?;
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 5, "width": 5, "height": 5, "operation": "new", "body_name": "Spare" }))?;
+        core.execute("edit.undo", &json!({}))?;
+        let (undo, redo) = (undo_tops(&core), core.session.redo.len());
+        let failed = core.execute("trigon.import_urdf", &json!({ "path": bad.to_string_lossy() }));
+        std::fs::remove_dir_all(&dir).ok();
+        if failed.is_ok() {
+            return Err("a URDF with a broken mesh imported".into());
+        }
+        let left = core.bodies()["bodies"].as_array().map_or(0, Vec::len);
+        if left != 0 || undo_tops(&core) != undo || core.session.redo.len() != redo {
+            return Err(format!(
+                "left {left} bodies, undo {} (was {}), redo {} (was {redo})",
+                core.session.undo.len(),
+                undo.len(),
+                core.session.redo.len()
+            ));
+        }
+        Ok(())
+    }
+
+    /// A sketch on a curved face (its tangent plane, then the sketch) is one undo step.
+    #[test]
+    fn a_sketch_on_a_curved_face_is_one_step() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("solid.cylinder", &json!({ "radius": 10, "height": 30 }))?;
+        let before = core.timeline()["features"].as_array().map_or(0, Vec::len);
+        core.execute("trigon.sketch_on_face", &json!({ "face": [10.0, 0.0, 15.0] }))?;
+        core.execute("edit.undo", &json!({}))?;
+        let after = core.timeline()["features"].as_array().map_or(0, Vec::len);
+        if after == before { Ok(()) } else { Err(format!("one undo left {after} features (was {before})")) }
+    }
+
     /// A URDF robot imported: a component per link, placed by the joints' frames (metres to
     /// millimetres), the joints as Trigon joints with their limits, the base grounded.
     #[test]
@@ -4002,6 +4148,83 @@ mod tests {
         let r = core.revision();
         core.execute("trigon.motion_rest", &json!({}))?;
         if core.revision() != r { Err("an idle rest refreshed the design".into()) } else { Ok(()) }
+    }
+
+    /// Fills undo to the engine's limit with cheap steps (a parameter each).
+    fn fill_undo(core: &mut Core) -> Result<(), String> {
+        for i in 0..210 {
+            core.execute("parameters.add", &json!({ "name": format!("fill{i}"), "expression": "1 mm" }))?;
+        }
+        Ok(())
+    }
+
+    fn undo_tops(core: &Core) -> Vec<usize> {
+        core.session.undo.iter().map(|u| std::sync::Arc::as_ptr(&u.doc) as *const () as usize).collect()
+    }
+
+    /// Posing with undo full keeps every step: the engine drops its oldest step when a joint
+    /// drive pushes one past the limit, and rest must bring the whole list back.
+    #[test]
+    fn a_pose_at_the_undo_limit_keeps_every_step() -> Result<(), String> {
+        let mut core = two_hinges()?;
+        core.execute("motion.study", &json!({ "name": "Swing", "steps": 10, "keys": [{ "joint": "A", "points": [[0, 0.0], [10, 90.0]] }] }))?;
+        fill_undo(&mut core)?;
+        let before = undo_tops(&core);
+        for step in [3, 6, 9] {
+            core.execute("trigon.motion_pose", &json!({ "study": "Swing", "step": step }))?;
+        }
+        core.execute("trigon.motion_rest", &json!({}))?;
+        if undo_tops(&core) == before {
+            Ok(())
+        } else {
+            Err(format!("undo had {} steps, now {} (or different ones)", before.len(), core.session.undo.len()))
+        }
+    }
+
+    /// Deleting a component is one undo step with undo full too.
+    #[test]
+    fn a_component_delete_is_one_step_at_the_undo_limit() -> Result<(), String> {
+        let mut core = Core::default();
+        for (name, length) in [("Base", 40), ("Arm", 20)] {
+            core.execute("solid.box", &json!({ "length": length, "width": 4, "height": 4, "operation": "new", "body_name": name }))?;
+        }
+        core.execute("component.from_bodies", &json!({ "bodies": ["Base", "Arm"] }))?;
+        fill_undo(&mut core)?;
+        let list = core.execute("component.list", &json!({}))?;
+        let arm = list["components"][0]["children"]
+            .as_array()
+            .and_then(|c| c.iter().find(|o| o["name"] == "Arm:1"))
+            .and_then(|o| o["component"].as_u64())
+            .ok_or("no Arm placement")?;
+        core.execute("trigon.delete_component", &json!({ "component": arm }))?;
+        core.execute("edit.undo", &json!({}))?;
+        let n = core.bodies()["bodies"].as_array().map_or(0, Vec::len);
+        let placed = core.execute("component.list", &json!({}))?.to_string().contains("Arm:1");
+        if n == 2 && placed { Ok(()) } else { Err(format!("one undo brought back {n} bodies, Arm:1 placed: {placed}")) }
+    }
+
+    /// An edit made while posed is kept: the design rests first, the edit lands on the rested
+    /// design, and undo takes it back. Undo while posed undoes the last real step.
+    #[test]
+    fn an_edit_while_posed_is_kept() -> Result<(), String> {
+        let mut core = two_hinges()?;
+        core.execute("motion.study", &json!({ "name": "Swing", "steps": 10, "keys": [{ "joint": "A", "points": [[0, 0.0], [10, 90.0]] }] }))?;
+        let start = joint_value(&mut core, "A")?;
+        core.execute("trigon.motion_pose", &json!({ "study": "Swing", "step": 5 }))?;
+        core.execute("parameters.add", &json!({ "name": "kept", "expression": "3 mm" }))?;
+        core.execute("trigon.motion_rest", &json!({}))?;
+        let has = |core: &mut Core| core.execute("parameters.list", &json!({})).map(|l| l.to_string().contains("\"kept\""));
+        if !has(&mut core)? {
+            return Err("the edit made while posed is gone after rest".into());
+        }
+        let a = joint_value(&mut core, "A")?;
+        if (a - start).abs() > 1e-6 {
+            return Err(format!("A at {a}, not back at {start}"));
+        }
+        core.execute("trigon.motion_pose", &json!({ "study": "Swing", "step": 5 }))?;
+        core.execute("edit.undo", &json!({}))?;
+        core.execute("trigon.motion_rest", &json!({}))?;
+        if has(&mut core)? { Err("undo while posed did not take back the parameter".into()) } else { Ok(()) }
     }
 
     /// Explode as the app sends it: the parts pushed apart and shown so (one undo step, for
