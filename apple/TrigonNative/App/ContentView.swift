@@ -952,6 +952,13 @@ struct ContentView: View {
                              if d.takes(pick) { dialog?.toggle(pick) }
                              return
                          }
+                         // A panel taking picks from the model (the wind tunnel's bodies) takes
+                         // the body from here too.
+                         if let takes = viewport.dialogTakes {
+                             let pick = Pick.body(index)
+                             if takes(pick) { viewport.onDialogPick?(pick) }
+                             return
+                         }
                          viewport.selectBody(index, extend: extend || viewport.adding)
                      },
                      selectedFeature: feature)

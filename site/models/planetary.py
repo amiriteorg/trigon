@@ -36,6 +36,16 @@ def gear_outline(z, add, ded, centre=(0.0, 0.0), turn=0.0, flank=7):
         rho = max(rho, rb)
         return half + inv(ALPHA) - inv(math.acos(rb / rho))
 
+    # A tooth whose flanks would meet before its tip radius (the ring's, with this addendum)
+    # stops where it still has a flat land a quarter of its half-thickness at the pitch line;
+    # flanks that crossed would pinch the outline, and the solid would touch itself there.
+    if psi(r_tip) < half / 4:
+        lo, hi = r, r_tip
+        for _ in range(60):
+            mid = (lo + hi) / 2
+            lo, hi = (mid, hi) if psi(mid) > half / 4 else (lo, mid)
+        r_tip = lo
+    assert psi(r_tip) > 0 and psi(r_root) < math.pi / z, "tooth flanks cross: the outline would pinch"
     radii = [r_root + (r_tip - r_root) * (i / flank) ** 1.3 for i in range(flank + 1)]
     pts = []
     for i in range(z):
