@@ -102,7 +102,12 @@ struct ContentView: View {
                         browser
                         Spacer()
                         VStack(alignment: .trailing, spacing: 10) {
-                            AxisTriad(axes: viewport.triad) { viewport.look(along: $0, scene: document.scene) }
+                            ViewCube(axes: viewport.triad,
+                                     pick: { viewport.view(from: $0, scene: document.scene) },
+                                     home: { viewport.setView("Isometric", scene: document.scene) },
+                                     dragBegan: { viewport.cubeDragBegan() },
+                                     dragged: { viewport.cubeDragged($0) },
+                                     dragEnded: { viewport.cubeDragEnded() })
                             rightPanel
                         }
                     }

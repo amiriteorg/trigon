@@ -57,6 +57,8 @@ final class ViewportModel: ObservableObject {
     private(set) var renderer: Renderer?
     weak var view: MTKView?
     private var lastStep: TimeInterval?
+    /// The scene shown last, for Fit from a gesture.
+    private var lastScene: SceneSnapshot?
     private var hasFramed = false
 
     func attach(_ view: MTKView) -> Renderer? {
@@ -88,6 +90,7 @@ final class ViewportModel: ObservableObject {
         lightSelection()
         renderer.grid = Self.grid(for: scene)
         sceneRevision = scene.revision
+        lastScene = scene
         if !hasFramed, !scene.isEmpty {
             renderer.camera.fit(min: scene.min, max: scene.max, aspect: size.x / max(size.y, 1), shift: Self.chromeShift)
             hasFramed = true
@@ -97,9 +100,22 @@ final class ViewportModel: ObservableObject {
 
     func fit(_ scene: SceneSnapshot) {
         guard let renderer, let (lo, hi) = framed(scene) else { return }
-        navigation.stop()
-        renderer.camera.fit(min: lo, max: hi, aspect: size.x / max(size.y, 1), shift: Self.chromeShift)
+        var target = renderer.camera
+        target.fit(min: lo, max: hi, aspect: size.x / max(size.y, 1), shift: Self.chromeShift)
+        fly(to: target)
+    }
+
+    /// Flies the view to `target` instead of jumping there.
+    func fly(to target: Camera) {
+        guard let renderer else { return }
+        navigation.fly(from: renderer.camera, to: target)
+        lastStep = nil
         redraw()
+    }
+
+    /// Fits the design shown last (a two-finger double tap).
+    func fitShown() {
+        if let scene = lastScene { fit(scene) }
     }
 
     /// The camera now (nil before the viewport is up).
@@ -171,7 +187,7 @@ final class ViewportModel: ObservableObject {
         cam.orientation = simd_quatd(simd_double3x3(columns: (simd_normalize(s.xAxis), simd_normalize(simd_cross(n, s.xAxis)), n)))
         cam.focus = focus
         cam.eye = focus + n * distance
-        renderer.camera = cam
+        fly(to: cam)
     }
 
     /// The sketch point under screen point `p`: where its ray meets the plane, or a sketch
@@ -293,6 +309,13 @@ final class ViewportModel: ObservableObject {
                 zip(line, line.dropFirst()).flatMap { a, b in [Float(a.x), Float(a.y), Float(a.z), Float(b.x), Float(b.y), Float(b.z)] }
             }
         }
+        // The point the design turns about, while it turns: a small screen-sized cross.
+        var pivotMark: [[SIMD3<Double>]] = []
+        if let pivot = navigation.pivot {
+            let cam = renderer.camera
+            let k = cam.scale(atDepth: max(cam.depth(of: pivot), 1e-6), height: size.y) * 7
+            pivotMark = [[pivot - cam.right * k, pivot + cam.right * k], [pivot - cam.upward * k, pivot + cam.upward * k]]
+        }
         let picked = dialogPicks.filter { $0.kind == .curve }
         // A picked sketch (no curve: Loft's sections, Sweep's profile) lights whole; a picked path
         // curve lights alone.
@@ -311,6 +334,7 @@ final class ViewportModel: ObservableObject {
                 (segments(profiles.indices.filter { !pickedProfiles.contains($0) }.flatMap { rings(profiles[$0]) }), SIMD4(0.75, 0.78, 0.82, 0.8), 1.25),
                 (segments(pickedProfiles.sorted().flatMap { rings(profiles[$0]) }), SIMD4(0.97, 0.98, 1.0, 1), 3),
                 (segments(pointMarkers), SIMD4(1, 1, 1, 1), 3),
+                (segments(pivotMark), SIMD4(1, 1, 1, 0.9), 2.5),
             ]
             return
         }
@@ -333,13 +357,24 @@ final class ViewportModel: ObservableObject {
             "Top": (0, .pi / 2 - 1e-6), "Bottom": (0, -.pi / 2 + 1e-6), "Isometric": (-.pi / 4, 0.6155),
         ]
         guard let (yaw, pitch) = angles[name] else { return }
+        setView(yaw: yaw, pitch: pitch, scene: scene)
+    }
+
+    /// The view from the orientation cube's `part` (a face, edge or corner), fitted.
+    func view(from part: SIMD3<Int>, scene: SceneSnapshot) {
+        let (yaw, pitch) = CubeGeometry.angles(for: part)
+        setView(yaw: yaw, pitch: pitch, scene: scene)
+    }
+
+    /// Flies to the view at `yaw` and `pitch` (`Camera.looking`), fitted to the design.
+    private func setView(yaw: Double, pitch: Double, scene: SceneSnapshot) {
+        guard let renderer else { return }
         let cam = renderer.camera
         let distance = simd_distance(cam.eye, cam.focus)
         var next = Camera.looking(at: cam.focus, distance: distance, yaw: yaw, pitch: pitch)
         next.fov = cam.fov
-        renderer.camera = next
-        if let (lo, hi) = framed(scene) { renderer.camera.fit(min: lo, max: hi, aspect: size.x / max(size.y, 1), shift: Self.chromeShift) }
-        redraw()
+        if let (lo, hi) = framed(scene) { next.fit(min: lo, max: hi, aspect: size.x / max(size.y, 1), shift: Self.chromeShift) }
+        fly(to: next)
     }
 
     /// A ground grid suited to the design: a 1-2-5 step about a tenth of its size, twenty steps
@@ -359,11 +394,6 @@ final class ViewportModel: ObservableObject {
         return (minor, major)
     }
 
-    /// Turns the view to look along a world axis (0 X, 1 Y, 2 Z), from its positive side.
-    func look(along axis: Int, scene: SceneSnapshot) {
-        setView(["Right", "Back", "Top"][max(0, min(2, axis))], scene: scene)
-    }
-
     func redraw() {
         if let cam = renderer?.camera {
             triad = [SIMD3<Double>(1, 0, 0), SIMD3(0, 1, 0), SIMD3(0, 0, 1)].map { a in
@@ -381,6 +411,7 @@ final class ViewportModel: ObservableObject {
         lastStep = now
         if let next = navigation.step(camera: renderer.camera, dt: dt, size: size) {
             renderer.camera = next
+            if navigation.pivot != nil || !navigation.isAnimating { updateOverlays() }
             redraw()
         }
     }
@@ -492,16 +523,20 @@ final class ViewportModel: ObservableObject {
         guard let renderer else { return }
         let anchor = Navigation.anchor(at: p, pick: pick(p), camera: renderer.camera, size: size)
         navigation.beginOrbit(at: p, camera: renderer.camera, anchor: anchor, time: ProcessInfo.processInfo.systemUptime)
+        updateOverlays()
     }
 
     func moveOrbit(_ p: SIMD2<Double>) {
         guard let renderer, let cam = navigation.moveOrbit(to: p, size: size, time: ProcessInfo.processInfo.systemUptime) else { return }
         renderer.camera = cam
+        updateOverlays()
         redraw()
     }
 
     func endOrbit() {
         navigation.endOrbit(time: ProcessInfo.processInfo.systemUptime)
+        lastStep = nil
+        updateOverlays()
         redraw()
     }
 
@@ -509,16 +544,54 @@ final class ViewportModel: ObservableObject {
         guard let renderer else { return }
         let centre = (a + b) / 2
         let anchor = Navigation.anchor(at: centre, pick: pick(centre), camera: renderer.camera, size: size)
-        navigation.beginGrab(a, b, camera: renderer.camera, anchor: anchor)
+        navigation.beginGrab(a, b, camera: renderer.camera, anchor: anchor, time: ProcessInfo.processInfo.systemUptime)
     }
 
     func moveGrab(_ a: SIMD2<Double>, _ b: SIMD2<Double>) {
-        guard let renderer, let cam = navigation.moveGrab(a, b, size: size) else { return }
+        guard let renderer, let cam = navigation.moveGrab(a, b, size: size, time: ProcessInfo.processInfo.systemUptime) else { return }
         renderer.camera = cam
         redraw()
     }
 
-    func endGrab() { navigation.endGrab() }
+    // MARK: The orientation cube
+
+    /// Dragging the cube turns the model about the design's centre, as a finger on the model
+    /// does about the point it touched; half a turn for 200 points.
+    func cubeDragBegan() {
+        guard let renderer else { return }
+        let centre = lastScene.flatMap { framed($0) }.map { ($0.0 + $0.1) / 2 } ?? renderer.camera.focus
+        navigation.beginOrbit(at: .zero, camera: renderer.camera, anchor: centre, time: ProcessInfo.processInfo.systemUptime)
+        updateOverlays()
+    }
+
+    func cubeDragged(_ t: CGSize) {
+        moveOrbit(SIMD2(Double(t.width), Double(t.height)) * (size.y / 200))
+    }
+
+    /// The cube stops where it is let go (no flick: on a target this small a flick overshoots).
+    func cubeDragEnded() {
+        endOrbit()
+        navigation.stop()
+        updateOverlays()
+        redraw()
+    }
+
+    /// Lets two fingers go: what they were still doing glides on.
+    func endGrab() {
+        navigation.endGrab(time: ProcessInfo.processInfo.systemUptime)
+        lastStep = nil
+        redraw()
+    }
+
+    /// One mouse-wheel step at `p`: zoom by `ratio` (> 1 closer) toward what is under the pointer,
+    /// eased over a few frames.
+    func wheel(at p: SIMD2<Double>, ratio: Double) {
+        guard let renderer else { return }
+        let anchor = Navigation.anchor(at: p, pick: pick(p), camera: renderer.camera, size: size)
+        navigation.wheel(ratio: ratio, toward: anchor)
+        lastStep = nil
+        redraw()
+    }
 }
 
 extension MTKView {

@@ -1,0 +1,49 @@
+import XCTest
+import simd
+
+/// The orientation cube: it shows the faces the camera sees, a tap finds the face, edge or
+/// corner under it, and each part's view looks from that side.
+final class ViewCubeTests: XCTestCase {
+    /// The world axes as `ViewportModel.triad` gives them for `cam`.
+    func axes(_ cam: Camera) -> CubeGeometry.Axes {
+        [SIMD3<Double>(1, 0, 0), SIMD3(0, 1, 0), SIMD3(0, 0, 1)].map { a in
+            (SIMD2(simd_dot(a, cam.right), -simd_dot(a, cam.upward)), simd_dot(a, cam.back))
+        }
+    }
+
+    let centre = SIMD2<Double>(56, 60)
+
+    /// From the isometric view (front, right and top in sight) there are three faces of nine
+    /// cells; the middle of the front face is Front, the corner where the three meet is that
+    /// corner, and a point off the cube picks nothing.
+    func testATapFindsTheFaceEdgeOrCornerUnderIt() throws {
+        let (yaw, pitch) = CubeGeometry.angles(for: SIMD3(1, -1, 1))
+        let cam = Camera.looking(at: .zero, distance: 10, yaw: yaw, pitch: pitch)
+        let a = axes(cam)
+        let cells = CubeGeometry.cells(axes: a, centre: centre, radius: 30)
+        XCTAssertEqual(cells.count, 27)
+        XCTAssertEqual(Set(cells.map(\.face)), [0, 1, 4], "Front, Right and Top")
+        let front = CubeGeometry.screen(SIMD3(0, -1, 0), axes: a, centre: centre, radius: 30)
+        XCTAssertEqual(CubeGeometry.part(at: front, in: cells), SIMD3(0, -1, 0))
+        let corner = CubeGeometry.screen(SIMD3(0.97, -0.97, 0.97), axes: a, centre: centre, radius: 30)
+        XCTAssertEqual(CubeGeometry.part(at: corner, in: cells), SIMD3(1, -1, 1))
+        let edge = CubeGeometry.screen(SIMD3(0, -0.97, 0.97), axes: a, centre: centre, radius: 30)
+        XCTAssertEqual(CubeGeometry.part(at: edge, in: cells), SIMD3(0, -1, 1), "the Front–Top edge")
+        XCTAssertNil(CubeGeometry.part(at: SIMD2(2, 2), in: cells))
+    }
+
+    /// Each part's view looks at the centre from that part's direction; Top keeps Front at the
+    /// bottom of the screen.
+    func testEachPartLooksFromItsSide() {
+        for part in [SIMD3<Int>(0, -1, 0), SIMD3(1, 0, 0), SIMD3(0, 0, 1), SIMD3(1, -1, 1), SIMD3(-1, 1, 0), SIMD3(0, 1, -1)] {
+            let (yaw, pitch) = CubeGeometry.angles(for: part)
+            let cam = Camera.looking(at: .zero, distance: 10, yaw: yaw, pitch: pitch)
+            let want = simd_normalize(SIMD3<Double>(part))
+            XCTAssertEqual(simd_dot(cam.back, want), 1, accuracy: 1e-6, "\(CubeGeometry.name(of: part))")
+        }
+        let (yaw, pitch) = CubeGeometry.angles(for: SIMD3(0, 0, 1))
+        let top = Camera.looking(at: .zero, distance: 10, yaw: yaw, pitch: pitch)
+        XCTAssertGreaterThan(simd_dot(top.upward, SIMD3(0, 1, 0)), 0.99, "the back is up, so the front is at the bottom")
+        XCTAssertEqual(CubeGeometry.name(of: SIMD3(1, -1, 1)), "Top Front Right")
+    }
+}

@@ -900,36 +900,3 @@ struct DialogPanel: View {
 }
 
 // MARK: Axis triad
-
-/// The world's axes as the view shows them (X red, Y green, Z blue), over the viewport's top
-/// right; tapping an axis looks along it.
-struct AxisTriad: View {
-    let axes: [(SIMD2<Double>, Double)]
-    var look: (Int) -> Void
-    private let colors: [Color] = [Color(red: 0.92, green: 0.32, blue: 0.30), Color(red: 0.36, green: 0.78, blue: 0.36), Color(red: 0.30, green: 0.55, blue: 0.95)]
-    private let names = ["X", "Y", "Z"]
-
-    var body: some View {
-        let r: Double = 30
-        ZStack {
-            Color.clear.glassPane(40)
-            // Far axes first, so the near ones draw over them.
-            ForEach(axes.indices.sorted { axes[$0].1 < axes[$1].1 }, id: \.self) { i in
-                let tip = axes[i].0 * r
-                Path { p in p.move(to: .zero); p.addLine(to: CGPoint(x: tip.x, y: tip.y)) }
-                    .stroke(colors[i], lineWidth: 2.5)
-                    .offset(x: 40, y: 40)
-                Button { look(i) } label: {
-                    Text(names[i])
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 20, height: 20)
-                        .background(colors[i].opacity(axes[i].1 >= 0 ? 1 : 0.55), in: Circle())
-                }
-                .buttonStyle(.plain)
-                .offset(x: tip.x, y: tip.y)
-            }
-        }
-        .frame(width: 80, height: 80)
-    }
-}

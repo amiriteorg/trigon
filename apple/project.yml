@@ -150,6 +150,8 @@ targets:
       - path: TrigonNativeTests
       - path: TrigonNative/Viewport/Camera.swift
       - path: TrigonNative/Viewport/Picking.swift
+      - path: TrigonNative/Viewport/Navigation.swift
+      - path: TrigonNative/Viewport/CubeGeometry.swift
       - path: TrigonNative/Viewport/Sketching.swift
       - path: TrigonNative/Engine/Scene.swift
       - path: TrigonNative/Engine/Looks.swift

@@ -37,6 +37,10 @@ final class TouchViewport: MTKView {
     private var moved = false
     /// Below this movement (points) a touch is a tap, not a drag.
     static let slop = 6.0
+    /// Two fingers landing together: where and when, to tell a two-finger tap from a grab.
+    private var pairDown: (points: [SIMD2<Double>], time: TimeInterval)?
+    /// The last two-finger tap's time: a second one soon after fits the design.
+    private var lastPairTap: TimeInterval?
 
     override init(frame: CGRect, device: MTLDevice?) {
         super.init(frame: frame, device: device)
@@ -69,6 +73,7 @@ final class TouchViewport: MTKView {
             if model.navigation.isOrbiting { model.endOrbit(); model.navigation.stop() }
             let ps = Array(fingers.values)
             model.beginGrab(ps[0], ps[1])
+            pairDown = (ps, ProcessInfo.processInfo.systemUptime)
             downAt = nil
         default:
             break
@@ -99,8 +104,29 @@ final class TouchViewport: MTKView {
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let model else { return }
         let wasGrab = fingers.count == 2
+        // Where both fingers were as the first of them lifts: a two-finger tap ends here.
+        let pairNow = Array(fingers.values)
         for t in touches { fingers[t] = nil }
         if wasGrab {
+            // Two fingers that barely moved and lifted quickly tapped; two such taps fit the design.
+            let now = ProcessInfo.processInfo.systemUptime
+            if let down = pairDown, now - down.time < 0.3,
+               pairNow.count == 2,
+               zip(down.points.sorted { $0.x < $1.x }, pairNow.sorted { $0.x < $1.x }).allSatisfy({ simd_length($0 - $1) < Self.slop * 2 }) {
+                if let last = lastPairTap, now - last < 0.45 {
+                    lastPairTap = nil
+                    pairDown = nil
+                    model.endGrab()
+                    model.navigation.stop()
+                    model.fitShown()
+                    // A finger still down after a tap starts nothing.
+                    downAt = nil
+                    moved = false
+                    return
+                }
+                lastPairTap = now
+            }
+            pairDown = nil
             model.endGrab()
             // The finger left on the glass can keep turning from where it is.
             if let p = fingers.values.first { downAt = p; moved = true; model.beginOrbit(p) }
@@ -222,11 +248,10 @@ final class PointerViewport: MTKView {
         guard let model else { return }
         let p = at(e)
         if e.phase == [] && e.momentumPhase == [] {
-            // A mouse wheel: zoom at the pointer, a tenth per notch.
+            // A mouse wheel: zoom toward what is under the pointer, a tenth per notch, eased in
+            // over a few frames so notches flow into one move.
             let f = pow(0.9, Double(e.scrollingDeltaY) / (e.hasPreciseScrollingDeltas ? 10 : 1))
-            model.beginGrab(p - SIMD2(50, 0), p + SIMD2(50, 0))
-            model.moveGrab(p - SIMD2(50 / f, 0), p + SIMD2(50 / f, 0))
-            model.endGrab()
+            model.wheel(at: p, ratio: 1 / f)
             return
         }
         if e.phase == .began { scrollStart = p; scrolled = .zero }
