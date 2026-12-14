@@ -174,7 +174,8 @@ Each phase is ordered by how often people need the command.
 - [ ] Simulation: streamlines; choosing the slice's plane.
 - [x] Render: a material on one face (Appearance: This face | Whole body), drawn in the
       viewport over the body's, path traced, saved, undone.
-- [ ] Render: decals in path traced images, environment preview in the viewport.
+- [x] Render: decals in path traced images.
+- [ ] Render: environment preview in the viewport.
 - [x] Animation: a motion study clip (Turntable | Motion): a joint driven from one value to
       another over the clip, saved as the study Motion; preview poses it live and puts the
       design back after (no undo steps, saved at rest); Render Clip poses each frame.

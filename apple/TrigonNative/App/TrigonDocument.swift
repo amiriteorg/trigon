@@ -268,7 +268,14 @@ final class TrigonDocument: ReferenceFileDocument {
         occurrences = await engine.occurrences()
         sketch = await engine.sketch()
         let url = Self.temporary("trigon")
-        if (try? await engine.save(url)) != nil, let data = try? Data(contentsOf: url) { files.withLock { $0.saved = data } }
+        do {
+            _ = try await engine.save(url)
+            let data = try Data(contentsOf: url)
+            files.withLock { $0.saved = data }
+        } catch {
+            // The file keeps its last good version; say so rather than lose the change quietly.
+            message = "This change can't be saved yet: \(error.localizedDescription)"
+        }
         try? FileManager.default.removeItem(at: url)
     }
 }
