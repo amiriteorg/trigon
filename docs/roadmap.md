@@ -1,0 +1,70 @@
+# Trigon roadmap: from capable to an alternative to Fusion, Inventor and SolidCraft
+
+What stands between Trigon and being the CAD program someone picks over Fusion 360, Inventor or
+SolidCraft on a Mac or iPad, in the order it gets done. Each item is checked off only when it
+works in the app, has a test where one can be written, and is on the iPad. The feature-by-feature
+comparison is [comparison.md](comparison.md); the port's history is
+[native-port-plan.md](native-port-plan.md).
+
+## 1. Render: a studio you can see live
+
+The viewport lights every model with one fixed look; the Render workspace's lighting, rotation,
+exposure and background only reach the path tracer. In Render, the viewport becomes the studio.
+
+- [ ] The lighting environment (Studio, Softbox, Sunset, Overcast, Dark) lights the model in the
+      viewport: reflections and diffuse light from the same map the path tracer uses.
+- [ ] Rotation, intensity and exposure change the viewport as they are dragged.
+- [ ] The background as set: the environment itself, a colour, or a checker for transparent.
+- [ ] A ground under the model with a soft contact shadow, which can be switched off.
+- [ ] Materials read as materials: metals mirror the environment, plastics show a soft gloss,
+      glass is see-through, each with its roughness.
+- [ ] Changing a material on a body or face shows at once, before any render.
+- [ ] A camera for the render: framing, focal length, depth of field, saved with the scene.
+- [ ] Progressive path tracing in the viewport (refines while still), stoppable at any time.
+- [ ] Your own HDR environment from Files.
+
+## 2. One coherent look
+
+- [ ] A written design system (type scale, spacing, radii, colours, motion) in `Theme`, and every
+      panel, dialog and bar using only it; a check that fails on raw sizes outside it.
+- [ ] One panel anatomy everywhere: header, sections with captions, fields, actions at the foot.
+- [ ] Icons: one family, one stroke weight, one optical size, for every command.
+- [ ] Light appearance as well as dark.
+- [ ] Motion: panels, menus and selection all on the shared spring; Reduce Motion honoured.
+- [ ] Empty states that say what to do next (empty design, no selection, no results).
+
+## 3. Tooling that is quicker and clearer
+
+- [ ] Every feature edits in its own dialog from the timeline (not only the inspector).
+- [ ] Direct manipulation everywhere a value is a length or angle: drag handles for fillet,
+      chamfer, shell, offset, revolve angle, move/rotate (a gizmo), as Extrude has.
+- [ ] A marking menu (press and hold empty space): the commands used most, by finger.
+- [ ] Sketch constraints and dimensions drawn on the sketch, editable by tap.
+- [ ] Undo and redo shown in the history with what each step was.
+- [ ] Command search that runs the command and explains what it needs.
+- [ ] Reorder features by dragging in the timeline.
+- [ ] Selection: window and lasso selection by drag; select tangent chains of edges.
+
+## 4. Modelling depth
+
+- [ ] Sweep with rails and twist; loft with rails and centre line.
+- [ ] Split face, replace face, delete face (direct editing).
+- [ ] Construction: 3-point and 2-edge planes, plane along a path, axes and points.
+- [ ] Patterns along a path; pattern of features (not only bodies).
+- [ ] Variable-radius fillet, setback fillet.
+- [ ] Nested components and inserting other designs and library parts.
+- [ ] Sheet metal: contour flange, bend tables.
+
+## 5. Drawings, simulation, animation
+
+- [ ] Drawings: several sheets, placing views and details by tap, aligned and broken-out
+      sections, dimensions placed by tap.
+- [ ] Simulation: modal (natural frequencies), thermal, buckling.
+- [ ] Wind tunnel: streamlines, a chosen slice plane.
+- [ ] Animation: several keyed joints, camera moves, explode in the clip; a storyboard.
+
+## 6. Files and documents
+
+- [ ] Saved views and checkpoints in the document.
+- [ ] Units per document (mm, cm, m, in).
+- [ ] Export drawings and renders straight to Files and the share sheet from every workspace.
