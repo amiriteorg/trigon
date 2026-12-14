@@ -74,6 +74,30 @@ final class ViewportModel: ObservableObject {
     /// The arrow being dragged: which, the arrow as the drag began, and where along it.
     private var gizmoDrag: (index: Int, start: PullHandle, t0: Double, v0: Double)?
 
+    /// Move's turn ring: a circle about Z round the bodies (a fixed size on screen) and the turn
+    /// it starts from, degrees; dragging round it turns them, in 5° steps.
+    struct GizmoTurn: Equatable {
+        var centre: SIMD3<Double>
+        var value: Double
+    }
+
+    var gizmoTurn: GizmoTurn? { didSet { if gizmoTurn != oldValue { updateOverlays(); redraw() } } }
+    var onGizmoTurn: ((Double) -> Void)?
+    /// The ring being dragged: the finger's angle round its middle on screen as the drag began,
+    /// and the turn then.
+    private var turnDrag: (centre: SIMD2<Double>, a0: Double, v0: Double, sign: Double)?
+
+    /// The turn ring as points in the world: a circle about Z, 95 points out on screen (beyond
+    /// the axis arrows' tips, so the two are not confused).
+    private func turnRing(_ t: GizmoTurn) -> [SIMD3<Double>] {
+        guard let cam = renderer?.camera else { return [] }
+        let r = 95 * cam.scale(atDepth: max(cam.depth(of: t.centre), 1e-6), height: size.y)
+        return (0...48).map { i in
+            let a = Double(i) / 48 * 2 * .pi
+            return t.centre + SIMD3(cos(a), sin(a), 0) * r
+        }
+    }
+
     /// Arrow `a` of the gizmo as a handle the length it is drawn (70 points on screen).
     private func gizmoHandle(_ a: GizmoArrow) -> PullHandle? {
         guard let cam = renderer?.camera else { return nil }
@@ -463,8 +487,9 @@ final class ViewportModel: ObservableObject {
                         [h.tip + (side + cam.upward) * 5 * k, h.tip + (side - cam.upward) * 5 * k, h.tip + (-side - cam.upward) * 5 * k,
                          h.tip + (-side + cam.upward) * 5 * k, h.tip + (side + cam.upward) * 5 * k]]
             }
-            let gizmoLines: [(points: [Float], color: SIMD4<Float>, width: Float)] =
+            var gizmoLines: [(points: [Float], color: SIMD4<Float>, width: Float)] =
                 gizmo.compactMap { a in gizmoHandle(a).map { (segments(arrow($0)), a.color, 3.5) } }
+            if let t = gizmoTurn { gizmoLines.append((segments([turnRing(t)]), SIMD4(0.96, 0.80, 0.36, 1), 3)) }
             if let h = pullHandle {
                 handle = arrow(h)
                 let chosen = pickedProfiles.isEmpty ? profiles : pickedProfiles.sorted().filter { $0 < profiles.count }.map { profiles[$0] }
@@ -840,6 +865,15 @@ final class ViewportModel: ObservableObject {
                 }
             }
         }
+        if let t = gizmoTurn, let cam = renderer?.camera, let c = cam.project(t.centre, size: size) {
+            let ring = turnRing(t).compactMap { cam.project($0, size: size) }
+            if let nearest = ring.map({ simd_distance($0, p) }).min(), nearest <= 22 {
+                // Seen from below, a turn round +Z goes the other way on screen.
+                let sign = simd_dot(cam.back, SIMD3(0, 0, 1)) >= 0 ? -1.0 : 1.0
+                turnDrag = (c, atan2(p.y - c.y, p.x - c.x), t.value, sign)
+                return
+            }
+        }
         if grabsHandle(p) {
             pulling = true
             return
@@ -853,6 +887,13 @@ final class ViewportModel: ObservableObject {
     }
 
     func moveDrag(_ p: SIMD2<Double>) {
+        if let t = turnDrag {
+            var d = atan2(p.y - t.centre.y, p.x - t.centre.x) - t.a0
+            d = remainder(d, 2 * .pi)
+            let degrees = (d * 180 / .pi * t.sign / 5).rounded() * 5
+            onGizmoTurn?(t.v0 + degrees)
+            return
+        }
         if let g = gizmoDrag, let cam = renderer?.camera {
             let (o, d) = cam.ray(through: p, size: size)
             guard let t = g.start.along(rayOrigin: o, direction: d) else { return }
@@ -888,6 +929,7 @@ final class ViewportModel: ObservableObject {
 
     func endDrag() {
         if gizmoDrag != nil { gizmoDrag = nil; return }
+        if turnDrag != nil { turnDrag = nil; return }
         if pulling { pulling = false; return }
         if dragStart != nil { dragStart = nil; endGrab() } else { endOrbit() }
     }

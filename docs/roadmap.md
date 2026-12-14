@@ -63,11 +63,13 @@ exposure and background only reach the path tracer. In Render, the viewport beco
       Face (out of the face, either way).
 - [x] Move's gizmo: an arrow per axis (X red, Y green, Z blue) from the bodies' middle,
       dragged to set that axis's offset, the move previewed live.
-- [ ] A turn ring on the gizmo; a drag handle for Revolve's angle.
+- [x] A turn ring on the gizmo: dragged round, it turns the bodies about their middle in 5°
+      steps (the move now pivots there, not at the world origin).
+- [ ] A drag handle for Revolve's angle.
 - [x] A command ring (press and hold empty space): New Sketch, Extrude, Fillet, Shell, Move,
       Combine, Box and Hole round the finger, kept on screen; a tap opens one.
-- [ ] The ring's commands chosen by what is used most, and the ring on the Mac (right-click
-      on empty space).
+- [ ] The ring's commands chosen by what is used most. (On the Mac a right-click on empty space
+      calls the same hold, so the ring should open there; not yet tried by hand.)
 - [ ] Sketch constraints and dimensions drawn on the sketch, editable by tap.
 - [ ] Undo and redo shown in the history with what each step was.
 - [ ] Command search that runs the command and explains what it needs.

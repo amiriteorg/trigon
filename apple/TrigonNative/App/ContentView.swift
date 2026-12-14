@@ -579,6 +579,8 @@ struct ContentView: View {
             gizmoCentre = nil
             viewport.gizmo = []
             viewport.onGizmo = nil
+            viewport.gizmoTurn = nil
+            viewport.onGizmoTurn = nil
             return
         }
         let picked = d.picks.filter { $0.kind == .body }
@@ -590,7 +592,7 @@ struct ContentView: View {
             gizmoCentre = points.isEmpty ? nil : (picked, (points.reduce(SIMD3(repeating: .infinity)) { simd_min($0, $1) }
                 + points.reduce(SIMD3(repeating: -.infinity)) { simd_max($0, $1) }) / 2)
         }
-        guard let centre = gizmoCentre?.centre else { viewport.gizmo = []; return }
+        guard let centre = gizmoCentre?.centre else { viewport.gizmo = []; viewport.gizmoTurn = nil; return }
         let keys = ["X", "Y", "Z"]
         let shift = SIMD3(d.values["X"] ?? 0, d.values["Y"] ?? 0, d.values["Z"] ?? 0)
         let axes: [(SIMD3<Double>, SIMD4<Float>)] = [(SIMD3(1, 0, 0), SIMD4(0.93, 0.36, 0.36, 1)),
@@ -600,6 +602,8 @@ struct ContentView: View {
             ViewportModel.GizmoArrow(base: centre + shift, axis: a.0, value: d.values[keys[i]] ?? 0, color: a.1)
         }
         viewport.onGizmo = { i, v in dialog?.values[keys[i]] = v }
+        viewport.gizmoTurn = ViewportModel.GizmoTurn(centre: centre + shift, value: d.values["Turn"] ?? 0)
+        viewport.onGizmoTurn = { v in dialog?.values["Turn"] = v }
     }
 
     private func syncPullHandle() {
@@ -707,7 +711,13 @@ struct ContentView: View {
         // Each shown body's occurrence, by the scene's body index.
         let occurrence = Dictionary(document.bodies.compactMap { b in b.occurrence.map { (b.name, $0) } }, uniquingKeysWith: { a, _ in a })
         let occurrences = bodyNames.compactMapValues { occurrence[$0] }
-        return d.engineCommand(bodies: bodyNames, profilePoints: viewport.profiles.map(\.point), occurrences: occurrences)
+        guard var (command, params) = d.engineCommand(bodies: bodyNames, profilePoints: viewport.profiles.map(\.point), occurrences: occurrences)
+        else { return nil }
+        // Move's turn goes round the bodies' middle (the gizmo's ring), not the world origin.
+        if d.command == .move, params["angle"] != nil, let c = gizmoCentre?.centre {
+            params["origin"] = [c.x, c.y, c.z]
+        }
+        return (command, params)
     }
 
     private func confirm() {
