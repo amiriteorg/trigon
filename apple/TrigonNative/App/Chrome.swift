@@ -125,7 +125,7 @@ struct BarButton: View {
         Button(action: action) {
             SCIcon(name: icon, size: 17)
                 .opacity(enabled ? 1 : 0.35)
-                .frame(width: 36, height: 32)
+                .frame(width: 40, height: 40)
                 .contentShape(Rectangle())
         }
         .buttonStyle(RibbonButtonStyle())
@@ -583,7 +583,7 @@ struct BrowserPanel: View {
                      eye: (Bool, () -> Void)? = nil, lit: Lit? = nil) -> some View {
         HStack(spacing: 4) {
             // The eye on the left, as SolidCraft and Fusion have it; rows without one line up.
-            if let (shown, flip) = eye { eyeButton(shown, flip) } else { Color.clear.frame(width: 30, height: 28) }
+            if let (shown, flip) = eye { eyeButton(shown, flip) } else { Color.clear.frame(width: 40, height: 34) }
             SCIcon(name: icon, size: 15).opacity(dim ? 0.5 : 1)
             Text(title).font(.system(size: 12)).lineLimit(1).strikethrough(strike).opacity(dim ? 0.5 : 1)
             Spacer(minLength: 4)
@@ -604,13 +604,13 @@ struct BrowserPanel: View {
         .contentShape(Rectangle())
     }
 
-    /// The eye: big enough for a finger (44 points across), drawn small.
+    /// The eye: drawn small, its target 40 points wide for a finger (rows are 34 high).
     private func eyeButton(_ shown: Bool, _ flip: @escaping () -> Void) -> some View {
         Button(action: flip) {
             Image(systemName: shown ? "eye" : "eye.slash")
                 .font(.system(size: 12))
                 .foregroundStyle(shown ? Theme.text : Theme.dim)
-                .frame(width: 30, height: 28)
+                .frame(width: 40, height: 34)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -621,7 +621,7 @@ struct BrowserPanel: View {
                                        @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 4) {
-                if let visible, let toggle { eyeButton(visible) { toggle(!visible) } } else { Color.clear.frame(width: 30, height: 28) }
+                if let visible, let toggle { eyeButton(visible) { toggle(!visible) } } else { Color.clear.frame(width: 40, height: 34) }
                 SCIcon(name: open.contains(title) ? "tg_disclosure_open" : "tg_disclosure_closed", size: 9)
                 SCIcon(name: "tg_folder", size: 15)
                 Text(title).font(.system(size: 12))
@@ -805,7 +805,7 @@ struct SelectionBar: View {
                     .accessibilityLabel("\(count) selected")
                 Button(action: clear) {
                     Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.text)
-                        .frame(width: 30, height: 38).contentShape(Rectangle())
+                        .frame(width: 40, height: 40).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .opacity(count > 0 ? 1 : 0)

@@ -62,7 +62,7 @@ struct ViewCube: View {
                 Image(systemName: "house")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Theme.text)
-                    .frame(width: 30, height: 30)
+                    .frame(width: 40, height: 40)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
