@@ -7,6 +7,9 @@
 Style: graphite and silver, no hue. Solids are isometric in three greys lit from the upper
 left with one outline weight; what a command works on is white. Sketch geometry is light
 strokes with white points. Arrows and marks are white with a dark edge. 64 x 64 viewBox.
+
+Sizes are set for the ribbon, where an icon is 18-24 pt: the art fills about 4..60 of the
+box, a sketch stroke is SK (about 1.5 px at 24 px), construction lines THIN, points DOT_R.
 """
 import json
 import math
@@ -19,7 +22,17 @@ HOT = "#ffffff"  # what the command works on
 INK = "#17171b"  # outlines
 LINE = "#e6e8ec"  # sketch strokes on the graphite
 DIM = "#8a8e96"  # construction, secondary
-W = 2.4  # outline weight
+CAVITY = "#1f1f23"  # a hole or the inside of a hollow, darker than the graphite
+BG = "#28282d"  # the ribbon's graphite, for cut-outs
+
+# Weights and sizes, in viewBox units (64 = the icon).
+W = 2.6  # outline on solids and filled marks
+SK = 4.4  # sketch stroke: the geometry a sketch command draws
+THIN = 2.8  # construction and secondary strokes
+DASH = "5 4"  # construction dashes
+DOT_R = 4.4  # a sketch point
+ARROW_W, ARROW_HEAD = 4.6, 11.0  # a direction arrow's shaft and head
+S = 1.2  # isometric scale for a single solid that fills the box
 
 COS, SIN = math.cos(math.radians(30)), math.sin(math.radians(30))
 
@@ -29,40 +42,63 @@ def iso(x, y, z, s=1.0, ox=32.0, oy=40.0):
     return (ox + (x - y) * COS * s, oy + (x + y) * SIN * s - z * s)
 
 
+def centre_oy(d, h, s=S, cy=32.0):
+    """The iso origin that centres a d x d x h box (from -d/2) vertically on cy."""
+    return cy + h * s / 2
+
+
 def pts(ps):
     return " ".join(f"{x:.2f},{y:.2f}" for x, y in ps)
+
+
+def _w(w, stroke):
+    # Dark strokes outline shapes; light ones are geometry and want the sketch weight.
+    return w if w is not None else (W if stroke == INK else SK)
 
 
 def poly(ps, fill, stroke=INK, w=W, extra=""):
     return f'<polygon points="{pts(ps)}" fill="{fill}" stroke="{stroke}" stroke-width="{w}" stroke-linejoin="round"{extra}/>'
 
 
-def line(ps, stroke=LINE, w=W, dash=None, cap="round"):
+def line(ps, stroke=LINE, w=None, dash=None, cap="round"):
     d = f' stroke-dasharray="{dash}"' if dash else ""
-    return f'<polyline points="{pts(ps)}" fill="none" stroke="{stroke}" stroke-width="{w}" stroke-linecap="{cap}" stroke-linejoin="round"{d}/>'
+    return (f'<polyline points="{pts(ps)}" fill="none" stroke="{stroke}" stroke-width="{_w(w, stroke)}" '
+            f'stroke-linecap="{cap}" stroke-linejoin="round"{d}/>')
 
 
-def path(d, fill="none", stroke=LINE, w=W, extra=""):
-    return f'<path d="{d}" fill="{fill}" stroke="{stroke}" stroke-width="{w}" stroke-linecap="round" stroke-linejoin="round"{extra}/>'
+def path(d, fill="none", stroke=LINE, w=None, extra=""):
+    return (f'<path d="{d}" fill="{fill}" stroke="{stroke}" stroke-width="{_w(w, stroke)}" stroke-linecap="round" '
+            f'stroke-linejoin="round"{extra}/>')
 
 
-def dot(x, y, r=3.2, fill=HOT):
-    return f'<circle cx="{x:.2f}" cy="{y:.2f}" r="{r}" fill="{fill}" stroke="{INK}" stroke-width="1.6"/>'
+def dot(x, y, r=DOT_R, fill=HOT):
+    return f'<circle cx="{x:.2f}" cy="{y:.2f}" r="{r}" fill="{fill}" stroke="{INK}" stroke-width="2.2"/>'
 
 
-def circle(x, y, r, stroke=LINE, w=W, fill="none", dash=None):
+def circle(x, y, r, stroke=LINE, w=None, fill="none", dash=None):
     d = f' stroke-dasharray="{dash}"' if dash else ""
-    return f'<circle cx="{x:.2f}" cy="{y:.2f}" r="{r:.2f}" fill="{fill}" stroke="{stroke}" stroke-width="{w}"{d}/>'
+    return f'<circle cx="{x:.2f}" cy="{y:.2f}" r="{r:.2f}" fill="{fill}" stroke="{stroke}" stroke-width="{_w(w, stroke)}"{d}/>'
 
 
-def ellipse(x, y, rx, ry, stroke=INK, fill="none", w=W, dash=None):
+def ellipse(x, y, rx, ry, stroke=INK, fill="none", w=None, dash=None):
     d = f' stroke-dasharray="{dash}"' if dash else ""
-    return f'<ellipse cx="{x:.2f}" cy="{y:.2f}" rx="{rx:.2f}" ry="{ry:.2f}" fill="{fill}" stroke="{stroke}" stroke-width="{w}"{d}/>'
+    return (f'<ellipse cx="{x:.2f}" cy="{y:.2f}" rx="{rx:.2f}" ry="{ry:.2f}" fill="{fill}" stroke="{stroke}" '
+            f'stroke-width="{_w(w, stroke)}"{d}/>')
 
 
 def text(x, y, s, size=13, fill=LINE, weight=700):
     return (f'<text x="{x}" y="{y}" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="{size}" '
             f'font-weight="{weight}" fill="{fill}" text-anchor="middle">{s}</text>')
+
+
+def construction(ps):
+    """A dashed construction line (a radius, an axis, a mirror line)."""
+    return line(ps, DIM, THIN, DASH)
+
+
+def haloed(ps, stroke=HOT, w=SK):
+    """A light stroke with a dark edge, so it reads over a grey solid."""
+    return [line(ps, INK, w + 2.6), line(ps, stroke, w)]
 
 
 # ---- Solids ---------------------------------------------------------------------------------
@@ -79,6 +115,21 @@ def box(x, y, z, dx, dy, dz, s=1.0, ox=32.0, oy=40.0, hot=None, faces=(TOP, LEFT
         poly(right, HOT if hot == "right" else r),
         poly(top, HOT if hot == "top" else t),
     ]
+
+
+def cbox(d, h, s=S, hot=None, cy=32.0, ox=32.0, faces=(TOP, LEFT, RIGHT)):
+    """A d x d x h box centred in the icon (on cy)."""
+    return box(-d / 2, -d / 2, 0, d, d, h, s=s, ox=ox, oy=centre_oy(d, h, s, cy), hot=hot, faces=faces)
+
+
+def ghost_box(x, y, z, dx, dy, dz, s=1.0, ox=32.0, oy=40.0, stroke=DIM):
+    """The visible edges of a box, dashed: a volume still to come or already gone."""
+    P = lambda a, b, c: iso(a, b, c, s, ox, oy)
+    x1, y1, z1 = x + dx, y + dy, z + dz
+    return [line([P(x, y1, z), P(x1, y1, z), P(x1, y, z)], stroke, THIN, DASH),
+            line([P(x, y, z1), P(x1, y, z1), P(x1, y1, z1), P(x, y1, z1), P(x, y, z1)], stroke, THIN, DASH),
+            line([P(x, y1, z), P(x, y1, z1)], stroke, THIN, DASH), line([P(x1, y1, z), P(x1, y1, z1)], stroke, THIN, DASH),
+            line([P(x1, y, z), P(x1, y, z1)], stroke, THIN, DASH)]
 
 
 def cylinder(cx, cy, top, bottom, rx, ry=None, hot=None, side=LEFT, cap=TOP):
@@ -100,103 +151,209 @@ def sphere(cx, cy, r, hot=False):
     return [
         circle(cx, cy, r, stroke=INK, fill=HOT if hot else LEFT),
         path(f"M{cx - r * 0.55:.2f},{cy - r * 0.35:.2f} A{r * 0.7:.2f},{r * 0.7:.2f} 0 0 1 {cx + r * 0.25:.2f},{cy - r * 0.75:.2f}",
-             stroke=TOP, w=3.2),
-        ellipse(cx, cy, r, r * 0.32, stroke=INK, w=1.4, dash="2.5 2.5"),
+             stroke=TOP if not hot else "#f2f3f5", w=4),
+        ellipse(cx, cy, r, r * 0.32, stroke=INK, w=2, dash="4 3"),
     ]
 
 
-def plane(ox=32, oy=40, s=1.0, hot=False):
+def plane(ox=32, oy=40, s=1.0, hot=False, d=16):
     P = lambda a, b: iso(a, b, 0, s, ox, oy)
-    return [poly([P(-16, -16), P(16, -16), P(16, 16), P(-16, 16)], HOT if hot else TOP, extra=' fill-opacity="0.92"')]
+    return [poly([P(-d, -d), P(d, -d), P(d, d), P(-d, d)], HOT if hot else TOP, extra=' fill-opacity="0.92"')]
+
+
+def iso_circle(cx, cy, r, s=1.0):
+    """The screen ellipse (rx, ry) of a horizontal circle of radius r."""
+    return r * s * math.sqrt(2) * COS, r * s * math.sqrt(2) * SIN
 
 
 # ---- Marks ----------------------------------------------------------------------------------
 
-def arrow(x0, y0, x1, y1, w=3.0, head=7.0, fill=HOT):
-    """A solid arrow from (x0, y0) to (x1, y1), white with a dark edge."""
+def _arrow_pts(x0, y0, x1, y1, w, head, both=False):
     a = math.atan2(y1 - y0, x1 - x0)
     ux, uy, nx, ny = math.cos(a), math.sin(a), -math.sin(a), math.cos(a)
-    bx, by = x1 - ux * head, y1 - uy * head
-    shaft = [(x0 + nx * w / 2, y0 + ny * w / 2), (bx + nx * w / 2, by + ny * w / 2), (bx + nx * head * 0.62, by + ny * head * 0.62),
-             (x1, y1), (bx - nx * head * 0.62, by - ny * head * 0.62), (bx - nx * w / 2, by - ny * w / 2), (x0 - nx * w / 2, y0 - ny * w / 2)]
-    return poly(shaft, fill, stroke=INK, w=1.6)
+    hw = head * 0.62
+
+    def end(xe, ye, sgn):  # the head at (xe, ye), pointing along sgn * u: from shaft's +n side round to its -n side
+        bx, by = xe - sgn * ux * head, ye - sgn * uy * head
+        return [(bx + nx * w / 2, by + ny * w / 2), (bx + nx * hw, by + ny * hw), (xe, ye),
+                (bx - nx * hw, by - ny * hw), (bx - nx * w / 2, by - ny * w / 2)]
+
+    tip = end(x1, y1, 1)
+    if both:
+        tail = end(x0, y0, -1)  # +n side first, then -n: reverse to walk back along -n then +n
+        return tip + tail[::-1]
+    return tip + [(x0 - nx * w / 2, y0 - ny * w / 2), (x0 + nx * w / 2, y0 + ny * w / 2)]
 
 
-def curved_arrow(cx, cy, r, a0, a1, head=6.5):
+def arrow(x0, y0, x1, y1, w=ARROW_W, head=ARROW_HEAD, fill=HOT):
+    """A solid arrow from (x0, y0) to (x1, y1), white with a dark edge."""
+    return poly(_arrow_pts(x0, y0, x1, y1, w, head), fill, stroke=INK, w=2)
+
+
+def arrow2(x0, y0, x1, y1, w=ARROW_W, head=ARROW_HEAD - 1, fill=HOT):
+    """A solid double-headed arrow: either way."""
+    return poly(_arrow_pts(x0, y0, x1, y1, w, head, both=True), fill, stroke=INK, w=2)
+
+
+def arc_arrow(cx, cy, rx, ry, a0, a1, head=10.0, w=ARROW_W):
+    """An arrow along an ellipse about (cx, cy) from angle a0 to a1 (degrees, screen, clockwise
+    positive); it ends in a head whose point is at a1, along the curve's tangent there."""
+    sgn = 1 if a1 > a0 else -1
+    p = lambda a: (cx + rx * math.cos(math.radians(a)), cy + ry * math.sin(math.radians(a)))
+    tip = p(a1)
+    t = math.radians(a1)
+    ux, uy = -rx * math.sin(t) * sgn, ry * math.cos(t) * sgn
+    n = math.hypot(ux, uy)
+    ux, uy = ux / n, uy / n
+    nx, ny = -uy, ux
+    steps = max(2, int(abs(a1 - a0)))
+    shaft = [p(a0 + (a1 - a0) * k / steps) for k in range(steps + 1)]
+    shaft = [q for q in shaft if math.hypot(q[0] - tip[0], q[1] - tip[1]) > head * 0.7] or shaft[:1]
+    bx, by = tip[0] - ux * head, tip[1] - uy * head
+    hw = head * 0.62
+    return [line(shaft, INK, w + 3), line(shaft, HOT, w),
+            poly([tip, (bx + nx * hw, by + ny * hw), (bx - nx * hw, by - ny * hw)], HOT, w=2)]
+
+
+def curved_arrow(cx, cy, r, a0, a1, head=10.0):
     """An arc arrow about (cx, cy) from angle a0 to a1 (degrees, screen, clockwise positive)."""
-    p = lambda a: (cx + r * math.cos(math.radians(a)), cy + r * math.sin(math.radians(a)))
-    (x0, y0), (x1, y1) = p(a0), p(a1)
-    large = 1 if abs(a1 - a0) > 180 else 0
-    sweep = 1 if a1 > a0 else 0
-    out = [path(f"M{x0:.2f},{y0:.2f} A{r},{r} 0 {large} {sweep} {x1:.2f},{y1:.2f}", stroke=INK, w=5.2),
-           path(f"M{x0:.2f},{y0:.2f} A{r},{r} 0 {large} {sweep} {x1:.2f},{y1:.2f}", stroke=HOT, w=2.8)]
-    t = math.radians(a1 + (90 if sweep else -90))
-    tx, ty = math.cos(t), math.sin(t)
-    nx, ny = -ty, tx
-    tip = (x1 + tx * head, y1 + ty * head)
-    out.append(poly([tip, (x1 + nx * head * 0.6, y1 + ny * head * 0.6), (x1 - nx * head * 0.6, y1 - ny * head * 0.6)], HOT, w=1.4))
-    return out
+    return arc_arrow(cx, cy, r, r, a0, a1, head)
 
 
-def plus_badge(x=50, y=50, r=8):
-    return [circle(x, y, r, stroke=INK, fill=HOT, w=1.6), line([(x - 4.5, y), (x + 4.5, y)], INK, 2.4), line([(x, y - 4.5), (x, y + 4.5)], INK, 2.4)]
+def plus_badge(x=50, y=50, r=10):
+    return [circle(x, y, r, stroke=INK, fill=HOT, w=2), line([(x - 5, y), (x + 5, y)], INK, 3), line([(x, y - 5), (x, y + 5)], INK, 3)]
+
+
+def page(x0=12, y0=6, x1=52, y1=58, fold=11, fill=TOP):
+    """A sheet of paper with a folded corner."""
+    return [poly([(x0, y0), (x1 - fold, y0), (x1, y0 + fold), (x1, y1), (x0, y1)], fill),
+            poly([(x1 - fold, y0), (x1 - fold, y0 + fold), (x1, y0 + fold)], LEFT, w=2)]
 
 
 # ---- Icons ----------------------------------------------------------------------------------
 # Each returns a list of SVG elements. Names are the app's ids without the tg_ prefix.
 
 def i_box():
-    return box(-11, -11, 0, 22, 22, 18)
+    return cbox(24, 20)
 
 
 def i_cylinder():
-    return cylinder(32, 0, 18, 44, 15)
+    return cylinder(32, 0, 14, 48, 21)
 
 
 def i_sphere():
-    return sphere(32, 34, 19)
+    return sphere(32, 32, 25)
 
 
 def i_torus():
-    return [ellipse(32, 36, 22, 11, fill=LEFT), ellipse(32, 36, 22, 11, stroke=INK),
-            ellipse(32, 33.5, 9, 4, fill="#28282d", stroke=INK), path("M12,33 A21,9 0 0 1 52,33", stroke=TOP, w=3)]
+    return [ellipse(32, 33, 28, 16, fill=LEFT), path("M6,31 A26,13 0 0 1 58,31", stroke=TOP, w=4.5),
+            ellipse(32, 33, 28, 16), ellipse(32, 30, 11, 5, fill=BG), path("M21,30 A11,5 0 0 0 43,30", stroke=INK, w=W, fill=RIGHT)]
 
 
 def i_body():
-    return box(-10, -10, 2, 20, 20, 16)
+    # A stepped block: a body is any solid, not just a box.
+    s, oy = S, centre_oy(24, 20)
+    return [*box(-12, -12, 0, 24, 24, 10, s=s, oy=oy), *box(-12, -12, 10, 24, 12, 10, s=s, oy=oy)]
 
 
 def i_extrude():
-    return [*box(-12, -12, 0, 24, 24, 10, hot="top"), arrow(32, 22, 32, 4)]
+    # A profile (white) and the volume it sweeps up to, still dashed: the arrow is the extrusion.
+    s, oy = 1.15, 50
+    P = lambda x, y, z: iso(x, y, z, s, 32, oy)
+    prof = [P(-13, -13, 0), P(13, -13, 0), P(13, 13, 0), P(-13, 13, 0)]
+    return [poly(prof, HOT), *ghost_box(-13, -13, 0, 26, 26, 22, s=s, oy=oy), arrow(32, 50, 32, 4)]
 
 
 def i_presspull():
-    return [*box(-12, -12, 0, 24, 24, 12, hot="top"), arrow(32, 8, 32, 22), arrow(44, 22, 44, 6)]
+    # A solid whose top face (white) is pushed or pulled: either way.
+    s = 1.1
+    oy = 56 - 13 * s
+    return [*box(-13, -13, 0, 26, 26, 12, s=s, oy=oy, hot="top"), arrow2(32, 41, 32, 3)]
 
 
 def i_revolve():
-    # A profile beside its axis, swept round it: the turned solid ghosted, an arc arrow at its foot.
-    return [line([(18, 6), (18, 58)], DIM, 2, "4 3"),
-            ellipse(30, 48, 18, 6, stroke=DIM, w=1.8, dash="3 3"),
-            path("M18,48 L18,14 L32,14 L32,26 L42,32 L42,48 Z", fill=HOT, stroke=INK),
-            *curved_arrow(30, 48, 18, 20, 150)]
+    # A profile (white) beside its axis, turned round it: its mirror image dashed, an arc arrow round the foot.
+    return [path("M32,48 L10,48 L10,30 L22,24 L22,10 L32,10", stroke=DIM, w=THIN, extra=f' stroke-dasharray="{DASH}"'),
+            path("M32,48 L32,10 L42,10 L42,24 L54,30 L54,48 Z", fill=HOT, stroke=INK),
+            construction([(32, 2), (32, 62)]),
+            *arc_arrow(32, 48, 26, 9, 160, 20, head=9)]
+
 
 def i_sweep():
-    return [path("M10,50 C18,20 40,46 54,14", stroke=DIM, w=2.2, extra=' stroke-dasharray="4 3"'),
-            path("M10,50 C18,20 40,46 54,14", stroke=INK, w=11), path("M10,50 C18,20 40,46 54,14", stroke=LEFT, w=7.5),
-            ellipse(10, 50, 6.5, 3, fill=HOT), ellipse(54, 14, 6.5, 3, fill=TOP)]
+    # A profile (white) carried along a path: the swept tube grey, its far end lit.
+    d = "M8,54 C18,18 44,50 56,12"
+    return [path(d, stroke=INK, w=15), path(d, stroke=LEFT, w=10.5),
+            ellipse(8, 54, 8, 4, fill=HOT), ellipse(56, 12, 8, 4, fill=TOP)]
 
 
 def i_loft():
-    return [ellipse(32, 52, 15, 6, fill=HOT), path("M17,52 L22,16 M47,52 L42,16", stroke=INK),
-            path("M17,52 L22,16 L42,16 L47,52 A15,6 0 0 1 17,52 Z", fill=LEFT, stroke=INK),
-            ellipse(32, 52, 15, 6, fill=HOT), poly([(22, 16), (42, 16), (38, 10), (26, 10)], TOP)]
+    # A solid lofted from a white section below to a smaller one above.
+    return [path("M10,52 L20,14 L44,14 L54,52 A22,8 0 0 1 10,52 Z", fill=LEFT, stroke=INK),
+            path("M32,14 L44,14 L54,52 A22,8 0 0 1 32,60 Z", fill=RIGHT, stroke="none", w=0),
+            path("M10,52 L20,14 L44,14 L54,52 A22,8 0 0 1 10,52 Z", stroke=INK),
+            ellipse(32, 52, 22, 8, fill=HOT), poly([(20, 14), (44, 14), (39, 5), (25, 5)], TOP)]
+
+
+def i_offset_face():
+    # One face (white) moved out along its normal: the block grows by the offset (where the
+    # face was, dashed), the arrow the way it moved.
+    s, oy, ox = 1.1, 45, 18
+    P = lambda x, y, z: iso(x, y, z, s, ox, oy)
+    return [*box(-12, -12, 0, 32, 24, 20, s=s, ox=ox, oy=oy, hot="right"),
+            line([P(12, 12, 0), P(12, 12, 20), P(12, -12, 20)], INK, 2.2, "3 3"),
+            arrow(*P(20, 0, 10), *P(40, 0, 10))]
+
+
+def i_hole():
+    # A plate with a hole drilled in it: the hole's mouth white, its far wall in shade.
+    s = S
+    oy = centre_oy(28, 10, s)
+    cx, cy = iso(0, 0, 10, s, 32, oy)
+    rx, ry = iso_circle(0, 0, 8.5, s)
+    wall = f"M{cx - rx:.2f},{cy:.2f} A{rx:.2f},{ry:.2f} 0 0 1 {cx + rx:.2f},{cy:.2f} A{rx:.2f},{ry * 0.2:.2f} 0 0 0 {cx - rx:.2f},{cy:.2f} Z"
+    return [*box(-14, -14, 0, 28, 28, 10, s=s, oy=oy), ellipse(cx, cy, rx, ry, fill=CAVITY, w=0, stroke="none"),
+            path(wall, fill=RIGHT, stroke="none", w=0), ellipse(cx, cy, rx, ry, stroke=INK, w=SK + 2.6),
+            ellipse(cx, cy, rx, ry, stroke=HOT, w=SK - 0.8)]
+
+
+def _hollow(d=26, h=18, t=3.5, s=S, rim=HOT, oy=None):
+    """A box hollowed out, open at the top: its walls' cut top `rim`, the inside in shadow."""
+    oy = oy if oy is not None else centre_oy(d, h, s)
+    P = lambda x, y, z: iso(x, y, z, s, 32, oy)
+    a, b, i0, i1 = -d / 2, d / 2, -d / 2 + t, d / 2 - t
+    zf = t
+    inner_back_x = [P(i0, i0, h), P(i0, i1, h), P(i0, i1, zf), P(i0, i0, zf)]  # the far -x wall, facing +x
+    inner_back_y = [P(i0, i0, h), P(i1, i0, h), P(i1, i0, zf), P(i0, i0, zf)]  # the far -y wall, facing +y
+    floor = [P(i0, i0, zf), P(i1, i0, zf), P(i1, i1, zf), P(i0, i1, zf)]
+    outer = box(a, a, 0, d, d, h, s=s, oy=oy)[:2]
+    o = [P(a, a, h), P(b, a, h), P(b, b, h), P(a, b, h)]
+    n = [P(i0, i0, h), P(i0, i1, h), P(i1, i1, h), P(i1, i0, h)]
+    ring = f"M{pts(o).replace(' ', ' L')} Z M{pts(n).replace(' ', ' L')} Z"
+    return [poly(floor, CAVITY), poly(inner_back_y, LEFT), poly(inner_back_x, RIGHT), *outer,
+            path(ring, fill=rim, stroke=INK, w=W, extra=' fill-rule="evenodd"')]
+
+
+def i_shell():
+    return _hollow()
+
+
+def i_draft():
+    # A block whose two front faces lean in by the draft angle (one white), the pull direction up.
+    s, oy, k = 1.15, 54, 7
+    P = lambda x, y, z: iso(x, y, z, s, 28, oy)
+    h = 20
+    top = [P(-13, -13, h), P(13 - k, -13, h), P(13 - k, 13 - k, h), P(-13, 13 - k, h)]
+    left = [P(-13, 13, 0), P(13, 13, 0), P(13 - k, 13 - k, h), P(-13, 13 - k, h)]
+    right = [P(13, -13, 0), P(13, 13, 0), P(13 - k, 13 - k, h), P(13 - k, -13, h)]
+    return [poly(left, LEFT), poly(right, HOT), poly(top, TOP), arrow(54, 34, 54, 4)]
 
 
 def i_fillet():
     # A block whose front top edge is a quarter round, the round white.
-    P = iso
-    r = 8
+    s = 1.25
+    oy = centre_oy(24, 16, s)
+    P = lambda x, y, z: iso(x, y, z, s, 32, oy)
+    r = 9
     arc = [(12 - r + r * math.sin(math.radians(a)), 16 - r + r * math.cos(math.radians(a))) for a in range(0, 91, 10)]  # (y, z)
     top = [P(-12, -12, 16), P(12, -12, 16), P(12, 12 - r, 16), P(-12, 12 - r, 16)]
     left = [P(-12, 12, 0), P(12, 12, 0), P(12, 12, 16 - r), P(-12, 12, 16 - r)]
@@ -204,658 +361,750 @@ def i_fillet():
     round_ = [P(-12, y, z) for y, z in arc] + [P(12, y, z) for y, z in reversed(arc)]
     return [poly(left, LEFT), poly(right, RIGHT), poly(top, TOP), poly(round_, HOT)]
 
+
 def i_chamfer():
     # A block whose front top edge is cut flat, the cut white.
-    P = iso
-    c = 7
+    s = 1.25
+    oy = centre_oy(24, 16, s)
+    P = lambda x, y, z: iso(x, y, z, s, 32, oy)
+    c = 8
     top = [P(-12, -12, 16), P(12, -12, 16), P(12, 12 - c, 16), P(-12, 12 - c, 16)]
     left = [P(-12, 12, 0), P(12, 12, 0), P(12, 12, 16 - c), P(-12, 12, 16 - c)]
     right = [P(12, -12, 0), P(12, 12, 0), P(12, 12, 16 - c), P(12, 12 - c, 16), P(12, -12, 16)]
     cut = [P(-12, 12 - c, 16), P(12, 12 - c, 16), P(12, 12, 16 - c), P(-12, 12, 16 - c)]
     return [poly(left, LEFT), poly(right, RIGHT), poly(top, TOP), poly(cut, HOT)]
 
-def i_shell():
-    return [*box(-12, -12, 0, 24, 24, 18), poly([iso(-8, -8, 18), iso(8, -8, 18), iso(8, 8, 18), iso(-8, 8, 18)], "#3a3a40"),
-            poly([iso(-8, 8, 18), iso(8, 8, 18), iso(8, 8, 4), iso(-8, 8, 4)], RIGHT, w=1.4)]
-
-
-def i_hole():
-    return [*box(-13, -13, 0, 26, 26, 12, hot="top"), ellipse(*iso(0, 0, 12), 7.5, 4.3, fill="#2c2c31")]
-
 
 def i_thread():
-    out = cylinder(32, 0, 12, 50, 12)
-    for k in range(5):
-        y = 20 + k * 6.5
-        out.append(path(f"M20,{y} Q32,{y + 6} 44,{y - 2}", stroke=INK, w=1.6))
+    out = cylinder(32, 0, 10, 50, 15)
+    for k in range(6):
+        y = 15 + k * 6.6
+        out.append(path(f"M17,{y:.1f} Q32,{y + 6:.1f} 47,{y - 2.5:.1f}", stroke=INK, w=2.6))
     return out
 
 
-def i_draft():
-    # A block whose front face leans in by the draft angle (white), the pull straight up.
-    P = iso
-    top = [P(-10, -12, 18), P(12, -12, 18), P(12, 8, 18), P(-10, 8, 18)]
-    front = [P(-12, 12, 0), P(12, 12, 0), P(12, 8, 18), P(-10, 8, 18)]
-    right = [P(12, -12, 0), P(12, 12, 0), P(12, 8, 18), P(12, -12, 18)]
-    return [poly(right, RIGHT), poly(front, HOT), poly(top, TOP), arrow(48, 22, 48, 4, w=2.4, head=5.5)]
-
 def i_mirror():
-    return [*box(-20, -4, 0, 10, 10, 12, ox=32), line([(32, 6), (32, 58)], DIM, 2, "4 3"),
-            *box(-4, -20, 0, 10, 10, 12, ox=32, faces=(HOT, TOP, LEFT))]
+    # A block, the mirror plane (dashed), the block's image (white) on the other side.
+    s = 1.15
+    return [*box(-6.5, -6.5, 0, 13, 13, 16, s=s, ox=16, oy=41), construction([(32, 2), (32, 62)]),
+            *box(-6.5, -6.5, 0, 13, 13, 16, s=s, ox=48, oy=41, faces=(HOT, TOP, LEFT))]
 
 
 def i_pattern():
     out = []
+    s = 1.05
+    oy = centre_oy(30, 12, s)
     for i, j in [(0, 0), (1, 0), (0, 1), (1, 1)]:
-        out += box(-14 + i * 16, -14 + j * 16, 0, 10, 10, 8, hot="top" if (i, j) == (0, 0) else None)
+        out += box(-15 + i * 17, -15 + j * 17, 0, 13, 13, 12, s=s, oy=oy, hot="top" if (i, j) == (0, 0) else None)
     return out
 
 
 def i_pattern_circ():
-    out = [circle(32, 34, 17, DIM, 1.8, dash="3 3")]
+    out = [circle(32, 32, 21, DIM, THIN, dash=DASH)]
     for k in range(6):
         a = math.radians(-90 + k * 60)
-        out.append(circle(32 + 17 * math.cos(a), 34 + 17 * math.sin(a), 5.2, INK, 1.8, fill=HOT if k == 0 else LEFT))
+        out.append(circle(32 + 21 * math.cos(a), 32 + 21 * math.sin(a), 7, INK, W, fill=HOT if k == 0 else LEFT))
     return out
 
 
 def i_combine():
-    return [*box(-14, -6, 0, 18, 14, 14), *box(-2, -16, 0, 14, 18, 10, faces=(HOT, TOP, LEFT))]
+    s = 1.2
+    return [*box(-15, -6, 0, 18, 15, 16, s=s, oy=45), *box(-3, -17, 0, 15, 20, 11, s=s, oy=45, faces=(HOT, TOP, LEFT))]
 
 
 def i_split_body():
-    return [*box(-12, -12, 0, 24, 11, 16), *box(-12, 3, 0, 24, 11, 16), line([iso(-16, 2, 20), iso(16, 2, 20)], HOT, 2.4, "4 3")]
+    # A block cut in two by a plane (white) between the halves.
+    s, oy = 1.2, 46
+    P = lambda x, y, z: iso(x, y, z, s, 32, oy)
+    cut = [P(-17, 0, -3), P(17, 0, -3), P(17, 0, 23), P(-17, 0, 23)]
+    return [*box(-13, -13, 0, 26, 10, 18, s=s, oy=oy), poly(cut, HOT, extra=' fill-opacity="0.95"'),
+            *box(-13, 3, 0, 26, 10, 18, s=s, oy=oy)]
 
 
 def i_scale():
-    return [*box(-14, -14, 0, 14, 14, 12), line([(26, 30), (54, 10)], DIM, 2, "3 3"), poly([(40, 10), (54, 10), (54, 24)], HOT, w=1.6)]
+    # A block and the larger block it scales to (dashed), the arrow from corner to corner.
+    s, oy = 1.1, 58
+    return [*ghost_box(-12, -12, 0, 24, 24, 24, s=s, ox=36, oy=oy - 4), *box(-12, -12, 0, 14, 14, 12, s=s, ox=26, oy=oy),
+            arrow(32, 30, 54, 8)]
 
 
 def i_move():
-    return [*box(-8, -8, 0, 16, 16, 14), arrow(32, 18, 32, 4), arrow(45, 36, 58, 44), arrow(19, 36, 6, 44)]
-
-
-def i_offset_face():
-    return [*box(-12, -12, 0, 24, 24, 10), poly([iso(-12, -12, 18), iso(12, -12, 18), iso(12, 12, 18), iso(-12, 12, 18)], HOT, extra=' fill-opacity="0.9"'),
-            arrow(32, 30, 32, 20, w=2.4, head=5)]
+    s = 1.0
+    oy = centre_oy(16, 14, s)
+    return [*cbox(16, 14, s=s), arrow(32, oy - 22, 32, 3), arrow(44, 37, 60, 46), arrow(20, 37, 4, 46)]
 
 
 def i_offset():
-    return [path("M12,46 L12,26 L30,14 L52,14", stroke=DIM, w=2.2), path("M20,50 L20,30 L34,21 L52,21", stroke=LINE), arrow(16, 36, 23, 38, w=2, head=4.5)]
+    # A sketch chain and its offset copy (white), the arrow across the gap.
+    return [path("M6,58 L6,26 L26,6 L58,6", stroke=LINE), path("M22,58 L22,33 L33,22 L58,22", stroke=HOT),
+            line([(40, 11), (40, 17)], DIM, THIN), dot(40, 22, 3.4)]
 
 
 def i_thicken():
-    return [path("M10,40 Q32,14 54,40", stroke=DIM, w=2.2), path("M10,48 Q32,22 54,48 L54,40 Q32,14 10,40 Z", fill=LEFT, stroke=INK), arrow(32, 32, 32, 20, w=2.2, head=4.5)]
+    # A surface (dashed) grown into a solid sheet, the arrow its thickness.
+    return [path("M4,52 Q32,22 60,52 L60,40 Q32,10 4,40 Z", fill=LEFT, stroke=INK),
+            path("M4,40 Q32,10 60,40", stroke=HOT, w=SK), arrow(32, 38, 32, 3, w=4, head=9)]
 
 
 def i_emboss():
-    return [*box(-14, -14, 0, 28, 28, 6, hot=None), text(32, 38, "T", 22, INK), text(32, 36, "T", 22, HOT)]
+    s = S
+    oy = centre_oy(30, 6, s)
+    return [*box(-15, -15, 0, 30, 30, 6, s=s, oy=oy), text(32, 45, "T", 34, INK, 800), text(32, 41, "T", 34, HOT, 800)]
 
 
 def _open_box():
     # A shelled box, open at the top: its wall tops light, its inside in shadow.
-    return [*box(-14, -14, 0, 28, 28, 14), poly([iso(-11, -11, 14), iso(11, -11, 14), iso(11, 11, 14), iso(-11, 11, 14)], "#3a3a40")]
+    return _hollow(28, 14, 3, 1.15, TOP)
 
 
-def _wall(y, x0, x1, t=1.6, z0=3, z1=14):
+def _ob(x, y, z):
+    return iso(x, y, z, 1.15, 32, centre_oy(28, 14, 1.15))
+
+
+def _wall(y, x0, x1, t=1.8, z0=3, z1=14):
     # A wall across the box at y, from x0 to x1, facing the viewer: its face white, its top light.
-    return [poly([iso(x0, y + t, z1), iso(x1, y + t, z1), iso(x1, y + t, z0), iso(x0, y + t, z0)], HOT, w=1.6),
-            poly([iso(x0, y - t, z1), iso(x1, y - t, z1), iso(x1, y + t, z1), iso(x0, y + t, z1)], TOP, w=1.6)]
+    return [poly([_ob(x0, y + t, z1), _ob(x1, y + t, z1), _ob(x1, y + t, z0), _ob(x0, y + t, z0)], HOT, w=2),
+            poly([_ob(x0, y - t, z1), _ob(x1, y - t, z1), _ob(x1, y + t, z1), _ob(x0, y + t, z1)], TOP, w=2)]
 
 
 def _sides():
     # The box's outer sides again, over what stands inside it.
-    return box(-14, -14, 0, 28, 28, 14)[:2]
+    return box(-14, -14, 0, 28, 28, 14, s=1.15, oy=centre_oy(28, 14, 1.15))[:2]
 
 
 def i_rib():
-    return [*_open_box(), *_wall(-2, -11, 11), *_sides()]
+    return [*_open_box(), *_wall(-1, -11, 11, t=2.2), *_sides()]
 
 
 def i_web():
-    return [*_open_box(), *_wall(-8, -11, 11, t=1.2), *_wall(1, -11, 11, t=1.2), *_sides()]
+    return [*_open_box(), *_wall(-6, -11, 11, t=1.6), *_wall(3, -11, 11, t=1.6), *_sides()]
 
 
 def i_coil():
     # A helix of three turns, round wire: the back half of each turn dim, the front light.
-    # Each turn falls 12 from right to left over the back, then left to right under the front.
     out = []
     for k in range(3):
-        y = 12 + k * 12
-        out.append(path(f"M50,{y} A18,6 0 0 0 14,{y + 6}", stroke=DIM, w=4.5))
+        y = 10 + k * 13
+        out.append(path(f"M56,{y} A24,7 0 0 0 8,{y + 6.5}", stroke=DIM, w=5))
     for k in range(3):
-        y = 12 + k * 12
-        d = f"M14,{y + 6} A18,6 0 0 0 50,{y + 12}"
-        out += [path(d, stroke=INK, w=7), path(d, stroke=TOP, w=4.2)]
+        y = 10 + k * 13
+        d = f"M8,{y + 6.5} A24,7 0 0 0 56,{y + 13}"
+        out += [path(d, stroke=INK, w=8.4), path(d, stroke=TOP, w=5.2)]
     return out
 
 
 def i_cam():
-    # An egg-shaped cam on its shaft, a tappet riding its top.
-    return [path("M32,58 C14,58 12,40 18,32 C24,22 40,22 46,32 C52,42 50,58 32,58 Z", fill=LEFT, stroke=INK),
-            circle(32, 44, 4.5, stroke=INK, fill="#28282d", w=2),
-            poly([(28, 6), (36, 6), (36, 24), (28, 24)], HOT, w=2),
-            arrow(46, 20, 46, 6, w=2.2, head=4.5)]
+    # An egg-shaped cam on its shaft, a follower riding its top.
+    return [path("M30,60 C10,60 8,40 15,31 C22,21 40,21 46,32 C52,43 50,60 30,60 Z", fill=LEFT, stroke=INK),
+            circle(30, 45, 5, stroke=INK, w=W, fill=BG),
+            poly([(25, 4), (35, 4), (35, 24), (25, 24)], HOT),
+            arrow2(52, 24, 52, 3, w=3.8, head=8)]
 
 
 def i_contact():
     # Two blocks meeting at a face, the contact white between them.
-    return [*box(-16, -6, 0, 14, 12, 14, ox=30, oy=38), *box(2, -6, 0, 14, 12, 14, ox=34, oy=38),
-            line([iso(0, -6, 14, ox=32, oy=38), iso(0, 6, 14, ox=32, oy=38), iso(0, 6, 0, ox=32, oy=38)], HOT, 3.2)]
+    s = 1.15
+    return [*box(-17, -7, 0, 15, 14, 16, s=s, ox=29, oy=42), *box(2, -7, 0, 15, 14, 16, s=s, ox=35, oy=42),
+            *haloed([iso(0, -7, 16, s, 32, 42), iso(0, 7, 16, s, 32, 42), iso(0, 7, 0, s, 32, 42)], HOT, 3.6)]
 
 
 def i_decal():
     # A picture laid on a block's top face: a white frame with a hill and a sun.
-    P = iso
-    pic = [P(-9, -9, 14), P(9, -9, 14), P(9, 9, 14), P(-9, 9, 14)]
-    hill = [P(-9, 9, 14), P(-2, -2, 14), P(3, 3, 14), P(9, -3, 14), P(9, 9, 14)]
-    return [*box(-14, -14, 0, 28, 28, 14), poly(pic, HOT, w=1.8), poly(hill, RIGHT, w=1.4), ellipse(*P(4, -5, 14), 3.2, 1.9, fill=LEFT, w=1.2)]
+    s = S
+    oy = centre_oy(28, 12, s)
+    P = lambda x, y, z: iso(x, y, z, s, 32, oy)
+    pic = [P(-10, -10, 12), P(10, -10, 12), P(10, 10, 12), P(-10, 10, 12)]
+    hill = [P(-10, 10, 12), P(-2, -2, 12), P(3, 3, 12), P(10, -4, 12), P(10, 10, 12)]
+    sx, sy = P(4, -6, 12)
+    return [*box(-14, -14, 0, 28, 28, 12, s=s, oy=oy), poly(pic, HOT, w=2.2), poly(hill, RIGHT, w=2), ellipse(sx, sy, 4, 2.4, fill=LEFT, w=1.8)]
 
 
 def i_remove():
     # A body taken away: its outline ghosted, a cross over it.
-    P = iso
-    ghost = [line([P(-11, -11, 0), P(11, -11, 0), P(11, 11, 0), P(-11, 11, 0), P(-11, -11, 0)], DIM, 1.6, "3 3"),
-             line([P(-11, -11, 16), P(11, -11, 16), P(11, 11, 16), P(-11, 11, 16), P(-11, -11, 16)], DIM, 1.6, "3 3"),
-             line([P(-11, 11, 0), P(-11, 11, 16)], DIM, 1.6, "3 3"), line([P(11, 11, 0), P(11, 11, 16)], DIM, 1.6, "3 3"),
-             line([P(11, -11, 0), P(11, -11, 16)], DIM, 1.6, "3 3")]
-    return [*ghost, line([(22, 22), (42, 42)], INK, 7), line([(42, 22), (22, 42)], INK, 7),
-            line([(22, 22), (42, 42)], HOT, 3.6), line([(42, 22), (22, 42)], HOT, 3.6)]
+    s = S
+    return [*ghost_box(-12, -12, 0, 24, 24, 20, s=s, oy=centre_oy(24, 20, s)),
+            line([(18, 18), (46, 46)], INK, 10), line([(46, 18), (18, 46)], INK, 10),
+            line([(18, 18), (46, 46)], HOT, 5.4), line([(46, 18), (18, 46)], HOT, 5.4)]
 
 
 def i_config():
     # Variants of one part: a small and a large block, the large one lit, a table's rows beside.
-    return [*box(-6, -6, 0, 12, 12, 8, ox=18, oy=46), *box(-10, -10, 0, 20, 20, 14, ox=38, oy=44, hot="top"),
-            line([(8, 10), (30, 10)], LINE, 2.4), line([(8, 17), (30, 17)], DIM, 2.4), line([(8, 24), (22, 24)], DIM, 2.4)]
+    return [*box(-6, -6, 0, 12, 12, 9, s=1.1, ox=14, oy=54), *box(-10, -10, 0, 20, 20, 16, s=1.1, ox=40, oy=50, hot="top"),
+            line([(6, 8), (28, 8)], LINE, 3.6), line([(6, 17), (28, 17)], DIM, 3.6), line([(6, 26), (20, 26)], DIM, 3.6)]
 
 
 def i_text():
-    return [text(32, 46, "Aa", 30, LINE)]
+    return [text(32, 47, "Aa", 34, LINE, 800)]
 
 
 def i_boss():
-    return [*box(-14, -14, 0, 28, 28, 6), *cylinder(32, 0, 16, 30, 6, hot="top")]
+    s = S
+    oy = 44 + 8 * s
+    return [*box(-15, -15, 0, 30, 30, 6, s=s, oy=oy), *cylinder(32, 0, 11, iso(0, 0, 6, s, 32, oy)[1], 9, hot="top")]
 
 
 def i_rest():
-    return [*box(-14, -14, 0, 28, 28, 6), *box(-6, -6, 6, 12, 12, 4, hot="top")]
+    # A plate with a ledge stepped up on it, the ledge's face white.
+    s = S
+    oy = centre_oy(30, 12, s)
+    return [*box(-15, -15, 0, 30, 30, 6, s=s, oy=oy), *box(-15, -15, 6, 30, 12, 6, s=s, oy=oy, hot="left")]
 
 
 def i_lip():
-    return [poly([(12, 52), (12, 20), (30, 20), (30, 28), (36, 28), (36, 52)], LEFT), poly([(30, 20), (52, 20), (52, 28), (30, 28)], HOT, w=1.8)]
+    # A wall's section with the lip (white) standing on its edge.
+    return [poly([(8, 58), (8, 18), (28, 18), (28, 28), (36, 28), (36, 58)], LEFT), poly([(28, 6), (56, 6), (56, 18), (28, 18)], HOT),
+            poly([(28, 18), (40, 18), (40, 28), (28, 28)], HOT)]
 
 
 def i_snap_fit():
-    return [poly([(14, 54), (14, 18), (26, 18), (34, 26), (26, 26), (26, 54)], LEFT), poly([(26, 18), (38, 18), (38, 22), (34, 26)], HOT, w=1.8),
-            line([(42, 30), (52, 30)], DIM, 2), arrow(48, 30, 40, 30, w=2.2, head=4.5)]
+    # A cantilever hook (grey) with its catch (white), the arrow the way it springs in.
+    return [poly([(8, 60), (8, 10), (24, 10), (36, 22), (24, 22), (24, 60)], LEFT), poly([(24, 10), (40, 10), (40, 16), (36, 22)], HOT),
+            line([(48, 30), (60, 30)], DIM, THIN), arrow(58, 40, 42, 40, w=4, head=9)]
 
 
 def i_rack_pinion():
     out = []
+    cx, cy, r = 32, 22, 12.5
     for k in range(10):
         a = math.radians(k * 36 + 18)
-        out.append(line([(32 + 11 * math.cos(a), 22 + 11 * math.sin(a)), (32 + 15 * math.cos(a), 22 + 15 * math.sin(a))], INK, 5.4))
-        out.append(line([(32 + 11 * math.cos(a), 22 + 11 * math.sin(a)), (32 + 14.2 * math.cos(a), 22 + 14.2 * math.sin(a))], LEFT, 2.6))
-    out += [circle(32, 22, 11.5, INK, 2, fill=LEFT), circle(32, 22, 4, INK, 1.8, fill="#28282d")]
-    out.append(poly([(6, 44), (58, 44), (58, 54), (6, 54)], HOT, w=1.8))
+        out.append(line([(cx + r * math.cos(a), cy + r * math.sin(a)), (cx + (r + 5) * math.cos(a), cy + (r + 5) * math.sin(a))], INK, 7))
+        out.append(line([(cx + r * math.cos(a), cy + r * math.sin(a)), (cx + (r + 4) * math.cos(a), cy + (r + 4) * math.sin(a))], LEFT, 3.6))
+    out += [circle(cx, cy, r, INK, W, fill=LEFT), circle(cx, cy, 4.5, INK, W, fill=BG)]
+    out.append(poly([(4, 48), (60, 48), (60, 60), (4, 60)], HOT))
     for k in range(9):
-        out.append(poly([(8 + k * 6, 44), (10.5 + k * 6, 39), (12 + k * 6, 39), (14.5 + k * 6, 44)], HOT, w=1.4))
+        out.append(poly([(5 + k * 6.3, 48), (7.5 + k * 6.3, 42), (9.5 + k * 6.3, 42), (12 + k * 6.3, 48)], HOT, w=2))
     return out
+
 
 def i_gear():
     out = []
+    cx, cy = 32, 32
     for k in range(12):
         a = math.radians(k * 30)
-        out.append(line([(32 + 15 * math.cos(a), 33 + 15 * math.sin(a)), (32 + 21 * math.cos(a), 33 + 21 * math.sin(a))], INK, 6))
-        out.append(line([(32 + 15 * math.cos(a), 33 + 15 * math.sin(a)), (32 + 20 * math.cos(a), 33 + 20 * math.sin(a))], LEFT, 3.4))
-    out += [circle(32, 33, 16, INK, 2, fill=LEFT), circle(32, 33, 6, INK, 2, fill="#28282d")]
+        out.append(line([(cx + 20 * math.cos(a), cy + 20 * math.sin(a)), (cx + 27 * math.cos(a), cy + 27 * math.sin(a))], INK, 8.4))
+        out.append(line([(cx + 20 * math.cos(a), cy + 20 * math.sin(a)), (cx + 26 * math.cos(a), cy + 26 * math.sin(a))], LEFT, 5))
+    out += [circle(cx, cy, 21, INK, W, fill=LEFT), circle(cx, cy, 8, INK, W, fill=BG)]
     return out
 
 
 def i_screw():
-    out = cylinder(32, 0, 10, 16, 12, hot="top")
-    out += cylinder(32, 0, 22, 54, 6)
-    for k in range(4):
-        y = 28 + k * 6
-        out.append(line([(26, y + 2), (38, y - 1)], INK, 1.6))
-    out.append(line([(28, 10), (36, 10)], INK, 2.4))
+    out = cylinder(32, 0, 7, 15, 16, hot="top")
+    out += cylinder(32, 0, 22, 56, 7.5)
+    for k in range(5):
+        y = 27 + k * 6
+        out.append(line([(24.5, y + 2.5), (39.5, y - 1.5)], INK, 2.4))
+    out.append(line([(26, 7), (38, 7)], INK, 3.2))
     return out
 
 
 def i_surface():
-    return [path("M8,40 Q22,22 34,34 T58,26 L50,50 Q38,58 26,48 T6,52 Z", fill=LEFT, stroke=INK), path("M8,40 Q22,22 34,34 T58,26", stroke=TOP, w=3)]
+    return [path("M4,40 Q20,18 34,32 T60,22 L52,52 Q38,62 26,50 T4,54 Z", fill=LEFT, stroke=INK),
+            path("M4,40 Q20,18 34,32 T60,22", stroke=TOP, w=SK)]
 
 
 def i_patch():
-    return [path("M10,46 L20,18 L50,16 L56,44 Z", stroke=LINE), path("M10,46 L20,18 L50,16 L56,44 Z", fill=HOT, stroke="none", w=0, extra=' fill-opacity="0.85"'),
-            path("M10,46 L20,18 L50,16 L56,44 Z", stroke=INK, w=2)]
+    # A boundary (light) filled by a patch (white).
+    return [path("M6,50 L18,12 L52,8 L58,48 Z", fill=HOT, stroke=INK, w=W + 2.6),
+            path("M6,50 L18,12 L52,8 L58,48 Z", fill=HOT, stroke=LINE, w=SK, extra=' fill-opacity="0.85"'),
+            path("M6,50 L18,12 L52,8 L58,48 Z", fill="none", stroke=INK, w=1.4)]
 
 
 def i_ruled():
-    out = [path("M10,48 Q30,40 54,50", stroke=LINE), path("M12,16 Q32,24 52,12", stroke=LINE)]
+    out = []
     for k in range(6):
         t = k / 5
-        out.append(line([(10 + 44 * t, 48 + 2 * math.sin(t * math.pi) - 6 * t), (12 + 40 * t, 16 + 6 * math.sin(t * math.pi) - 4 * t)], DIM, 1.6))
+        out.append(line([(6 + 52 * t, 52 + 2 * math.sin(t * math.pi) - 6 * t), (8 + 48 * t, 14 + 7 * math.sin(t * math.pi) - 6 * t)], DIM, THIN))
+    out += [path("M6,52 Q30,46 58,46", stroke=LINE), path("M8,14 Q32,24 56,8", stroke=LINE)]
     return out
 
 
 def i_offset_surface():
-    return [path("M8,46 Q32,26 56,46", stroke=DIM, w=2.2, extra=' stroke-dasharray="4 3"'), path("M8,34 Q32,14 56,34 L56,40 Q32,20 8,40 Z", fill=HOT, stroke=INK)]
+    return [path("M4,54 Q32,30 60,54", stroke=DIM, w=THIN, extra=f' stroke-dasharray="{DASH}"'),
+            path("M4,32 Q32,8 60,32 L60,40 Q32,16 4,40 Z", fill=HOT, stroke=INK),
+            arrow(32, 44, 32, 30, w=3.6, head=7)]
 
 
 def i_blend_surface():
-    return [poly([(6, 44), (22, 44), (22, 52), (6, 52)], LEFT), poly([(42, 14), (58, 14), (58, 22), (42, 22)], LEFT),
-            path("M22,44 C36,44 30,22 42,22 L42,14 C26,14 34,52 22,52 Z", fill=HOT, stroke=INK)]
+    return [poly([(4, 44), (20, 44), (20, 56), (4, 56)], LEFT), poly([(44, 8), (60, 8), (60, 20), (44, 20)], LEFT),
+            path("M20,44 C38,44 26,20 44,20 L44,8 C22,8 40,56 20,56 Z", fill=HOT, stroke=INK)]
 
 
 def i_stitch():
-    return [path("M8,40 L30,30 L30,52 L8,58 Z", fill=LEFT, stroke=INK), path("M30,30 L56,36 L56,56 L30,52 Z", fill=TOP, stroke=INK),
-            line([(30, 30), (30, 52)], HOT, 4), *[line([(26, 34 + k * 6), (34, 36 + k * 6)], INK, 1.6) for k in range(3)]]
+    return [path("M4,38 L30,26 L30,54 L4,60 Z", fill=LEFT, stroke=INK), path("M30,26 L60,32 L60,58 L30,54 Z", fill=TOP, stroke=INK),
+            *haloed([(30, 26), (30, 54)], HOT, 4.4), *[line([(24, 33 + k * 7), (36, 35 + k * 7)], INK, 2.6) for k in range(3)]]
 
 
 def i_unstitch():
-    return [path("M6,40 L26,30 L26,52 L6,58 Z", fill=LEFT, stroke=INK), path("M36,30 L58,36 L58,56 L36,52 Z", fill=TOP, stroke=INK),
-            line([(31, 26), (31, 58)], HOT, 2, "3 3")]
+    return [path("M2,38 L24,26 L24,54 L2,60 Z", fill=LEFT, stroke=INK), path("M40,26 L62,32 L62,58 L40,54 Z", fill=TOP, stroke=INK),
+            line([(32, 20), (32, 62)], HOT, 3.4, DASH), arrow(28, 12, 14, 12, w=3.4, head=7), arrow(36, 12, 50, 12, w=3.4, head=7)]
 
 
 def i_trim():
-    return [line([(10, 50), (54, 14)], LINE), line([(14, 18), (32, 32)], LINE), line([(32, 32), (50, 46)], DIM, 2, "3 3"),
-            path("M42,42 l8,8 M50,42 l-8,8", stroke=HOT, w=2.6)]
+    # Two crossing curves; the piece past the crossing is cut away (dashed) and crossed out.
+    return [line([(6, 58), (58, 6)]), line([(6, 12), (32, 32)]), line([(32, 32), (54, 49)], DIM, THIN, DASH),
+            line([(42, 44), (56, 58)], INK, 7.4), line([(56, 44), (42, 58)], INK, 7.4),
+            line([(42, 44), (56, 58)], HOT, 3.8), line([(56, 44), (42, 58)], HOT, 3.8)]
 
 
 def i_untrim():
-    return [line([(10, 50), (54, 14)], LINE), line([(14, 18), (50, 46)], LINE), dot(50, 46)]
+    return [line([(6, 58), (58, 6)]), line([(6, 12), (32, 32)]), line([(32, 32), (54, 49)], HOT), dot(54, 49)]
 
 
 def i_extend():
-    return [line([(10, 50), (34, 30)], LINE), line([(34, 30), (54, 14)], HOT, 2.4, "3 3"), line([(46, 8), (58, 22)], DIM, 2)]
+    # A curve carried on (white) to meet a boundary.
+    return [line([(6, 58), (30, 36)]), line([(30, 36), (50, 18)], HOT, SK, "6 5"), line([(36, 4), (62, 30)], DIM, THIN), dot(30, 36)]
 
 
 def i_reverse_normal():
-    return [path("M8,44 Q32,24 56,44", stroke=LINE, w=3), arrow(32, 34, 32, 12), arrow(32, 38, 32, 56, fill=LEFT)]
+    return [path("M4,46 Q32,20 60,46", stroke=LINE), arrow(32, 32, 32, 3), arrow(32, 38, 32, 61, fill=LEFT)]
 
 
 def i_plane():
-    return plane(hot=True) + [line([iso(0, 0, 0), iso(0, 0, 22)], INK, 4.2), line([iso(0, 0, 0), iso(0, 0, 22)], HOT, 2)]
+    s = 1.3
+    oy = 42
+    return [*plane(oy=oy, s=s, hot=True), *haloed([iso(0, 0, 0, s, 32, oy), iso(0, 0, 22, s, 32, oy)], HOT, 3.6)]
 
 
 def i_plane_angle():
-    return [*plane(oy=44), poly([iso(-16, 0, 0, oy=44), iso(16, 0, 0, oy=44), iso(16, 10, 18, oy=44), iso(-16, 10, 18, oy=44)], HOT, extra=' fill-opacity="0.92"')]
+    # A plane (grey) and a new one tilted off it (white) along an edge.
+    s, oy = 1.25, 46
+    P = lambda x, y, z: iso(x, y, z, s, 32, oy)
+    return [*plane(oy=oy, s=s), poly([P(-16, 0, 0), P(16, 0, 0), P(16, 10, 20), P(-16, 10, 20)], HOT, extra=' fill-opacity="0.95"'),
+            line([P(-18, 0, 0), P(18, 0, 0)], INK, 3)]
 
 
 def i_plane_midplane():
-    return [poly([iso(-16, -16, 22), iso(16, -16, 22), iso(16, 16, 22), iso(-16, 16, 22)], LEFT),
-            poly([iso(-16, -16, 11), iso(16, -16, 11), iso(16, 16, 11), iso(-16, 16, 11)], HOT, extra=' fill-opacity="0.92"'),
-            poly([iso(-16, -16, 0), iso(16, -16, 0), iso(16, 16, 0), iso(-16, 16, 0)], LEFT)]
+    s, oy = 1.25, 44
+    P = lambda z: [iso(-16, -16, z, s, 32, oy), iso(16, -16, z, s, 32, oy), iso(16, 16, z, s, 32, oy), iso(-16, 16, z, s, 32, oy)]
+    return [poly(P(20), LEFT), poly(P(10), HOT, extra=' fill-opacity="0.95"'), poly(P(0), LEFT)]
 
 
 def i_origin():
-    o = (32, 38)
-    return [line([o, (54, 49)], LINE, 2.6), line([o, (10, 49)], LINE, 2.6), line([o, (32, 12)], LINE, 2.6), dot(*o, 3.6)]
+    o = (32, 36)
+    return [line([o, (58, 51)]), line([o, (6, 51)]), line([o, (32, 6)]), dot(*o, 5.2)]
 
 
 def i_point():
-    return [line([(22, 32), (42, 32)], DIM, 1.8), line([(32, 22), (32, 42)], DIM, 1.8), dot(32, 32, 5)]
+    return [construction([(8, 32), (56, 32)]), construction([(32, 8), (32, 56)]), dot(32, 32, 8)]
 
 
 def i_sketch():
-    return [poly([(8, 40), (32, 54), (56, 40), (32, 26)], "#3a3a41", stroke=DIM, w=1.6), path("M18,40 L32,32 L46,40 L32,48 Z", stroke=LINE),
-            path("M46,10 L54,18 L36,36 L27,38 L29,29 Z", fill=HOT, stroke=INK, w=1.8)]
+    # A pencil drawing a square on a plane.
+    return [poly([(4, 42), (32, 58), (60, 42), (32, 26)], "#3a3a41", stroke=DIM, w=THIN), path("M16,42 L32,33 L48,42 L32,51 Z", stroke=LINE),
+            path("M48,4 L60,16 L38,38 L26,41 L29,29 Z", fill=HOT, stroke=INK), line([(43, 9), (55, 21)], INK, 2)]
 
 
 def i_line():
-    return [line([(12, 50), (52, 14)]), dot(12, 50), dot(52, 14)]
+    return [line([(10, 54), (54, 10)]), dot(10, 54), dot(54, 10)]
 
 
 def i_rect():
-    return [path("M12,18 H52 V46 H12 Z"), dot(12, 18), dot(52, 46)]
+    return [path("M8,14 H56 V50 H8 Z"), dot(8, 14), dot(56, 50)]
 
 
 def i_rect_center():
-    return [path("M12,18 H52 V46 H12 Z"), line([(12, 18), (32, 32)], DIM, 1.6, "3 3"), dot(32, 32), dot(52, 46)]
+    return [path("M8,14 H56 V50 H8 Z"), construction([(32, 32), (56, 50)]), dot(32, 32), dot(56, 50)]
 
 
 def i_rect3():
-    return [path("M10,40 L34,12 L54,28 L30,56 Z"), dot(10, 40), dot(34, 12), dot(54, 28)]
+    return [path("M6,38 L32,8 L58,30 L32,60 Z"), dot(6, 38), dot(32, 8), dot(58, 30)]
 
 
 def i_circle():
-    return [circle(32, 32, 20), line([(32, 32), (52, 32)], DIM, 1.6, "3 3"), dot(32, 32)]
+    return [circle(32, 32, 25), construction([(32, 32), (57, 32)]), dot(32, 32), dot(57, 32)]
 
 
 def i_circle3():
-    return [circle(32, 32, 20), dot(14, 24), dot(44, 16), dot(40, 50)]
+    a = [200, 300, 70]
+    return [circle(32, 32, 25), *[dot(32 + 25 * math.cos(math.radians(t)), 32 + 25 * math.sin(math.radians(t))) for t in a]]
 
 
 def i_ellipse():
-    return [ellipse(32, 32, 24, 13, stroke=LINE), dot(32, 32), dot(56, 32), dot(32, 19)]
+    return [ellipse(32, 32, 27, 16, stroke=LINE), construction([(32, 32), (59, 32)]), dot(32, 32), dot(59, 32), dot(32, 16)]
 
 
 def i_arc3():
-    return [path("M10,46 A24,24 0 0 1 54,46"), dot(10, 46), dot(32, 22), dot(54, 46)]
+    return [path("M6,50 A27,27 0 0 1 58,50"), dot(6, 50), dot(32, 21), dot(58, 50)]
 
 
 def i_arc_center():
-    return [path("M52,32 A20,20 0 0 0 18,18"), line([(32, 32), (52, 32)], DIM, 1.6, "3 3"), dot(32, 32), dot(52, 32), dot(18, 18)]
+    return [path("M58,36 A26,26 0 0 0 14,17"), construction([(32, 36), (58, 36)]), dot(32, 36), dot(58, 36), dot(14, 17)]
 
 
 def i_arc_tangent():
-    return [line([(8, 48), (30, 48)]), path("M30,48 A14,14 0 0 0 44,34 L44,30"), path("M30,48 A14,14 0 0 0 44,34", stroke=HOT, w=2.6), dot(30, 48)]
+    # A line, and an arc (white) leaving its end along it.
+    return [line([(4, 54), (26, 54)]), path("M26,54 A24,24 0 0 0 50,30 L50,24", stroke=HOT), dot(26, 54), dot(50, 24)]
+
+
+def _hexagon(r=26, cy=32):
+    return [(32 + r * math.cos(math.radians(-90 + k * 60)), cy + r * math.sin(math.radians(-90 + k * 60))) for k in range(6)]
 
 
 def i_polygon():
-    p = [(32 + 21 * math.cos(math.radians(-90 + k * 60)), 33 + 21 * math.sin(math.radians(-90 + k * 60))) for k in range(6)]
-    return [poly(p, "none", LINE), circle(32, 33, 21, DIM, 1.4, dash="3 3"), dot(32, 33)]
+    p = _hexagon()
+    return [poly(p, "none", LINE, SK), construction([(32, 32), p[0]]), dot(32, 32), dot(*p[0])]
 
 
 def i_polygon_edge():
-    p = [(32 + 21 * math.cos(math.radians(-90 + k * 60)), 33 + 21 * math.sin(math.radians(-90 + k * 60))) for k in range(6)]
-    return [poly(p, "none", LINE), line([p[3], p[4]], HOT, 3), dot(*p[3]), dot(*p[4])]
+    p = _hexagon()
+    return [poly(p, "none", LINE, SK), line([p[2], p[3]], HOT, SK + 1.2), dot(*p[2]), dot(*p[3])]
 
 
 def i_slot_overall():
-    return [path("M20,22 H44 A10,10 0 0 1 44,42 H20 A10,10 0 0 1 20,22 Z"), dot(10, 32), dot(54, 32)]
+    return [path("M18,20 H46 A12,12 0 0 1 46,44 H18 A12,12 0 0 1 18,20 Z"), construction([(18, 32), (46, 32)]), dot(6, 32), dot(58, 32)]
 
 
 def i_spline():
-    return [path("M8,46 C20,10 34,56 56,18"), dot(8, 46), dot(24, 26), dot(40, 40), dot(56, 18)]
+    return [path("M6,50 C18,4 36,62 58,14"), dot(6, 50), dot(22, 26), dot(42, 40), dot(58, 14)]
 
 
 def i_conic():
-    return [line([(10, 50), (32, 12), (54, 50)], DIM, 1.6, "3 3"), path("M10,50 Q32,4 54,50"), dot(10, 50), dot(54, 50), dot(32, 12, 2.6, DIM)]
+    return [line([(6, 56), (32, 8), (58, 56)], DIM, THIN, DASH), path("M6,56 Q32,4 58,56"), dot(6, 56), dot(58, 56), dot(32, 8, 3.4, DIM)]
 
 
 def i_sketch_fillet():
-    return [path("M12,52 L12,28 Q12,14 26,14 L52,14"), path("M12,28 Q12,14 26,14", stroke=HOT, w=3)]
+    return [path("M10,58 L10,32 Q10,10 32,10 L58,10", stroke=LINE), path("M10,32 Q10,10 32,10", stroke=HOT, w=SK + 1.6)]
 
 
 def i_sketch_chamfer():
-    return [path("M12,52 L12,28 L26,14 L52,14"), line([(12, 28), (26, 14)], HOT, 3)]
+    return [path("M10,58 L10,30 L30,10 L58,10"), line([(10, 30), (30, 10)], HOT, SK + 1.6)]
 
 
 def i_sketch_mirror():
-    return [path("M28,14 L12,30 L28,46"), path("M36,14 L52,30 L36,46", stroke=HOT), line([(32, 8), (32, 56)], DIM, 1.8, "4 3")]
+    return [path("M26,8 L6,32 L26,56"), path("M38,8 L58,32 L38,56", stroke=HOT), construction([(32, 4), (32, 60)])]
 
 
-# Constraints: the classic marks, drawn in the sketch stroke.
+# Constraints: the constrained geometry light, the constraint's mark white.
 def i_c_coincident():
-    return [line([(10, 46), (32, 32)]), line([(32, 32), (54, 46)]), dot(32, 32, 4.5)]
+    return [line([(6, 52), (32, 30)]), line([(32, 30), (58, 52)]), dot(32, 30, 7)]
 
 
 def i_c_collinear():
-    return [line([(8, 44), (26, 32)]), line([(38, 24), (56, 12)]), line([(26, 32), (38, 24)], DIM, 1.6, "3 3")]
+    return [line([(6, 54), (26, 38)]), line([(38, 28), (58, 12)]), line([(26, 38), (38, 28)], DIM, THIN, "3 3")]
 
 
 def i_c_concentric():
-    return [circle(32, 32, 20), circle(32, 32, 10), dot(32, 32, 3)]
+    return [circle(32, 32, 26), circle(32, 32, 14), dot(32, 32, 5)]
 
 
 def i_c_equal():
-    return [line([(16, 26), (48, 26)], LINE, 3.4), line([(16, 38), (48, 38)], LINE, 3.4)]
+    return [line([(10, 23), (54, 23)], LINE, 6), line([(10, 41), (54, 41)], LINE, 6)]
 
 
 def i_c_fix():
-    return [path("M20,30 V22 A12,12 0 0 1 44,22 V30", w=3), path("M16,30 H48 V52 H16 Z", fill=HOT, stroke=INK)]
+    return [path("M19,30 V20 A13,13 0 0 1 45,20 V30", w=5), poly([(12, 28), (52, 28), (52, 58), (12, 58)], HOT),
+            circle(32, 41, 3.6, INK, 0, fill=INK), line([(32, 42), (32, 50)], INK, 3.6)]
 
 
 def i_c_hv():
-    return [line([(12, 50), (52, 50)], LINE, 3), line([(12, 50), (12, 12)], LINE, 3), text(36, 38, "H", 14, DIM)]
+    return [line([(8, 56), (56, 56)]), line([(8, 56), (8, 8)]), text(36, 42, "H", 24, HOT, 800)]
 
 
 def i_c_midpoint():
-    return [line([(10, 46), (54, 18)]), poly([(32, 25), (38, 32), (32, 39), (26, 32)], HOT, w=1.6)]
+    return [line([(6, 54), (58, 10)]), poly([(32, 22), (42, 32), (32, 42), (22, 32)], HOT)]
 
 
 def i_c_parallel():
-    return [line([(14, 50), (40, 14)], LINE, 3), line([(26, 50), (52, 14)], LINE, 3)]
+    return [line([(8, 56), (36, 8)], LINE, 5.4), line([(28, 56), (56, 8)], LINE, 5.4)]
 
 
 def i_c_perpendicular():
-    return [line([(12, 52), (52, 52)], LINE, 3), line([(32, 52), (32, 14)], LINE, 3), path("M32,44 H40 V52", stroke=DIM, w=1.8)]
+    return [line([(6, 56), (58, 56)], LINE, 5.4), line([(32, 56), (32, 8)], LINE, 5.4), path("M32,44 H44 V56", stroke=HOT, w=3.4)]
 
 
 def i_c_symmetry():
-    return [line([(32, 8), (32, 56)], DIM, 1.8, "4 3"), dot(16, 32), dot(48, 32), path("M20,26 L26,32 L20,38 M44,26 L38,32 L44,38", stroke=LINE, w=2)]
+    return [construction([(32, 4), (32, 60)]), dot(12, 32, 5.6), dot(52, 32, 5.6), path("M18,22 L26,32 L18,42 M46,22 L38,32 L46,42", stroke=LINE)]
 
 
 def i_c_tangent():
-    return [circle(28, 36, 16), line([(6, 20), (58, 20)], LINE, 3), dot(28, 20, 3)]
+    return [circle(28, 38, 20), line([(4, 18), (60, 18)]), dot(28, 18, 5.6)]
 
 
 # Sheet metal.
 def i_flange():
-    return [poly([iso(-16, -12, 0), iso(16, -12, 0), iso(16, 12, 0), iso(-16, 12, 0)], TOP),
-            poly([iso(16, -12, 0), iso(16, 12, 0), iso(16, 12, 20), iso(16, -12, 20)], HOT)]
+    s, oy = 1.4, 46
+    P = lambda x, y, z: iso(x, y, z, s, 25, oy)
+    return [poly([P(-16, -12, 0), P(10, -12, 0), P(10, 12, 0), P(-16, 12, 0)], TOP),
+            poly([P(10, -12, 0), P(10, 12, 0), P(10, 12, 22), P(10, -12, 22)], HOT)]
 
 
 def i_hem():
-    return [path("M8,44 H44 A8,8 0 0 0 44,28 H24", stroke=INK, w=7), path("M8,44 H44 A8,8 0 0 0 44,28 H24", stroke=HOT, w=4)]
+    d = "M4,50 H44 A11,11 0 0 0 44,28 H20"
+    return [path(d, stroke=INK, w=10), path(d, stroke=HOT, w=6)]
 
 
 def i_fold():
-    return [poly([iso(-16, -12, 0), iso(4, -12, 0), iso(4, 12, 0), iso(-16, 12, 0)], TOP),
-            poly([iso(4, -12, 0), iso(4, 12, 0), iso(16, 12, 14), iso(16, -12, 14)], HOT), line([iso(4, -14, 0), iso(4, 14, 0)], INK, 1.6, "3 3")]
+    # A sheet bent up along a line (dashed): the folded flap white, leaning back.
+    s, oy = 1.2, 44
+    P = lambda x, y, z: iso(x, y, z, s, 32, oy)
+    return [poly([P(-14, -16, 22), P(14, -16, 22), P(14, -4, 0), P(-14, -4, 0)], HOT),
+            poly([P(-14, -4, 0), P(14, -4, 0), P(14, 16, 0), P(-14, 16, 0)], TOP), line([P(-17, -4, 0), P(17, -4, 0)], INK, 2.4, "4 3")]
 
 
 def i_unfold():
-    return [poly([iso(-18, -12, 0), iso(18, -12, 0), iso(18, 12, 0), iso(-18, 12, 0)], HOT), line([iso(2, -14, 0), iso(2, 14, 0)], INK, 1.6, "3 3"),
-            *curved_arrow(42, 18, 10, -150, -10)]
+    s, oy = 1.2, 50
+    P = lambda x, y, z: iso(x, y, z, s, 30, oy)
+    return [poly([P(-18, -12, 0), P(18, -12, 0), P(18, 12, 0), P(-18, 12, 0)], HOT), line([P(2, -15, 0), P(2, 15, 0)], INK, 2.4, "4 3"),
+            *curved_arrow(44, 22, 13, -160, -10)]
 
 
 def i_refold():
-    return [*i_fold()[:2], *curved_arrow(22, 18, 10, -30, -170)]
+    s, oy = 1.2, 52
+    P = lambda x, y, z: iso(x, y, z, s, 30, oy)
+    return [poly([P(-14, -12, 0), P(14, -12, 0), P(14, 14, 0), P(-14, 14, 0)], TOP), line([P(-17, 1, 0), P(17, 1, 0)], INK, 2.4, "4 3"),
+            *curved_arrow(32, 24, 15, -20, -165)]
 
 
 def i_convert_sheet():
-    return [*box(-12, -12, 0, 24, 24, 4), arrow(32, 28, 32, 18, w=2.2, head=4.5), poly([iso(-12, -12, 22), iso(12, -12, 22), iso(12, 12, 22), iso(-12, 12, 22)], HOT)]
+    # A solid becomes a sheet: a thin plate (white) over the block it came from.
+    s = 1.2
+    return [*box(-13, -13, 0, 26, 26, 6, s=s, oy=58 - 13 * s), arrow(32, 37, 32, 25, w=4, head=8),
+            *box(-13, -13, 0, 26, 26, 2.5, s=s, oy=26 - 13 * s + 13 * s * 0.2, hot="top")]
 
 
 def i_sheet_rules():
-    return [poly([(14, 10), (44, 10), (52, 18), (52, 54), (14, 54)], TOP), *[line([(20, 22 + k * 8), (46, 22 + k * 8)], INK, 2) for k in range(4)]]
+    return [*page(), *[line([(19, 20 + k * 9), (45, 20 + k * 9)], INK, 3.2) for k in range(4)]]
 
 
 def i_plastic_rule():
-    return [poly([(14, 10), (44, 10), (52, 18), (52, 54), (14, 54)], TOP), path("M22,44 Q22,22 32,22 Q42,22 42,44", stroke=INK, w=2.4)]
+    return [*page(), path("M20,50 Q20,22 32,22 Q44,22 44,50", stroke=INK, w=4)]
 
 
 # Assembly.
 def i_component():
-    return [*box(-14, -6, 0, 12, 12, 12), *box(2, -14, 0, 12, 12, 12, faces=(HOT, TOP, LEFT)), *box(-6, 6, 0, 12, 12, 8)]
+    s, oy = 1.1, 44
+    return [*box(-15, -6, 0, 13, 13, 13, s=s, oy=oy), *box(2, -15, 0, 13, 13, 13, s=s, oy=oy, faces=(HOT, TOP, LEFT)),
+            *box(-6, 6, 0, 13, 13, 9, s=s, oy=oy)]
 
 
 def i_joint():
-    return [*box(-14, -14, 0, 12, 28, 8), *box(2, -14, 0, 12, 28, 8), circle(32, 30, 6, INK, 2, fill=HOT)]
+    s, oy = 1.15, 42
+    c = iso(0, 0, 9, s, 32, oy)
+    return [*box(-15, -15, 0, 13, 30, 9, s=s, oy=oy), *box(2, -15, 0, 13, 30, 9, s=s, oy=oy), circle(c[0], c[1] - 1, 8, INK, W, fill=HOT),
+            circle(c[0], c[1] - 1, 2.6, INK, 0, fill=INK)]
 
 
 def i_rigid_group():
-    return [*box(-14, -6, 0, 12, 12, 12), *box(2, -6, 0, 12, 12, 12), line([iso(-8, 0, 12), iso(8, 0, 12)], HOT, 3.4)]
+    s, oy = 1.4, 45
+    return [*box(-15, -7, 0, 13, 14, 14, s=s, oy=oy), *box(2, -7, 0, 13, 14, 14, s=s, oy=oy),
+            *haloed([iso(-8, 0, 14, s, 32, oy), iso(8, 0, 14, s, 32, oy)], HOT, 4.4)]
 
 
 def i_motion_link():
-    return [circle(18, 40, 10, INK, 2, fill=LEFT), circle(46, 24, 10, INK, 2, fill=LEFT), line([(18, 40), (46, 24)], HOT, 4), dot(18, 40), dot(46, 24)]
+    return [circle(16, 44, 13, INK, W, fill=LEFT), circle(48, 20, 13, INK, W, fill=LEFT), *haloed([(16, 44), (48, 20)], HOT, 5),
+            dot(16, 44, 5), dot(48, 20, 5)]
 
 
 def i_drive():
-    return [*i_gear(), *curved_arrow(32, 33, 27, -60, 20)]
+    out = []
+    cx, cy = 30, 34
+    for k in range(10):
+        a = math.radians(k * 36)
+        out.append(line([(cx + 14 * math.cos(a), cy + 14 * math.sin(a)), (cx + 20 * math.cos(a), cy + 20 * math.sin(a))], INK, 7.4))
+        out.append(line([(cx + 14 * math.cos(a), cy + 14 * math.sin(a)), (cx + 19 * math.cos(a), cy + 19 * math.sin(a))], LEFT, 4))
+    out += [circle(cx, cy, 15, INK, W, fill=LEFT), circle(cx, cy, 5.5, INK, W, fill=BG)]
+    return [*out, *curved_arrow(cx, cy, 26, -80, 10)]
 
 
 def i_explode():
-    return [*box(-8, -8, -6, 16, 16, 8, oy=50), *box(-8, -8, 8, 16, 16, 6, oy=36, hot="top"), arrow(52, 34, 52, 16, w=2.2, head=5), arrow(12, 34, 12, 16, w=2.2, head=5)]
+    s = 1.15
+    return [*box(-10, -10, 0, 20, 20, 9, s=s, oy=58 - 10 * s), *box(-10, -10, 0, 20, 20, 7, s=s, oy=30 - 10 * s, hot="top"),
+            arrow(56, 40, 56, 6, w=4, head=9), arrow(8, 40, 8, 6, w=4, head=9)]
 
 
 def i_interference():
-    return [*box(-16, -6, 0, 16, 14, 14), *box(-4, -14, 0, 16, 14, 10), poly([iso(-4, -6, 14), iso(0, -6, 14), iso(0, 0, 14), iso(-4, 0, 14)], HOT, w=1.4)]
+    # Two blocks pushed into each other; where they overlap, white.
+    s, oy = 1.15, 44
+    P = lambda x, y, z: iso(x, y, z, s, 32, oy)
+    return [*box(-17, -6, 0, 18, 15, 16, s=s, oy=oy), *box(-5, -15, 0, 18, 15, 11, s=s, oy=oy),
+            poly([P(-5, -6, 11), P(1, -6, 11), P(1, 0, 11), P(-5, 0, 11)], HOT, w=2),
+            poly([P(1, -6, 11), P(1, 0, 11), P(1, 0, 0), P(1, -6, 0)], HOT, w=2)]
 
 
 def i_as_built():
-    return [*i_joint(), dot(48, 14, 4)]
+    return [*i_joint(), dot(54, 10, 6)]
 
 
 # Inspect, render, analysis.
 def i_measure():
-    return [poly([(8, 42), (46, 8), (56, 18), (18, 52)], TOP), *[line([(14 + k * 6.8, 37 - k * 6), (19 + k * 6.8, 42 - k * 6)], INK, 2) for k in range(6)]]
+    return [poly([(4, 44), (44, 4), (60, 20), (20, 60)], TOP),
+            *[line([(10 + k * 7, 38 - k * 7), (16 + k * 7, 44 - k * 7) if k % 2 else (19 + k * 7, 47 - k * 7)], INK, 2.8) for k in range(6)]]
 
 
 def i_section():
-    return [*box(-12, -12, 0, 24, 24, 18), poly([iso(0, -16, -2), iso(0, 16, -2), iso(0, 16, 22), iso(0, -16, 22)], HOT, extra=' fill-opacity="0.85"')]
+    # A block cut through: the half that stays, its cut face white; the half taken away, dashed.
+    s = S
+    oy = centre_oy(24, 20, s)
+    return [*ghost_box(0, -12, 0, 12, 24, 20, s=s, oy=oy), *box(-12, -12, 0, 12, 24, 20, s=s, oy=oy, hot="right")]
 
 
 def i_zebra():
-    out = [circle(32, 32, 21, INK, 2, fill=LEFT)]
+    out = [circle(32, 32, 26, INK, W, fill=LEFT)]
     for k in range(-2, 3):
-        y = 32 + k * 8
-        half = math.sqrt(max(0.0, 21 * 21 - (y - 32) ** 2))
-        out.append(line([(32 - half + 2, y), (32 + half - 2, y)], HOT if k % 2 == 0 else INK, 4.2, cap="butt"))
-    out.append(circle(32, 32, 21, INK, 2))
+        y = 32 + k * 10
+        half = math.sqrt(max(0.0, 26 * 26 - (y - 32) ** 2))
+        out.append(line([(32 - half + 2, y), (32 + half - 2, y)], HOT if k % 2 == 0 else INK, 5.4, cap="butt"))
+    out.append(circle(32, 32, 26, INK, W))
     return out
 
 
 def i_draft_analysis():
-    return [poly([(12, 54), (18, 14), (46, 14), (52, 54)], LEFT), poly([(12, 54), (18, 14), (26, 14), (24, 54)], HOT, w=1.6)]
+    return [poly([(6, 58), (14, 6), (50, 6), (58, 58)], LEFT), poly([(6, 58), (14, 6), (26, 6), (22, 58)], HOT),
+            poly([(42, 58), (46, 6), (50, 6), (58, 58)], RIGHT)]
 
 
 def i_curvature_map():
     # A curved surface banded light to dark by how tightly it bends.
     bands = [HOT, TOP, LEFT, RIGHT, "#5d6169"]
+    f = lambda x: 56 - 44 * math.sin(math.pi * (x - 4) / 56 / 2 + 0.2) ** 2
     out = []
     for k, fill in enumerate(bands):
-        x0, x1 = 8 + k * 9.6, 8 + (k + 1) * 9.6
-        out.append(path(f"M{x0:.1f},{50 - 30 * math.sin(math.pi * x0 / 64) ** 2:.1f} L{x1:.1f},{50 - 30 * math.sin(math.pi * x1 / 64) ** 2:.1f} "
-                        f"L{x1:.1f},54 L{x0:.1f},54 Z", fill=fill, stroke="none", w=0))
-    curve = " ".join(f"{8 + i * 2:.1f},{50 - 30 * math.sin(math.pi * (8 + i * 2) / 64) ** 2:.1f}" for i in range(25))
-    out.append(f'<polyline points="{curve} 56,54 8,54" fill="none" stroke="{INK}" stroke-width="{W}" stroke-linejoin="round"/>')
+        x0, x1 = 4 + k * 11.2, 4 + (k + 1) * 11.2
+        out.append(path(f"M{x0:.1f},{f(x0):.1f} L{x1:.1f},{f(x1):.1f} L{x1:.1f},60 L{x0:.1f},60 Z", fill=fill, stroke="none", w=0))
+    curve = " ".join(f"{4 + i * 2:.1f},{f(4 + i * 2):.1f}" for i in range(29))
+    out.append(f'<polyline points="{curve} 60,60 4,60" fill="none" stroke="{INK}" stroke-width="{W}" stroke-linejoin="round"/>')
     return out
 
+
 def i_environment_map():
-    return [circle(32, 32, 21, INK, 2, fill=RIGHT), path("M11,32 A21,21 0 0 1 53,32 Z", fill=TOP, stroke=INK, w=2), circle(42, 22, 4, INK, 1.4, fill=HOT)]
+    return [circle(32, 32, 26, INK, W, fill=RIGHT), path("M6,32 A26,26 0 0 1 58,32 Z", fill=TOP, stroke=INK, w=W),
+            circle(44, 19, 6, INK, 2, fill=HOT)]
 
 
 def i_appearance():
-    return [*sphere(28, 36, 16), path("M38,10 L54,26 L44,30 L34,20 Z", fill=HOT, stroke=INK, w=1.8)]
+    return [*sphere(26, 38, 21), path("M40,4 L60,24 L48,30 L34,16 Z", fill=HOT, stroke=INK)]
 
 
 def i_render_image():
-    return [poly([(8, 16), (56, 16), (56, 50), (8, 50)], "#3a3a41", stroke=LINE, w=2.2), *sphere(30, 34, 10, hot=True), path("M38,44 L46,32 L54,44 Z", fill=LEFT, stroke=INK, w=1.4)]
+    return [poly([(4, 12), (60, 12), (60, 54), (4, 54)], "#3a3a41", stroke=LINE, w=3.4), *sphere(26, 34, 13, hot=True),
+            path("M38,48 L48,32 L58,48 Z", fill=LEFT, stroke=INK)]
 
 
 def i_compute():
-    return [*box(-12, -12, 0, 24, 24, 14), *[line([iso(-12 + k * 6, -12, 14), iso(-12 + k * 6, 12, 14)], INK, 1.2) for k in range(1, 4)],
-            *[line([iso(-12, -12 + k * 6, 14), iso(12, -12 + k * 6, 14)], INK, 1.2) for k in range(1, 4)]]
+    s = S
+    oy = centre_oy(26, 14, s)
+    P = lambda x, y, z: iso(x, y, z, s, 32, oy)
+    return [*box(-13, -13, 0, 26, 26, 14, s=s, oy=oy), *[line([P(-13 + k * 6.5, -13, 14), P(-13 + k * 6.5, 13, 14)], INK, 1.8) for k in range(1, 4)],
+            *[line([P(-13, -13 + k * 6.5, 14), P(13, -13 + k * 6.5, 14)], INK, 1.8) for k in range(1, 4)],
+            *[line([P(13, -13 + k * 6.5, 0), P(13, -13 + k * 6.5, 14)], INK, 1.8) for k in range(1, 4)],
+            *[line([P(-13 + k * 6.5, 13, 0), P(-13 + k * 6.5, 13, 14)], INK, 1.8) for k in range(1, 4)]]
 
 
 def i_finish():
-    return [circle(32, 32, 21, INK, 2, fill=HOT), path("M21,33 L29,41 L44,24", stroke=INK, w=4)]
+    return [circle(32, 32, 26, INK, W, fill=HOT), path("M18,33 L28,43 L46,22", stroke=INK, w=6)]
 
 
 def i_update():
-    return [*curved_arrow(32, 32, 18, -150, 120)]
+    return [*curved_arrow(32, 32, 22, -150, 130)]
 
 
 # App and navigation.
 def i_home():
-    return [path("M10,32 L32,12 L54,32", stroke=LINE, w=3), path("M17,28 V52 H47 V28", stroke=LINE, w=3), path("M28,52 V38 H36 V52", stroke=LINE, w=2.4)]
+    return [path("M6,32 L32,8 L58,32", stroke=LINE, w=SK), path("M14,27 V56 H50 V27", stroke=LINE, w=SK), path("M27,56 V40 H37 V56", stroke=LINE, w=3.6)]
 
 
 def i_fit():
-    return [path("M10,22 V10 H22 M42,10 H54 V22 M54,42 V54 H42 M22,54 H10 V42", stroke=LINE, w=3), *box(-7, -7, 0, 14, 14, 10, oy=38, s=1)]
+    s = 1.1
+    return [path("M6,20 V6 H20 M44,6 H58 V20 M58,44 V58 H44 M20,58 H6 V44", stroke=LINE, w=SK), *cbox(18, 14, s=s)]
 
 
 def i_lookat():
-    return [path("M6,32 Q32,8 58,32 Q32,56 6,32 Z", stroke=LINE, w=2.6), circle(32, 32, 9, INK, 2, fill=HOT), circle(32, 32, 3.5, INK, 0, fill=INK)]
+    return [path("M4,32 Q32,4 60,32 Q32,60 4,32 Z", stroke=LINE, w=SK), circle(32, 32, 11, INK, W, fill=HOT), circle(32, 32, 4.5, INK, 0, fill=INK)]
 
 
 def i_orbit():
-    return [ellipse(32, 32, 24, 10, stroke=LINE, w=2.2), *sphere(32, 32, 9), *curved_arrow(32, 32, 24, 150, 215)]
+    return [ellipse(32, 34, 28, 12, stroke=LINE, w=THIN), *sphere(32, 33, 12), *curved_arrow(32, 34, 28, 140, 220)]
 
 
 def i_pan():
-    return [arrow(32, 32, 32, 6, w=2.6, head=6), arrow(32, 32, 32, 58, w=2.6, head=6), arrow(32, 32, 6, 32, w=2.6, head=6), arrow(32, 32, 58, 32, w=2.6, head=6)]
+    return [arrow(32, 32, 32, 3), arrow(32, 32, 32, 61), arrow(32, 32, 3, 32), arrow(32, 32, 61, 32)]
 
 
 def i_zoom():
-    return [circle(27, 27, 15, LINE, 3), line([(38, 38), (54, 54)], LINE, 5), line([(21, 27), (33, 27)], LINE, 2.6), line([(27, 21), (27, 33)], LINE, 2.6)]
+    return [circle(26, 26, 19, LINE, SK + 0.6), line([(40, 40), (58, 58)], LINE, 8), line([(18, 26), (34, 26)], LINE, SK), line([(26, 18), (26, 34)], LINE, SK)]
 
 
 def i_spin():
-    return [*curved_arrow(32, 32, 18, -30, 250)]
+    return [*curved_arrow(32, 32, 22, -30, 255)]
 
 
 def i_select():
-    return [path("M18,10 L18,50 L28,40 L35,55 L41,52 L34,38 L48,38 Z", fill=HOT, stroke=INK, w=2)]
+    return [path("M16,4 L16,54 L28,42 L36,60 L44,56 L36,39 L52,39 Z", fill=HOT, stroke=INK)]
 
 
 def i_edit():
-    return [path("M44,10 L54,20 L26,48 L12,52 L16,38 Z", fill=HOT, stroke=INK, w=2), line([(38, 16), (48, 26)], INK, 1.6)]
+    return [path("M46,6 L58,18 L24,52 L6,58 L12,40 Z", fill=HOT, stroke=INK), line([(39, 13), (51, 25)], INK, 2.4)]
 
 
 def i_new():
-    return [poly([(14, 8), (40, 8), (50, 18), (50, 56), (14, 56)], TOP), *plus_badge(40, 44, 9)]
+    return [*page(10, 4, 46, 58), *plus_badge(46, 46, 12)]
 
 
 def i_import():
-    return [poly([(10, 34), (10, 54), (54, 54), (54, 34)], "none", LINE, 3), arrow(32, 6, 32, 42, w=4, head=10)]
+    return [poly([(6, 34), (6, 58), (58, 58), (58, 34)], "none", LINE, SK), arrow(32, 3, 32, 46, w=5.4, head=13)]
 
 
 def i_export():
-    return [poly([(10, 34), (10, 54), (54, 54), (54, 34)], "none", LINE, 3), arrow(32, 42, 32, 6, w=4, head=10)]
+    return [poly([(6, 34), (6, 58), (58, 58), (58, 34)], "none", LINE, SK), arrow(32, 46, 32, 3, w=5.4, head=13)]
 
 
 def i_dxf():
-    return [poly([(12, 8), (40, 8), (52, 20), (52, 56), (12, 56)], TOP), text(32, 44, "DXF", 13, INK, 800)]
+    return [*page(8, 4, 56, 60, 13), text(32, 45, "DXF", 17, INK, 800)]
 
 
 def i_folder():
-    return [path("M8,18 H26 L30,22 H56 V50 H8 Z", fill=LEFT, stroke=INK, w=2)]
+    return [path("M4,14 H24 L29,20 H60 V54 H4 Z", fill=LEFT, stroke=INK), path("M4,26 H60 V54 H4 Z", fill=TOP, stroke=INK)]
 
 
 def i_disclosure_open():
-    return [poly([(18, 24), (46, 24), (32, 42)], LINE, w=0)]
+    return [poly([(14, 22), (50, 22), (32, 46)], LINE, w=0)]
 
 
 def i_disclosure_closed():
-    return [poly([(24, 18), (42, 32), (24, 46)], LINE, w=0)]
+    return [poly([(22, 14), (46, 32), (22, 50)], LINE, w=0)]
 
 
 def i_undo():
-    return [path("M22,20 H40 A12,12 0 0 1 40,44 H18", stroke=LINE, w=3.2), poly([(12, 20), (24, 11), (24, 29)], LINE, w=0)]
+    return [path("M20,20 H40 A15,15 0 0 1 40,50 H14", stroke=LINE, w=SK + 0.6), poly([(6, 20), (22, 8), (22, 32)], LINE, w=0)]
 
 
 def i_redo():
-    return [path("M42,20 H24 A12,12 0 0 0 24,44 H46", stroke=LINE, w=3.2), poly([(52, 20), (40, 11), (40, 29)], LINE, w=0)]
+    return [path("M44,20 H24 A15,15 0 0 0 24,50 H50", stroke=LINE, w=SK + 0.6), poly([(58, 20), (42, 8), (42, 32)], LINE, w=0)]
 
 
 def i_play():
-    return [poly([(20, 12), (50, 32), (20, 52)], HOT, w=2)]
+    return [poly([(16, 8), (54, 32), (16, 56)], HOT)]
 
 
 def i_stop():
-    return [poly([(16, 16), (48, 16), (48, 48), (16, 48)], HOT, w=2)]
+    return [poly([(12, 12), (52, 12), (52, 52), (12, 52)], HOT)]
 
 
 def i_params():
     out = []
-    for k, x in enumerate((20, 38, 28)):
-        y = 16 + k * 16
-        out += [line([(10, y), (54, y)], LINE, 2.6), circle(x, y, 5, INK, 1.8, fill=HOT)]
+    for k, x in enumerate((20, 42, 30)):
+        y = 12 + k * 20
+        out += [line([(6, y), (58, y)], LINE, 4), circle(x, y, 7, INK, W, fill=HOT)]
     return out
 
 
 # Workspaces.
 def i_ws_design():
-    return [*box(-12, -12, 0, 24, 24, 16), path("M44,6 L54,16 L36,34 L27,36 L29,27 Z", fill=HOT, stroke=INK, w=1.8)]
+    s = 1.1
+    return [*box(-13, -13, 0, 26, 26, 18, s=s, ox=28, oy=46), path("M46,2 L60,16 L38,38 L26,41 L29,29 Z", fill=HOT, stroke=INK)]
 
 
 def i_ws_render():
-    return [*sphere(28, 36, 18, hot=True), path("M44,6 l3,7 7,3 -7,3 -3,7 -3,-7 -7,-3 7,-3 Z", fill=HOT, stroke=INK, w=1.4)]
+    return [*sphere(28, 36, 22, hot=True), path("M50,2 l4,8 8,4 -8,4 -4,8 -4,-8 -8,-4 8,-4 Z", fill=HOT, stroke=INK, w=2)]
 
 
 def i_ws_animate():
-    return [poly([(8, 16), (56, 16), (56, 48), (8, 48)], "#3a3a41", stroke=LINE, w=2.2), poly([(26, 22), (42, 32), (26, 42)], HOT, w=1.6)]
+    return [poly([(4, 12), (60, 12), (60, 52), (4, 52)], "#3a3a41", stroke=LINE, w=3.4), poly([(24, 20), (44, 32), (24, 44)], HOT)]
 
 
 def i_ws_drawing():
-    return [poly([(8, 12), (56, 12), (56, 52), (8, 52)], TOP), path("M14,44 H34 V22 H14 Z", stroke=INK, w=1.8), line([(40, 22), (50, 22)], INK, 1.6),
-            line([(40, 30), (50, 30)], INK, 1.6), poly([(38, 40), (54, 40), (54, 50), (38, 50)], "none", INK, 1.4)]
+    return [poly([(4, 8), (60, 8), (60, 56), (4, 56)], TOP), path("M11,48 H34 V17 H11 Z", stroke=INK, w=2.6), line([(40, 17), (53, 17)], INK, 2.4),
+            line([(40, 26), (53, 26)], INK, 2.4), poly([(38, 38), (56, 38), (56, 50), (38, 50)], "none", INK, 2.2)]
 
 
 ICONS = {name[2:]: fn for name, fn in globals().items() if name.startswith("i_") and callable(fn)}

@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Arc tangent</title>
-  <polyline points="8.00,48.00 30.00,48.00" fill="none" stroke="#e6e8ec" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M30,48 A14,14 0 0 0 44,34 L44,30" fill="none" stroke="#e6e8ec" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M30,48 A14,14 0 0 0 44,34" fill="none" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="30.00" cy="48.00" r="3.2" fill="#ffffff" stroke="#17171b" stroke-width="1.6"/>
+  <polyline points="4.00,54.00 26.00,54.00" fill="none" stroke="#e6e8ec" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M26,54 A24,24 0 0 0 50,30 L50,24" fill="none" stroke="#ffffff" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="26.00" cy="54.00" r="4.4" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
+  <circle cx="50.00" cy="24.00" r="4.4" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
 </svg>

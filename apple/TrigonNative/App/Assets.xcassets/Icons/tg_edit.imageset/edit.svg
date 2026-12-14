@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Edit</title>
-  <path d="M44,10 L54,20 L26,48 L12,52 L16,38 Z" fill="#ffffff" stroke="#17171b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="38.00,16.00 48.00,26.00" fill="none" stroke="#17171b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M46,6 L58,18 L24,52 L6,58 L12,40 Z" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="39.00,13.00 51.00,25.00" fill="none" stroke="#17171b" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>C parallel</title>
-  <polyline points="14.00,50.00 40.00,14.00" fill="none" stroke="#e6e8ec" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="26.00,50.00 52.00,14.00" fill="none" stroke="#e6e8ec" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="8.00,56.00 36.00,8.00" fill="none" stroke="#e6e8ec" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="28.00,56.00 56.00,8.00" fill="none" stroke="#e6e8ec" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Plane</title>
-  <polygon points="32.00,24.00 59.71,40.00 32.00,56.00 4.29,40.00" fill="#ffffff" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round" fill-opacity="0.92"/>
-  <polyline points="32.00,40.00 32.00,18.00" fill="none" stroke="#17171b" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="32.00,40.00 32.00,18.00" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <polygon points="32.00,21.20 68.03,42.00 32.00,62.80 -4.03,42.00" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round" fill-opacity="0.92"/>
+  <polyline points="32.00,42.00 32.00,13.40" fill="none" stroke="#17171b" stroke-width="6.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="32.00,42.00 32.00,13.40" fill="none" stroke="#ffffff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

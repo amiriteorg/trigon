@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Undo</title>
-  <path d="M22,20 H40 A12,12 0 0 1 40,44 H18" fill="none" stroke="#e6e8ec" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
-  <polygon points="12.00,20.00 24.00,11.00 24.00,29.00" fill="#e6e8ec" stroke="#17171b" stroke-width="0" stroke-linejoin="round"/>
+  <path d="M20,20 H40 A15,15 0 0 1 40,50 H14" fill="none" stroke="#e6e8ec" stroke-width="5.0" stroke-linecap="round" stroke-linejoin="round"/>
+  <polygon points="6.00,20.00 22.00,8.00 22.00,32.00" fill="#e6e8ec" stroke="#17171b" stroke-width="0" stroke-linejoin="round"/>
 </svg>

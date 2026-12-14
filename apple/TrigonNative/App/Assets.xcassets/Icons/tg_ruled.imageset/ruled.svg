@@ -1,11 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Ruled</title>
-  <path d="M10,48 Q30,40 54,50" fill="none" stroke="#e6e8ec" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M12,16 Q32,24 52,12" fill="none" stroke="#e6e8ec" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="10.00,48.00 12.00,16.00" fill="none" stroke="#8a8e96" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="18.80,47.98 20.00,18.73" fill="none" stroke="#8a8e96" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="27.60,47.50 28.00,20.11" fill="none" stroke="#8a8e96" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="36.40,46.30 36.00,19.31" fill="none" stroke="#8a8e96" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="45.20,44.38 44.00,16.33" fill="none" stroke="#8a8e96" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="54.00,42.00 52.00,12.00" fill="none" stroke="#8a8e96" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="6.00,52.00 8.00,14.00" fill="none" stroke="#8a8e96" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="16.40,51.98 17.60,16.91" fill="none" stroke="#8a8e96" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="26.80,51.50 27.20,18.26" fill="none" stroke="#8a8e96" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="37.20,50.30 36.80,17.06" fill="none" stroke="#8a8e96" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="47.60,48.38 46.40,13.31" fill="none" stroke="#8a8e96" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="58.00,46.00 56.00,8.00" fill="none" stroke="#8a8e96" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M6,52 Q30,46 58,46" fill="none" stroke="#e6e8ec" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M8,14 Q32,24 56,8" fill="none" stroke="#e6e8ec" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

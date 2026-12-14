@@ -1,7 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Section</title>
-  <polygon points="11.22,40.00 32.00,52.00 32.00,34.00 11.22,22.00" fill="#a7abb3" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
-  <polygon points="52.78,40.00 32.00,52.00 32.00,34.00 52.78,22.00" fill="#7c8089" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
-  <polygon points="32.00,10.00 52.78,22.00 32.00,34.00 11.22,22.00" fill="#d9dbe0" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
-  <polygon points="45.86,34.00 18.14,50.00 18.14,26.00 45.86,10.00" fill="#ffffff" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round" fill-opacity="0.85"/>
+  <polyline points="19.53,51.20 32.00,58.40 56.94,44.00" fill="none" stroke="#8a8e96" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
+  <polyline points="44.47,12.80 56.94,20.00 32.00,34.40 19.53,27.20 44.47,12.80" fill="none" stroke="#8a8e96" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
+  <polyline points="19.53,51.20 19.53,27.20" fill="none" stroke="#8a8e96" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
+  <polyline points="32.00,58.40 32.00,34.40" fill="none" stroke="#8a8e96" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
+  <polyline points="56.94,44.00 56.94,20.00" fill="none" stroke="#8a8e96" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
+  <polygon points="7.06,44.00 19.53,51.20 19.53,27.20 7.06,20.00" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="44.47,36.80 19.53,51.20 19.53,27.20 44.47,12.80" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="32.00,5.60 44.47,12.80 19.53,27.20 7.06,20.00" fill="#d9dbe0" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
 </svg>

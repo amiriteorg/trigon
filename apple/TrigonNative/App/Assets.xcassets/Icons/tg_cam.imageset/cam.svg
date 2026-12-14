@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Cam</title>
-  <path d="M32,58 C14,58 12,40 18,32 C24,22 40,22 46,32 C52,42 50,58 32,58 Z" fill="#a7abb3" stroke="#17171b" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="32.00" cy="44.00" r="4.50" fill="#28282d" stroke="#17171b" stroke-width="2"/>
-  <polygon points="28.00,6.00 36.00,6.00 36.00,24.00 28.00,24.00" fill="#ffffff" stroke="#17171b" stroke-width="2" stroke-linejoin="round"/>
-  <polygon points="47.10,20.00 47.10,10.50 48.79,10.50 46.00,6.00 43.21,10.50 44.90,10.50 44.90,20.00" fill="#ffffff" stroke="#17171b" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M30,60 C10,60 8,40 15,31 C22,21 40,21 46,32 C52,43 50,60 30,60 Z" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="30.00" cy="45.00" r="5.00" fill="#28282d" stroke="#17171b" stroke-width="2.6"/>
+  <polygon points="25.00,4.00 35.00,4.00 35.00,24.00 25.00,24.00" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="53.90,11.00 56.96,11.00 52.00,3.00 47.04,11.00 50.10,11.00 50.10,16.00 47.04,16.00 52.00,24.00 56.96,16.00 53.90,16.00" fill="#ffffff" stroke="#17171b" stroke-width="2" stroke-linejoin="round"/>
 </svg>

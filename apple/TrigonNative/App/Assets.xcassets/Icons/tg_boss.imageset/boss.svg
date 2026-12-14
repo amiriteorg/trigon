@@ -1,10 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Boss</title>
-  <polygon points="7.75,40.00 32.00,54.00 32.00,48.00 7.75,34.00" fill="#a7abb3" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
-  <polygon points="56.25,40.00 32.00,54.00 32.00,48.00 56.25,34.00" fill="#7c8089" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
-  <polygon points="32.00,20.00 56.25,34.00 32.00,48.00 7.75,34.00" fill="#d9dbe0" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
-  <path d="M26.00,16.00 L26.00,30.00 A6.00,2.52 0 0 0 38.00,30.00 L38.00,16.00 Z" fill="#a7abb3" stroke="#17171b" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M34.10,32.37 A6.00,2.52 0 0 0 38.00,30.00 L38.00,16.00 L34.10,18.37 Z" fill="#7c8089" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M26.00,16.00 L26.00,30.00 A6.00,2.52 0 0 0 38.00,30.00 L38.00,16.00 Z" fill="none" stroke="#17171b" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <ellipse cx="32.00" cy="16.00" rx="6.00" ry="2.52" fill="#ffffff" stroke="#17171b" stroke-width="2.4"/>
+  <polygon points="0.82,53.60 32.00,71.60 32.00,64.40 0.82,46.40" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="63.18,53.60 32.00,71.60 32.00,64.40 63.18,46.40" fill="#7c8089" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="32.00,28.40 63.18,46.40 32.00,64.40 0.82,46.40" fill="#d9dbe0" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <path d="M23.00,11.00 L23.00,46.40 A9.00,3.78 0 0 0 41.00,46.40 L41.00,11.00 Z" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M35.15,49.95 A9.00,3.78 0 0 0 41.00,46.40 L41.00,11.00 L35.15,14.55 Z" fill="#7c8089" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M23.00,11.00 L23.00,46.40 A9.00,3.78 0 0 0 41.00,46.40 L41.00,11.00 Z" fill="none" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <ellipse cx="32.00" cy="11.00" rx="9.00" ry="3.78" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
 </svg>

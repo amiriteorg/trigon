@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Arc3</title>
-  <path d="M10,46 A24,24 0 0 1 54,46" fill="none" stroke="#e6e8ec" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="10.00" cy="46.00" r="3.2" fill="#ffffff" stroke="#17171b" stroke-width="1.6"/>
-  <circle cx="32.00" cy="22.00" r="3.2" fill="#ffffff" stroke="#17171b" stroke-width="1.6"/>
-  <circle cx="54.00" cy="46.00" r="3.2" fill="#ffffff" stroke="#17171b" stroke-width="1.6"/>
+  <path d="M6,50 A27,27 0 0 1 58,50" fill="none" stroke="#e6e8ec" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="6.00" cy="50.00" r="4.4" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
+  <circle cx="32.00" cy="21.00" r="4.4" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
+  <circle cx="58.00" cy="50.00" r="4.4" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
 </svg>

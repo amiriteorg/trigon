@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Export</title>
-  <polygon points="10.00,34.00 10.00,54.00 54.00,54.00 54.00,34.00" fill="none" stroke="#e6e8ec" stroke-width="3" stroke-linejoin="round"/>
-  <polygon points="34.00,42.00 34.00,16.00 38.20,16.00 32.00,6.00 25.80,16.00 30.00,16.00 30.00,42.00" fill="#ffffff" stroke="#17171b" stroke-width="1.6" stroke-linejoin="round"/>
+  <polygon points="6.00,34.00 6.00,58.00 58.00,58.00 58.00,34.00" fill="none" stroke="#e6e8ec" stroke-width="4.4" stroke-linejoin="round"/>
+  <polygon points="34.70,16.00 40.06,16.00 32.00,3.00 23.94,16.00 29.30,16.00 29.30,46.00 34.70,46.00" fill="#ffffff" stroke="#17171b" stroke-width="2" stroke-linejoin="round"/>
 </svg>

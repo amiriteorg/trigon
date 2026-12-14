@@ -1,9 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Curvature map</title>
-  <path d="M8.0,45.6 L17.6,32.7 L17.6,54 L8.0,54 Z" fill="#ffffff" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M17.6,32.7 L27.2,21.6 L27.2,54 L17.6,54 Z" fill="#d9dbe0" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M27.2,21.6 L36.8,21.6 L36.8,54 L27.2,54 Z" fill="#a7abb3" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M36.8,21.6 L46.4,32.7 L46.4,54 L36.8,54 Z" fill="#7c8089" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M46.4,32.7 L56.0,45.6 L56.0,54 L46.4,54 Z" fill="#5d6169" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="8.0,45.6 10.0,43.3 12.0,40.7 14.0,37.9 16.0,35.0 18.0,32.1 20.0,29.3 22.0,26.7 24.0,24.4 26.0,22.5 28.0,21.1 30.0,20.3 32.0,20.0 34.0,20.3 36.0,21.1 38.0,22.5 40.0,24.4 42.0,26.7 44.0,29.3 46.0,32.1 48.0,35.0 50.0,37.9 52.0,40.7 54.0,43.3 56.0,45.6 56,54 8,54" fill="none" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
+  <path d="M4.0,54.3 L15.2,45.4 L15.2,60 L4.0,60 Z" fill="#ffffff" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M15.2,45.4 L26.4,32.1 L26.4,60 L15.2,60 Z" fill="#d9dbe0" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M26.4,32.1 L37.6,19.6 L37.6,60 L26.4,60 Z" fill="#a7abb3" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M37.6,19.6 L48.8,12.6 L48.8,60 L37.6,60 Z" fill="#7c8089" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M48.8,12.6 L60.0,13.7 L60.0,60 L48.8,60 Z" fill="#5d6169" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="4.0,54.3 6.0,53.2 8.0,51.8 10.0,50.3 12.0,48.5 14.0,46.6 16.0,44.5 18.0,42.3 20.0,39.9 22.0,37.5 24.0,35.1 26.0,32.6 28.0,30.2 30.0,27.8 32.0,25.4 34.0,23.2 36.0,21.1 38.0,19.2 40.0,17.5 42.0,16.0 44.0,14.7 46.0,13.6 48.0,12.8 50.0,12.3 52.0,12.0 54.0,12.0 56.0,12.3 58.0,12.9 60.0,13.7 60,60 4,60" fill="none" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
 </svg>

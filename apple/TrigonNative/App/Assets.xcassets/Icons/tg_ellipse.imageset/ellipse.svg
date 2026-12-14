@@ -1,7 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Ellipse</title>
-  <ellipse cx="32.00" cy="32.00" rx="24.00" ry="13.00" fill="none" stroke="#e6e8ec" stroke-width="2.4"/>
-  <circle cx="32.00" cy="32.00" r="3.2" fill="#ffffff" stroke="#17171b" stroke-width="1.6"/>
-  <circle cx="56.00" cy="32.00" r="3.2" fill="#ffffff" stroke="#17171b" stroke-width="1.6"/>
-  <circle cx="32.00" cy="19.00" r="3.2" fill="#ffffff" stroke="#17171b" stroke-width="1.6"/>
+  <ellipse cx="32.00" cy="32.00" rx="27.00" ry="16.00" fill="none" stroke="#e6e8ec" stroke-width="4.4"/>
+  <polyline points="32.00,32.00 59.00,32.00" fill="none" stroke="#8a8e96" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
+  <circle cx="32.00" cy="32.00" r="4.4" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
+  <circle cx="59.00" cy="32.00" r="4.4" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
+  <circle cx="32.00" cy="16.00" r="4.4" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
 </svg>

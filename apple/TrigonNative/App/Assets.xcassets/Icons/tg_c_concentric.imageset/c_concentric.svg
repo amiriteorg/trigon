@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>C concentric</title>
-  <circle cx="32.00" cy="32.00" r="20.00" fill="none" stroke="#e6e8ec" stroke-width="2.4"/>
-  <circle cx="32.00" cy="32.00" r="10.00" fill="none" stroke="#e6e8ec" stroke-width="2.4"/>
-  <circle cx="32.00" cy="32.00" r="3" fill="#ffffff" stroke="#17171b" stroke-width="1.6"/>
+  <circle cx="32.00" cy="32.00" r="26.00" fill="none" stroke="#e6e8ec" stroke-width="4.4"/>
+  <circle cx="32.00" cy="32.00" r="14.00" fill="none" stroke="#e6e8ec" stroke-width="4.4"/>
+  <circle cx="32.00" cy="32.00" r="5" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
 </svg>

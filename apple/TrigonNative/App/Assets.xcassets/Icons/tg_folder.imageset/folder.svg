@@ -1,4 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Folder</title>
-  <path d="M8,18 H26 L30,22 H56 V50 H8 Z" fill="#a7abb3" stroke="#17171b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M4,14 H24 L29,20 H60 V54 H4 Z" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M4,26 H60 V54 H4 Z" fill="#d9dbe0" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

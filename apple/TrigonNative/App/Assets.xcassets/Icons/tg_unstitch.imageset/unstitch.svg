@@ -1,6 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Unstitch</title>
-  <path d="M6,40 L26,30 L26,52 L6,58 Z" fill="#a7abb3" stroke="#17171b" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M36,30 L58,36 L58,56 L36,52 Z" fill="#d9dbe0" stroke="#17171b" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="31.00,26.00 31.00,58.00" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="3 3"/>
+  <path d="M2,38 L24,26 L24,54 L2,60 Z" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M40,26 L62,32 L62,58 L40,54 Z" fill="#d9dbe0" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="32.00,20.00 32.00,62.00" fill="none" stroke="#ffffff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
+  <polygon points="21.00,10.30 21.00,7.66 14.00,12.00 21.00,16.34 21.00,13.70 28.00,13.70 28.00,10.30" fill="#ffffff" stroke="#17171b" stroke-width="2" stroke-linejoin="round"/>
+  <polygon points="43.00,13.70 43.00,16.34 50.00,12.00 43.00,7.66 43.00,10.30 36.00,10.30 36.00,13.70" fill="#ffffff" stroke="#17171b" stroke-width="2" stroke-linejoin="round"/>
 </svg>

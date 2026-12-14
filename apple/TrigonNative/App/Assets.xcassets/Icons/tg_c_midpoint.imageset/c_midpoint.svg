@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>C midpoint</title>
-  <polyline points="10.00,46.00 54.00,18.00" fill="none" stroke="#e6e8ec" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <polygon points="32.00,25.00 38.00,32.00 32.00,39.00 26.00,32.00" fill="#ffffff" stroke="#17171b" stroke-width="1.6" stroke-linejoin="round"/>
+  <polyline points="6.00,54.00 58.00,10.00" fill="none" stroke="#e6e8ec" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polygon points="32.00,22.00 42.00,32.00 32.00,42.00 22.00,32.00" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
 </svg>

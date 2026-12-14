@@ -1,9 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Params</title>
-  <polyline points="10.00,16.00 54.00,16.00" fill="none" stroke="#e6e8ec" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="20.00" cy="16.00" r="5.00" fill="#ffffff" stroke="#17171b" stroke-width="1.8"/>
-  <polyline points="10.00,32.00 54.00,32.00" fill="none" stroke="#e6e8ec" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="38.00" cy="32.00" r="5.00" fill="#ffffff" stroke="#17171b" stroke-width="1.8"/>
-  <polyline points="10.00,48.00 54.00,48.00" fill="none" stroke="#e6e8ec" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="28.00" cy="48.00" r="5.00" fill="#ffffff" stroke="#17171b" stroke-width="1.8"/>
+  <polyline points="6.00,12.00 58.00,12.00" fill="none" stroke="#e6e8ec" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="20.00" cy="12.00" r="7.00" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
+  <polyline points="6.00,32.00 58.00,32.00" fill="none" stroke="#e6e8ec" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="42.00" cy="32.00" r="7.00" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
+  <polyline points="6.00,52.00 58.00,52.00" fill="none" stroke="#e6e8ec" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="30.00" cy="52.00" r="7.00" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
 </svg>

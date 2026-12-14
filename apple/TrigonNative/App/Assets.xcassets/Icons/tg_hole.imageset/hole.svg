@@ -1,7 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Hole</title>
-  <polygon points="9.48,40.00 32.00,53.00 32.00,41.00 9.48,28.00" fill="#a7abb3" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
-  <polygon points="54.52,40.00 32.00,53.00 32.00,41.00 54.52,28.00" fill="#7c8089" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
-  <polygon points="32.00,15.00 54.52,28.00 32.00,41.00 9.48,28.00" fill="#ffffff" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
-  <ellipse cx="32.00" cy="28.00" rx="7.50" ry="4.30" fill="#2c2c31" stroke="#17171b" stroke-width="2.4"/>
+  <polygon points="2.90,38.00 32.00,54.80 32.00,42.80 2.90,26.00" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="61.10,38.00 32.00,54.80 32.00,42.80 61.10,26.00" fill="#7c8089" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="32.00,9.20 61.10,26.00 32.00,42.80 2.90,26.00" fill="#d9dbe0" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <ellipse cx="32.00" cy="26.00" rx="12.49" ry="7.21" fill="#1f1f23" stroke="none" stroke-width="0"/>
+  <path d="M19.51,26.00 A12.49,7.21 0 0 1 44.49,26.00 A12.49,1.44 0 0 0 19.51,26.00 Z" fill="#7c8089" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/>
+  <ellipse cx="32.00" cy="26.00" rx="12.49" ry="7.21" fill="none" stroke="#17171b" stroke-width="7.0"/>
+  <ellipse cx="32.00" cy="26.00" rx="12.49" ry="7.21" fill="none" stroke="#ffffff" stroke-width="3.6000000000000005"/>
 </svg>

@@ -1,5 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Plane angle</title>
-  <polygon points="32.00,28.00 59.71,44.00 32.00,60.00 4.29,44.00" fill="#d9dbe0" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round" fill-opacity="0.92"/>
-  <polygon points="18.14,36.00 45.86,52.00 37.20,39.00 9.48,23.00" fill="#ffffff" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round" fill-opacity="0.92"/>
+  <polygon points="32.00,26.00 66.64,46.00 32.00,66.00 -2.64,46.00" fill="#d9dbe0" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round" fill-opacity="0.92"/>
+  <polygon points="14.68,36.00 49.32,56.00 38.50,37.25 3.85,17.25" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round" fill-opacity="0.95"/>
+  <polyline points="12.51,34.75 51.49,57.25" fill="none" stroke="#17171b" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

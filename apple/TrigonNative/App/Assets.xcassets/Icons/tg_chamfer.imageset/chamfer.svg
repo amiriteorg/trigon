@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Chamfer</title>
-  <polygon points="11.22,40.00 32.00,52.00 32.00,43.00 11.22,31.00" fill="#a7abb3" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
-  <polygon points="52.78,40.00 32.00,52.00 32.00,43.00 38.06,32.50 52.78,24.00" fill="#7c8089" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
-  <polygon points="32.00,12.00 52.78,24.00 38.06,32.50 17.28,20.50" fill="#d9dbe0" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
-  <polygon points="17.28,20.50 38.06,32.50 32.00,43.00 11.22,31.00" fill="#ffffff" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
+  <polygon points="6.02,42.00 32.00,57.00 32.00,47.00 6.02,32.00" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="57.98,42.00 32.00,57.00 32.00,47.00 40.66,32.00 57.98,22.00" fill="#7c8089" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="32.00,7.00 57.98,22.00 40.66,32.00 14.68,17.00" fill="#d9dbe0" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="14.68,17.00 40.66,32.00 32.00,47.00 6.02,32.00" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
 </svg>

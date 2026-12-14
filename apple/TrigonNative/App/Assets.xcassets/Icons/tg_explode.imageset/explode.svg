@@ -1,11 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Explode</title>
-  <polygon points="18.14,56.00 32.00,64.00 32.00,56.00 18.14,48.00" fill="#a7abb3" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
-  <polygon points="45.86,56.00 32.00,64.00 32.00,56.00 45.86,48.00" fill="#7c8089" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
-  <polygon points="32.00,40.00 45.86,48.00 32.00,56.00 18.14,48.00" fill="#d9dbe0" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
-  <polygon points="18.14,28.00 32.00,36.00 32.00,30.00 18.14,22.00" fill="#a7abb3" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
-  <polygon points="45.86,28.00 32.00,36.00 32.00,30.00 45.86,22.00" fill="#7c8089" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
-  <polygon points="32.00,14.00 45.86,22.00 32.00,30.00 18.14,22.00" fill="#ffffff" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
-  <polygon points="53.10,34.00 53.10,21.00 55.10,21.00 52.00,16.00 48.90,21.00 50.90,21.00 50.90,34.00" fill="#ffffff" stroke="#17171b" stroke-width="1.6" stroke-linejoin="round"/>
-  <polygon points="13.10,34.00 13.10,21.00 15.10,21.00 12.00,16.00 8.90,21.00 10.90,21.00 10.90,34.00" fill="#ffffff" stroke="#17171b" stroke-width="1.6" stroke-linejoin="round"/>
+  <polygon points="12.08,46.50 32.00,58.00 32.00,47.65 12.08,36.15" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="51.92,46.50 32.00,58.00 32.00,47.65 51.92,36.15" fill="#7c8089" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="32.00,24.65 51.92,36.15 32.00,47.65 12.08,36.15" fill="#d9dbe0" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="12.08,18.50 32.00,30.00 32.00,21.95 12.08,10.45" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="51.92,18.50 32.00,30.00 32.00,21.95 51.92,10.45" fill="#7c8089" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="32.00,-1.05 51.92,10.45 32.00,21.95 12.08,10.45" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="58.00,15.00 61.58,15.00 56.00,6.00 50.42,15.00 54.00,15.00 54.00,40.00 58.00,40.00" fill="#ffffff" stroke="#17171b" stroke-width="2" stroke-linejoin="round"/>
+  <polygon points="10.00,15.00 13.58,15.00 8.00,6.00 2.42,15.00 6.00,15.00 6.00,40.00 10.00,40.00" fill="#ffffff" stroke="#17171b" stroke-width="2" stroke-linejoin="round"/>
 </svg>

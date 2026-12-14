@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>C equal</title>
-  <polyline points="16.00,26.00 48.00,26.00" fill="none" stroke="#e6e8ec" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="16.00,38.00 48.00,38.00" fill="none" stroke="#e6e8ec" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="10.00,23.00 54.00,23.00" fill="none" stroke="#e6e8ec" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="10.00,41.00 54.00,41.00" fill="none" stroke="#e6e8ec" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

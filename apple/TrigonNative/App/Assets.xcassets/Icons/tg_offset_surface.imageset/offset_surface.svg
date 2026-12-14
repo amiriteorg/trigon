@@ -1,5 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Offset surface</title>
-  <path d="M8,46 Q32,26 56,46" fill="none" stroke="#8a8e96" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 3"/>
-  <path d="M8,34 Q32,14 56,34 L56,40 Q32,20 8,40 Z" fill="#ffffff" stroke="#17171b" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M4,54 Q32,30 60,54" fill="none" stroke="#8a8e96" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
+  <path d="M4,32 Q32,8 60,32 L60,40 Q32,16 4,40 Z" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <polygon points="33.80,37.00 36.34,37.00 32.00,30.00 27.66,37.00 30.20,37.00 30.20,44.00 33.80,44.00" fill="#ffffff" stroke="#17171b" stroke-width="2" stroke-linejoin="round"/>
 </svg>

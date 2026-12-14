@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Spline</title>
-  <path d="M8,46 C20,10 34,56 56,18" fill="none" stroke="#e6e8ec" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="8.00" cy="46.00" r="3.2" fill="#ffffff" stroke="#17171b" stroke-width="1.6"/>
-  <circle cx="24.00" cy="26.00" r="3.2" fill="#ffffff" stroke="#17171b" stroke-width="1.6"/>
-  <circle cx="40.00" cy="40.00" r="3.2" fill="#ffffff" stroke="#17171b" stroke-width="1.6"/>
-  <circle cx="56.00" cy="18.00" r="3.2" fill="#ffffff" stroke="#17171b" stroke-width="1.6"/>
+  <path d="M6,50 C18,4 36,62 58,14" fill="none" stroke="#e6e8ec" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="6.00" cy="50.00" r="4.4" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
+  <circle cx="22.00" cy="26.00" r="4.4" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
+  <circle cx="42.00" cy="40.00" r="4.4" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
+  <circle cx="58.00" cy="14.00" r="4.4" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
 </svg>

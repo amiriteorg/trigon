@@ -1,6 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Slot overall</title>
-  <path d="M20,22 H44 A10,10 0 0 1 44,42 H20 A10,10 0 0 1 20,22 Z" fill="none" stroke="#e6e8ec" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="10.00" cy="32.00" r="3.2" fill="#ffffff" stroke="#17171b" stroke-width="1.6"/>
-  <circle cx="54.00" cy="32.00" r="3.2" fill="#ffffff" stroke="#17171b" stroke-width="1.6"/>
+  <path d="M18,20 H46 A12,12 0 0 1 46,44 H18 A12,12 0 0 1 18,20 Z" fill="none" stroke="#e6e8ec" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="18.00,32.00 46.00,32.00" fill="none" stroke="#8a8e96" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
+  <circle cx="6.00" cy="32.00" r="4.4" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
+  <circle cx="58.00" cy="32.00" r="4.4" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
 </svg>

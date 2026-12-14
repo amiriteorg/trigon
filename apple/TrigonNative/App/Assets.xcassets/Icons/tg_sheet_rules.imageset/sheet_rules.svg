@@ -1,8 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Sheet rules</title>
-  <polygon points="14.00,10.00 44.00,10.00 52.00,18.00 52.00,54.00 14.00,54.00" fill="#d9dbe0" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
-  <polyline points="20.00,22.00 46.00,22.00" fill="none" stroke="#17171b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="20.00,30.00 46.00,30.00" fill="none" stroke="#17171b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="20.00,38.00 46.00,38.00" fill="none" stroke="#17171b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="20.00,46.00 46.00,46.00" fill="none" stroke="#17171b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <polygon points="12.00,6.00 41.00,6.00 52.00,17.00 52.00,58.00 12.00,58.00" fill="#d9dbe0" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="41.00,6.00 41.00,17.00 52.00,17.00" fill="#a7abb3" stroke="#17171b" stroke-width="2" stroke-linejoin="round"/>
+  <polyline points="19.00,20.00 45.00,20.00" fill="none" stroke="#17171b" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="19.00,29.00 45.00,29.00" fill="none" stroke="#17171b" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="19.00,38.00 45.00,38.00" fill="none" stroke="#17171b" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="19.00,47.00 45.00,47.00" fill="none" stroke="#17171b" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

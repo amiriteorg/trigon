@@ -1,16 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Screw</title>
-  <path d="M20.00,10.00 L20.00,16.00 A12.00,5.04 0 0 0 44.00,16.00 L44.00,10.00 Z" fill="#a7abb3" stroke="#17171b" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M36.20,20.74 A12.00,5.04 0 0 0 44.00,16.00 L44.00,10.00 L36.20,14.74 Z" fill="#7c8089" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M20.00,10.00 L20.00,16.00 A12.00,5.04 0 0 0 44.00,16.00 L44.00,10.00 Z" fill="none" stroke="#17171b" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <ellipse cx="32.00" cy="10.00" rx="12.00" ry="5.04" fill="#ffffff" stroke="#17171b" stroke-width="2.4"/>
-  <path d="M26.00,22.00 L26.00,54.00 A6.00,2.52 0 0 0 38.00,54.00 L38.00,22.00 Z" fill="#a7abb3" stroke="#17171b" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M34.10,56.37 A6.00,2.52 0 0 0 38.00,54.00 L38.00,22.00 L34.10,24.37 Z" fill="#7c8089" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M26.00,22.00 L26.00,54.00 A6.00,2.52 0 0 0 38.00,54.00 L38.00,22.00 Z" fill="none" stroke="#17171b" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <ellipse cx="32.00" cy="22.00" rx="6.00" ry="2.52" fill="#d9dbe0" stroke="#17171b" stroke-width="2.4"/>
-  <polyline points="26.00,30.00 38.00,27.00" fill="none" stroke="#17171b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="26.00,36.00 38.00,33.00" fill="none" stroke="#17171b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="26.00,42.00 38.00,39.00" fill="none" stroke="#17171b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="26.00,48.00 38.00,45.00" fill="none" stroke="#17171b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="28.00,10.00 36.00,10.00" fill="none" stroke="#17171b" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M16.00,7.00 L16.00,15.00 A16.00,6.72 0 0 0 48.00,15.00 L48.00,7.00 Z" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M37.60,21.32 A16.00,6.72 0 0 0 48.00,15.00 L48.00,7.00 L37.60,13.32 Z" fill="#7c8089" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M16.00,7.00 L16.00,15.00 A16.00,6.72 0 0 0 48.00,15.00 L48.00,7.00 Z" fill="none" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <ellipse cx="32.00" cy="7.00" rx="16.00" ry="6.72" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
+  <path d="M24.50,22.00 L24.50,56.00 A7.50,3.15 0 0 0 39.50,56.00 L39.50,22.00 Z" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M34.62,58.96 A7.50,3.15 0 0 0 39.50,56.00 L39.50,22.00 L34.62,24.96 Z" fill="#7c8089" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M24.50,22.00 L24.50,56.00 A7.50,3.15 0 0 0 39.50,56.00 L39.50,22.00 Z" fill="none" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <ellipse cx="32.00" cy="22.00" rx="7.50" ry="3.15" fill="#d9dbe0" stroke="#17171b" stroke-width="2.6"/>
+  <polyline points="24.50,29.50 39.50,25.50" fill="none" stroke="#17171b" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="24.50,35.50 39.50,31.50" fill="none" stroke="#17171b" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="24.50,41.50 39.50,37.50" fill="none" stroke="#17171b" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="24.50,47.50 39.50,43.50" fill="none" stroke="#17171b" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="24.50,53.50 39.50,49.50" fill="none" stroke="#17171b" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="26.00,7.00 38.00,7.00" fill="none" stroke="#17171b" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

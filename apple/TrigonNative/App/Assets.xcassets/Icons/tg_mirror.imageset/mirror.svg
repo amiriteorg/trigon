@@ -1,10 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Mirror</title>
-  <polygon points="9.48,33.00 18.14,38.00 18.14,26.00 9.48,21.00" fill="#a7abb3" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
-  <polygon points="26.80,33.00 18.14,38.00 18.14,26.00 26.80,21.00" fill="#7c8089" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
-  <polygon points="18.14,16.00 26.80,21.00 18.14,26.00 9.48,21.00" fill="#d9dbe0" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
-  <polyline points="32.00,6.00 32.00,58.00" fill="none" stroke="#8a8e96" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 3"/>
-  <polygon points="37.20,33.00 45.86,38.00 45.86,26.00 37.20,21.00" fill="#d9dbe0" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
-  <polygon points="54.52,33.00 45.86,38.00 45.86,26.00 54.52,21.00" fill="#a7abb3" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
-  <polygon points="45.86,16.00 54.52,21.00 45.86,26.00 37.20,21.00" fill="#ffffff" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
+  <polygon points="3.05,41.00 16.00,48.48 16.00,30.08 3.05,22.60" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="28.95,41.00 16.00,48.48 16.00,30.08 28.95,22.60" fill="#7c8089" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="16.00,15.12 28.95,22.60 16.00,30.08 3.05,22.60" fill="#d9dbe0" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polyline points="32.00,2.00 32.00,62.00" fill="none" stroke="#8a8e96" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
+  <polygon points="35.05,41.00 48.00,48.48 48.00,30.08 35.05,22.60" fill="#d9dbe0" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="60.95,41.00 48.00,48.48 48.00,30.08 60.95,22.60" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="48.00,15.12 60.95,22.60 48.00,30.08 35.05,22.60" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
 </svg>

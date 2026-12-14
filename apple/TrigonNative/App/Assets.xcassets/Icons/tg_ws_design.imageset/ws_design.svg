@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Ws design</title>
-  <polygon points="11.22,40.00 32.00,52.00 32.00,36.00 11.22,24.00" fill="#a7abb3" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
-  <polygon points="52.78,40.00 32.00,52.00 32.00,36.00 52.78,24.00" fill="#7c8089" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
-  <polygon points="32.00,12.00 52.78,24.00 32.00,36.00 11.22,24.00" fill="#d9dbe0" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
-  <path d="M44,6 L54,16 L36,34 L27,36 L29,27 Z" fill="#ffffff" stroke="#17171b" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <polygon points="3.23,46.00 28.00,60.30 28.00,40.50 3.23,26.20" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="52.77,46.00 28.00,60.30 28.00,40.50 52.77,26.20" fill="#7c8089" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="28.00,11.90 52.77,26.20 28.00,40.50 3.23,26.20" fill="#d9dbe0" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <path d="M46,2 L60,16 L38,38 L26,41 L29,29 Z" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

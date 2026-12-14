@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Polygon edge</title>
-  <polygon points="32.00,12.00 50.19,22.50 50.19,43.50 32.00,54.00 13.81,43.50 13.81,22.50" fill="none" stroke="#e6e8ec" stroke-width="2.4" stroke-linejoin="round"/>
-  <polyline points="32.00,54.00 13.81,43.50" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="32.00" cy="54.00" r="3.2" fill="#ffffff" stroke="#17171b" stroke-width="1.6"/>
-  <circle cx="13.81" cy="43.50" r="3.2" fill="#ffffff" stroke="#17171b" stroke-width="1.6"/>
+  <polygon points="32.00,6.00 54.52,19.00 54.52,45.00 32.00,58.00 9.48,45.00 9.48,19.00" fill="none" stroke="#e6e8ec" stroke-width="4.4" stroke-linejoin="round"/>
+  <polyline points="54.52,45.00 32.00,58.00" fill="none" stroke="#ffffff" stroke-width="5.6000000000000005" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="54.52" cy="45.00" r="4.4" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
+  <circle cx="32.00" cy="58.00" r="4.4" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
 </svg>

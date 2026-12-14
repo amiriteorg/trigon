@@ -1,29 +1,29 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Gear</title>
-  <polyline points="47.00,33.00 53.00,33.00" fill="none" stroke="#17171b" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="47.00,33.00 52.00,33.00" fill="none" stroke="#a7abb3" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="44.99,40.50 50.19,43.50" fill="none" stroke="#17171b" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="44.99,40.50 49.32,43.00" fill="none" stroke="#a7abb3" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="39.50,45.99 42.50,51.19" fill="none" stroke="#17171b" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="39.50,45.99 42.00,50.32" fill="none" stroke="#a7abb3" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="32.00,48.00 32.00,54.00" fill="none" stroke="#17171b" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="32.00,48.00 32.00,53.00" fill="none" stroke="#a7abb3" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="24.50,45.99 21.50,51.19" fill="none" stroke="#17171b" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="24.50,45.99 22.00,50.32" fill="none" stroke="#a7abb3" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="19.01,40.50 13.81,43.50" fill="none" stroke="#17171b" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="19.01,40.50 14.68,43.00" fill="none" stroke="#a7abb3" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="17.00,33.00 11.00,33.00" fill="none" stroke="#17171b" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="17.00,33.00 12.00,33.00" fill="none" stroke="#a7abb3" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="19.01,25.50 13.81,22.50" fill="none" stroke="#17171b" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="19.01,25.50 14.68,23.00" fill="none" stroke="#a7abb3" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="24.50,20.01 21.50,14.81" fill="none" stroke="#17171b" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="24.50,20.01 22.00,15.68" fill="none" stroke="#a7abb3" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="32.00,18.00 32.00,12.00" fill="none" stroke="#17171b" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="32.00,18.00 32.00,13.00" fill="none" stroke="#a7abb3" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="39.50,20.01 42.50,14.81" fill="none" stroke="#17171b" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="39.50,20.01 42.00,15.68" fill="none" stroke="#a7abb3" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="44.99,25.50 50.19,22.50" fill="none" stroke="#17171b" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="44.99,25.50 49.32,23.00" fill="none" stroke="#a7abb3" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="32.00" cy="33.00" r="16.00" fill="#a7abb3" stroke="#17171b" stroke-width="2"/>
-  <circle cx="32.00" cy="33.00" r="6.00" fill="#28282d" stroke="#17171b" stroke-width="2"/>
+  <polyline points="52.00,32.00 59.00,32.00" fill="none" stroke="#17171b" stroke-width="8.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="52.00,32.00 58.00,32.00" fill="none" stroke="#a7abb3" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="49.32,42.00 55.38,45.50" fill="none" stroke="#17171b" stroke-width="8.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="49.32,42.00 54.52,45.00" fill="none" stroke="#a7abb3" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="42.00,49.32 45.50,55.38" fill="none" stroke="#17171b" stroke-width="8.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="42.00,49.32 45.00,54.52" fill="none" stroke="#a7abb3" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="32.00,52.00 32.00,59.00" fill="none" stroke="#17171b" stroke-width="8.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="32.00,52.00 32.00,58.00" fill="none" stroke="#a7abb3" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="22.00,49.32 18.50,55.38" fill="none" stroke="#17171b" stroke-width="8.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="22.00,49.32 19.00,54.52" fill="none" stroke="#a7abb3" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="14.68,42.00 8.62,45.50" fill="none" stroke="#17171b" stroke-width="8.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="14.68,42.00 9.48,45.00" fill="none" stroke="#a7abb3" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="12.00,32.00 5.00,32.00" fill="none" stroke="#17171b" stroke-width="8.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="12.00,32.00 6.00,32.00" fill="none" stroke="#a7abb3" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="14.68,22.00 8.62,18.50" fill="none" stroke="#17171b" stroke-width="8.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="14.68,22.00 9.48,19.00" fill="none" stroke="#a7abb3" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="22.00,14.68 18.50,8.62" fill="none" stroke="#17171b" stroke-width="8.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="22.00,14.68 19.00,9.48" fill="none" stroke="#a7abb3" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="32.00,12.00 32.00,5.00" fill="none" stroke="#17171b" stroke-width="8.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="32.00,12.00 32.00,6.00" fill="none" stroke="#a7abb3" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="42.00,14.68 45.50,8.62" fill="none" stroke="#17171b" stroke-width="8.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="42.00,14.68 45.00,9.48" fill="none" stroke="#a7abb3" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="49.32,22.00 55.38,18.50" fill="none" stroke="#17171b" stroke-width="8.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="49.32,22.00 54.52,19.00" fill="none" stroke="#a7abb3" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="32.00" cy="32.00" r="21.00" fill="#a7abb3" stroke="#17171b" stroke-width="2.6"/>
+  <circle cx="32.00" cy="32.00" r="8.00" fill="#28282d" stroke="#17171b" stroke-width="2.6"/>
 </svg>
