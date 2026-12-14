@@ -156,7 +156,15 @@ impl Core {
         if path.ends_with(".trigon") {
             // The design as the engine saves it: its document with what the session shows and
             // hides (visibility lives on the session, not in `doc`).
-            let design = solidcraft_engine::io::write_design(&self.session.design()).map_err(|e| e.to_string())?;
+            // A design holding pictures (decals, canvases) or other binary data goes in as a
+            // container, which keeps them; any other stays the plain design it always was.
+            let design = self.session.design();
+            let design = if design.binary_data().is_empty() {
+                solidcraft_engine::io::write_design(&design)
+            } else {
+                solidcraft_engine::io::write_design_container(&design)
+            }
+            .map_err(|e| e.to_string())?;
             let doc = trigon_studio::Document { design, studio: self.studio.clone().unwrap_or_default() };
             let bytes = doc.to_bytes().map_err(|e| e.to_string())?;
             std::fs::write(path, bytes).map_err(|e| format!("{path}: {e}"))?;
@@ -3099,6 +3107,29 @@ mod tests {
         let centre = png.get_pixel(16, 16).0;
         let (r, g) = (u16::from(centre[0]), u16::from(centre[1]));
         if r > 60 && r > 2 * g { Ok(()) } else { Err(format!("the top's centre is {centre:?}, not red")) }
+    }
+
+    /// A Trigon document keeps its decals: saved and opened again, the picture is still on
+    /// the face (a design holding pictures is written as a container inside the document).
+    #[test]
+    fn a_trigon_document_keeps_its_decals() -> Result<(), String> {
+        let dir = std::env::temp_dir().join(format!("trigon-keeps-decal-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let picture = dir.join("logo.png");
+        image::RgbaImage::from_pixel(4, 2, image::Rgba([200, 30, 30, 255])).save(&picture).map_err(|e| e.to_string())?;
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 40, "width": 40, "height": 10, "operation": "new" }))?;
+        core.execute("canvas.decal", &json!({ "path": picture.to_string_lossy(), "face": [20.0, 20.0, 10.0] }))?;
+        let file = dir.join("Decal.trigon");
+        core.save(&file.to_string_lossy())?;
+        let mut again = Core::default();
+        again.open(&file.to_string_lossy())?;
+        let images = again.images();
+        std::fs::remove_dir_all(&dir).ok();
+        match images.as_slice() {
+            [image] if image.decal && image.size == [4, 2] => Ok(()),
+            other => Err(format!("{} pictures after opening it again", other.len())),
+        }
     }
 
     /// A grounded base with two arms, each on a revolute joint (A, B) to the base's top.
