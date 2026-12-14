@@ -253,9 +253,46 @@ impl Core {
         if flat.is_ok() {
             return flat.map_err(|e| e.to_string());
         }
+        // A tap reads back a hair off the face: on the face under it, it may be flat after all.
+        if let Some(on) = self.on_nearest_face(face) {
+            let flat = self.session.execute("sketch.create", &json!({ "plane": { "face": on } }));
+            if flat.is_ok() {
+                return flat.map_err(|e| e.to_string());
+            }
+        }
         let plane = self.session.execute("construct.plane.tangent", &json!({ "face": { "face": face } })).map_err(|e| e.to_string())?;
         let name = plane["name"].as_str().ok_or("the tangent plane has no name")?.to_owned();
         self.session.execute("sketch.create", &json!({ "plane": name })).map_err(|e| e.to_string())
+    }
+
+    /// `point` ([x, y, z]) put on the plane of the body triangle it is nearest, within half a
+    /// millimetre and inside the triangle seen along its normal: a tap read back from the GPU's
+    /// depth, put on the face it was on. None when no triangle is that near.
+    fn on_nearest_face(&self, point: &Value) -> Option<[f64; 3]> {
+        let at: Vec<f64> = point.as_array()?.iter().filter_map(Value::as_f64).collect();
+        let [x, y, z] = at[..] else { return None };
+        let q = cad_values::Vec3::new(x, y, z);
+        let mut best: Option<(f64, cad_values::Vec3)> = None;
+        for body in &self.world().bodies {
+            let mesh = body.mesh();
+            for t in &mesh.triangles {
+                let [a, b, c] = t.map(|v| mesh.positions[v as usize]);
+                let n = (b - a).cross(c - a);
+                let area = n.len();
+                if area <= 0.0 {
+                    continue;
+                }
+                let n = n * (1.0 / area);
+                let d = (q - a).dot(n);
+                let on = q - n * d;
+                // Inside: on the inner side of each edge.
+                let inside = [(a, b), (b, c), (c, a)].iter().all(|&(e0, e1)| (e1 - e0).cross(on - e0).dot(n) >= -1e-9);
+                if inside && d.abs() <= 0.5 && best.is_none_or(|(bd, _)| d.abs() < bd) {
+                    best = Some((d.abs(), on));
+                }
+            }
+        }
+        best.map(|(_, p)| [p.x, p.y, p.z])
     }
 
     /// Decal on a tapped face, `{path, face: [x, y, z], body, index, width?}`: the picture
@@ -3013,6 +3050,17 @@ mod tests {
         } else {
             Ok(())
         }
+    }
+
+    /// New Sketch on a flat face tapped a hair off it (as the GPU reads a tap back) is on the
+    /// face itself, not on a construction plane tangent to it.
+    #[test]
+    fn a_sketch_on_a_flat_face_tapped_off_it_is_on_the_face() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 40, "width": 40, "height": 20, "operation": "new" }))?;
+        core.execute("trigon.sketch_on_face", &json!({ "face": [16.8477, 12.7403, 20.0134] }))?;
+        let planes = core.timeline().to_string().matches("\"Plane\"").count() + core.timeline().to_string().matches("Tangent").count();
+        if planes > 0 { Err(format!("a construction plane was made: {}", core.timeline())) } else { Ok(()) }
     }
 
     /// A grounded base with two arms, each on a revolute joint (A, B) to the base's top.
