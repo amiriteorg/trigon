@@ -57,6 +57,9 @@ final class ViewportModel: ObservableObject {
     /// Marks drawn over the model, seen through it (the centre of mass, inside the part).
     var pointMarkers: [[SIMD3<Double>]] = [] { didSet { updateOverlays(); redraw() } }
     /// Extrude's pull handle while its dialog is open, and what a drag of it sets (the distance).
+    /// Whether the pull handle also outlines the extrusion it makes (Extrude's does; a
+    /// fillet's, which the live preview shows, does not).
+    var pullOutlinesProfiles = true
     var pullHandle: PullHandle? { didSet { if pullHandle != oldValue { updateOverlays(); redraw() } } }
     var onPull: ((Double) -> Void)?
     private var pulling = false
@@ -436,7 +439,7 @@ final class ViewportModel: ObservableObject {
                           [h.tip + (side + cam.upward) * 5 * k, h.tip + (side - cam.upward) * 5 * k, h.tip + (-side - cam.upward) * 5 * k,
                            h.tip + (-side + cam.upward) * 5 * k, h.tip + (side + cam.upward) * 5 * k]]
                 let chosen = pickedProfiles.isEmpty ? profiles : pickedProfiles.sorted().filter { $0 < profiles.count }.map { profiles[$0] }
-                outcome = h.preview(chosen)
+                if pullOutlinesProfiles { outcome = h.preview(chosen) }
             }
             renderer.overlays = [
                 (segments(outcome), SIMD4(0.9, 0.92, 0.95, 0.55), 1.25),

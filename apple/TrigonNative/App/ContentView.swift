@@ -50,6 +50,8 @@ struct ContentView: View {
     @State private var preview: Task<Void, Never>?
     /// The dialog's live preview, debounced while its values change.
     @State private var dialogPreview: Task<Void, Never>?
+    /// The edge a fillet's or chamfer's handle stands on.
+    @State private var edgeHandleOn: Pick?
     @State private var previewStart: Camera?
     /// The Animation clip's kind, and its motion study.
     @State private var clipKind = ClipKind.turntable
@@ -565,6 +567,29 @@ struct ContentView: View {
     /// Extrude's pull handle: on the profiles while its dialog extrudes a distance, setting
     /// the dialog's distance as it is dragged.
     private func syncPullHandle() {
+        // Fillet and chamfer: an arrow on the first picked edge, into the corner, as long as
+        // the radius (or distance); dragging it sets the value, which the live preview shows.
+        if workspace == .design, let d = dialog, d.command == .fillet || d.command == .chamfer,
+           let edge = d.picks.first(where: { $0.kind == .edge }) {
+            let key = d.command == .fillet ? "Radius" : "Distance"
+            let value = d.values[key] ?? 2
+            var h: PullHandle?
+            // Made once per edge, from the design at rest; after that only its length follows
+            // the value (the preview's mesh is not the edge's).
+            if var existing = viewport.pullHandle, edgeHandleOn == edge {
+                existing.distance = value
+                h = existing
+            } else if let body = document.scene.bodies.first(where: { $0.id == edge.body }) {
+                h = PullHandle(edge: edge, in: body, distance: value)
+            }
+            edgeHandleOn = h == nil ? nil : edge
+            viewport.pullOutlinesProfiles = false
+            viewport.pullHandle = h
+            viewport.onPull = { v in dialog?.values[key] = max(v, 0.1) }
+            return
+        }
+        edgeHandleOn = nil
+        viewport.pullOutlinesProfiles = true
         guard workspace == .design, let d = dialog, d.command == .extrude, (d.choices["extent"] ?? "distance") == "distance",
               let h = PullHandle(profiles: viewport.profiles, picked: viewport.pickedProfiles, distance: d.values["Distance"] ?? 10,
                                  flipped: d.choices["direction"] == "negative") else {

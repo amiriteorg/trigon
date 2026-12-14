@@ -43,4 +43,25 @@ final class PullHandleTests: XCTestCase {
         XCTAssertEqual(PullHandle.dragged(-12, step: 5), -10)
         XCTAssertEqual(PullHandle.dragged(13, step: 5), 15)
     }
+
+    /// Fillet's and chamfer's handle stands on the picked edge, pointing into the material
+    /// between its two faces (against the bisector of their normals), as long as the radius.
+    func testAnEdgesHandlePointsIntoTheCorner() throws {
+        // Two faces meeting along the X axis: face 1 on top (z = 0, y from -1 to 0, facing +Z),
+        // face 2 in front (y = 0, z from -1 to 0, facing +Y); the edge between them is edge 7.
+        let positions: [Float] = [0, -1, 0, 1, -1, 0, 1, 0, 0, 0, 0, 0,   // top
+                                  0, 0, 0, 1, 0, 0, 1, 0, -1, 0, 0, -1]  // front
+        let body = SceneBody(id: 0, name: "Block", positions: positions, normals: [Float](repeating: 0, count: positions.count),
+                             indices: [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7], triFace: [1, 1, 2, 2],
+                             edgePoints: [0, 0, 0, 1, 0, 0], edgeIDs: [7], color: SIMD3(1, 1, 1), metallic: 0, roughness: 0.5)
+        let pick = Pick(kind: .edge, body: 0, index: 7, point: SIMD3(0.4, 0, 0))
+        let h = try XCTUnwrap(PullHandle(edge: pick, in: body, distance: 2))
+        XCTAssertEqual(h.base.x, 0.4, accuracy: 1e-9)
+        XCTAssertEqual(h.normal.x, 0, accuracy: 1e-9)
+        XCTAssertEqual(h.normal.y, -0.5.squareRoot(), accuracy: 1e-9)
+        XCTAssertEqual(h.normal.z, -0.5.squareRoot(), accuracy: 1e-9)
+        XCTAssertEqual(h.distance, 2)
+        XCTAssertNil(PullHandle(edge: Pick(kind: .face, body: 0, index: 1, point: .zero), in: body, distance: 2), "a face is no edge")
+        XCTAssertNil(PullHandle(edge: Pick(kind: .edge, body: 0, index: 99, point: .zero), in: body, distance: 2), "no such edge")
+    }
 }

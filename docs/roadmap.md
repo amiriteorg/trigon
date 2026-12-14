@@ -57,8 +57,9 @@ exposure and background only reach the path tracer. In Render, the viewport beco
       until OK; Cancel puts the design back; a tap for the dialog picks the real geometry, not
       the preview), and says why when its values cannot make the feature.
 - [ ] Every feature edits in its own dialog from the timeline (not only the inspector).
-- [ ] Direct manipulation everywhere a value is a length or angle: drag handles for fillet,
-      chamfer, shell, offset, revolve angle, move/rotate (a gizmo), as Extrude has.
+- [x] Drag handles for fillet and chamfer: an arrow on the picked edge, into the corner,
+      setting the radius (or distance) as it is dragged, the result previewed live.
+- [ ] Drag handles for shell, offset, revolve angle, move/rotate (a gizmo).
 - [ ] A marking menu (press and hold empty space): the commands used most, by finger.
 - [ ] Sketch constraints and dimensions drawn on the sketch, editable by tap.
 - [ ] Undo and redo shown in the history with what each step was.
