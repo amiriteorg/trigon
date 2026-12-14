@@ -147,6 +147,8 @@ final class SketchingTests: XCTestCase {
         XCTAssertEqual(polygon.name, "sketch.polygon.inscribed")
         XCTAssertEqual(polygon.params["sides"] as? Int, 5)
         XCTAssertEqual(polygon.params["radius"] as? Double ?? 0, 10, accuracy: 1e-9)
+        // A plain number of degrees: the engine's polygon takes no expression for its angle.
+        XCTAssertEqual(polygon.params["angle"] as? Double ?? 0, 90, accuracy: 1e-9)
 
         var slot = SketchDrawing(tool: .slot, anchor: SIMD2(0, 0))
         slot.width = 4

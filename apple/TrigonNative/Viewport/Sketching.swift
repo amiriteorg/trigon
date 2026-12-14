@@ -295,7 +295,8 @@ struct SketchDrawing {
         case .polygon:
             let d = end - a
             return ("sketch.polygon.inscribed", ["center": p(a), "radius": simd_length(d), "sides": max(sides, 3),
-                                                 "angle": "\(atan2(d.y, d.x) * 180 / .pi) deg"])
+                                                 // Degrees as a plain number: the polygon takes no expression.
+                                                 "angle": atan2(d.y, d.x) * 180 / .pi])
         case .slot:
             return ("sketch.slot.overall", ["p0": p(a), "p1": p(end), "width": width])
         case .line:

@@ -2016,7 +2016,7 @@ mod tests {
             ("sketch.circle.three_point", json!({ "p0": [20.0, 0.0], "p1": [25.0, 5.0], "p2": [30.0, 0.0] })),
             ("sketch.arc.three_point", json!({ "start": [40.0, 0.0], "end": [50.0, 0.0], "through": [45.0, 5.0] })),
             ("sketch.arc.center_point", json!({ "center": [60.0, 0.0], "start": [65.0, 0.0], "end": [60.0, 5.0] })),
-            ("sketch.polygon.inscribed", json!({ "center": [80.0, 0.0], "radius": 5.0, "sides": 6, "angle": "30 deg" })),
+            ("sketch.polygon.inscribed", json!({ "center": [80.0, 0.0], "radius": 5.0, "sides": 6, "angle": 30.0 })),
             ("sketch.slot.overall", json!({ "p0": [0.0, 20.0], "p1": [20.0, 20.0], "width": 4.0 })),
             ("sketch.point", json!({ "point": [0.0, 40.0] })),
         ];
