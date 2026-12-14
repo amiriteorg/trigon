@@ -133,10 +133,13 @@ struct ContentView: View {
                                      dragged: { viewport.cubeDragged($0) },
                                      dragEnded: { viewport.cubeDragEnded() })
                             // Clear of the on-screen keyboard, never above the ribbon.
+                            // The transition is on the keyboard's scroll view, not inside it: that
+                            // view takes its content's height, which drops to 0 as a panel closes,
+                            // and clipped the closing panel before it could slide out.
                             rightPanel
+                                .clearOfKeyboard(ceiling: 160)
                                 .id(panelID)
                                 .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
-                                .clearOfKeyboard(ceiling: 160)
                         }
                     }
                     Spacer()
