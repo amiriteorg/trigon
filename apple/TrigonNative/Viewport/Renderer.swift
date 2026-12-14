@@ -186,7 +186,8 @@ final class Renderer: NSObject, MTKViewDelegate {
         u.selectedCount = UInt32(min(selection.count, 256))
         if let s = section { u.sectioned = 1; u.clip = s }
         if let a = analysis { u.analysis = a.mode; u.stripes = a.stripeCount; u.pull = a.pull }
-        if let h = hover { u.hoverKind = h.kind.rawValue; u.hoverBody = UInt32(h.body); u.hoverIndex = UInt32(h.index) }
+        // Hover kind 0 is "nothing": a hovered body is 4, as the shaders read it.
+        if let h = hover { u.hoverKind = h.kind == .body ? 4 : h.kind.rawValue; u.hoverBody = UInt32(h.body); u.hoverIndex = UInt32(h.index) }
         return u
     }
 
@@ -294,7 +295,7 @@ final class Renderer: NSObject, MTKViewDelegate {
     /// within `edgeRadius` wins (a fingertip is wider than any edge), else the face under the
     /// point, else the nearest face within the radius. Renders a pick pass of ids and depths and
     /// reads back only the window around the finger.
-    func pick(at p: CGPoint, viewSize: CGSize, radius: Double = 22, edgeRadius: Double = 14) -> Pick? {
+    func pick(at p: CGPoint, viewSize: CGSize, radius: Double = 22, edgeRadius: Double = 14, kinds: Set<Pick.Kind> = [.face, .edge]) -> Pick? {
         let w = Int(viewSize.width * scale), h = Int(viewSize.height * scale)
         guard w > 0, h > 0, !bodies.isEmpty else { return nil }
         let idDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r32Uint, width: w, height: h, mipmapped: false)
@@ -348,7 +349,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         let zp = zOut.contents().bindMemory(to: Float.self, capacity: ww * hh)
         let samples = PickWindow(width: ww, height: hh, centre: (cx - x0, cy - y0), ids: Array(UnsafeBufferPointer(start: idp, count: ww * hh)),
                                  depths: Array(UnsafeBufferPointer(start: zp, count: ww * hh)))
-        guard let hit = samples.best(edgeTight: 6 * scale, edgeRadius: edgeRadius * scale, radius: radius * scale) else { return nil }
+        guard let hit = samples.best(edgeTight: 6 * scale, edgeRadius: edgeRadius * scale, radius: radius * scale, kinds: kinds) else { return nil }
         let pixel = SIMD2<Double>(Double(x0 + hit.x) / scale, Double(y0 + hit.y) / scale)
         let ray = camera.ray(through: pixel, size: SIMD2(Double(viewSize.width), Double(viewSize.height)))
         let along = Double(hit.depth) / max(simd_dot(ray.direction, -camera.back), 1e-9)

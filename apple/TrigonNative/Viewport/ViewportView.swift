@@ -113,7 +113,9 @@ final class TouchViewport: MTKView {
             return
         }
         if fingers.isEmpty {
-            if moved { model.endOrbit() } else if let p = downAt { model.tap(p) }
+            // ⇧ or ⌘ on a keyboard adds the tap to the selection, as a click does on the Mac.
+            let extend = event.map { !$0.modifierFlags.intersection([.shift, .command]).isEmpty } ?? false
+            if moved { model.endOrbit() } else if let p = downAt { model.tap(p, extend: extend) }
             downAt = nil
             moved = false
         }
@@ -209,7 +211,9 @@ final class PointerViewport: MTKView {
             dragging = false
             return
         }
-        if dragging { model?.endOrbit() } else if let p = downAt { model?.tap(p) }
+        // ⇧ or ⌘ adds the click to the selection (or takes it out), as in Fusion and SolidCraft.
+        let extend = !e.modifierFlags.intersection([.shift, .command]).isEmpty
+        if dragging { model?.endOrbit() } else if let p = downAt { model?.tap(p, extend: extend) }
         downAt = nil
         dragging = false
     }

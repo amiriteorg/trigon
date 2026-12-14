@@ -36,6 +36,12 @@ inline bool isSelected(constant Uniforms &u, device const uint *selected, uint i
     return false;
 }
 
+// A whole body picked (kind 0, every index bit set), or hovered under the Body filter (kind 4).
+inline bool bodySelected(constant Uniforms &u, device const uint *selected) {
+    return isSelected(u, selected, pickID(0u, u.body, 0xFFFFFu));
+}
+inline bool bodyHovered(constant Uniforms &u) { return u.hoverKind == 4 && u.hoverBody == u.body; }
+
 struct VIn {
     float3 position [[attribute(0)]];
     float3 normal [[attribute(1)]];
@@ -123,7 +129,10 @@ fragment float4 mesh_fragment(VOut in [[stage_in]], uint prim [[primitive_id]], 
     uint face = triFace[prim];
     if (isSelected(u, selected, pickID(KIND_FACE, u.body, face))) {
         c = mix(c, float3(0.92, 0.94, 0.97), 0.42);
-    } else if (u.hoverKind == 1 && u.hoverBody == u.body && u.hoverIndex == face) {
+    } else if (bodySelected(u, selected)) {
+        // A whole body: lit a little less than a face, so a face picked on it still stands out.
+        c = mix(c, float3(0.92, 0.94, 0.97), 0.30);
+    } else if (bodyHovered(u) || (u.hoverKind == 1 && u.hoverBody == u.body && u.hoverIndex == face)) {
         c = mix(c, float3(0.92, 0.94, 0.97), 0.16);
     }
     return float4(c, 1);
@@ -166,13 +175,14 @@ vertex EOut edge_vertex(uint vid [[vertex_id]], uint seg [[instance_id]], consta
     uint id = pickID(KIND_EDGE, u.body, ids[seg]);
     float width = u.edgeWidth;
     if (isSelected(u, selected, id)) width *= 2.6;
+    else if (bodySelected(u, selected)) width *= 1.5;
     else if (u.hoverKind == 2 && u.hoverBody == u.body && u.hoverIndex == ids[seg]) width *= 1.8;
     return edge_quad(vid, seg, u, points, ids, width);
 }
 
 fragment float4 edge_fragment(EOut in [[stage_in]], constant Uniforms &u [[buffer(1)]], device const uint *selected [[buffer(3)]]) {
     if (cutAway(u, in.world)) discard_fragment();
-    if (isSelected(u, selected, pickID(KIND_EDGE, u.body, in.edge))) return float4(0.97, 0.98, 1.0, 1);
+    if (isSelected(u, selected, pickID(KIND_EDGE, u.body, in.edge)) || bodySelected(u, selected)) return float4(0.97, 0.98, 1.0, 1);
     if (u.hoverKind == 2 && u.hoverBody == u.body && u.hoverIndex == in.edge) return float4(0.80, 0.82, 0.86, 1);
     return float4(0.07, 0.08, 0.09, 1);
 }

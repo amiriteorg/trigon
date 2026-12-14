@@ -108,8 +108,14 @@ struct ContentView: View {
                     }
                     Spacer()
                     VStack(spacing: 8) {
-                        NavBar(fit: { viewport.fit(document.scene) }, home: { viewport.setView("Isometric", scene: document.scene) },
-                               view: { viewport.setView($0, scene: document.scene) })
+                        HStack(spacing: 10) {
+                            SelectionBar(filter: $viewport.filter, adding: $viewport.adding, count: viewport.selections.count,
+                                         clear: { viewport.clearSelection() },
+                                         selectAll: { viewport.selectBodies(document.scene.bodies.map(\.id)) },
+                                         escapeClears: dialog == nil && !viewport.isSketching)
+                            NavBar(fit: { viewport.fit(document.scene) }, home: { viewport.setView("Isometric", scene: document.scene) },
+                                   view: { viewport.setView($0, scene: document.scene) })
+                        }
                         if workspace == .design { HStack {
                             HistoryBar(features: document.timeline, select: { f in dialog = nil; feature = f.id },
                                        roll: { position in run("timeline.rollback", ["position": position]) },
@@ -397,7 +403,8 @@ struct ContentView: View {
         var d = CommandDialog(command, sketch: offeredSketch ?? document.timeline.last(where: { $0.kind == "Sketch" })?.name)
         d.planes = document.timeline.filter { $0.kind.contains("Plane") && !$0.rolledBack && !$0.suppressed }.map(\.name)
         for key in command.spec.jointMenus { d.dynamicOptions[key] = document.joints }
-        if let pick = viewport.selection, d.takes(pick) { d.toggle(pick) }
+        // Everything selected that its fields take goes in, in the order it was picked.
+        for pick in viewport.selections where d.takes(pick) { d.toggle(pick) }
         dialog = d
     }
 
@@ -911,7 +918,20 @@ struct ContentView: View {
                      setVisible: { params in Task { await document.setVisibility(params, undo: undo) } },
                      timeline: document.timeline,
                      components: document.occurrences, ground: { o in run(o.groundCommand.0, o.groundCommand.1) }, act: act,
-                     editSketch: { f in editSketch(f) })
+                     editSketch: { f in editSketch(f) },
+                     selectedBodies: Set(viewport.selections.filter { $0.kind == .body }.compactMap { bodyNames[$0.body] }),
+                     touchedBodies: Set(viewport.selections.filter { $0.kind != .body }.compactMap { bodyNames[$0.body] }),
+                     selectBody: { name, extend in
+                         guard let index = document.scene.bodies.first(where: { $0.name == name })?.id else { return }
+                         // With a dialog open, the body goes to its field when the field takes bodies.
+                         if let d = dialog {
+                             let pick = Pick.body(index)
+                             if d.takes(pick) { dialog?.toggle(pick) }
+                             return
+                         }
+                         viewport.selectBody(index, extend: extend || viewport.adding)
+                     },
+                     selectedFeature: feature)
     }
 
     /// The ribbon's app actions, by tab: inspection, files in and out, the parameters.

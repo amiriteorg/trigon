@@ -406,6 +406,13 @@ struct BrowserPanel: View {
     var act: (Feature, FeatureAction) -> Void = { _, _ in }
     /// Opens a sketch to change it.
     var editSketch: (Feature) -> Void = { _ in }
+    /// Bodies selected whole, and bodies with a face or an edge selected.
+    var selectedBodies: Set<String> = []
+    var touchedBodies: Set<String> = []
+    /// Selects a body in the model: alone, or added to (taken out of) the selection.
+    var selectBody: (String, Bool) -> Void = { _, _ in }
+    /// The feature whose inspector is open.
+    var selectedFeature: Feature.ID?
     @State private var open: Set<String> = ["Bodies"]
 
     var body: some View {
@@ -425,7 +432,18 @@ struct BrowserPanel: View {
                            toggle: { setVisible(["visible": $0, "folder": "bodies"]) }) {
                         ForEach(bodies) { b in
                             row(b.name, icon: "sc_body", depth: 2, dim: !b.visible,
-                                eye: (b.visible, { setVisible(["visible": !b.visible, "items": [b.name]]) }))
+                                eye: (b.visible, { setVisible(["visible": !b.visible, "items": [b.name]]) }),
+                                lit: selectedBodies.contains(b.name) ? .selected : touchedBodies.contains(b.name) ? .touched : nil)
+                                .onTapGesture { selectBody(b.name, Self.extending) }
+                                .contextMenu {
+                                    Button("Select", systemImage: "cube") { selectBody(b.name, false) }
+                                    Button(selectedBodies.contains(b.name) ? "Remove from Selection" : "Add to Selection",
+                                           systemImage: selectedBodies.contains(b.name) ? "minus.circle" : "plus.circle") { selectBody(b.name, true) }
+                                    Button(b.visible ? "Hide" : "Show", systemImage: b.visible ? "eye.slash" : "eye") {
+                                        setVisible(["visible": !b.visible, "items": [b.name]])
+                                    }
+                                }
+                                .accessibilityAddTraits(selectedBodies.contains(b.name) ? [.isButton, .isSelected] : .isButton)
                         }
                     }
                     if !components.isEmpty {
@@ -449,7 +467,8 @@ struct BrowserPanel: View {
                                toggle: { setVisible(["visible": $0, "folder": "sketches"]) }) {
                             ForEach(sketches) { s in
                                 row(s.name, icon: "sc_sketch", depth: 2, dim: !s.visible || s.rolledBack,
-                                    eye: (s.visible, { setVisible(["visible": !s.visible, "items": [s.name]]) }))
+                                    eye: (s.visible, { setVisible(["visible": !s.visible, "items": [s.name]]) }),
+                                    lit: selectedFeature == s.id ? .selected : nil)
                                     .onTapGesture { select(s) }
                                     .contextMenu { featureMenu(s) }
                             }
@@ -457,7 +476,8 @@ struct BrowserPanel: View {
                     }
                     folder("Features", count: features.count) {
                         ForEach(features) { f in
-                            row(f.name, icon: FeatureIcon.of(f.kind), depth: 2, dim: f.rolledBack || f.suppressed, strike: f.suppressed)
+                            row(f.name, icon: FeatureIcon.of(f.kind), depth: 2, dim: f.rolledBack || f.suppressed, strike: f.suppressed,
+                                lit: selectedFeature == f.id ? .selected : nil)
                                 .onTapGesture { select(f) }
                                 .contextMenu { featureMenu(f) }
                         }
@@ -477,8 +497,20 @@ struct BrowserPanel: View {
         FeatureMenu(feature: f, timeline: timeline, select: select, editSketch: editSketch, act: act)
     }
 
+    /// How a row shows the selection: its thing selected, or something on it (a face of a body).
+    enum Lit { case selected, touched }
+
+    /// ⇧ or ⌘ held with a click on the Mac: the row is added to the selection.
+    static var extending: Bool {
+        #if os(macOS)
+        !NSEvent.modifierFlags.intersection([.shift, .command]).isEmpty
+        #else
+        false
+        #endif
+    }
+
     private func row(_ title: String, icon: String, depth: Int, dim: Bool = false, strike: Bool = false,
-                     eye: (Bool, () -> Void)? = nil) -> some View {
+                     eye: (Bool, () -> Void)? = nil, lit: Lit? = nil) -> some View {
         HStack(spacing: 4) {
             // The eye on the left, as SolidCraft and Fusion have it; rows without one line up.
             if let (shown, flip) = eye { eyeButton(shown, flip) } else { Color.clear.frame(width: 30, height: 28) }
@@ -488,6 +520,17 @@ struct BrowserPanel: View {
         }
         .padding(.leading, CGFloat(depth * 12)).padding(.trailing, 8)
         .frame(minHeight: 30)
+        .background {
+            if let lit {
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(Theme.text.opacity(lit == .selected ? 0.16 : 0.06))
+                    .overlay(alignment: .leading) {
+                        // A bar on the leading edge says "selected" without colour alone.
+                        if lit == .selected { Capsule().fill(Theme.text).frame(width: 3).padding(.vertical, 6) }
+                    }
+                    .padding(.horizontal, 4)
+            }
+        }
         .contentShape(Rectangle())
     }
 
@@ -603,6 +646,71 @@ struct NavBar: View {
         .buttonStyle(.plain)
         .padding(.horizontal, 16).padding(.vertical, 8)
         .glassPane()
+    }
+}
+
+/// The selection's bar beside the navigation bar: what a tap selects (Auto, Bodies, Faces,
+/// Edges), Add for picking several with fingers alone, and how much is selected, with Clear.
+struct SelectionBar: View {
+    @Binding var filter: SelectionFilter
+    @Binding var adding: Bool
+    let count: Int
+    var clear: () -> Void
+    var selectAll: () -> Void
+    /// Esc clears the selection (not while a dialog has Esc for Cancel).
+    var escapeClears = true
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(SelectionFilter.allCases) { f in
+                Button { filter = f } label: {
+                    Image(systemName: f.symbol)
+                        .font(.system(size: 15, weight: filter == f ? .semibold : .regular))
+                        .foregroundStyle(filter == f ? Theme.graphite : Theme.text)
+                        .frame(width: 40, height: 36)
+                        .background(filter == f ? Theme.accent : .clear, in: RoundedRectangle(cornerRadius: 9))
+                        .contentShape(Rectangle())
+                }
+                .help("Select \(f.rawValue.lowercased())")
+                .accessibilityLabel("Select \(f.rawValue)")
+                .accessibilityAddTraits(filter == f ? .isSelected : [])
+            }
+            Rectangle().fill(Theme.border).frame(width: 1, height: 22).padding(.horizontal, 4)
+            Button { adding.toggle() } label: {
+                Image(systemName: adding ? "plus.square.fill.on.square.fill" : "plus.square.on.square")
+                    .font(.system(size: 15))
+                    .foregroundStyle(adding ? Theme.graphite : Theme.text)
+                    .frame(width: 40, height: 36)
+                    .background(adding ? Theme.accent : .clear, in: RoundedRectangle(cornerRadius: 9))
+                    .contentShape(Rectangle())
+            }
+            .help("Add to the selection with each tap (⇧ or ⌘ for one)")
+            .accessibilityLabel(adding ? "Adding to selection" : "Add to selection")
+            if count > 0 {
+                Text("\(count)")
+                    .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(Theme.text)
+                    .padding(.leading, 4)
+                    .accessibilityLabel("\(count) selected")
+                Button(action: clear) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 12, weight: .semibold))
+                        .frame(width: 36, height: 36)
+                        .contentShape(Rectangle())
+                }
+                .help("Clear the selection (Esc)")
+                .accessibilityLabel("Clear selection")
+            }
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Theme.text)
+        .padding(.horizontal, 6).padding(.vertical, 4)
+        .glassPane()
+        .background {
+            // Esc clears, ⌘A selects every body (hidden buttons, so the shortcuts work anywhere).
+            if escapeClears { Button("", action: clear).keyboardShortcut(.escape, modifiers: []).hidden() }
+            Button("", action: selectAll).keyboardShortcut("a", modifiers: .command).hidden()
+        }
     }
 }
 

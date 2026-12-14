@@ -1,9 +1,11 @@
 import simd
 
-/// What a pick found: a face or an edge of a body, and the world point under the finger.
+/// What a pick found: a whole body, a face or an edge of one, or a sketch curve, and the world
+/// point under the finger.
 struct Pick: Equatable {
-    /// A face or edge of a body (from the GPU's pick pass), or a curve of a shown sketch.
-    enum Kind: UInt32 { case face = 1, edge = 2, curve = 3 }
+    /// A face or edge of a body (from the GPU's pick pass), a whole body (the Body filter, a
+    /// double tap or the Browser), or a curve of a shown sketch.
+    enum Kind: UInt32 { case body = 0, face = 1, edge = 2, curve = 3 }
     var kind: Kind
     var body: Int
     var index: Int
@@ -11,6 +13,58 @@ struct Pick: Equatable {
     /// A curve's sketch, by name, and its id.
     var sketch: String?
     var curve: String?
+
+    /// A body pick's index: the pick id's index bits all set, so no face or edge has it.
+    static let wholeBody = 0xFFFFF
+
+    /// Body `body` itself, picked at `point`.
+    static func body(_ body: Int, at point: SIMD3<Double> = .zero) -> Pick {
+        Pick(kind: .body, body: body, index: wholeBody, point: point)
+    }
+
+    /// The body this pick is on, as a pick of its own.
+    var wholeBody: Pick { Pick.body(body, at: point) }
+
+    /// The same thing picked, wherever on it (a selection holds each thing once).
+    func same(as other: Pick) -> Bool {
+        kind == other.kind && body == other.body && index == other.index && sketch == other.sketch && curve == other.curve
+    }
+}
+
+/// The selection's rules, apart from the viewport: a plain pick replaces the selection, an
+/// extending one adds it or takes it out when it is in already; nothing picked clears the
+/// selection unless extending. Each thing is in it once, in the order it was picked.
+enum Selection {
+    static func picking(_ pick: Pick?, in selection: [Pick], extend: Bool) -> [Pick] {
+        guard let pick else { return extend ? selection : [] }
+        guard extend else { return [pick] }
+        var next = selection
+        if let i = next.firstIndex(where: { $0.same(as: pick) }) { next.remove(at: i) } else { next.append(pick) }
+        return next
+    }
+}
+
+/// What a tap on the model selects: whatever it lands on (an edge it is right on, else the face),
+/// or only bodies, faces or edges, as Fusion's and SolidCraft's selection filters.
+enum SelectionFilter: String, CaseIterable, Identifiable {
+    case auto = "Auto", body = "Bodies", face = "Faces", edge = "Edges"
+    var id: String { rawValue }
+    /// The pick kinds a tap looks for under this filter.
+    var kinds: Set<Pick.Kind> {
+        switch self {
+        case .auto, .body: [.face, .edge]
+        case .face: [.face]
+        case .edge: [.edge]
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .auto: "cursorarrow.rays"
+        case .body: "cube"
+        case .face: "square.on.square.dashed"
+        case .edge: "line.diagonal"
+        }
+    }
 }
 
 /// How far screen point `s` is from a polyline, in points.
@@ -41,13 +95,13 @@ struct PickWindow {
     /// face under its centre; else an edge it came near (within `edgeRadius`); else the nearest
     /// face within `radius`. Small edges are taken by coming close and small faces by landing
     /// inside them, and a tap near an edge but inside a face still gets the face.
-    func best(edgeTight: Double, edgeRadius: Double, radius: Double) -> Hit? {
+    func best(edgeTight: Double, edgeRadius: Double, radius: Double, kinds: Set<Pick.Kind> = [.face, .edge]) -> Hit? {
         var nearestEdge: (Double, Hit)?
         var nearestFace: (Double, Hit)?
         var centreFace: Hit?
         for y in 0..<height {
             for x in 0..<width {
-                guard let hit = decode(ids[y * width + x], x: x, y: y) else { continue }
+                guard let hit = decode(ids[y * width + x], x: x, y: y), kinds.contains(hit.kind) else { continue }
                 let d = hypot(Double(x - centre.0), Double(y - centre.1))
                 if hit.kind == .edge, d <= edgeRadius, d < (nearestEdge?.0 ?? .infinity) { nearestEdge = (d, hit) }
                 if hit.kind == .face, d <= radius, d < (nearestFace?.0 ?? .infinity) { nearestFace = (d, hit) }

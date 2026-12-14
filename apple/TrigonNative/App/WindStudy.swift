@@ -12,7 +12,7 @@ struct WindStudy: Equatable {
     static let fluids = ["air", "water"]
 
     /// Any face or edge of a body picks it; a second tap lets it go.
-    func takes(_ pick: Pick) -> Bool { pick.kind == .face || pick.kind == .edge }
+    func takes(_ pick: Pick) -> Bool { pick.kind == .body || pick.kind == .face || pick.kind == .edge }
     mutating func toggle(_ pick: Pick) {
         if let i = bodies.firstIndex(of: pick.body) { bodies.remove(at: i) } else { bodies.append(pick.body) }
     }

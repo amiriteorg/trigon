@@ -6,7 +6,20 @@ import simd
 /// views feed it points in view coordinates; it moves the camera and asks for a frame.
 @MainActor
 final class ViewportModel: ObservableObject {
-    @Published private(set) var selection: Pick?
+    /// What is selected, in the order it was picked: bodies, faces and edges, any mix.
+    @Published private(set) var selections: [Pick] = []
+    /// The last thing picked (what one-pick panels such as Appearance read).
+    var selection: Pick? { selections.last }
+    /// What a tap on the model selects.
+    @Published var filter = SelectionFilter.auto
+    /// Taps add to the selection (or take out what is in it) instead of replacing it: the
+    /// Add button for fingers alone; ⇧ or ⌘ with a click or a tap does it for one pick.
+    @Published var adding = false
+    /// The scene's body names by index, to keep the selection on its bodies when the model
+    /// changes under it.
+    private var bodyNames: [Int: String] = [:]
+    /// The last tap on the model, to tell a double tap.
+    private var lastTap: (time: TimeInterval, at: SIMD2<Double>, pick: Pick)?
     @Published private(set) var sceneRevision: UInt64 = 0
     /// The world's X, Y and Z axes as the camera sees them: screen directions (y down) and
     /// how much each points toward the viewer, for the axis triad.
@@ -32,9 +45,8 @@ final class ViewportModel: ObservableObject {
     var dialogPicks: [Pick] = [] {
         didSet {
             // Sketch curves are lit by the overlays; the renderer lights faces and edges.
-            renderer?.selection = dialogPicks.isEmpty ? selection.map { [$0] } ?? [] : dialogPicks.filter { $0.kind != .curve }
+            lightSelection()
             updateOverlays()
-            redraw()
         }
     }
     /// The shape drawn last, offered for exact sizes.
@@ -61,7 +73,19 @@ final class ViewportModel: ObservableObject {
 
     func show(_ scene: SceneSnapshot) {
         guard let renderer else { return }
+        // The selection stays on its bodies by name; what is gone leaves it.
+        let names = Dictionary(scene.bodies.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
+        let index = Dictionary(scene.bodies.map { ($0.name, $0.id) }, uniquingKeysWith: { a, _ in a })
+        let kept = selections.compactMap { p -> Pick? in
+            guard let name = bodyNames[p.body], let now = index[name] else { return nil }
+            var p = p
+            p.body = now
+            return p
+        }
+        bodyNames = names
         renderer.load(scene)
+        if kept != selections { selections = kept }
+        lightSelection()
         renderer.grid = Self.grid(for: scene)
         sceneRevision = scene.revision
         if !hasFramed, !scene.isEmpty {
@@ -363,8 +387,8 @@ final class ViewportModel: ObservableObject {
 
     // MARK: Input, in view points
 
-    func pick(_ p: SIMD2<Double>) -> Pick? {
-        renderer?.pick(at: CGPoint(x: p.x, y: p.y), viewSize: CGSize(width: size.x, height: size.y))
+    func pick(_ p: SIMD2<Double>, kinds: Set<Pick.Kind> = [.face, .edge]) -> Pick? {
+        renderer?.pick(at: CGPoint(x: p.x, y: p.y), viewSize: CGSize(width: size.x, height: size.y), kinds: kinds)
     }
 
     /// Offers a finished sketch's profiles (none: nothing offered).
@@ -384,7 +408,7 @@ final class ViewportModel: ObservableObject {
             .min { profiles[$0].area < profiles[$1].area }
     }
 
-    func tap(_ p: SIMD2<Double>) {
+    func tap(_ p: SIMD2<Double>, extend: Bool = false) {
         navigation.stop()
         // A dialog that takes sketch curves (Loft, Sweep) gets the nearest shown one first.
         if let takes = dialogTakes, let renderer, let curve = ShownSketch.curve(in: shownSketches, near: p, radius: 22,
@@ -399,19 +423,65 @@ final class ViewportModel: ObservableObject {
             redraw()
             return
         }
-        let hit = pick(p)
-        if let hit, let takes = dialogTakes, takes(hit) {
-            onDialogPick?(hit)
+        // A dialog's field says what it takes: the filter is for selecting.
+        if let takes = dialogTakes {
+            if let hit = pick(p), takes(hit) { onDialogPick?(hit) }
             return
         }
-        selection = hit
-        renderer?.selection = dialogPicks.isEmpty ? hit.map { [$0] } ?? [] : dialogPicks
+        var hit = pick(p, kinds: filter.kinds)
+        let now = ProcessInfo.processInfo.systemUptime
+        // A second tap on the same body, quickly and close by, takes the whole body (as a double
+        // click does in Fusion); under the Body filter every tap does.
+        if let h = hit, let last = lastTap, now - last.time < 0.4, simd_distance(last.at, p) < 24, last.pick.body == h.body,
+           last.pick.kind != .body {
+            selections.removeAll { $0.same(as: last.pick) }
+            hit = h.wholeBody
+            lastTap = nil
+        } else {
+            lastTap = hit.map { (now, p, $0) }
+            if filter == .body { hit = hit?.wholeBody }
+        }
+        select(hit, extend: extend || adding)
+    }
+
+    /// Selects `pick`: in place of the selection, or toggled in it when `extend`ing. Nothing
+    /// (a tap on empty space) clears the selection unless extending.
+    func select(_ pick: Pick?, extend: Bool = false) {
+        let next = Selection.picking(pick, in: selections, extend: extend)
+        guard next != selections else { return }
+        selections = next
+        lightSelection()
+    }
+
+    /// Selects body `index` (from the Browser), alone or toggled in the selection.
+    func selectBody(_ index: Int, extend: Bool = false) {
+        select(.body(index), extend: extend)
+    }
+
+    /// Selects these bodies and nothing else (Select All).
+    func selectBodies(_ indices: [Int]) {
+        selections = indices.map { .body($0) }
+        lightSelection()
+    }
+
+    func clearSelection() {
+        guard !selections.isEmpty else { return }
+        selections = []
+        lightSelection()
+    }
+
+    /// Lights what is selected, or what the open dialog holds.
+    private func lightSelection() {
+        // Sketch curves are lit by the overlays; the renderer lights bodies, faces and edges.
+        renderer?.selection = dialogPicks.isEmpty ? selections : dialogPicks.filter { $0.kind != .curve }
         redraw()
     }
 
     func hover(_ p: SIMD2<Double>?) {
         guard let renderer else { return }
-        let hit = p.flatMap { pick($0) }
+        // Under a dialog the pointer shows what a tap would give it; else what the filter selects.
+        var hit = p.flatMap { pick($0, kinds: dialogTakes == nil ? filter.kinds : [.face, .edge]) }
+        if dialogTakes == nil, filter == .body { hit = hit?.wholeBody }
         if hit != renderer.hover {
             renderer.hover = hit
             redraw()

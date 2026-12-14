@@ -679,7 +679,7 @@ struct CommandDialog: Equatable {
         switch activeField?.accepts {
         case .faces, .faceOrPlane: pick.kind == .face
         case .edges: pick.kind == .edge
-        case .bodies: pick.kind == .face || pick.kind == .edge
+        case .bodies: pick.kind == .body || pick.kind == .face || pick.kind == .edge
         case .sketches: pick.kind == .curve
         case .curves: pick.kind == .curve && (fields[activeField?.key ?? ""]?.first.map { $0.sketch == pick.sketch } ?? true)
         default: false
