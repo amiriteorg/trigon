@@ -59,7 +59,9 @@ exposure and background only reach the path tracer. In Render, the viewport beco
 - [ ] Every feature edits in its own dialog from the timeline (not only the inspector).
 - [x] Drag handles for fillet and chamfer: an arrow on the picked edge, into the corner,
       setting the radius (or distance) as it is dragged, the result previewed live.
-- [ ] Drag handles for shell, offset, revolve angle, move/rotate (a gizmo).
+- [x] Drag handles for Shell (into the body, the wall's thickness), Press Pull and Offset
+      Face (out of the face, either way).
+- [ ] Drag handles for revolve angle and move/rotate (a gizmo).
 - [ ] A marking menu (press and hold empty space): the commands used most, by finger.
 - [ ] Sketch constraints and dimensions drawn on the sketch, editable by tap.
 - [ ] Undo and redo shown in the history with what each step was.

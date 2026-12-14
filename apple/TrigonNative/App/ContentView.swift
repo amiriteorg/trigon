@@ -567,25 +567,26 @@ struct ContentView: View {
     /// Extrude's pull handle: on the profiles while its dialog extrudes a distance, setting
     /// the dialog's distance as it is dragged.
     private func syncPullHandle() {
-        // Fillet and chamfer: an arrow on the first picked edge, into the corner, as long as
-        // the radius (or distance); dragging it sets the value, which the live preview shows.
-        if workspace == .design, let d = dialog, d.command == .fillet || d.command == .chamfer,
-           let edge = d.picks.first(where: { $0.kind == .edge }) {
-            let key = d.command == .fillet ? "Radius" : "Distance"
-            let value = d.values[key] ?? 2
+        // A handle on what the dialog picked: Fillet and Chamfer on the first edge, into the
+        // corner; Shell on the first face, into the body (the wall's thickness); Press Pull and
+        // Offset Face on the face, out of it (either way). Dragging it sets the value, which the
+        // live preview shows.
+        if workspace == .design, let d = dialog, let handle = Self.pickHandle(d) {
+            let value = d.values[handle.key] ?? 2
             var h: PullHandle?
-            // Made once per edge, from the design at rest; after that only its length follows
-            // the value (the preview's mesh is not the edge's).
-            if var existing = viewport.pullHandle, edgeHandleOn == edge {
+            // Made once per pick, from the design at rest; after that only its length follows
+            // the value (the preview's mesh is not the picked geometry).
+            if var existing = viewport.pullHandle, edgeHandleOn == handle.pick {
                 existing.distance = value
                 h = existing
-            } else if let body = document.scene.bodies.first(where: { $0.id == edge.body }) {
-                h = PullHandle(edge: edge, in: body, distance: value)
+            } else if let body = document.scene.bodies.first(where: { $0.id == handle.pick.body }) {
+                h = handle.make(body, value)
             }
-            edgeHandleOn = h == nil ? nil : edge
+            edgeHandleOn = h == nil ? nil : handle.pick
             viewport.pullOutlinesProfiles = false
             viewport.pullHandle = h
-            viewport.onPull = { v in dialog?.values[key] = max(v, 0.1) }
+            let (key, positive) = (handle.key, handle.positive)
+            viewport.onPull = { v in dialog?.values[key] = positive ? max(v, 0.1) : v }
             return
         }
         edgeHandleOn = nil
@@ -604,6 +605,22 @@ struct ContentView: View {
         }
         viewport.pullHandle = h
         viewport.onPull = { v in dialog?.values["Distance"] = v }
+    }
+
+    /// The handle a dialog's pick gets: on which pick, the value it sets, whether that value
+    /// must stay positive, and how it is made from the picked body.
+    private static func pickHandle(_ d: CommandDialog) -> (pick: Pick, key: String, positive: Bool, make: (SceneBody, Double) -> PullHandle?)? {
+        switch d.command {
+        case .fillet, .chamfer:
+            guard let e = d.picks.first(where: { $0.kind == .edge }) else { return nil }
+            return (e, d.command == .fillet ? "Radius" : "Distance", true, { PullHandle(edge: e, in: $0, distance: $1) })
+        case .shell, .pressPull, .offsetFace:
+            guard let f = d.picks.first(where: { $0.kind == .face }) else { return nil }
+            let shell = d.command == .shell
+            return (f, shell ? "Thickness" : "Distance", shell, { PullHandle(face: f, in: $0, distance: $1, inward: shell) })
+        default:
+            return nil
+        }
     }
 
     /// Selection and view bars above the history.

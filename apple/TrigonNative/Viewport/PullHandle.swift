@@ -66,6 +66,29 @@ struct PullHandle: Equatable {
         self.distance = distance
     }
 
+    /// Shell's, Press Pull's and Offset Face's handle: where the face was tapped, along its
+    /// normal there (from its triangle nearest the tap, so curved faces work), into the body
+    /// when `inward`. Nil when `pick` is no face of `body`.
+    init?(face pick: Pick, in body: SceneBody, distance: Double, inward: Bool) {
+        guard pick.kind == .face else { return nil }
+        let p = body.positions.map(Double.init)
+        var best: (d: Double, n: SIMD3<Double>)?
+        for t in 0..<min(body.indices.count / 3, body.triFace.count) where Int(body.triFace[t]) == pick.index {
+            let v = (0..<3).map { j -> SIMD3<Double> in
+                let i = Int(body.indices[t * 3 + j]) * 3
+                return i + 2 < p.count ? SIMD3(p[i], p[i + 1], p[i + 2]) : .zero
+            }
+            let n = simd_cross(v[1] - v[0], v[2] - v[0])
+            guard simd_length(n) > 0 else { continue }
+            let d = simd_distance((v[0] + v[1] + v[2]) / 3, pick.point)
+            if best.map({ d < $0.d }) ?? true { best = (d, simd_normalize(n)) }
+        }
+        guard let found = best else { return nil }
+        base = pick.point
+        normal = inward ? -found.n : found.n
+        self.distance = distance
+    }
+
     /// The distance along the handle's line where a ray (a finger's, from the eye) passes
     /// nearest it; nil when the ray runs along the line (nothing to read a length from).
     func along(rayOrigin o: SIMD3<Double>, direction d: SIMD3<Double>) -> Double? {

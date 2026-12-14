@@ -64,4 +64,22 @@ final class PullHandleTests: XCTestCase {
         XCTAssertNil(PullHandle(edge: Pick(kind: .face, body: 0, index: 1, point: .zero), in: body, distance: 2), "a face is no edge")
         XCTAssertNil(PullHandle(edge: Pick(kind: .edge, body: 0, index: 99, point: .zero), in: body, distance: 2), "no such edge")
     }
+
+    /// Shell's, Press Pull's and Offset Face's handle stands where the face was tapped, along
+    /// the face's normal there (into the body for Shell's wall, out of it for a push or pull).
+    func testAFacesHandleFollowsItsNormal() throws {
+        // A square on top (face 3, facing +Z) and one in front (face 4, facing +Y).
+        let positions: [Float] = [0, -1, 0, 1, -1, 0, 1, 0, 0, 0, 0, 0,
+                                  0, 0, 0, 1, 0, 0, 1, 0, -1, 0, 0, -1]
+        let body = SceneBody(id: 0, name: "Block", positions: positions, normals: [Float](repeating: 0, count: positions.count),
+                             indices: [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7], triFace: [3, 3, 4, 4],
+                             edgePoints: [], edgeIDs: [], color: SIMD3(1, 1, 1), metallic: 0, roughness: 0.5)
+        let top = Pick(kind: .face, body: 0, index: 3, point: SIMD3(0.5, -0.5, 0))
+        let out = try XCTUnwrap(PullHandle(face: top, in: body, distance: 4, inward: false))
+        XCTAssertEqual(out.normal, SIMD3(0, 0, 1))
+        XCTAssertEqual(out.base, SIMD3(0.5, -0.5, 0))
+        let wall = try XCTUnwrap(PullHandle(face: Pick(kind: .face, body: 0, index: 4, point: SIMD3(0.5, 0, -0.5)), in: body, distance: 2, inward: true))
+        XCTAssertEqual(wall.normal, SIMD3(0, -1, 0), "into the body")
+        XCTAssertNil(PullHandle(face: Pick(kind: .face, body: 0, index: 9, point: .zero), in: body, distance: 1, inward: false))
+    }
 }
