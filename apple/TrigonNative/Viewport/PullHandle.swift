@@ -46,6 +46,14 @@ struct PullHandle: Equatable {
         return v == 0 ? 0 : v
     }
 
+    /// A drag's distance: `value` on the grid, but never 0, which the engine refuses: near the
+    /// profile it stays one step out on the finger's side. Negative goes the other way.
+    static func dragged(_ value: Double, step: Double) -> Double {
+        let v = snapped(value, step: step)
+        guard v == 0, step > 0 else { return v }
+        return value < 0 ? -step : step
+    }
+
     /// The extrusion as it would be, as lines: each profile's outline moved along the handle,
     /// and an edge up from each corner of it.
     func preview(_ profiles: [SketchProfile]) -> [[SIMD3<Double>]] {

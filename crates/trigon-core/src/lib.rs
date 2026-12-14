@@ -4150,6 +4150,23 @@ mod tests {
         if core.revision() != r { Err("an idle rest refreshed the design".into()) } else { Ok(()) }
     }
 
+    /// The pull handle dragged back through the profile asks for a negative distance: the
+    /// extrusion goes the other way, below the sketch. A distance of 0 is refused.
+    #[test]
+    fn an_extrude_dragged_through_goes_the_other_way() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("sketch.create", &json!({ "plane": "XY" }))?;
+        core.execute("sketch.rectangle.center", &json!({ "center": [0.0, 0.0], "corner": [10.0, 5.0] }))?;
+        let name = core.sketch()["name"].as_str().unwrap_or("Sketch1").to_owned();
+        core.execute("sketch.finish", &json!({}))?;
+        if core.execute("solid.extrude", &json!({ "sketch": name, "distance": 0 })).is_ok() {
+            return Err("a zero extrude was made".into());
+        }
+        core.execute("solid.extrude", &json!({ "sketch": name, "distance": -10 }))?;
+        let scene = core.scene();
+        if (scene.min[2] + 10.0).abs() < 1e-6 && scene.max[2].abs() < 1e-6 { Ok(()) } else { Err(format!("{:?}..{:?}", scene.min, scene.max)) }
+    }
+
     /// Fills undo to the engine's limit with cheap steps (a parameter each).
     fn fill_undo(core: &mut Core) -> Result<(), String> {
         for i in 0..210 {

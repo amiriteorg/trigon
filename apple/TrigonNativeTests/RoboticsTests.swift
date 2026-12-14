@@ -41,4 +41,14 @@ final class RoboticsTests: XCTestCase {
         XCTAssertEqual(RobotFile.sdf.export(name: "Arm", in: folder).1["path"] as? String, "/tmp/out/Arm")
         XCTAssertEqual(RobotFile.mjcf.export(name: "Arm", in: folder).0, "file.export_mjcf")
     }
+
+    /// What an import left out is said, not dropped: the robot's name, counts and each note.
+    func testAnImportsNotesAreSaid() {
+        let answer: [String: Any] = ["robot": "arm", "links": 3, "joints": 1,
+                                     "warnings": ["tool: mesh tool.stl was not found beside the URDF", "joint j: a floating joint is left out"]]
+        let said = RobotFile.imported(answer)
+        XCTAssertEqual(said, "arm: 3 links, 1 joint. Left out: tool: mesh tool.stl was not found beside the URDF; joint j: a floating joint is left out.")
+        XCTAssertNil(RobotFile.imported(["robot": "arm", "links": 3, "joints": 2, "warnings": [String]()]))
+        XCTAssertNil(RobotFile.imported(nil))
+    }
 }

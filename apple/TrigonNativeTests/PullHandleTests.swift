@@ -33,4 +33,14 @@ final class PullHandleTests: XCTestCase {
         XCTAssertEqual(lines.first?.first, SIMD3(0, 0, 8), "the far face's outline")
         XCTAssertTrue(lines.contains([SIMD3(20, 10, 0), SIMD3(20, 10, 8)]), "a side edge up from a corner")
     }
+
+    /// A drag never asks for 0 (the engine refuses it): near the profile it stays one step out
+    /// on the side the finger is; dragged through, it goes the other way.
+    func testADragNeverLandsOnZero() {
+        XCTAssertEqual(PullHandle.dragged(0.4, step: 5), 5)
+        XCTAssertEqual(PullHandle.dragged(-0.4, step: 5), -5)
+        XCTAssertEqual(PullHandle.dragged(0, step: 5), 5)
+        XCTAssertEqual(PullHandle.dragged(-12, step: 5), -10)
+        XCTAssertEqual(PullHandle.dragged(13, step: 5), 15)
+    }
 }

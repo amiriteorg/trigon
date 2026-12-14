@@ -731,7 +731,7 @@ final class ViewportModel: ObservableObject {
             let (o, d) = cam.ray(through: p, size: size)
             guard let t = h.along(rayOrigin: o, direction: d) else { return }
             let step = SketchDrawing.gridStep(mmPerPoint: cam.scale(atDepth: max(cam.depth(of: h.tip), 1e-6), height: size.y))
-            let v = PullHandle.snapped(t, step: step)
+            let v = PullHandle.dragged(t, step: step)
             if v != h.distance {
                 h.distance = v
                 pullHandle = h

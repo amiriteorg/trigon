@@ -174,7 +174,8 @@ struct RoboticsPanel: View {
             file = found
         }
         let (c, p) = RobotFile.importURDF(file.path)
-        await document.run(c, p, undo: undo)
+        let answer = await document.run(c, p, undo: undo)
+        if let notes = RobotFile.imported(answer) { document.explain(notes) }
         await reload()
     }
 

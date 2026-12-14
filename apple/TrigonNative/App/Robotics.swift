@@ -79,6 +79,14 @@ enum RobotFile: String, CaseIterable, Identifiable {
 
     static func importURDF(_ path: String) -> (String, [String: Any]) { ("trigon.import_urdf", ["path": path]) }
 
+    /// What to tell after an import: nil when it all came in; else what was left out.
+    static func imported(_ answer: Any?) -> String? {
+        guard let a = answer as? [String: Any], let notes = a["warnings"] as? [String], !notes.isEmpty else { return nil }
+        let links = a["links"] as? Int ?? 0, joints = a["joints"] as? Int ?? 0
+        let name = a["robot"] as? String ?? "The robot"
+        return "\(name): \(links) link\(links == 1 ? "" : "s"), \(joints) joint\(joints == 1 ? "" : "s"). Left out: \(notes.joined(separator: "; "))."
+    }
+
     /// The export into `folder`: URDF and MJCF as a file there (with their meshes beside it),
     /// SDF as the model folder itself.
     func export(name: String, in folder: URL) -> (String, [String: Any]) {
