@@ -29,8 +29,13 @@ final class ViewportModel: ObservableObject {
     /// how much each points toward the viewer, for the axis triad.
     @Published private(set) var triad: [(SIMD2<Double>, Double)] = []
     /// The sketch being edited (nil outside one), and the tool drawing on it.
-    @Published private(set) var sketch: SketchInfo?
+    @Published private(set) var sketch: SketchInfo? { didSet { snapTargets = sketch.map(SnapTargets.init) ?? SnapTargets() } }
     @Published var drawing = SketchDrawing()
+    /// What the sketch's points can snap to, and what the point being drawn snapped to last.
+    private var snapTargets = SnapTargets()
+    private var snapped: SketchSnap?
+    /// The size of the shape being drawn and where the finger is (view points), to show by it.
+    @Published private(set) var live: (text: String, at: SIMD2<Double>)?
     /// The last sketch's profiles, offered for Extrude, and which of them are picked.
     @Published private(set) var profiles: [SketchProfile] = []
     @Published var pickedProfiles: Set<Int> = []
@@ -194,25 +199,34 @@ final class ViewportModel: ObservableObject {
         fly(to: cam)
     }
 
-    /// The sketch point under screen point `p`: where its ray meets the plane, or a sketch
-    /// point within `SketchDrawing.snap` points of it, exactly; on the grid unless `grid` is
-    /// false (then just where the ray meets the plane).
+    /// The sketch point under screen point `p`, snapped as Shapr3D and Fusion infer it (see
+    /// `SketchSnap`): onto a point, centre, midpoint or curve within `SketchDrawing.snap` screen
+    /// points, lined up with a point, squared from a line's start, else on a grid that suits the
+    /// zoom. With `grid` false, just where the ray meets the plane.
     func sketchPoint(_ p: SIMD2<Double>, grid: Bool = true) -> SIMD2<Double>? {
         guard let renderer, let s = sketch else { return nil }
         let cam = renderer.camera
-        for q in s.points where grid {
-            if let at = cam.project(q.world, size: size), simd_distance(at, p) <= SketchDrawing.snap { return q.local }
-        }
         let (o, d) = cam.ray(through: p, size: size)
         let denom = simd_dot(d, s.normal)
         guard abs(denom) > 1e-9 else { return nil }
         let t = simd_dot(s.origin - o, s.normal) / denom
         guard t > 0 else { return nil }
-        // A free point lands on a grid that suits the zoom, so sizes come out round.
         let hit = o + d * t
         guard grid else { return s.local(hit) }
-        drawing.step = SketchDrawing.gridStep(mmPerPoint: cam.scale(atDepth: cam.depth(of: hit), height: size.y))
-        return SketchDrawing.onGrid(s.local(hit), step: drawing.step)
+        let mmPerPoint = cam.scale(atDepth: cam.depth(of: hit), height: size.y)
+        drawing.step = SketchDrawing.gridStep(mmPerPoint: mmPerPoint)
+        let squares = [.line, .slot, .edgePolygon].contains(drawing.tool)
+        let found = SketchSnap.find(s.local(hit), in: snapTargets, tolerance: SketchDrawing.snap * mmPerPoint,
+                                    anchor: squares ? drawing.anchor : nil, step: drawing.step)
+        snapped = found
+        return found.point
+    }
+
+    /// Shows the shape's size by the finger at `p` (view points), or nothing.
+    private func showLive(_ p: SIMD2<Double>) {
+        // Nothing to show until the shape has a size.
+        guard let a = drawing.anchor, let c = drawing.cursor, simd_distance(a, c) > 1e-9 else { live = nil; return }
+        live = drawing.live(to: c).map { ($0, p) }
     }
 
     func sketchDown(_ p: SIMD2<Double>) {
@@ -221,6 +235,7 @@ final class ViewportModel: ObservableObject {
         shapeStartedThisTouch = drawing.anchor == nil
         if drawing.anchor == nil { drawing.anchor = q }
         drawing.cursor = q
+        showLive(p)
         updateOverlays()
         redraw()
     }
@@ -228,7 +243,8 @@ final class ViewportModel: ObservableObject {
     func sketchMove(_ p: SIMD2<Double>) {
         if drawing.tool == .select || drawing.tool.modifies { return }
         guard let q = sketchPoint(p) else { return }
-        drawing.cursor = drawing.squared(q)
+        drawing.cursor = q
+        showLive(p)
         updateOverlays()
         redraw()
     }
@@ -257,8 +273,7 @@ final class ViewportModel: ObservableObject {
             redraw()
             return
         }
-        guard let raw = sketchPoint(p) else { return }
-        let q = drawing.squared(raw)
+        guard let q = sketchPoint(p) else { return }
         if drawing.tool.isOneTap {
             // A point, or a line of text, is one tap.
             if let command = drawing.command(to: q) { onCommand?(command.name, command.params) }
@@ -288,6 +303,7 @@ final class ViewportModel: ObservableObject {
         }
         shapeStartedThisTouch = false
         drawing.cursor = q
+        if drawing.anchor == nil { live = nil; snapped = nil } else { showLive(p) }
         updateOverlays()
         redraw()
     }
@@ -302,6 +318,8 @@ final class ViewportModel: ObservableObject {
     func endShape() {
         drawing.anchor = nil
         drawing.through = []
+        live = nil
+        snapped = nil
         updateOverlays()
         redraw()
     }
@@ -342,7 +360,43 @@ final class ViewportModel: ObservableObject {
             ]
             return
         }
+        // What the point being drawn snapped to: dashed guides from the points it lines up
+        // with, and a mark at screen size (a square on a point, a circle on a centre, a
+        // triangle on a midpoint, a cross on a curve).
+        var guides: [[SIMD3<Double>]] = []
+        var mark: [[SIMD3<Double>]] = []
+        if let found = snapped, drawing.tool != .select, !drawing.tool.modifies {
+            let cam = renderer.camera
+            let at = s.world(found.point)
+            let k = cam.scale(atDepth: max(cam.depth(of: at), 1e-6), height: size.y)
+            let (x, y) = (s.xAxis * k, s.yAxis * k)
+            for g in found.guides {
+                let (a, b) = (s.world(g.from), s.world(g.to))
+                let length = simd_distance(a, b), dash = 6 * k, gap = 4 * k
+                guard length > 1e-9 else { continue }
+                var t = 0.0
+                while t < length {
+                    guides.append([a + (b - a) * (t / length), a + (b - a) * (min(t + dash, length) / length)])
+                    t += dash + gap
+                }
+            }
+            let r = 6.0
+            switch found.kind {
+            case .point:
+                mark = [[at + (-x - y) * r, at + (x - y) * r, at + (x + y) * r, at + (-x + y) * r, at + (-x - y) * r]]
+            case .center:
+                mark = [(0...24).map { at + (x * cos(Double($0) * .pi / 12) + y * sin(Double($0) * .pi / 12)) * r }]
+            case .midpoint:
+                mark = [[at + y * r * 1.2, at + (x * 1.04 - y * 0.6) * r, at + (-x * 1.04 - y * 0.6) * r, at + y * r * 1.2]]
+            case .onCurve:
+                mark = [[at + (-x - y) * r * 0.8, at + (x + y) * r * 0.8], [at + (-x + y) * r * 0.8, at + (x - y) * r * 0.8]]
+            case .aligned, .squared, .grid, .free:
+                break
+            }
+        }
         renderer.overlays = [
+            (segments(guides), SIMD4(0.85, 0.87, 0.9, 0.75), 1.25),
+            (segments(mark), SIMD4(1, 1, 1, 1), 2),
             (segments(s.curves.filter(\.reference).map(\.points)), SIMD4(0.55, 0.58, 0.62, 0.7), 1),
             (segments(s.curves.filter { $0.construction && !$0.reference }.map(\.points)), SIMD4(0.95, 0.62, 0.25, 1), 1.25),
             (segments(s.curves.filter { !$0.construction && !$0.reference }.map(\.points)), SIMD4(0.93, 0.95, 0.97, 1), 2),

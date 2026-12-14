@@ -660,3 +660,143 @@ struct DrawnShape: Equatable {
         return ("sketch.dimension", ["entities": [size.entity], "type": size.type, "value": v])
     }
 }
+
+/// What a sketch point can snap to, in the sketch's own coordinates.
+struct SnapTargets {
+    /// Sketch points: the ends of lines and arcs, corners, placed points.
+    var points: [SIMD2<Double>] = []
+    var centers: [SIMD2<Double>] = []
+    var midpoints: [SIMD2<Double>] = []
+    /// The curves as straight pieces, to land on.
+    var segments: [(SIMD2<Double>, SIMD2<Double>)] = []
+
+    init() {}
+
+    /// The targets of the sketch being edited: its points, each line's middle, each circle's,
+    /// arc's and ellipse's centre, and every curve's pieces.
+    init(_ sketch: SketchInfo) {
+        points = sketch.points.map(\.local)
+        for c in sketch.curves where !c.reference || c.kind != "line" {
+            let p = c.points.map(sketch.local)
+            guard p.count >= 2 else { continue }
+            segments += zip(p, p.dropFirst()).map { ($0, $1) }
+            switch c.kind {
+            case "line" where p.count == 2:
+                midpoints.append((p[0] + p[1]) / 2)
+            case "circle", "ellipse":
+                // A closed polyline repeats its first point: leave it out of the average.
+                let ring = simd_distance(p[0], p[p.count - 1]) < 1e-9 ? Array(p.dropLast()) : p
+                centers.append(ring.reduce(.zero, +) / Double(ring.count))
+            case "arc":
+                if let o = Self.circumcentre(p[0], p[p.count / 2], p[p.count - 1]) { centers.append(o) }
+                midpoints.append(p[p.count / 2])
+            default:
+                break
+            }
+        }
+    }
+
+    /// The centre of the circle through three points, or nil when they are in line.
+    static func circumcentre(_ a: SIMD2<Double>, _ b: SIMD2<Double>, _ c: SIMD2<Double>) -> SIMD2<Double>? {
+        let d = 2 * (a.x * (b.y - c.y) + b.x * (c.y - a.y) + c.x * (a.y - b.y))
+        guard abs(d) > 1e-12 else { return nil }
+        let (a2, b2, c2) = (simd_length_squared(a), simd_length_squared(b), simd_length_squared(c))
+        return SIMD2((a2 * (b.y - c.y) + b2 * (c.y - a.y) + c2 * (a.y - b.y)) / d,
+                     (a2 * (c.x - b.x) + b2 * (a.x - c.x) + c2 * (b.x - a.x)) / d)
+    }
+}
+
+/// Where a point being drawn lands, as Shapr3D and Fusion infer it, and what it found.
+struct SketchSnap: Equatable {
+    enum Kind: String { case point, center, midpoint, onCurve, aligned, squared, grid, free }
+    /// A dashed guide from the point it lines up with to where it lands.
+    struct Guide: Equatable {
+        var from: SIMD2<Double>
+        var to: SIMD2<Double>
+    }
+    var point: SIMD2<Double>
+    var kind: Kind
+    var guides: [Guide] = []
+
+    /// `p` snapped, within `tolerance` (mm): to a sketch point, else a centre, else a midpoint,
+    /// else a curve; else lined up across or along with a point (or both); else squared level
+    /// or upright from `anchor` (the line's start); else on the grid of `step`.
+    static func find(_ p: SIMD2<Double>, in t: SnapTargets, tolerance tol: Double, anchor: SIMD2<Double>?, step: Double) -> SketchSnap {
+        func nearest(_ list: [SIMD2<Double>]) -> SIMD2<Double>? {
+            list.map { ($0, simd_distance($0, p)) }.filter { $0.1 <= tol }.min { $0.1 < $1.1 }?.0
+        }
+        if let q = nearest(t.points) { return SketchSnap(point: q, kind: .point) }
+        if let q = nearest(t.centers) { return SketchSnap(point: q, kind: .center) }
+        if let q = nearest(t.midpoints) { return SketchSnap(point: q, kind: .midpoint) }
+        let onCurve = t.segments.map { s -> (SIMD2<Double>, Double) in
+            let d = s.1 - s.0, l2 = simd_length_squared(d)
+            let f = l2 > 0 ? min(max(simd_dot(p - s.0, d) / l2, 0), 1) : 0
+            let q = s.0 + d * f
+            return (q, simd_distance(q, p))
+        }.filter { $0.1 <= tol }.min { $0.1 < $1.1 }
+        if let (q, _) = onCurve { return SketchSnap(point: q, kind: .onCurve) }
+        // Lined up with a point: the one nearest across, the nearest along breaking ties (the
+        // guide is drawn from it). The line's own start is squared to below, by angle.
+        let marks = t.points + t.centers + t.midpoints
+        func lined(_ axis: Int) -> SIMD2<Double>? {
+            marks.filter { abs($0[axis] - p[axis]) <= tol && simd_distance($0, p) > tol }
+                .min { (abs($0[axis] - p[axis]), abs($0[1 - axis] - p[1 - axis])) < (abs($1[axis] - p[axis]), abs($1[1 - axis] - p[1 - axis])) }
+        }
+        let (alongX, alongY) = (lined(0), lined(1))
+        if alongX != nil || alongY != nil {
+            var q = p
+            var guides: [Guide] = []
+            if let a = alongX { q.x = a.x }
+            if let b = alongY { q.y = b.y }
+            if let a = alongX { guides.append(Guide(from: a, to: q)) }
+            if let b = alongY { guides.append(Guide(from: b, to: q)) }
+            return SketchSnap(point: q, kind: .aligned, guides: guides)
+        }
+        if let a = anchor {
+            let d = p - a
+            if simd_length(d) > 1e-9 {
+                let angle = atan2(abs(d.y), abs(d.x)) * 180 / .pi
+                if angle <= SketchDrawing.axisSnapDegrees {
+                    let q = SIMD2(p.x, a.y)
+                    return SketchSnap(point: q, kind: .squared, guides: [Guide(from: a, to: q)])
+                }
+                if angle >= 90 - SketchDrawing.axisSnapDegrees {
+                    let q = SIMD2(a.x, p.y)
+                    return SketchSnap(point: q, kind: .squared, guides: [Guide(from: a, to: q)])
+                }
+            }
+        }
+        if step > 0 { return SketchSnap(point: SketchDrawing.onGrid(p, step: step), kind: .grid) }
+        return SketchSnap(point: p, kind: .free)
+    }
+}
+
+extension SketchDrawing {
+    /// The size of the shape being drawn, as it shows by the finger at `end`: a line's length
+    /// and angle, a rectangle's sides, a circle's diameter, a polygon's or arc's radius; nil
+    /// before the first point or for tools without one.
+    func live(to end: SIMD2<Double>) -> String? {
+        guard let a = anchor else { return nil }
+        func mm(_ v: Double) -> String {
+            let r = (v * 100).rounded() / 100
+            return r == r.rounded() ? String(format: "%.0f", r) : String(format: "%g", r)
+        }
+        let d = end - a
+        switch tool {
+        case .line, .slot, .edgePolygon:
+            var angle = atan2(d.y, d.x) * 180 / .pi
+            if angle < 0 { angle += 360 }
+            return "\(mm(simd_length(d))) mm  \(String(format: "%.1f", angle))°"
+        case .rectangle:
+            return "\(mm(abs(d.x))) × \(mm(abs(d.y))) mm"
+        case .centerRectangle:
+            return "\(mm(2 * abs(d.x))) × \(mm(2 * abs(d.y))) mm"
+        case .circle:
+            return "Ø \(mm(2 * simd_length(d))) mm"
+        case .polygon, .centerArc:
+            return "R \(mm(simd_length(d))) mm"
+        default:
+            return through.isEmpty ? "\(mm(simd_length(d))) mm" : nil
+        }
+    }
+}

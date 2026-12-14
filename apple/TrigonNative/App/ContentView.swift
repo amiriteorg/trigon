@@ -78,6 +78,20 @@ struct ContentView: View {
             // The model runs full-bleed; everything else floats over it as glass.
             ViewportView(model: viewport)
                 .ignoresSafeArea()
+                // The shape's size while it is drawn, by the finger (above and right of it, clear
+                // of a fingertip).
+                .overlay(alignment: .topLeading) {
+                    if let live = viewport.live {
+                        Text(live.text)
+                            .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                            .padding(.horizontal, 8).padding(.vertical, 4)
+                            .glassPane(8)
+                            .fixedSize()
+                            .position(x: live.at.x + 56, y: live.at.y - 34)
+                            .allowsHitTesting(false)
+                            .accessibilityLabel("Size \(live.text)")
+                    }
+                }
             VStack(spacing: 0) {
                 // The application bar and the ribbon: one bar of graphite glass across the
                 // whole top, flush with the screen's (or window's) edge, as SolidCraft's.
