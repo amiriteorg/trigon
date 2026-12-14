@@ -5,10 +5,14 @@
 use std::f64::consts::PI;
 use std::sync::{Arc, OnceLock};
 
-use solidcraft_geom::{Aabb3, Mesh, Vec3};
-use solidcraft_render::job::{CpuHost, ErrorCode, ImageRequest, JobId, Phase};
-use solidcraft_render::surface::OpaqueSurface;
-use solidcraft_render::{Camera, ProductMesh, ProductScene, RenderMode, StandardView};
+use cad_values::Vec3;
+#[allow(unused_imports)]
+use solidcraft_geom::prelude::*;
+use solidcraft_geom::{Aabb3, Mesh};
+use solidcraft_render::job::{CpuHost, ImageRequest, JobHandle, JobId, JobOptions, Phase};
+use solidcraft_render::{ProductMesh, ProductScene};
+use solidcraft_viewport::surface::OpaqueSurface;
+use solidcraft_viewport::{Camera, StandardView};
 use trigon_render::bsdf::Bsdf;
 use trigon_render::env::Environment;
 use trigon_render::executor::PathTraceExecutor;
@@ -211,6 +215,7 @@ fn product() -> Result<ProductScene, String> {
             color: [200, 150, 60],
             opacity: 1.0,
             surface: Some(gold),
+            transmission: None,
             faces: Vec::new(),
         },
         ProductMesh {
@@ -219,50 +224,88 @@ fn product() -> Result<ProductScene, String> {
             color: [180, 185, 190],
             opacity: 1.0,
             surface: None,
+            transmission: None,
             faces: Vec::new(),
         },
     ];
-    let bounds = meshes.iter().fold(Aabb3::EMPTY, |b, m| b.union(&m.mesh.bounds()));
+    let bounds = meshes.iter().fold(Aabb3::EMPTY, |b, m| b.union(&m.mesh.as_ref().bounds()));
     Ok(ProductScene { meshes, bounds })
 }
 
-fn request(mode: RenderMode, samples: Option<u32>) -> ImageRequest {
+fn request() -> ImageRequest {
     let mut camera = Camera { fov: 0.6, ..Default::default() };
     camera.set_view(StandardView::Iso);
-    camera.fit(&product().map_or(Aabb3::EMPTY, |p| p.bounds));
-    ImageRequest { camera, width: 96, height: 64, mode, samples, ..Default::default() }
+    camera.fit(&solidcraft_render::view_bounds(&product().map_or(Aabb3::EMPTY, |p| p.bounds)));
+    ImageRequest {
+        studio_weights: None,
+        environment: None,
+        textures: None,
+        integrator: Default::default(),
+        raytrace: None,
+        camera,
+        width: 96,
+        height: 64,
+        background: [0, 0, 0],
+        transparent_background: false,
+    }
 }
 
-/// The executor runs through the same host and job protocol as the CPU executor: Final routes
-/// to `gpu-pathtrace`, Preview still to `cpu-product`, and a sample count on a preview request
-/// is refused rather than silently ignored.
+fn options(samples: u32) -> JobOptions {
+    JobOptions { samples, ..Default::default() }
+}
+
+/// Wait for `job` to end, at most a minute; its phase then.
+fn wait(job: &JobHandle) -> Result<Phase, String> {
+    let started = std::time::Instant::now();
+    loop {
+        // A wait that runs out says so as an error; the status is read either way.
+        let _ = job.wait_timeout(std::time::Duration::from_millis(50));
+        let status = job.status().got()?;
+        if status.progress.phase.terminal() || started.elapsed() > std::time::Duration::from_secs(60) {
+            return Ok(status.progress.phase);
+        }
+    }
+}
+
+/// The executor runs through the render job host and its job protocol: a host of its own
+/// (`ImageHost::with_executor`, as `Session::register_render_job_host` takes it) renders a PNG
+/// with `gpu-pathtrace`, and publishes the image so far at its scheduled passes while it clears.
 #[test]
 fn executor_renders_a_png_through_the_job_host() -> Result<(), String> {
     let Some(gpu) = gpu()? else { return Ok(()) };
-    let host = CpuHost::cooperative_with(vec![Arc::new(PathTraceExecutor::new(gpu))]).got()?;
-    let ids: Vec<String> = host.descriptors().got()?.iter().map(|d| d.id.as_str().to_string()).collect();
-    assert_eq!(ids, ["cpu-product", "gpu-pathtrace"]);
-    let job = host.submit(JobId { session: 1, serial: 1, generation: 1 }, 1, product()?, request(RenderMode::Final, Some(16))).got()?;
+    let host = CpuHost::with_executor(Arc::new(PathTraceExecutor::new(gpu))).got()?;
+    assert_eq!(host.descriptor().got()?.id.as_str(), "gpu-pathtrace");
+    let job = host.submit_with_options(JobId { session: 1, serial: 1, generation: 1 }, 1, product()?, request(), options(16)).got()?;
     assert_eq!(job.status().got()?.resolved.executor.as_str(), "gpu-pathtrace");
-    let mut last = 0;
-    let mut glimpsed_while_running = false;
-    for _ in 0..10_000 {
-        if !host.pump(4096).got()? {
+    let mut seen = Vec::new();
+    // As a fraction: the host counts pixel-samples when it publishes the image so far, the
+    // executor samples per pixel otherwise.
+    let mut last = 0.0;
+    let started = std::time::Instant::now();
+    loop {
+        let _ = job.wait_timeout(std::time::Duration::from_millis(5));
+        let status = job.status().got()?;
+        let p = status.progress;
+        let fraction = p.done as f64 / p.total.max(1) as f64;
+        assert!(fraction >= last || p.phase != Phase::Running, "progress does not go back: {last} then {p:?}");
+        if p.phase == Phase::Running {
+            last = fraction;
+        }
+        if let Some(preview) = job.preview().got()? {
+            assert_eq!((preview.info.frame.width, preview.info.frame.height), (96, 64), "a whole image so far");
+            if !seen.contains(&preview.info.samples_per_pixel) {
+                seen.push(preview.info.samples_per_pixel);
+            }
+        }
+        if p.phase.terminal() || started.elapsed() > std::time::Duration::from_secs(60) {
             break;
         }
-        let p = job.status().got()?.progress;
-        assert!(p.done >= last || p.phase != Phase::Running, "progress does not go back");
-        last = p.done;
-        if p.phase == Phase::Running
-            && let Some(g) = job.glimpse().got()?
-        {
-            assert_eq!((g.width, g.height, g.rgba.len()), (96, 64, 96 * 64 * 4), "a whole image so far");
-            glimpsed_while_running = true;
-        }
     }
-    assert!(glimpsed_while_running, "the image so far is there to watch while it renders");
     let status = job.status().got()?;
     assert_eq!(status.progress.phase, Phase::Completed, "{:?}", status.error);
+    // The image so far is published at a quarter and half of the samples (the host may have
+    // been asked too late to see the first: never a pass off the schedule).
+    assert!(seen.iter().all(|spp| [4, 8].contains(spp)), "{seen:?}");
     let frame = job.frame().got()?.got()?;
     assert_eq!(frame.info.executor.as_str(), "gpu-pathtrace");
     let img = image::load_from_memory(frame.png()).got()?.to_rgba8();
@@ -270,44 +313,27 @@ fn executor_renders_a_png_through_the_job_host() -> Result<(), String> {
     // The gold ball is lit: its centre is neither background nor black.
     let c = img.get_pixel(48, 26).0;
     assert!(c[0] > 40 && c[0] > c[2], "{c:?}");
-    // The last glimpse is the finished image.
-    let last = job.glimpse().got()?.got()?;
-    assert_eq!(last.rgba, img.into_raw(), "the last glimpse is the frame");
-
-    let preview = host.submit(JobId { session: 1, serial: 2, generation: 2 }, 1, product()?, request(RenderMode::Preview, None)).got()?;
-    assert_eq!(preview.status().got()?.resolved.executor.as_str(), "cpu-product");
-    preview.cancel().got()?;
-    let err = host.submit(JobId { session: 1, serial: 3, generation: 3 }, 1, product()?, request(RenderMode::Preview, Some(4))).err().got()?;
-    assert_eq!(err.code, ErrorCode::HostUnavailable, "{err}");
-    assert!(err.message.contains("Progressive"), "{err}");
     Ok(())
 }
 
 #[test]
 fn limits_and_cancellation_are_errors_not_crashes() -> Result<(), String> {
     let Some(gpu) = gpu()? else { return Ok(()) };
-    let host = CpuHost::cooperative_with(vec![Arc::new(PathTraceExecutor::new(gpu.clone()))]).got()?;
-    let mut big = request(RenderMode::Final, None);
+    let host = CpuHost::with_executor(Arc::new(PathTraceExecutor::new(gpu.clone()))).got()?;
+    let mut big = request();
     big.width = 4096;
     big.height = 4096;
-    assert!(host.admit(&product()?, &big).is_err(), "over the pixel limit");
-    let mut bad = request(RenderMode::Final, Some(70_000));
-    assert!(host.admit(&product()?, &bad).is_err());
-    bad.samples = Some(4);
-    bad.exposure_ev = f64::NAN;
-    assert!(host.admit(&product()?, &bad).is_err());
+    assert!(host.admit(&product()?, &big, options(16)).is_err(), "over the pixel limit");
+    assert!(host.admit(&product()?, &request(), options(70_000)).is_err());
+    assert!(host.admit(&product()?, &request(), JobOptions { exposure_ev: f64::NAN, ..options(4) }).is_err());
     // Cancel mid-render: the job ends cancelled, publishes nothing, and the host keeps working.
-    let job = host.submit(JobId { session: 2, serial: 1, generation: 1 }, 1, product()?, request(RenderMode::Final, Some(4000))).got()?;
-    host.pump(1).got()?;
-    host.pump(1).got()?;
+    let job = host.submit_with_options(JobId { session: 2, serial: 1, generation: 1 }, 1, product()?, request(), options(4000)).got()?;
     job.cancel().got()?;
-    while host.pump(1).got()? {}
-    assert_eq!(job.status().got()?.progress.phase, Phase::Cancelled);
+    assert_eq!(wait(&job)?, Phase::Cancelled);
     assert!(job.frame().got()?.is_none());
-    assert_eq!(host.admitted_bytes(), 0);
     // An executor without a device is listed as unavailable and never selected.
-    let none = CpuHost::cooperative_with(vec![Arc::new(PathTraceExecutor::unavailable("no adapter in this test"))]).got()?;
-    assert!(none.submit(JobId { session: 3, serial: 1, generation: 1 }, 1, product()?, request(RenderMode::Final, None)).is_err());
+    let none = CpuHost::with_executor(Arc::new(PathTraceExecutor::unavailable("no adapter in this test"))).got()?;
+    assert!(none.submit_with_options(JobId { session: 3, serial: 1, generation: 1 }, 1, product()?, request(), options(4)).is_err());
     let _ = scene::MAX_TRIANGLES;
     Ok(())
 }
@@ -450,12 +476,9 @@ fn direct_light_at_the_last_bounce_is_whole() -> Result<(), String> {
 }
 
 /// Runs a job to completion and returns its image.
-fn finish(host: &CpuHost, job: &solidcraft_render::job::JobHandle) -> Result<image::RgbaImage, String> {
-    for _ in 0..10_000 {
-        if !host.pump(4096).got()? {
-            break;
-        }
-    }
+fn finish(job: &JobHandle) -> Result<image::RgbaImage, String> {
+    let phase = wait(job)?;
+    assert_eq!(phase, Phase::Completed, "{:?}", job.status().got()?.error);
     let frame = job.frame().got()?.got()?;
     Ok(image::load_from_memory(frame.png()).got()?.to_rgba8())
 }
@@ -467,10 +490,10 @@ fn finish(host: &CpuHost, job: &solidcraft_render::job::JobHandle) -> Result<ima
 fn a_render_uses_trigons_materials_as_they_were_when_it_started() -> Result<(), String> {
     let Some(gpu) = gpu()? else { return Ok(()) };
     let looks = trigon_render::executor::Looks::default();
-    let host = CpuHost::cooperative_with(vec![Arc::new(PathTraceExecutor::new(gpu).with_looks(looks.clone()))]).got()?;
+    let host = CpuHost::with_executor(Arc::new(PathTraceExecutor::new(gpu).with_looks(looks.clone()))).got()?;
     let id = |serial| JobId { session: 9, serial, generation: serial };
-    let gold = host.submit(id(1), 1, product()?, request(RenderMode::Final, Some(8))).got()?;
-    let gold_px = finish(&host, &gold)?.get_pixel(48, 26).0;
+    let gold = host.submit_with_options(id(1), 1, product()?, request(), options(8)).got()?;
+    let gold_px = finish(&gold)?.get_pixel(48, 26).0;
     assert!(gold_px[0] > 40 && gold_px[0] > gold_px[2], "SolidCraft's gold: {gold_px:?}");
 
     let lib = trigon_studio::material::library();
@@ -478,16 +501,14 @@ fn a_render_uses_trigons_materials_as_they_were_when_it_started() -> Result<(), 
     let mut studio = trigon_studio::Studio { materials: vec![black], ..Default::default() };
     studio.assign(trigon_studio::Target::Body { body: "Ball".into() }, "plastic-black-matte");
     *looks.write().map_err(|e| e.to_string())? = Some(studio);
-    let black_job = host.submit(id(2), 1, product()?, request(RenderMode::Final, Some(8))).got()?;
-    // The host starts the job on a pump; once it has, changing the looks doesn't change it.
-    for _ in 0..100 {
-        if black_job.status().got()?.progress.phase != Phase::Queued {
-            break;
-        }
-        host.pump(1).got()?;
+    let black_job = host.submit_with_options(id(2), 1, product()?, request(), options(8)).got()?;
+    // The host's worker starts the job; once it has, changing the looks doesn't change it.
+    let started = std::time::Instant::now();
+    while black_job.status().got()?.progress.phase == Phase::Queued && started.elapsed() < std::time::Duration::from_secs(30) {
+        std::thread::sleep(std::time::Duration::from_millis(1));
     }
     *looks.write().map_err(|e| e.to_string())? = None;
-    let black_px = finish(&host, &black_job)?.get_pixel(48, 26).0;
+    let black_px = finish(&black_job)?.get_pixel(48, 26).0;
     // Black plastic still reflects the bright studio a little (a dielectric's ~4 %): a neutral
     // grey, far darker than the gold.
     let neutral = black_px[0].abs_diff(black_px[2]) < 10 && black_px[0].abs_diff(black_px[1]) < 10;
@@ -502,7 +523,7 @@ fn a_render_uses_trigons_materials_as_they_were_when_it_started() -> Result<(), 
 fn a_render_is_lit_and_backed_by_its_trigon_scene() -> Result<(), String> {
     let Some(gpu) = gpu()? else { return Ok(()) };
     let looks = trigon_render::executor::Looks::default();
-    let host = CpuHost::cooperative_with(vec![Arc::new(PathTraceExecutor::new(gpu).with_looks(looks.clone()))]).got()?;
+    let host = CpuHost::with_executor(Arc::new(PathTraceExecutor::new(gpu).with_looks(looks.clone()))).got()?;
     let mut brightness = Vec::new();
     for (serial, preset) in [(1u64, "dark"), (2, "overcast")] {
         let scene = trigon_studio::Scene {
@@ -512,8 +533,8 @@ fn a_render_is_lit_and_backed_by_its_trigon_scene() -> Result<(), String> {
             ..Default::default()
         };
         *looks.write().map_err(|e| e.to_string())? = Some(trigon_studio::Studio { scenes: vec![scene], ..Default::default() });
-        let job = host.submit(JobId { session: 7, serial, generation: serial }, 1, product()?, request(RenderMode::Final, Some(8))).got()?;
-        let img = finish(&host, &job)?;
+        let job = host.submit_with_options(JobId { session: 7, serial, generation: serial }, 1, product()?, request(), options(8)).got()?;
+        let img = finish(&job)?;
         let ball = img.get_pixel(48, 26).0;
         brightness.push(u32::from(ball[0]) + u32::from(ball[1]) + u32::from(ball[2]));
         let corner = img.get_pixel(1, 1).0;

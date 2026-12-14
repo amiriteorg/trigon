@@ -8,14 +8,19 @@ edition = "2024"
 license = "MIT OR Apache-2.0"
 rust-version = "1.95"
 
-# Trigon's engine (amiriteorg/trigon-engine, derived from SolidCraft), pinned to one commit:
+# Trigon's engine (amiriteorg/trigon-engine, derived from SolidCraft: its branch
+# trigon/upstream-2026-12-13, SolidCraft as of 2026-12-13), pinned to one commit:
 # Bump all of these together, to the same commit.
 [workspace.dependencies]
-solidcraft-engine = { git = "https://github.com/amiriteorg/trigon-engine", rev = "0f880431ec9372c3e9854daa4645a6ec86461bdc" }
-solidcraft-mcp = { git = "https://github.com/amiriteorg/trigon-engine", rev = "0f880431ec9372c3e9854daa4645a6ec86461bdc" }
-solidcraft-gpu = { git = "https://github.com/amiriteorg/trigon-engine", rev = "0f880431ec9372c3e9854daa4645a6ec86461bdc" }
-solidcraft-geom = { git = "https://github.com/amiriteorg/trigon-engine", rev = "0f880431ec9372c3e9854daa4645a6ec86461bdc" }
-solidcraft-render = { git = "https://github.com/amiriteorg/trigon-engine", rev = "0f880431ec9372c3e9854daa4645a6ec86461bdc" }
+solidcraft-engine = { git = "https://github.com/amiriteorg/trigon-engine", rev = "bf5a072477387d9e9841ed7972777523a6802c1f", features = ["mesh-convert"] }
+# The command families that live in crates of their own: install() before the first command.
+solidcraft-engine-app = { git = "https://github.com/amiriteorg/trigon-engine", rev = "bf5a072477387d9e9841ed7972777523a6802c1f" }
+solidcraft-viewport = { git = "https://github.com/amiriteorg/trigon-engine", rev = "bf5a072477387d9e9841ed7972777523a6802c1f" }
+cad-values = { git = "https://github.com/amiriteorg/trigon-engine", rev = "bf5a072477387d9e9841ed7972777523a6802c1f" }
+solidcraft-mcp = { git = "https://github.com/amiriteorg/trigon-engine", rev = "bf5a072477387d9e9841ed7972777523a6802c1f" }
+solidcraft-gpu = { git = "https://github.com/amiriteorg/trigon-engine", rev = "bf5a072477387d9e9841ed7972777523a6802c1f" }
+solidcraft-geom = { git = "https://github.com/amiriteorg/trigon-engine", rev = "bf5a072477387d9e9841ed7972777523a6802c1f" }
+solidcraft-render = { git = "https://github.com/amiriteorg/trigon-engine", rev = "bf5a072477387d9e9841ed7972777523a6802c1f" }
 # The same wgpu as the engine's viewport.
 wgpu = { version = "30", default-features = false, features = ["std", "wgsl"] }
 pollster = "0.4"
@@ -44,12 +49,3 @@ opt-level = 3
 lto = "thin"
 codegen-units = 16
 debug = "line-tables-only"
-
-# SolidCraft's own patches: [patch] only applies at the root workspace, so they are repeated here,
-# from the same commit as the dependencies above.
-[patch.crates-io]
-truck-geometry = { git = "https://github.com/amiriteorg/trigon-engine", rev = "0f880431ec9372c3e9854daa4645a6ec86461bdc" }
-truck-shapeops = { git = "https://github.com/amiriteorg/trigon-engine", rev = "0f880431ec9372c3e9854daa4645a6ec86461bdc" }
-truck-stepio = { git = "https://github.com/amiriteorg/trigon-engine", rev = "0f880431ec9372c3e9854daa4645a6ec86461bdc" }
-truck-meshalgo = { git = "https://github.com/amiriteorg/trigon-engine", rev = "0f880431ec9372c3e9854daa4645a6ec86461bdc" }
-matext4cgmath = { git = "https://github.com/amiriteorg/trigon-engine", rev = "0f880431ec9372c3e9854daa4645a6ec86461bdc" }

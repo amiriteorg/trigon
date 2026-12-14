@@ -30,6 +30,10 @@ path = "src/bin/trigon-mcp.rs"
 
 [dependencies]
 solidcraft-engine = { workspace = true }
+# The command families that live in crates of their own: install() before the first command.
+solidcraft-engine-app = { workspace = true }
+cad-values = { workspace = true }
+solidcraft-viewport = { workspace = true }
 # The MCP server and offscreen screenshots.
 solidcraft-mcp = { workspace = true }
 solidcraft-gpu = { workspace = true }
@@ -45,3 +49,7 @@ serde_json = "1"
 image = { version = "0.25", default-features = false, features = ["png"] }
 # Animations as one animated PNG (APNG).
 png = "0.18"
+
+[dev-dependencies]
+# Every command family installed when a test binary loads.
+solidcraft-engine-app = { workspace = true, features = ["test-support"] }

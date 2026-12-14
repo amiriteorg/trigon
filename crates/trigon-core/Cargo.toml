@@ -12,6 +12,10 @@ crate-type = ["staticlib", "lib"]
 
 [dependencies]
 solidcraft-engine = { workspace = true }
+# The command families that live in crates of their own: install() before the first command.
+solidcraft-engine-app = { workspace = true }
+cad-values = { workspace = true }
+solidcraft-viewport = { workspace = true }
 trigon-studio = { path = "../trigon-studio" }
 trigon-render = { path = "../trigon-render" }
 trigon-drawing = { path = "../trigon-drawing" }
@@ -33,3 +37,7 @@ todo = "deny"
 unimplemented = "deny"
 unreachable = "deny"
 dbg_macro = "warn"
+
+[dev-dependencies]
+# Every command family installed when a test binary loads.
+solidcraft-engine-app = { workspace = true, features = ["test-support"] }

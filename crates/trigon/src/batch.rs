@@ -5,18 +5,63 @@
 use serde_json::{Value, json};
 use solidcraft_engine::Session;
 use solidcraft_engine::doc::render_settings::RenderSetup;
-use solidcraft_engine::render::RenderMode;
-use solidcraft_engine::render::job::{JobId, Phase};
 
-/// Trigon's GPU path tracer as a render job host, with SolidCraft's CPU preview beside it,
-/// rendering with the Trigon materials in `looks` (shared: whoever edits the document's looks
-/// updates them). The tracer has its own device; without a GPU it is listed as unavailable and
-/// final renders fail clearly.
+/// Trigon's GPU path tracer as a render job host of its own (the engine's executors never stand
+/// in for it), rendering with the Trigon materials in `looks` (shared: whoever edits the
+/// document's looks updates them). The tracer has its own device; without a GPU it is listed as
+/// unavailable and its renders fail clearly.
 pub fn render_host_with(looks: trigon_render::executor::Looks) -> Result<solidcraft_engine::render::job::CpuHost, String> {
-    use solidcraft_engine::render::job::{CpuHost, ImageExecutor};
-    let extra: Vec<std::sync::Arc<dyn ImageExecutor>> =
-        vec![std::sync::Arc::new(trigon_render::executor::PathTraceExecutor::headless().with_looks(looks))];
-    CpuHost::for_platform_with(extra).map_err(|e| e.to_string())
+    use solidcraft_engine::render::job::CpuHost;
+    CpuHost::with_executor(std::sync::Arc::new(trigon_render::executor::PathTraceExecutor::headless().with_looks(looks))).map_err(|e| e.to_string())
+}
+
+/// One image of `scene` as a PNG: Trigon's path tracer with `looks` at `samples` (128 when
+/// none), or the engine's CPU preview for `preview`. Waits at most `timeout`.
+pub fn render_png(
+    scene: solidcraft_engine::render::ProductScene,
+    request: solidcraft_engine::render::job::ImageRequest,
+    samples: Option<u32>,
+    preview: bool,
+    looks: trigon_render::executor::Looks,
+    timeout: std::time::Duration,
+) -> Result<Vec<u8>, String> {
+    use solidcraft_engine::render::job::{CpuHost, JobId, JobOptions, Phase};
+    let host = if preview { CpuHost::for_platform().map_err(|e| e.to_string())? } else { render_host_with(looks)? };
+    let options = if preview { JobOptions::default() } else { JobOptions { samples: samples.unwrap_or(128), max_depth: 8, ..Default::default() } };
+    let job = host.submit_with_options(JobId { session: 1, serial: 1, generation: 1 }, 1, scene, request, options).map_err(|e| e.to_string())?;
+    let status = match job.wait_timeout(timeout) {
+        Ok(status) => status,
+        Err(e) => {
+            let _ = job.cancel();
+            return Err(e.to_string());
+        }
+    };
+    if status.progress.phase != Phase::Completed {
+        return Err(status.error.map_or_else(|| "render cancelled".into(), |e| e.to_string()));
+    }
+    Ok(job.frame().map_err(|e| e.to_string())?.ok_or("the render left no image")?.png().to_vec())
+}
+
+/// An image request for `camera` at `width` x `height` on `background` (sRGB), or transparent.
+pub fn image_request(
+    camera: solidcraft_viewport::Camera,
+    width: u32,
+    height: u32,
+    background: [u8; 3],
+    transparent: bool,
+) -> solidcraft_engine::render::job::ImageRequest {
+    solidcraft_engine::render::job::ImageRequest {
+        studio_weights: None,
+        environment: None,
+        textures: None,
+        integrator: Default::default(),
+        raytrace: None,
+        camera,
+        width,
+        height,
+        background,
+        transparent_background: transparent,
+    }
 }
 
 /// A design file (`.solidcraft`), a JSON script (`{"commands": [...]}`), or a file the engine
@@ -55,21 +100,18 @@ pub fn load_document(path: &str) -> Result<(Session, Option<trigon_studio::Studi
 /// A design file's session, with the model the file keeps when it is still the design's (as
 /// SolidCraft's own Open does): evaluating the timeline again can take minutes.
 fn opened(bytes: Vec<u8>) -> Result<Session, String> {
-    let (doc, saved) =
-        solidcraft_engine::io::read_design_bytes(bytes, None::<fn(solidcraft_engine::io::DesignPreview)>).map_err(|e| e.to_string())?;
-    Ok(Session::opened(doc, saved.as_ref()))
+    let file = solidcraft_engine::io::read_design_bytes(bytes, None::<fn(solidcraft_engine::io::DesignPreview)>).map_err(|e| e.to_string())?;
+    Ok(Session::opened(file.doc, file.model.as_ref()))
 }
 
 /// The camera a render takes before framing the parts itself: the document's scene camera (its
 /// look's own view) first, then the view saved with the design.
-pub fn saved_camera(session: &Session, studio: Option<&trigon_studio::Studio>) -> Option<solidcraft_engine::render::Camera> {
+pub fn saved_camera(session: &Session, studio: Option<&trigon_studio::Studio>) -> Option<solidcraft_viewport::Camera> {
     let scene = studio.and_then(|s| s.scene()).and_then(|sc| sc.camera.as_ref());
     match scene {
         Some(c) => {
-            let mut camera = solidcraft_engine::render::Camera {
-                target: solidcraft_engine::geom::Vec3::new(c.target[0], c.target[1], c.target[2]),
-                ..Default::default()
-            };
+            let mut camera =
+                solidcraft_viewport::Camera { target: cad_values::Vec3::new(c.target[0], c.target[1], c.target[2]), ..Default::default() };
             camera.yaw = c.yaw;
             camera.pitch = c.pitch;
             camera.distance = c.distance;
@@ -95,6 +137,9 @@ pub struct Render {
 /// Renders `input` (a document, design or script) to the PNG `out` with Trigon's path tracer,
 /// and says what was written and how long opening and rendering took.
 pub fn render(input: &str, out: &str, r: &Render) -> Result<Value, String> {
+    if !r.overwrite && std::path::Path::new(out).exists() {
+        return Err(format!("{out} exists (--overwrite replaces it)"));
+    }
     let started = std::time::Instant::now();
     let (mut session, studio) = load_document(input)?;
     let opened_ms = started.elapsed().as_secs_f64() * 1e3;
@@ -103,34 +148,19 @@ pub fn render(input: &str, out: &str, r: &Render) -> Result<Value, String> {
     let mut setup = RenderSetup::default();
     match saved_camera(&session, studio.as_ref()) {
         Some(camera) => setup.camera = camera,
-        None => setup.camera.fit(&solidcraft_engine::product_scene::extract(&session).map_err(|e| e.to_string())?.bounds),
+        None => setup
+            .camera
+            .fit(&solidcraft_engine::render::view_bounds(&solidcraft_engine::product_scene::extract(&session).map_err(|e| e.to_string())?.bounds)),
     }
     setup.width = r.width.unwrap_or(setup.width);
     setup.height = r.height.unwrap_or(setup.height);
-    setup.mode = if r.preview { RenderMode::Preview } else { RenderMode::Final };
+    let scene = solidcraft_engine::product_scene::extract(&session).map_err(|e| e.to_string())?;
     let looks: trigon_render::executor::Looks = std::sync::Arc::new(std::sync::RwLock::new(studio));
-    let host = crate::batch::render_host_with(looks)?;
-    session.set_render_job_host(Some(host)).map_err(|e| e.to_string())?;
-    let mut params = json!({ "settings": setup, "transparent_background": r.transparent });
-    if let Some(samples) = r.samples {
-        params["samples"] = json!(samples);
-    }
-    session.execute("render.preflight", &params).map_err(|e| e.to_string())?;
-    let job = session.execute("render.start", &params).map_err(|e| e.to_string())?;
-    let id: JobId = serde_json::from_value(job["job"].clone()).map_err(|e| e.to_string())?;
-    let handle = session.render_job_handle(id).map_err(|e| e.to_string())?;
-    let status = match handle.wait_timeout(std::time::Duration::from_secs(r.timeout_s.max(1))) {
-        Ok(status) => status,
-        Err(e) => {
-            let _ = session.execute("render.cancel", &json!({ "job": id }));
-            return Err(e.to_string());
-        }
-    };
-    if status.progress.phase != Phase::Completed {
-        return Err(status.error.map_or_else(|| "render cancelled".into(), |e| e.to_string()));
-    }
+    let request = image_request(setup.camera, setup.width, setup.height, setup.background, r.transparent);
+    let png = render_png(scene, request, r.samples, r.preview, looks, std::time::Duration::from_secs(r.timeout_s.max(1)))?;
     let rendered_ms = started.elapsed().as_secs_f64() * 1e3;
-    let mut exported = session.execute("render.export", &json!({ "job": id, "path": out, "overwrite": r.overwrite })).map_err(|e| e.to_string())?;
+    std::fs::write(out, &png).map_err(|e| format!("{out}: {e}"))?;
+    let mut exported = json!({ "path": out, "bytes": png.len() });
     exported["open_ms"] = json!(opened_ms.round());
     exported["render_ms"] = json!(rendered_ms.round());
     exported["width"] = json!(setup.width);
@@ -147,7 +177,7 @@ mod tests {
     fn the_scene_camera_comes_first() {
         let mut session = Session::default();
         assert!(saved_camera(&session, None).is_none(), "nothing saved: the render frames the parts");
-        let design_view = solidcraft_engine::render::Camera { yaw: 0.1, ..Default::default() };
+        let design_view = solidcraft_viewport::Camera { yaw: 0.1, ..Default::default() };
         session.camera = Some(design_view);
         assert_eq!(saved_camera(&session, None).map(|c| c.yaw), Some(0.1));
         let mut studio = trigon_studio::Studio::default();

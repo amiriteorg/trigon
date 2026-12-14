@@ -45,6 +45,8 @@ trigon-cli --version";
 
 /// Run `trigon-cli` with its arguments (the program name left out).
 pub fn main(args: &[String]) -> ExitCode {
+    // The engine needs its command families before the first command.
+    solidcraft_engine_app::install();
     let result = match args.first().map(String::as_str) {
         Some("mcp") => mcp(&args[1..]),
         Some("render") => render(&args[1..]),
@@ -97,7 +99,7 @@ pub fn look(args: &[String]) -> Result<(), String> {
     // A script (or any file `render` opens that is neither a document nor a design) is built
     // first, and the document keeps the built design.
     if !trigon_studio::Document::is_trigon(&bytes) && !solidcraft_engine::io::is_design_container(&bytes) {
-        bytes = solidcraft_engine::io::write_design(&load(input)?.doc);
+        bytes = solidcraft_engine::io::write_design(&load(input)?.doc).map_err(|e| e.to_string())?;
     }
     let mut doc = trigon_studio::Document::open(&bytes).map_err(|e| format!("{input}: {e}"))?;
     let library = trigon_studio::material::library();
@@ -139,7 +141,7 @@ pub fn look(args: &[String]) -> Result<(), String> {
 /// Screenshots (the `screenshot` tool) drawn offscreen on this machine's GPU.
 fn install_screenshots() {
     solidcraft_engine::capture::install(std::sync::Arc::new(|scene, cam, w, h| {
-        let (rgba, renderer) = solidcraft_gpu::capture::headless_rgba(scene, cam, w, h)?;
+        let (rgba, renderer) = solidcraft_gpu::env::headless_rgba(scene, cam, w, h)?;
         Ok(solidcraft_engine::capture::Picture { rgba, renderer })
     }));
 }
@@ -168,18 +170,16 @@ pub fn mcp(args: &[String]) -> Result<(), String> {
     let mut headless = solidcraft_mcp::Headless::new(session);
     match crate::batch::render_host_with(looks) {
         Ok(host) => {
-            if let Err(e) = headless.session.set_render_job_host(Some(host)) {
+            if let Err(e) = headless.session.register_render_job_host(host) {
                 eprintln!("trigon mcp: no render jobs: {e}");
             }
         }
         Err(e) => eprintln!("trigon mcp: no render jobs: {e}"),
     }
-    let stdin = std::io::stdin();
-    let stdout = std::io::stdout();
     solidcraft_mcp::Server::new(Box::new(headless))
         .with_identity("trigon", "Trigon")
         .with_path_scope(scope)
-        .serve(stdin.lock(), stdout.lock())
+        .serve(std::io::BufReader::new(std::io::stdin()), std::io::stdout())
         .map_err(|e| e.to_string())
 }
 
@@ -598,7 +598,7 @@ mod tests {
         let script = json!({"commands": [{"command": "solid.box", "params": {"length": 20, "width": 10, "height": 5}}]});
         assert!(std::fs::write(&path, script.to_string()).is_ok());
         let session = load(&path.display().to_string());
-        assert!(session.as_ref().is_ok_and(|s| s.world_state().bodies.len() == 1), "{:?}", session.err());
+        assert!(session.as_ref().is_ok_and(|s| s.world_state().is_ok_and(|w| w.bodies.len() == 1)), "{:?}", session.err());
         let missing = load(&dir.join("none.json").display().to_string());
         assert!(missing.is_err_and(|e| e.contains("none.json")));
         let _ = std::fs::remove_dir_all(&dir);
@@ -629,12 +629,11 @@ mod tests {
         }
         let times = |s: &Session| s.model.results.iter().map(|r| r.ms.to_bits()).collect::<Vec<_>>();
         let bytes = std::fs::read(&design).map_err(|e| e.to_string())?;
-        let (doc, saved) =
-            solidcraft_engine::io::read_design_bytes(bytes, None::<fn(solidcraft_engine::io::DesignPreview)>).map_err(|e| e.to_string())?;
-        if saved.is_none() {
+        let file = solidcraft_engine::io::read_design_bytes(bytes, None::<fn(solidcraft_engine::io::DesignPreview)>).map_err(|e| e.to_string())?;
+        if file.model.is_none() {
             return Err("the file keeps no model".into());
         }
-        let restored = times(&Session::opened(doc, saved.as_ref()));
+        let restored = times(&Session::opened(file.doc, file.model.as_ref()));
         let plain = load(&path(&design))?;
         if times(&plain) != restored {
             return Err("load evaluated the design again".into());
@@ -645,7 +644,7 @@ mod tests {
         if times(&wrapped) != restored {
             return Err("load_document evaluated the design again".into());
         }
-        if wrapped.world_state().bodies.len() != 1 {
+        if wrapped.world_state().map_err(|e| e.to_string())?.bodies.len() != 1 {
             return Err("the ring is not there".into());
         }
         let _ = std::fs::remove_dir_all(&dir);
@@ -669,13 +668,13 @@ mod tests {
         let built = load(&path(&script));
         assert!(built.is_ok(), "{:?}", built.as_ref().err());
         let Ok(built) = built else { return };
-        assert!(std::fs::write(&design, solidcraft_engine::io::write_design(&built.doc)).is_ok());
+        assert!(solidcraft_engine::io::write_design(&built.doc).is_ok_and(|bytes| std::fs::write(&design, bytes).is_ok()));
         let made = look(&args(&format!("{} --out {} --body Body1=chrome --face Body1:3=glass-clear", path(&design), path(&doc))));
         assert!(made.is_ok(), "{made:?}");
         let opened = load_document(&path(&doc));
         assert!(opened.is_ok(), "{:?}", opened.as_ref().err());
         let Ok((session, studio)) = opened else { return };
-        assert_eq!(session.world_state().bodies.len(), 1, "the design");
+        assert_eq!(session.world_state().map(|w| w.bodies.len()).ok(), Some(1), "the design");
         let studio = studio.unwrap_or_default();
         assert_eq!(studio.material_for("Body1", 0).map(|m| m.id.as_str()), Some("chrome"));
         assert_eq!(studio.material_for("Body1", 3).map(|m| m.id.as_str()), Some("glass-clear"));
@@ -708,7 +707,7 @@ mod tests {
         let opened = load_document(&path(&doc));
         assert!(opened.is_ok(), "{:?}", opened.as_ref().err());
         let Ok((session, studio)) = opened else { return };
-        assert_eq!(session.world_state().bodies.len(), 1, "the built box");
+        assert_eq!(session.world_state().map(|w| w.bodies.len()).ok(), Some(1), "the built box");
         assert_eq!(studio.unwrap_or_default().material_for("Body1", 0).map(|m| m.id.as_str()), Some("chrome"));
         let _ = std::fs::remove_dir_all(&dir);
     }

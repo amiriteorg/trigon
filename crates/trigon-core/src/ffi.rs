@@ -64,7 +64,12 @@ fn with(core: *mut Core, f: impl FnOnce(&mut Core) -> Result<Value, String>) -> 
 /// A new, empty design.
 #[unsafe(no_mangle)]
 pub extern "C" fn tc_new() -> *mut Core {
-    catch_unwind(Core::default).map_or(std::ptr::null_mut(), |c| Box::into_raw(Box::new(c)))
+    // The engine needs its command families before the first command (calling again is free).
+    catch_unwind(|| {
+        solidcraft_engine_app::install();
+        Core::default()
+    })
+    .map_or(std::ptr::null_mut(), |c| Box::into_raw(Box::new(c)))
 }
 
 /// Ends a core; `core` must not be used again.

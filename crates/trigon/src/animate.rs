@@ -8,12 +8,15 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use cad_values::Vec3;
 use serde_json::json;
 use solidcraft_engine::Session;
 use solidcraft_engine::doc::render_settings::RenderSetup;
-use solidcraft_engine::geom::{Aabb3, Mesh, Vec3};
-use solidcraft_engine::render::job::{ImageRequest, JobId, Phase};
-use solidcraft_engine::render::{Camera, ProductScene, RenderMode};
+#[allow(unused_imports)]
+use solidcraft_engine::geom::prelude::*;
+use solidcraft_engine::geom::{Aabb3, Mesh};
+use solidcraft_engine::render::ProductScene;
+use solidcraft_viewport::Camera;
 use trigon_studio::Animation;
 
 /// How each frame is rendered.
@@ -41,7 +44,13 @@ pub fn explode_offsets(assembled: &ProductScene, exploded: &ProductScene) -> Vec
     assembled
         .meshes
         .iter()
-        .map(|a| exploded.meshes.iter().find(|e| e.name == a.name).map_or(Vec3::ZERO, |e| e.mesh.bounds().center() - a.mesh.bounds().center()))
+        .map(|a| {
+            exploded
+                .meshes
+                .iter()
+                .find(|e| e.name == a.name)
+                .map_or(Vec3::ZERO, |e| e.mesh.as_ref().bounds().center() - a.mesh.as_ref().bounds().center())
+        })
         .collect()
 }
 
@@ -69,7 +78,7 @@ pub fn posed(assembled: &ProductScene, offsets: &[Vec3], explode: f64) -> Produc
         if *offset != Vec3::ZERO {
             mesh.mesh = Arc::new(moved(&mesh.mesh, *offset * explode));
         }
-        bounds = bounds.union(&mesh.mesh.bounds());
+        bounds = bounds.union(&mesh.mesh.as_ref().bounds());
     }
     scene.bounds = bounds;
     scene
@@ -112,33 +121,22 @@ pub fn render(
         Some(c) => c,
         None => {
             let mut c = RenderSetup::default().camera;
-            c.fit(&posed(&assembled, &offsets, 1.0).bounds.union(&assembled.bounds));
+            c.fit(&solidcraft_engine::render::view_bounds(&posed(&assembled, &offsets, 1.0).bounds.union(&assembled.bounds)));
             c
         }
     };
     let looks: trigon_render::executor::Looks = Arc::new(std::sync::RwLock::new(studio));
-    let host = crate::batch::render_host_with(looks)?;
+    let background = RenderSetup::default().background;
     std::fs::create_dir_all(out_dir).map_err(|e| format!("{}: {e}", out_dir.display()))?;
     let mut files = Vec::with_capacity(animation.frames as usize);
     for frame in 0..animation.frames {
         let pose = animation.pose(frame);
-        let request = ImageRequest {
-            camera: turned(start, pose.turn),
-            width: options.width,
-            height: options.height,
-            mode: if options.preview { RenderMode::Preview } else { RenderMode::Final },
-            samples: if options.preview { None } else { options.samples },
-            ..Default::default()
-        };
-        let id = JobId { session: 7, serial: u64::from(frame) + 1, generation: 1 };
-        let job = host.submit(id, 1, posed(&assembled, &offsets, pose.explode), request).map_err(|e| e.to_string())?;
-        let status = job.wait_timeout(options.timeout).map_err(|e| e.to_string())?;
-        if status.progress.phase != Phase::Completed {
-            return Err(status.error.map_or_else(|| format!("frame {} was cancelled", frame + 1), |e| format!("frame {}: {e}", frame + 1)));
-        }
-        let png = job.frame().map_err(|e| e.to_string())?.ok_or_else(|| format!("frame {} has no image", frame + 1))?;
+        let request = crate::batch::image_request(turned(start, pose.turn), options.width, options.height, background, false);
+        let scene = posed(&assembled, &offsets, pose.explode);
+        let png = crate::batch::render_png(scene, request, options.samples, options.preview, looks.clone(), options.timeout)
+            .map_err(|e| format!("frame {}: {e}", frame + 1))?;
         let path = out_dir.join(format!("frame_{:04}.png", frame + 1));
-        std::fs::write(&path, png.png()).map_err(|e| format!("{}: {e}", path.display()))?;
+        std::fs::write(&path, png).map_err(|e| format!("{}: {e}", path.display()))?;
         files.push(path);
         progress(frame + 1, animation.frames);
     }
@@ -211,10 +209,11 @@ mod tests {
                 color: [200; 3],
                 opacity: 1.0,
                 surface: None,
+                transmission: None,
                 faces: Vec::new(),
             })
             .collect();
-        let bounds = meshes.iter().fold(Aabb3::EMPTY, |b, m| b.union(&m.mesh.bounds()));
+        let bounds = meshes.iter().fold(Aabb3::EMPTY, |b, m| b.union(&m.mesh.as_ref().bounds()));
         ProductScene { meshes, bounds }
     }
 
@@ -228,7 +227,7 @@ mod tests {
         assert_eq!(offsets, vec![Vec3::new(0.0, 0.0, 10.0), Vec3::ZERO, Vec3::ZERO]);
         let half = posed(&assembled, &offsets, 0.5);
         let lid = &half.meshes[0].mesh;
-        assert!((lid.bounds().center().z - 6.5).abs() < 1e-12, "half way up");
+        assert!((lid.as_ref().bounds().center().z - 6.5).abs() < 1e-12, "half way up");
         assert!((lid.edges[0][0].z - 6.0).abs() < 1e-12, "edges move with the faces");
         assert_eq!(half.meshes[1].mesh.positions, assembled.meshes[1].mesh.positions);
         assert!((half.bounds.max.z - 7.0).abs() < 1e-12, "the scene's bounds follow");

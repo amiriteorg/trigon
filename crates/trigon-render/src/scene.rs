@@ -9,9 +9,16 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use solidcraft_geom::Vec3;
+use cad_values::Vec3;
+use solidcraft_geom::prelude::*;
 use solidcraft_render::ProductScene;
-use solidcraft_render::surface::{OpaqueSurface, srgb8_to_linear};
+use solidcraft_viewport::surface::OpaqueSurface;
+
+/// An sRGB-encoded 8-bit channel as linear light (IEC 61966-2-1).
+pub fn srgb8_to_linear(channel: u8) -> f64 {
+    let c = f64::from(channel) / 255.0;
+    if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+}
 
 use crate::{Error, Result, reserve};
 
@@ -423,15 +430,15 @@ mod tests {
     }
 
     fn body(mesh: Mesh, faces: Vec<FaceAppearance>) -> ProductMesh {
-        ProductMesh { name: "b".into(), mesh: Arc::new(mesh), color: [255, 0, 0], opacity: 1.0, surface: None, faces }
+        ProductMesh { name: "b".into(), mesh: Arc::new(mesh), color: [255, 0, 0], opacity: 1.0, surface: None, transmission: None, faces }
     }
 
     #[test]
     fn looks_follow_face_precedence_and_are_shared() -> std::result::Result<(), String> {
         let pbr = OpaqueSurface::new(Vec3::new(0.5, 0.5, 0.5), 1.0, 0.3, 1.5).got()?;
         let faces = vec![
-            FaceAppearance { face: 1, color: [0, 255, 0], opacity: 1.0, surface: None },
-            FaceAppearance { face: 1, color: [0, 0, 0], opacity: 1.0, surface: Some(pbr) },
+            FaceAppearance { face: 1, color: [0, 255, 0], opacity: 1.0, surface: None, transmission: None },
+            FaceAppearance { face: 1, color: [0, 0, 0], opacity: 1.0, surface: Some(pbr), transmission: None },
         ];
         let scene =
             ProductScene { meshes: vec![body(quad(Vec3::ZERO), faces), body(quad(Vec3::new(5.0, 0.0, 0.0)), Vec::new())], bounds: Aabb3::EMPTY };
@@ -522,7 +529,7 @@ mod tests {
         let mut studio = Studio { materials: vec![pick("chrome")?, pick("glass-clear")?], ..Default::default() };
         studio.assign(Target::Body { body: "b".into() }, "chrome");
         studio.assign(Target::Face { body: "b".into(), face: 1 }, "glass-clear");
-        let green = vec![FaceAppearance { face: 0, color: [0, 255, 0], opacity: 1.0, surface: None }];
+        let green = vec![FaceAppearance { face: 0, color: [0, 255, 0], opacity: 1.0, surface: None, transmission: None }];
         let mut other = body(quad(Vec3::new(5.0, 0.0, 0.0)), Vec::new());
         other.name = "c".into();
         let scene = ProductScene { meshes: vec![body(quad(Vec3::ZERO), green), other], bounds: Aabb3::EMPTY };

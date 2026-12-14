@@ -10,7 +10,9 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+cad-values = { workspace = true }
 solidcraft-geom = { workspace = true }
+solidcraft-viewport = { workspace = true }
 solidcraft-render = { workspace = true }
 # Trigon's materials, which the renderer traces.
 trigon-studio = { path = "../trigon-studio" }

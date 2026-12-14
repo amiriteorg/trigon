@@ -17,7 +17,9 @@
 
 use std::f64::consts::PI;
 
-use solidcraft_geom::Vec3;
+use cad_values::Vec3;
+#[allow(unused_imports)]
+use solidcraft_geom::prelude::*;
 
 use crate::scene::Material;
 
@@ -29,6 +31,9 @@ pub struct Bsdf {
     /// GGX alpha = perceptual roughness squared.
     pub alpha: f64,
     pub f0: Vec3,
+    /// Fresnel's limit at grazing: 1, except where there is no interface (index 1), where only
+    /// the metal reflects (SolidCraft's `OpaqueSurface::specular_fresnel`).
+    pub grazing: f64,
     /// Pure Lambert: `base / pi`, cosine sampling only.
     pub lambertian: bool,
 }
@@ -53,12 +58,13 @@ impl Bsdf {
         let metallic = f64::from(m.metallic);
         let dielectric = Vec3::new(r * r, r * r, r * r);
         let rough = f64::from(m.roughness);
-        Bsdf { base, metallic, alpha: rough * rough, f0: dielectric + (base - dielectric) * metallic, lambertian: m.lambertian }
+        let grazing = if ior == 1.0 { metallic } else { 1.0 };
+        Bsdf { base, metallic, alpha: rough * rough, f0: dielectric + (base - dielectric) * metallic, grazing, lambertian: m.lambertian }
     }
 
     fn fresnel(&self, cos: f64) -> Vec3 {
         let k = (1.0 - cos.clamp(0.0, 1.0)).powi(5);
-        self.f0 + (Vec3::new(1.0, 1.0, 1.0) - self.f0) * k
+        self.f0 + (Vec3::new(self.grazing, self.grazing, self.grazing) - self.f0) * k
     }
 
     fn d(&self, nh: f64) -> f64 {
@@ -193,7 +199,7 @@ mod tests {
         }
     }
     use crate::rng::Rng;
-    use solidcraft_render::surface::OpaqueSurface;
+    use solidcraft_viewport::surface::OpaqueSurface;
 
     fn material(base: f32, metallic: f32, roughness: f32, ior: f32) -> Material {
         Material { base_color: [base, base * 0.7, base * 0.4], opacity: 1.0, metallic, roughness, ior, lambertian: false, ..Default::default() }

@@ -5,6 +5,8 @@
 
 use serde_json::{Value, json};
 use solidcraft_engine::Session;
+#[allow(unused_imports)]
+use solidcraft_engine::geom::prelude::*;
 
 pub mod ffi;
 
@@ -94,6 +96,12 @@ pub struct Scene {
 }
 
 impl Core {
+    /// The model placed in the world, or the model as it is when it can't be placed (the
+    /// engine says why on its own; every reader here shows what there is).
+    fn world(&self) -> std::sync::Arc<solidcraft_engine::doc::ModelState> {
+        self.session.world_state().unwrap_or_else(|_| self.session.model.state())
+    }
+
     /// Opens a design (`.solidcraft`), a Trigon document (`.trigon`) or anything the engine
     /// imports (STEP, meshes), with the model the file keeps when it is still the design's.
     pub fn open(&mut self, path: &str) -> Result<Value, String> {
@@ -113,7 +121,7 @@ impl Core {
         self.studio = studio;
         self.motion_rest = None;
         self.path = Some(path.to_owned());
-        Ok(json!({ "path": path, "features": self.session.doc.features.len(), "bodies": self.session.world_state().bodies.len() }))
+        Ok(json!({ "path": path, "features": self.session.doc.features.len(), "bodies": self.world().bodies.len() }))
     }
 
     /// Saves to `path`: a Trigon document (with its looks) for `.trigon`, else a design. While a
@@ -131,7 +139,7 @@ impl Core {
         if path.ends_with(".trigon") {
             // The design as the engine saves it: its document with what the session shows and
             // hides (visibility lives on the session, not in `doc`).
-            let design = solidcraft_engine::io::write_design(&self.session.design());
+            let design = solidcraft_engine::io::write_design(&self.session.design()).map_err(|e| e.to_string())?;
             let doc = trigon_studio::Document { design, studio: self.studio.clone().unwrap_or_default() };
             let bytes = doc.to_bytes().map_err(|e| e.to_string())?;
             std::fs::write(path, bytes).map_err(|e| format!("{path}: {e}"))?;
@@ -192,12 +200,7 @@ impl Core {
         if self.motion_rest.is_none() {
             let redo = std::mem::take(&mut self.session.redo);
             let s = &self.session;
-            let before = solidcraft_engine::Snapshot {
-                label: "Motion".into(),
-                doc: s.doc.clone(),
-                active_sketch: s.active_sketch,
-                pending_moves: s.pending_moves.clone(),
-            };
+            let before = solidcraft_engine::Snapshot::of(s, "Motion");
             self.motion_rest = Some(MotionRest { before, undo: s.undo.len(), redo });
         }
         let study = p.get("study").cloned().ok_or("a pose needs `study`")?;
@@ -271,7 +274,7 @@ impl Core {
 
     /// Every body of the design, shown or hidden, for the Browser: `{"bodies": [{name, visible}]}`.
     pub fn bodies(&self) -> Value {
-        let world = self.session.world_state();
+        let world = self.world();
         // Each body's occurrence (the innermost on its path), for joints: none outside one.
         let doc = &self.session.doc;
         let occurrence: std::collections::HashMap<String, String> = doc
@@ -429,7 +432,7 @@ impl Core {
     /// one's curves as world polylines, `{"sketches": [{name, polylines: [[[x, y, z]...]]}]}`.
     /// The sketch being edited is not listed: [`Core::sketch`] has it.
     pub fn shown_sketches(&self) -> Value {
-        let world = self.session.world_state();
+        let world = self.world();
         let sketches: Vec<Value> = world
             .sketches
             .iter()
@@ -460,13 +463,13 @@ impl Core {
     /// `{"active": false}` when no sketch is being edited.
     pub fn sketch(&self) -> Value {
         let Some(id) = self.session.active_sketch else { return json!({ "active": false }) };
-        let world = self.session.world_state();
+        let world = self.world();
         let Some(ss) = world.sketches.iter().find(|s| s.feature == id) else { return json!({ "active": false }) };
-        let w = |p: solidcraft_engine::geom::Vec2| {
+        let w = |p: cad_values::Vec2| {
             let q = ss.plane.to_world(p);
             [q.x, q.y, q.z]
         };
-        let v = |q: solidcraft_engine::geom::Vec3| [q.x, q.y, q.z];
+        let v = |q: cad_values::Vec3| [q.x, q.y, q.z];
         let curves: Vec<Value> = ss
             .sketch
             .curves
@@ -510,9 +513,9 @@ impl Core {
     /// one's outline and holes in the world, a point inside it in the sketch's own coordinates
     /// (what `solid.extrude`'s `profiles: [{point}]` takes) and its area.
     pub fn profiles(&self, sketch: &str) -> Value {
-        let world = self.session.world_state();
+        let world = self.world();
         let Some(ss) = world.sketches.iter().find(|s| s.name == sketch) else { return json!([]) };
-        let ring = |l: &solidcraft_engine::geom::Loop2| {
+        let ring = |l: &cad_values::Loop2| {
             l.polyline(1e-3)
                 .into_iter()
                 .map(|p| {
@@ -540,26 +543,35 @@ impl Core {
     /// Renders what `camera` sees with Trigon's path tracer (the document's materials and
     /// lighting) to the PNG `out`, and says how long it took.
     pub fn render(&mut self, out: &str, width: u32, height: u32, samples: u32, camera: ViewCamera) -> Result<Value, String> {
-        use solidcraft_engine::render::job::{CpuHost, ImageExecutor, JobId, Phase};
+        use solidcraft_engine::render::job::{CpuHost, ImageRequest, JobId, JobOptions, Phase};
         let started = std::time::Instant::now();
         self.session.execute("render.scene", &json!({})).map_err(|e| e.to_string())?;
-        let mut setup = solidcraft_engine::doc::render_settings::RenderSetup { camera: camera.to_engine(), width, height, ..Default::default() };
-        setup.mode = solidcraft_engine::render::RenderMode::Final;
+        let scene = solidcraft_engine::product_scene::extract(&self.session).map_err(|e| e.to_string())?;
+        // Trigon's tracer on a host of its own: SolidCraft's executors never stand in for it.
         let looks: trigon_render::executor::Looks = std::sync::Arc::new(std::sync::RwLock::new(self.studio.clone()));
-        let extra: Vec<std::sync::Arc<dyn ImageExecutor>> =
-            vec![std::sync::Arc::new(trigon_render::executor::PathTraceExecutor::headless().with_looks(looks))];
-        let host = CpuHost::for_platform_with(extra).map_err(|e| e.to_string())?;
-        self.session.set_render_job_host(Some(host)).map_err(|e| e.to_string())?;
-        let params = json!({ "settings": setup, "samples": samples, "transparent_background": false });
-        self.session.execute("render.preflight", &params).map_err(|e| e.to_string())?;
-        let job = self.session.execute("render.start", &params).map_err(|e| e.to_string())?;
-        let id: JobId = serde_json::from_value(job["job"].clone()).map_err(|e| e.to_string())?;
-        let handle = self.session.render_job_handle(id).map_err(|e| e.to_string())?;
-        let status = handle.wait_timeout(std::time::Duration::from_secs(600)).map_err(|e| e.to_string())?;
+        let tracer = trigon_render::executor::PathTraceExecutor::headless().with_looks(looks);
+        let host = CpuHost::with_executor(std::sync::Arc::new(tracer)).map_err(|e| e.to_string())?;
+        let request = ImageRequest {
+            studio_weights: None,
+            environment: None,
+            textures: None,
+            integrator: Default::default(),
+            raytrace: None,
+            camera: camera.to_engine(),
+            width,
+            height,
+            background: [0, 0, 0],
+            transparent_background: false,
+        };
+        let options = JobOptions { samples, max_depth: 8, ..Default::default() };
+        let job = host.submit_with_options(JobId { session: 1, serial: 1, generation: 1 }, 1, scene, request, options).map_err(|e| e.to_string())?;
+        let status = job.wait_timeout(std::time::Duration::from_secs(600)).map_err(|e| e.to_string())?;
         if status.progress.phase != Phase::Completed {
             return Err(status.error.map_or_else(|| "render cancelled".into(), |e| e.to_string()));
         }
-        let mut exported = self.session.execute("render.export", &json!({ "job": id, "path": out, "overwrite": true })).map_err(|e| e.to_string())?;
+        let frame = job.frame().map_err(|e| e.to_string())?.ok_or("the render left no image")?;
+        std::fs::write(out, frame.png()).map_err(|e| format!("{out}: {e}"))?;
+        let mut exported = json!({ "path": out, "width": width, "height": height });
         exported["render_ms"] = json!((started.elapsed().as_secs_f64() * 1e3).round());
         Ok(exported)
     }
@@ -635,8 +647,12 @@ impl Core {
             self.session.doc.body_frames(&self.session.model.state()).into_iter().map(|(name, c, ..)| (name, c)).collect();
         let index = |name: &str| drawn.iter().position(|n| n == name);
         let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
+        // Without components the engine lists the design itself as its one part: the bodies
+        // are the parts then.
+        let rows_of_bom = !self.session.doc.occurrences.is_empty();
         let mut rows: Vec<trigon_drawing::PartsRow> = bom["rows"]
             .as_array()
+            .filter(|_| rows_of_bom)
             .into_iter()
             .flatten()
             .map(|r| {
@@ -654,7 +670,7 @@ impl Core {
             })
             .collect();
         if rows.is_empty() {
-            let world = self.session.world_state();
+            let world = self.world();
             rows = world
                 .bodies
                 .iter()
@@ -675,7 +691,7 @@ impl Core {
 
     /// The visible bodies as flat arrays for the GPU.
     pub fn scene(&self) -> Scene {
-        let world = self.session.world_state();
+        let world = self.world();
         let mut scene =
             Scene { revision: self.revision() + self.looks_revision, bodies: Vec::new(), min: [f32::INFINITY; 3], max: [f32::NEG_INFINITY; 3] };
         for body in world.bodies.iter().filter(|b| self.session.body_visible(&b.name)) {
@@ -744,7 +760,7 @@ impl Core {
     /// A visible body's mesh welded as the solvers take it, with the welded vertex of each of
     /// the scene's vertices.
     fn sim_mesh(&self, name: &str) -> Result<(trigon_drawing::Mesh, Vec<u32>), String> {
-        let world = self.session.world_state();
+        let world = self.world();
         let body =
             world.bodies.iter().find(|b| b.name == name && self.session.body_visible(&b.name)).ok_or_else(|| format!("no visible body `{name}`"))?;
         let mesh = body.mesh();
@@ -1078,7 +1094,7 @@ impl FaceNormals {
 
     /// Whether the edge's two faces have (nearly) the same normal wherever both have one along
     /// it: then the edge is a tangent join, not a crease.
-    fn tangent(&self, faces: &[u32], line: &[solidcraft_engine::geom::Vec3]) -> bool {
+    fn tangent(&self, faces: &[u32], line: &[cad_values::Vec3]) -> bool {
         let [a, b] = faces else { return false };
         let (Some(fa), Some(fb)) = (self.by_face.get(a), self.by_face.get(b)) else { return false };
         let cos = Self::TANGENT_DEG.to_radians().cos();
@@ -1109,13 +1125,13 @@ pub struct ViewCamera {
 
 impl ViewCamera {
     /// SolidCraft's camera (target, yaw, pitch, roll, distance) looking the same way.
-    pub fn to_engine(self) -> solidcraft_engine::render::Camera {
-        let v = |a: [f64; 3]| solidcraft_engine::geom::Vec3::new(a[0], a[1], a[2]);
+    pub fn to_engine(self) -> solidcraft_viewport::Camera {
+        let v = |a: [f64; 3]| cad_values::Vec3::new(a[0], a[1], a[2]);
         let (eye, target, up) = (v(self.eye), v(self.target), v(self.up));
-        let mut cam = solidcraft_engine::render::Camera::default();
+        let mut cam = solidcraft_viewport::Camera::default();
         let offset = eye - target;
         let distance = offset.len().max(1e-6);
-        let back = offset.normalized().unwrap_or(solidcraft_engine::geom::Vec3::Z);
+        let back = offset.normalized().unwrap_or(cad_values::Vec3::Z);
         cam.target = target;
         cam.distance = distance;
         cam.fov = self.fov;
@@ -1131,9 +1147,8 @@ impl ViewCamera {
 
 /// A design file's session, with the model the file keeps when it is still the design's.
 fn opened(bytes: Vec<u8>) -> Result<Session, String> {
-    let (doc, saved) =
-        solidcraft_engine::io::read_design_bytes(bytes, None::<fn(solidcraft_engine::io::DesignPreview)>).map_err(|e| e.to_string())?;
-    Ok(Session::opened(doc, saved.as_ref()))
+    let file = solidcraft_engine::io::read_design_bytes(bytes, None::<fn(solidcraft_engine::io::DesignPreview)>).map_err(|e| e.to_string())?;
+    Ok(Session::opened(file.doc, file.model.as_ref()))
 }
 
 #[cfg(test)]
@@ -1192,7 +1207,7 @@ mod tests {
         let scene = core.scene();
         let body = scene.bodies.first().ok_or("no body")?;
         let drawn: std::collections::BTreeSet<u32> = body.edge_ids.iter().copied().collect();
-        let world = core.session.world_state();
+        let world = core.world();
         let mesh = world.bodies.first().ok_or("no body")?.mesh();
         let all = (0..mesh.edges.len()).filter(|&i| !mesh.seams.get(i).copied().unwrap_or(false)).count();
         if drawn.len() + 2 == all { Ok(()) } else { Err(format!("{} of {all} edges drawn, want all but the 2 tangent lines", drawn.len())) }
@@ -1391,7 +1406,7 @@ mod tests {
             // The up given need not be square to the view: compare it with the camera's, both
             // made square to the view direction.
             let back = cam.back();
-            let u = solidcraft_engine::geom::Vec3::new(up[0], up[1], up[2]);
+            let u = cad_values::Vec3::new(up[0], up[1], up[2]);
             let want = (u - back * u.dot(back)).normalized().ok_or("up along the view")?;
             let (_, got, _) = cam.basis();
             if dist > 1e-9 || want.dot(got) < 1.0 - 1e-9 {
@@ -2408,8 +2423,9 @@ mod tests {
             return Err(format!("a chamfer adds a line: {} → {}", before, curves(&core).len()));
         }
         core.execute("sketch.ellipse", &json!({ "center": [50.0, 0.0], "major": [60.0, 0.0], "minor": [50.0, 4.0] }))?;
-        if curves(&core).last().and_then(|c| c["kind"].as_str()) != Some("ellipse") {
-            return Err(format!("no ellipse: {:?}", curves(&core).last()));
+        // The engine adds the ellipse's axes as construction lines with it.
+        if !curves(&core).iter().any(|c| c["kind"].as_str() == Some("ellipse")) {
+            return Err(format!("no ellipse: {:?}", curves(&core)));
         }
         core.execute("sketch.line", &json!({ "points": [[0.0, 40.0], [0.0, 60.0]] }))?;
         let axis = last_id(&core)?;
@@ -2966,6 +2982,9 @@ mod tests {
         core.execute("solid.box", &json!({ "length": 40, "width": 40, "height": 10, "operation": "new", "body_name": "Base" }))?;
         core.execute("solid.box", &json!({ "length": 20, "width": 4, "height": 4, "operation": "new", "body_name": "Arm" }))?;
         core.execute("component.from_bodies", &json!({ "bodies": ["Base", "Arm"] }))?;
+        // Components made from bodies start grounded (they stay where they were made); free the
+        // base so the joint has something to move.
+        core.execute("occurrence.ground", &json!({ "occurrence": "Base:1", "grounded": false }))?;
         core.execute("occurrence.ground", &json!({ "occurrence": "Arm:1", "grounded": true }))?;
         let list = core.execute("component.list", &json!({}))?;
         let grounded = |list: &Value, name: &str| {
