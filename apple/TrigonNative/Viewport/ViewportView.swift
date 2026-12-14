@@ -41,6 +41,30 @@ final class TouchViewport: MTKView {
     private var pairDown: (points: [SIMD2<Double>], time: TimeInterval)?
     /// The last two-finger tap's time: a second one soon after fits the design.
     private var lastPairTap: TimeInterval?
+    /// A finger held still on the model opens the list of what is under it (see `hold`).
+    private var holdTimer: Timer?
+    /// The finger now down was held: lifting it is not a tap, and moving it does not orbit.
+    private var held = false
+    static let holdTime: TimeInterval = 0.5
+
+    private func cancelHold() {
+        holdTimer?.invalidate()
+        holdTimer = nil
+    }
+
+    private func startHold() {
+        cancelHold()
+        holdTimer = Timer.scheduledTimer(withTimeInterval: Self.holdTime, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.fireHold() }
+        }
+    }
+
+    private func fireHold() {
+        holdTimer = nil
+        guard let model, fingers.count == 1, !moved, let p = downAt, model.hold(p) else { return }
+        held = true
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+    }
 
     override init(frame: CGRect, device: MTLDevice?) {
         super.init(frame: frame, device: device)
@@ -72,8 +96,11 @@ final class TouchViewport: MTKView {
         case 1:
             downAt = fingers.values.first
             moved = false
-            if model.isSketching, let p = downAt { model.sketchDown(p) }
+            held = false
+            if model.holdMenu != nil { model.holdMenu = nil; model.preview(nil) }
+            if model.isSketching, let p = downAt { model.sketchDown(p) } else { startHold() }
         case 2:
+            cancelHold()
             // A second finger: whatever the first was doing becomes a grab with both.
             if model.navigation.isOrbiting { model.endOrbit(); model.navigation.stop() }
             let ps = pair
@@ -93,7 +120,7 @@ final class TouchViewport: MTKView {
             model.moveGrab(ps[0], ps[1])
             return
         }
-        guard fingers.count == 1, let p = fingers.values.first, let start = downAt else { return }
+        guard fingers.count == 1, let p = fingers.values.first, let start = downAt, !held else { return }
         if model.isSketching {
             if simd_length(p - start) > Self.slop { moved = true }
             model.sketchMove(p)
@@ -101,6 +128,7 @@ final class TouchViewport: MTKView {
         }
         if !moved, simd_length(p - start) > Self.slop {
             moved = true
+            cancelHold()
             model.beginDrag(start)
         }
         if moved { model.moveDrag(p) }
@@ -143,6 +171,14 @@ final class TouchViewport: MTKView {
             moved = false
             return
         }
+        if fingers.isEmpty { cancelHold() }
+        if fingers.isEmpty, held {
+            // The hold opened its list: lifting the finger leaves it open to choose from.
+            held = false
+            downAt = nil
+            moved = false
+            return
+        }
         if fingers.isEmpty {
             // ⇧ or ⌘ on a keyboard adds the tap to the selection, as a click does on the Mac.
             let extend = event.map { !$0.modifierFlags.intersection([.shift, .command]).isEmpty } ?? false
@@ -154,6 +190,8 @@ final class TouchViewport: MTKView {
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
         for t in touches { fingers[t] = nil }
+        cancelHold()
+        held = false
         model?.endGrab()
         model?.navigation.stop()
         downAt = nil
@@ -215,6 +253,14 @@ final class PointerViewport: MTKView {
         if model?.isSketching == true { model?.sketchMove(at(e)) } else { model?.hover(at(e)) }
     }
     override func mouseExited(with e: NSEvent) { model?.hover(nil) }
+
+    /// A right-click lists everything under the pointer, front to back, as holding a finger
+    /// does on iPad, to pick what is hidden behind.
+    override func rightMouseDown(with e: NSEvent) {
+        guard let model, !model.isSketching else { return super.rightMouseDown(with: e) }
+        model.holdMenu = nil
+        _ = model.hold(at(e))
+    }
 
     override func mouseDown(with e: NSEvent) {
         downAt = at(e)

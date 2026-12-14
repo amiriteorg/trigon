@@ -88,6 +88,10 @@ struct ContentView: View {
                 // The shape's size while it is drawn, by the finger (above and right of it, clear
                 // of a fingertip).
                 .overlay(alignment: .topLeading) { LiveSize(label: viewport.liveLabel) }
+            // A finger held on the model: what is under it, front to back, over all the chrome.
+            HoldMenuLayer(viewport: viewport, names: bodyNames)
+                .ignoresSafeArea()
+                .zIndex(10)
             VStack(spacing: 0) {
                 // The application bar and the ribbon: one bar of graphite glass across the
                 // whole top, flush with the screen's (or window's) edge, as SolidCraft's.
@@ -1651,5 +1655,86 @@ struct LiveSize: View {
                 .allowsHitTesting(false)
                 .accessibilityLabel("Size \(live.text)")
         }
+    }
+}
+
+/// The list a finger held on the model opens, by the finger: each body under it, nearest
+/// first. A row's name picks the whole body; its Face button the face the finger was on.
+/// Touching a row lights what it is about; anywhere else closes the list.
+struct HoldMenuLayer: View {
+    @ObservedObject var viewport: ViewportModel
+    let names: [Int: String]
+
+    var body: some View {
+        GeometryReader { geo in
+            if let menu = viewport.holdMenu {
+                ZStack(alignment: .topLeading) {
+                    Color.black.opacity(0.001)
+                        .contentShape(Rectangle())
+                        .onTapGesture { viewport.holdMenu = nil; viewport.preview(nil) }
+                    list(menu)
+                        .frame(width: Self.width)
+                        .position(Self.place(menu.at, rows: menu.picks.count, in: geo.size))
+                }
+                .transition(.opacity)
+            }
+        }
+        .animation(Theme.spring, value: viewport.holdMenu)
+    }
+
+    static let width: CGFloat = 240
+    static let rowHeight: CGFloat = 44
+
+    /// Beside the finger (right, else left), kept on screen.
+    static func place(_ at: SIMD2<Double>, rows: Int, in size: CGSize) -> CGPoint {
+        let h = CGFloat(min(rows, 6)) * rowHeight + 36
+        let right = CGFloat(at.x) + 28 + width / 2
+        let x = right + width / 2 < size.width - 8 ? right : CGFloat(at.x) - 28 - width / 2
+        let y = min(max(CGFloat(at.y), h / 2 + 8), size.height - h / 2 - 8)
+        return CGPoint(x: max(width / 2 + 8, x), y: y)
+    }
+
+    private func list(_ menu: ViewportModel.HoldMenu) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SectionCaption("Under your finger").padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 4)
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(Array(menu.picks.enumerated()), id: \.offset) { i, pick in
+                        row(pick, depth: i)
+                    }
+                }
+            }
+            .frame(maxHeight: CGFloat(min(menu.picks.count, 6)) * Self.rowHeight)
+        }
+        .padding(.bottom, 6)
+        .glassPane(Theme.paneRadius)
+    }
+
+    private func row(_ pick: Pick, depth: Int) -> some View {
+        let name = names[pick.body] ?? "Body \(pick.body)"
+        return HStack(spacing: 8) {
+            Button {
+                viewport.choose(pick.wholeBody)
+            } label: {
+                HStack(spacing: 8) {
+                    Image("tg_body").resizable().frame(width: 16, height: 16).foregroundStyle(Theme.dim)
+                    Text(name).font(.system(size: 13)).lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                .frame(height: Self.rowHeight)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(depth == 0 ? "\(name), in front" : "\(name), behind")
+            Button("Face") { viewport.choose(pick) }
+                .font(.system(size: 12, weight: .medium))
+                .padding(.horizontal, 10).frame(height: 30)
+                .background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.chipRadius))
+                .buttonStyle(.plain)
+                .accessibilityLabel("The face of \(name)")
+        }
+        .padding(.horizontal, 12)
+        .onHover { inside in viewport.preview(inside ? pick : nil) }
+        .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in viewport.preview(pick) })
     }
 }

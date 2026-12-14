@@ -113,3 +113,53 @@ struct PickWindow {
         return nearestEdge?.1 ?? nearestFace?.1
     }
 }
+
+/// Everything under a finger, front to back, for picking what is hidden behind (hold a finger
+/// on the model). The GPU's pick pass sees only the nearest surface; this follows the finger's
+/// ray through every body's triangles.
+enum PickStack {
+    /// Each body the ray from `origin` along `direction` meets, nearest first, as the face it
+    /// meets first on that body (a body is listed once), numbered by its scene id as
+    /// selections number bodies.
+    static func under(_ bodies: [SceneBody], origin: SIMD3<Double>, direction: SIMD3<Double>) -> [Pick] {
+        let d = simd_normalize(direction)
+        var hits: [(t: Double, pick: Pick)] = []
+        for body in bodies {
+            var nearest: (t: Double, face: UInt32)?
+            let p = body.positions, ix = body.indices
+            let vertex = { (i: UInt32) -> SIMD3<Double> in
+                let k = Int(i) * 3
+                return SIMD3(Double(p[k]), Double(p[k + 1]), Double(p[k + 2]))
+            }
+            var tri = 0
+            while tri * 3 + 2 < ix.count {
+                defer { tri += 1 }
+                let (i0, i1, i2) = (ix[tri * 3], ix[tri * 3 + 1], ix[tri * 3 + 2])
+                guard Int(max(i0, i1, i2)) * 3 + 2 < p.count,
+                      let t = hit(origin, d, vertex(i0), vertex(i1), vertex(i2)) else { continue }
+                if nearest.map({ t < $0.t }) ?? true { nearest = (t, tri < body.triFace.count ? body.triFace[tri] : 0) }
+            }
+            if let n = nearest {
+                hits.append((n.t, Pick(kind: .face, body: body.id, index: Int(n.face), point: origin + d * n.t)))
+            }
+        }
+        return hits.sorted { $0.t < $1.t }.map(\.pick)
+    }
+
+    /// Where the ray meets triangle a b c (Möller–Trumbore), either side; nil when it misses or
+    /// the triangle is behind the eye.
+    private static func hit(_ o: SIMD3<Double>, _ d: SIMD3<Double>, _ a: SIMD3<Double>, _ b: SIMD3<Double>, _ c: SIMD3<Double>) -> Double? {
+        let e1 = b - a, e2 = c - a
+        let h = simd_cross(d, e2)
+        let det = simd_dot(e1, h)
+        guard abs(det) > 1e-12 else { return nil }
+        let f = 1 / det, s = o - a
+        let u = f * simd_dot(s, h)
+        guard u >= 0, u <= 1 else { return nil }
+        let q = simd_cross(s, e1)
+        let v = f * simd_dot(d, q)
+        guard v >= 0, u + v <= 1 else { return nil }
+        let t = f * simd_dot(e2, q)
+        return t > 1e-9 ? t : nil
+    }
+}

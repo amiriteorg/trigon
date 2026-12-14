@@ -557,6 +557,48 @@ final class ViewportModel: ObservableObject {
 
     // MARK: Input, in view points
 
+    /// What a finger held on the model offers: everything under it, front to back.
+    struct HoldMenu: Equatable {
+        let at: SIMD2<Double>
+        let picks: [Pick]
+    }
+
+    /// The hold menu shown, or nil.
+    @Published var holdMenu: HoldMenu?
+
+    /// A finger held still at `p`: lists everything under it, front to back, so what is
+    /// hidden behind can be picked (as Select Other does in Fusion). False when nothing is
+    /// there, or a sketch is being drawn.
+    func hold(_ p: SIMD2<Double>) -> Bool {
+        guard let renderer, !isSketching else { return false }
+        let (o, d) = renderer.camera.ray(through: p, size: size)
+        var picks = PickStack.under(lastScene?.bodies ?? [], origin: o, direction: d)
+        if let takes = dialogTakes { picks = picks.filter { takes($0) || takes($0.wholeBody) } }
+        guard !picks.isEmpty else { return false }
+        navigation.stop()
+        holdMenu = HoldMenu(at: p, picks: picks)
+        return true
+    }
+
+    /// The hold menu's choice: into the open dialog's field, else selected (added to the
+    /// selection when adding).
+    func choose(_ pick: Pick) {
+        holdMenu = nil
+        renderer?.hover = nil
+        if let takes = dialogTakes {
+            if takes(pick) { onDialogPick?(pick) } else if takes(pick.wholeBody) { onDialogPick?(pick.wholeBody) }
+            return
+        }
+        select(pick, extend: adding)
+    }
+
+    /// Lights what a hold menu row is about, while the finger is on it.
+    func preview(_ pick: Pick?) {
+        guard let renderer, renderer.hover != pick else { return }
+        renderer.hover = pick
+        redraw()
+    }
+
     func pick(_ p: SIMD2<Double>, kinds: Set<Pick.Kind> = [.face, .edge]) -> Pick? {
         renderer?.pick(at: CGPoint(x: p.x, y: p.y), viewSize: CGSize(width: size.x, height: size.y), kinds: kinds)
     }
