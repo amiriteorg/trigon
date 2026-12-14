@@ -3274,6 +3274,71 @@ mod tests {
         }
     }
 
+    /// Extrude's options as the app sends them, each on a 10 × 10 square sketched on XY with a
+    /// 20 mm block standing 30 to 50 mm above it: To Object up to the block's underside, To Next
+    /// (the same, found), Through All cutting a slot through a slab, Symmetric, Two Sides, a
+    /// taper, and a start offset.
+    #[test]
+    fn the_apps_extrude_options_run() -> Result<(), String> {
+        let square = |core: &mut Core| -> Result<String, String> {
+            let r = core.execute("sketch.create", &json!({ "plane": "XY" }))?;
+            let name = r["name"].as_str().ok_or("no sketch")?.to_string();
+            core.execute("sketch.rectangle.two_point", &json!({ "p0": [-5.0, -5.0], "p1": [5.0, 5.0] }))?;
+            core.execute("sketch.finish", &json!({}))?;
+            Ok(name)
+        };
+        let span = |core: &Core, name: &str| -> [f32; 2] {
+            let s = core.scene();
+            let zs: Vec<f32> =
+                s.bodies.iter().filter(|b| b.name == name).flat_map(|b| b.positions.chunks(3).map(|p| p[2]).collect::<Vec<_>>()).collect();
+            [zs.iter().copied().fold(f32::MAX, f32::min), zs.iter().copied().fold(f32::MIN, f32::max)]
+        };
+        let near = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).abs() < 1e-3 && (a[1] - b[1]).abs() < 1e-3;
+        let cases: [(&str, Value, [f32; 2]); 6] = [
+            ("to object", json!({ "to": [0.0, 0.0, 30.0], "operation": "new" }), [0.0, 30.0]),
+            ("to next", json!({ "to_next": true, "operation": "new" }), [0.0, 30.0]),
+            ("symmetric", json!({ "distance": 10.0, "direction": "symmetric", "operation": "new" }), [-5.0, 5.0]),
+            ("two sides", json!({ "distance": 10.0, "distance2": 4.0, "operation": "new" }), [-4.0, 10.0]),
+            ("flipped", json!({ "distance": 10.0, "direction": "negative", "operation": "new" }), [-10.0, 0.0]),
+            ("start offset", json!({ "distance": 10.0, "start_offset": 5.0, "operation": "new" }), [5.0, 15.0]),
+        ];
+        for (what, extra, want) in cases {
+            let mut core = Core::default();
+            core.execute(
+                "solid.box",
+                &json!({ "length": 20, "width": 20, "height": 20, "corner": [-10, -10, 30], "operation": "new", "body_name": "Block" }),
+            )?;
+            let sketch = square(&mut core)?;
+            let mut p = json!({ "sketch": sketch, "body_name": "Post" });
+            for (k, v) in extra.as_object().into_iter().flatten() {
+                p[k] = v.clone();
+            }
+            core.execute("solid.extrude", &p).map_err(|e| format!("{what}: {e}"))?;
+            let got = span(&core, "Post");
+            if !near(got, want) {
+                return Err(format!("{what}: the post spans z {got:?}, not {want:?}"));
+            }
+        }
+        // A taper: the far end of a 10 mm post drafted 10° in is smaller than its foot.
+        let mut core = Core::default();
+        let sketch = square(&mut core)?;
+        core.execute("solid.extrude", &json!({ "sketch": sketch, "distance": 10.0, "taper": "-10 deg", "operation": "new" }))?;
+        let s = core.scene();
+        let top: Vec<f32> = s.bodies[0].positions.chunks(3).filter(|p| (p[2] - 10.0).abs() < 1e-3).map(|p| p[0]).collect();
+        let half = top.iter().copied().fold(f32::MIN, f32::max);
+        if !(half < 5.0 - 1.0 && half > 0.0) {
+            return Err(format!("the tapered post's top reaches x = {half}, not inside the foot's 5"));
+        }
+        // Through All: a cut through a slab from a sketch beneath it.
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 40, "width": 40, "height": 6, "corner": [-20, -20, 10], "operation": "new" }))?;
+        let sketch = square(&mut core)?;
+        let before = core.execute("inspect.measure", &json!({}))?["bodies"][0]["volume_mm3"].as_f64().unwrap_or(0.0);
+        core.execute("solid.extrude", &json!({ "sketch": sketch, "through_all": true, "operation": "cut" }))?;
+        let after = core.execute("inspect.measure", &json!({}))?["bodies"][0]["volume_mm3"].as_f64().unwrap_or(0.0);
+        if (before - after - 600.0).abs() > 1e-3 { Err(format!("through all cut {} mm³, not 600", before - after)) } else { Ok(()) }
+    }
+
     /// A grounded base with two arms, each on a revolute joint (A, B) to the base's top.
     fn two_hinges() -> Result<Core, String> {
         let mut core = Core::default();

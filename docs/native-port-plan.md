@@ -71,7 +71,8 @@ Each phase is ordered by how often people need the command.
 - [ ] 3D sketch: line, spline, point.
 
 ### 3. Solid
-- [ ] Revolve, extrude to object, two sides and taper (options on the existing commands).
+- [x] Extrude to object, through all, to next, symmetric, two sides, taper and start offset.
+- [ ] Revolve options (two sides, to object).
 - [x] Loft (sections: tap each sketch, in order) and Sweep (a profile sketch along curves of
       another, tapped in order; twist). A tap outside a sketch picks the nearest shown curve.
 - [ ] Sweep and loft options: rails, orientation, scale; a single profile of a sketch with

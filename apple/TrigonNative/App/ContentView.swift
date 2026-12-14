@@ -117,7 +117,8 @@ struct ContentView: View {
                                      dragBegan: { viewport.cubeDragBegan() },
                                      dragged: { viewport.cubeDragged($0) },
                                      dragEnded: { viewport.cubeDragEnded() })
-                            rightPanel
+                            // Clear of the on-screen keyboard, never above the ribbon.
+                            rightPanel.clearOfKeyboard(ceiling: 160)
                         }
                     }
                     Spacer()

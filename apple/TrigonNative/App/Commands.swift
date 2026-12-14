@@ -489,9 +489,33 @@ enum ModelCommand: String, CaseIterable, Identifiable {
                 return ("sketch.create", ["plane": i.choice("on")])
             }
         case .extrude:
-            return CommandSpec(icon: "tg_extrude", picks: [PickField(key: "profiles", label: "Profiles", accepts: .profiles)],
-                               values: [("Distance", 10, "mm")], operation: true) { i in
-                Self.extrudeLike("solid.extrude", i, ["distance": i.v("Distance")])
+            // Fusion's extrude: how far (a distance, up to a face, through everything, to the
+            // next body), which way (one side, flipped, both halves, two distances), a taper
+            // and a start offset.
+            return CommandSpec(icon: "tg_extrude",
+                               picks: [PickField(key: "profiles", label: "Profiles", accepts: .profiles),
+                                       PickField(key: "to", label: "To face", accepts: .faces, single: true, empty: "For To Object")],
+                               values: [("Distance", 10, "mm"), ("Distance 2", 10, "mm"), ("Taper", 0, "deg"), ("Start offset", 0, "mm")],
+                               choices: [("extent", "Extent", [("distance", "Distance"), ("to", "To Object"), ("through", "Through All"), ("next", "To Next")]),
+                                         ("direction", "Direction", [("positive", "One Side"), ("negative", "Flipped"), ("symmetric", "Symmetric"), ("two", "Two Sides")])],
+                               operation: true) { i in
+                var p: [String: Any] = [:]
+                switch i.choice("extent") {
+                case "to":
+                    guard let f = i.picks("to").first else { return nil }
+                    p["to"] = CommandInputs.point(f)
+                case "through": p["through_all"] = true
+                case "next": p["to_next"] = true
+                default: p["distance"] = i.v("Distance")
+                }
+                switch i.choice("direction") {
+                case "negative", "symmetric": p["direction"] = i.choice("direction")
+                case "two": p["distance2"] = i.v("Distance 2")
+                default: break
+                }
+                if i.v("Taper") != 0 { p["taper"] = "\(i.v("Taper")) deg" }
+                if i.v("Start offset") != 0 { p["start_offset"] = i.v("Start offset") }
+                return Self.extrudeLike("solid.extrude", i, p)
             }
         case .revolve:
             return CommandSpec(icon: "tg_revolve", picks: [PickField(key: "profiles", label: "Profiles", accepts: .profiles)],

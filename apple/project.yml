@@ -171,6 +171,7 @@ targets:
       - path: TrigonNative/App/DocumentRename.swift
       - path: TrigonNative/App/Examples.swift
       - path: TrigonNative/App/Configurations.swift
+      - path: TrigonNative/App/KeyboardClearance.swift
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES

@@ -94,6 +94,39 @@ final class CommandTests: XCTestCase {
         XCTAssertNil(try XCTUnwrap(d.engineCommand(bodies: bodies, profilePoints: [SIMD2(0, 0)])).1["profiles"])
     }
 
+    /// Extrude's options, as trigon-core's `the_apps_extrude_options_run` runs them: a distance
+    /// one way by default; To Object needs its face; Through All and To Next send no distance;
+    /// Symmetric and Flipped are directions, Two Sides a second distance; a taper and a start
+    /// offset go only when set.
+    func testExtrudeOptionsSendWhatTheEngineRuns() throws {
+        func send(_ set: (inout CommandDialog) -> Void) -> [String: Any]? {
+            var d = CommandDialog(.extrude, sketch: "Sketch1")
+            set(&d)
+            return d.engineCommand(bodies: bodies, profilePoints: [])?.1
+        }
+        var p = try XCTUnwrap(send { _ in })
+        XCTAssertEqual(p["distance"] as? Double, 10)
+        for key in ["direction", "distance2", "taper", "start_offset", "to", "through_all", "to_next"] { XCTAssertNil(p[key], key) }
+
+        XCTAssertNil(send { $0.choices["extent"] = "to" }, "To Object needs its face")
+        p = try XCTUnwrap(send { $0.choices["extent"] = "to"; $0.toggle(face(30)) })
+        XCTAssertEqual(p["to"] as? [Double], [0, 0, 30]); XCTAssertNil(p["distance"])
+        p = try XCTUnwrap(send { $0.choices["extent"] = "through" })
+        XCTAssertEqual(p["through_all"] as? Bool, true); XCTAssertNil(p["distance"])
+        p = try XCTUnwrap(send { $0.choices["extent"] = "next" })
+        XCTAssertEqual(p["to_next"] as? Bool, true); XCTAssertNil(p["distance"])
+
+        p = try XCTUnwrap(send { $0.choices["direction"] = "symmetric" })
+        XCTAssertEqual(p["direction"] as? String, "symmetric")
+        p = try XCTUnwrap(send { $0.choices["direction"] = "negative" })
+        XCTAssertEqual(p["direction"] as? String, "negative")
+        p = try XCTUnwrap(send { $0.choices["direction"] = "two"; $0.values["Distance 2"] = 4 })
+        XCTAssertEqual(p["distance2"] as? Double, 4); XCTAssertNil(p["direction"])
+
+        p = try XCTUnwrap(send { $0.values["Taper"] = -10; $0.values["Start offset"] = 5 })
+        XCTAssertEqual(p["taper"] as? String, "-10.0 deg"); XCTAssertEqual(p["start_offset"] as? Double, 5)
+    }
+
     /// Every command in the ribbon runs now; Parameters opens its table (the panel sends the
     /// changes), so its dialog has no engine command of its own.
     func testEveryCommandIsAvailable() {

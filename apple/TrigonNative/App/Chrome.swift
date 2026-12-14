@@ -999,7 +999,8 @@ struct DialogPanel: View {
                             .textFieldStyle(.plain)
                             .font(.system(size: 12).monospacedDigit())
                             #if os(iOS)
-                            .keyboardType(.decimalPad)
+                            // With a minus key: a taper, an offset or an angle can be negative.
+                            .keyboardType(.numbersAndPunctuation)
                             #endif
                         Text(unit).font(.system(size: 11)).foregroundStyle(Theme.dim)
                     }
