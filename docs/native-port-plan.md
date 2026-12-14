@@ -76,7 +76,7 @@ Each phase is ordered by how often people need the command.
       another, tapped in order; twist). A tap outside a sketch picks the nearest shown curve.
 - [ ] Sweep and loft options: rails, orientation, scale; a single profile of a sketch with
       several.
-- [ ] Rib, web, coil.
+- [x] Rib, web, coil.
 - [x] Draft, split body (through the tapped point), offset face, scale, torus, thread.
 - [ ] Split face, replace face, delete face, thicken.
 - [ ] Align, pattern on path, mirror features.

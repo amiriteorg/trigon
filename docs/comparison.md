@@ -13,7 +13,7 @@ Legend: **=** about level, **−** has less, **+** has more, **·** missing.
 | Sketch tools | lines to splines, conics, text, slots, 3D sketch | the same, plus spline tools | **−** line, 2-point, centre and 3-point rectangles, circles, arcs, polygon (centre or edge), slot, ellipse, spline, conic, text, tangent arc, point | 3D sketch |
 | Sketch modify | trim, extend, offset, fillet, chamfer, mirror, patterns, move, scale | the same | **−** all of those; patterns in a row or round a typed point | a pattern along a picked line; picking points by tap |
 | Constraints | full set, shown on the sketch | the same | **−** horizontal/vertical, parallel, perpendicular, equal, tangent, coincident, concentric, symmetric, fix, midpoint, collinear, dimensions of a curve and between two | a point onto a middle, showing them on the sketch |
-| Solid features | extrude, revolve, sweep, loft, rib, web, coil, shell, draft, split, thread | the same, plus emboss, decal | **−** extrude, revolve, sweep, loft, emboss, draft, split, offset face, scale, torus, thread, combine | rib, web, coil; extrude to object and taper; sweep rails; split, replace and delete face |
+| Solid features | extrude, revolve, sweep, loft, rib, web, coil, shell, draft, split, thread | the same, plus emboss, decal | **−** extrude, revolve, sweep, loft, rib, web, coil, emboss, draft, split, offset face, scale, torus, thread, combine | extrude to object and taper; sweep rails; split, replace and delete face |
 | Construction | planes, axes and points many ways | the same | **−** offset, angle, midplane, tangent planes | 3-point, 2-edge, perpendicular and along-path planes; axes; points |
 | History and parameters | timeline, parameters, configurations | browser, parameters, iParts and iAssemblies | **−** feature menu (edit, suppress, reorder, delete, roll back), parameters table with expressions | editing each feature in its own dialog, drag to reorder, configurations |
 | Surfaces | extrude to patch, trim, extend, stitch, thicken | fewer than Fusion | **=** against Inventor, **−** against Fusion: extrude, revolve, sweep, loft, patch, offset, thicken, stitch, trim, untrim, extend, blend, ruled | boundary, match, fair; trim by sketch curves |
@@ -37,5 +37,5 @@ Legend: **=** about level, **−** has less, **+** has more, **·** missing.
 - It is behind in the depth of each area rather than in missing areas: every workspace exists,
   and each "lacks" cell above is a list of commands, not a missing workspace.
 - The largest gaps by how often people need them: 3D sketch and sketch dimensions between
-  curves, rib and extrude options, configurations, cam joints and contact, decals, and the
+  curves, extrude options, configurations, cam joints and contact, decals, and the
   drawing's offset sections and sheets. `native-port-plan.md` orders them that way.
