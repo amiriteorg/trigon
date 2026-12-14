@@ -357,7 +357,7 @@ struct Ribbon: View {
         switch tab {
         case .solid:
             let create: [ModelCommand] = [.sketch, .sketch3d, .extrude, .revolve, .sweep, .loft, .hole, .box, .cylinder, .sphere, .torus, .thread, .emboss, .rib, .web, .coil, .pattern, .mirror]
-            let modify: [ModelCommand] = [.pressPull, .fillet, .chamfer, .shell, .draft, .offsetFace, .scale, .combine, .splitBody, .move, .parameters]
+            let modify: [ModelCommand] = [.pressPull, .fillet, .chamfer, .shell, .move, .combine, .draft, .offsetFace, .scale, .splitBody, .parameters]
             // The most used as icons, the rest in the group's menu; a search shows every match.
             if !create.filter(match).isEmpty { RibbonGroup(title: "Create", commands: create.filter(match), shown: search.isEmpty ? 9 : .max, run: run) }
             if !modify.filter(match).isEmpty { RibbonGroup(title: "Modify", commands: modify.filter(match), shown: search.isEmpty ? 8 : .max, run: run) }

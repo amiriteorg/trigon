@@ -615,6 +615,8 @@ final class ViewportModel: ObservableObject {
 
     /// The hold menu shown, or nil.
     @Published var holdMenu: HoldMenu?
+    /// The command ring, held open on empty space at this point (view points), or nil.
+    @Published var ring: SIMD2<Double>?
 
     /// A finger held still at `p`: lists everything under it, front to back, so what is
     /// hidden behind can be picked (as Select Other does in Fusion). False when nothing is
@@ -624,6 +626,12 @@ final class ViewportModel: ObservableObject {
         let (o, d) = renderer.camera.ray(through: p, size: size)
         var picks = PickStack.under(lastScene?.bodies ?? [], origin: o, direction: d)
         if let takes = dialogTakes { picks = picks.filter { takes($0) || takes($0.wholeBody) } }
+        // Nothing under the finger: the command ring, unless a dialog is open.
+        if picks.isEmpty, dialogTakes == nil {
+            navigation.stop()
+            ring = p
+            return true
+        }
         guard !picks.isEmpty else { return false }
         navigation.stop()
         holdMenu = HoldMenu(at: p, picks: picks)

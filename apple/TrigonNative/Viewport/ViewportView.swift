@@ -102,6 +102,7 @@ final class TouchViewport: MTKView {
             moved = false
             held = false
             if model.holdMenu != nil { model.holdMenu = nil; model.preview(nil) }
+            if model.ring != nil { model.ring = nil }
             if model.isSketching, let p = downAt { model.sketchDown(p) } else { startHold() }
         case 2:
             cancelHold()

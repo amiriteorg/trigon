@@ -103,6 +103,10 @@ struct ContentView: View {
             HoldMenuLayer(viewport: viewport, names: bodyNames)
                 .ignoresSafeArea()
                 .zIndex(10)
+            // Held on empty space: the commands used most, round the finger.
+            CommandRing(viewport: viewport, open: { open($0) })
+                .ignoresSafeArea()
+                .zIndex(10)
             VStack(spacing: 0) {
                 // The application bar and the ribbon: one bar of graphite glass across the
                 // whole top, flush with the screen's (or window's) edge, as SolidCraft's.
@@ -1933,5 +1937,46 @@ struct HoldMenuLayer: View {
         .padding(.horizontal, 12)
         .onHover { inside in viewport.preview(inside ? pick : nil) }
         .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in viewport.preview(pick) })
+    }
+}
+
+/// The press-and-hold command ring: the commands used most, round the finger where it was
+/// held on empty space; a tap opens one, a tap elsewhere closes the ring.
+struct CommandRing: View {
+    @ObservedObject var viewport: ViewportModel
+    var open: (ModelCommand) -> Void
+
+    var body: some View {
+        GeometryReader { geo in
+            if let at = viewport.ring {
+                let commands = MarkingMenu.commands
+                let slots = MarkingMenu.slots(count: commands.count, at: CGPoint(x: at.x, y: at.y), radius: 112, in: geo.size)
+                ZStack(alignment: .topLeading) {
+                    Color.black.opacity(0.18)
+                        .contentShape(Rectangle())
+                        .onTapGesture { viewport.ring = nil }
+                    ForEach(Array(commands.enumerated()), id: \.offset) { i, c in
+                        Button {
+                            viewport.ring = nil
+                            open(c)
+                        } label: {
+                            VStack(spacing: 3) {
+                                SCIcon(name: c.spec.icon, size: 22)
+                                Text(c.rawValue).font(.system(size: 11, weight: .medium)).lineLimit(1).fixedSize()
+                            }
+                            .frame(width: 66, height: 58)
+                            .glassPane(Theme.controlRadius)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(RibbonButtonStyle())
+                        .position(slots[i])
+                        .accessibilityLabel(c.rawValue)
+                    }
+                }
+                .transition(.opacity.combined(with: .scale(scale: 0.9)))
+            }
+        }
+        .animation(Theme.spring, value: viewport.ring)
+        .foregroundStyle(Theme.text)
     }
 }

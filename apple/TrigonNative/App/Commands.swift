@@ -966,3 +966,23 @@ enum CommandPreview {
         return shaping.contains { command.hasPrefix($0) }
     }
 }
+
+/// The press-and-hold command ring (a marking menu, as in Fusion): held on empty space, the
+/// commands used most, round the finger, one tap away.
+enum MarkingMenu {
+    /// The ring's commands, clockwise from the top.
+    static let commands: [ModelCommand] = [.sketch, .extrude, .fillet, .shell, .move, .combine, .box, .hole]
+
+    /// Where each of `count` commands sits: evenly round `at` (clockwise from straight up) at
+    /// `radius`, the ring moved as little as it takes to stay `margin` inside `size`.
+    static func slots(count: Int, at: CGPoint, radius: CGFloat, in size: CGSize, margin: CGFloat = 24) -> [CGPoint] {
+        guard count > 0 else { return [] }
+        let reach = radius + margin
+        let cx = size.width > 2 * reach ? min(max(at.x, reach), size.width - reach) : size.width / 2
+        let cy = size.height > 2 * reach ? min(max(at.y, reach), size.height - reach) : size.height / 2
+        return (0..<count).map { i in
+            let a = -Double.pi / 2 + 2 * Double.pi * Double(i) / Double(count)
+            return CGPoint(x: cx + radius * cos(a), y: cy + radius * sin(a))
+        }
+    }
+}
