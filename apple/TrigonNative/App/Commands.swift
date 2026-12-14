@@ -113,7 +113,7 @@ enum ModelCommand: String, CaseIterable, Identifiable {
     case unfold = "Unfold", refold = "Refold", convertSheet = "Convert to Sheet Metal", sheetRules = "Sheet Metal Rule"
     case componentsFromBodies = "Components from Bodies", joint = "Joint", driveJoint = "Drive Joint"
     case asBuiltJoint = "As-Built Joint", jointLimits = "Joint Limits", rigidGroup = "Rigid Group"
-    case gear = "Gear", rackPinion = "Rack and Pinion", screw = "Screw", motionLink = "Motion Link"
+    case gear = "Gear", rackPinion = "Rack and Pinion", screw = "Screw", cam = "Cam", motionLink = "Motion Link"
     case explode = "Exploded View"
     case boss = "Boss", snapFit = "Snap Fit", lip = "Lip", rest = "Rest", plasticRule = "Plastic Rule"
     case convertMesh = "Convert Mesh"
@@ -123,7 +123,7 @@ enum ModelCommand: String, CaseIterable, Identifiable {
 
     /// The Solid tab's Assemble group.
     static let assembleTools: [ModelCommand] = [.componentsFromBodies, .joint, .asBuiltJoint, .driveJoint, .jointLimits, .rigidGroup,
-                                                .gear, .rackPinion, .screw, .motionLink, .explode]
+                                                .gear, .rackPinion, .screw, .cam, .motionLink, .explode]
 
     /// The Sheet Metal tab's groups.
     static let sheetCreate: [ModelCommand] = [.baseFlange, .edgeFlange, .hem, .fold]
@@ -308,6 +308,27 @@ enum ModelCommand: String, CaseIterable, Identifiable {
                 var p: [String: Any] = a == b ? ["joint": a] : ["a": a, "b": b]
                 p["pitch"] = i.v("Pitch")
                 return ("joint.screw", p)
+            }
+        case .cam:
+            // A follower riding a cam: the cam's revolute joint turns, its outline (tapped edges)
+            // sets where the follower's slider or revolute joint goes.
+            return CommandSpec(icon: "tg_cam", picks: [PickField(key: "outline", label: "Cam outline", accepts: .edges, empty: "Tap the cam's edges")],
+                               values: [("Roller radius", 5, "mm")],
+                               choices: [("a", "Cam joint", []), ("b", "Follower joint", []),
+                                         ("follower", "Follower", [("knife", "Knife"), ("roller", "Roller"), ("flat", "Flat")]),
+                                         ("side", "Rides", [("this", "This side"), ("other", "Other side")])]) { i in
+                guard var p = Self.jointPair(i), let (_, edges) = Self.edgesOfOne(i, "outline"),
+                      let first = i.picks("outline").first else { return nil }
+                var profile: [String: Any] = ["edges": edges]
+                if let o = i.occurrences[first.body] { profile["occurrence"] = o }
+                p["profile"] = profile
+                p["follower"] = i.choice("follower")
+                if i.choice("follower") == "roller" {
+                    guard i.v("Roller radius") > 0 else { return nil }
+                    p["radius"] = i.v("Roller radius")
+                }
+                if i.choice("side") == "other" { p["flip"] = true }
+                return ("joint.cam", p)
             }
         case .motionLink:
             return CommandSpec(icon: "tg_motion_link", values: [("Ratio", 1, ""), ("Offset", 0, "deg or mm")], choices: Self.twoJoints) { i in

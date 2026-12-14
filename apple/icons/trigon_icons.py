@@ -330,6 +330,14 @@ def i_coil():
     return out
 
 
+def i_cam():
+    # An egg-shaped cam on its shaft, a tappet riding its top.
+    return [path("M32,58 C14,58 12,40 18,32 C24,22 40,22 46,32 C52,42 50,58 32,58 Z", fill=LEFT, stroke=INK),
+            circle(32, 44, 4.5, stroke=INK, fill="#28282d", w=2),
+            poly([(28, 6), (36, 6), (36, 24), (28, 24)], HOT, w=2),
+            arrow(46, 20, 46, 6, w=2.2, head=4.5)]
+
+
 def i_text():
     return [text(32, 46, "Aa", 30, LINE)]
 

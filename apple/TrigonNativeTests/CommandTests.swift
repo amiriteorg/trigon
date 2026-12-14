@@ -334,6 +334,32 @@ final class CommandTests: XCTestCase {
         XCTAssertEqual((p["b"] as? [String: Any])?["face"] as? [Double], [0, 0, 7], "the second face goes into the second field")
     }
 
+    /// Cam takes the cam's outline as points on its edges (one body's), a revolute cam joint
+    /// and a follower joint, and the follower's kind; only a roller sends its radius. What it
+    /// sends, trigon-core's `the_apps_cam_runs` runs.
+    func testCamSendsItsOutlineAndJoints() throws {
+        let names = [0: "Disc", 1: "Tappet"], occ = [0: "Disc:1", 1: "Tappet:1"]
+        var d = CommandDialog(.cam)
+        XCTAssertEqual(ModelCommand.cam.spec.jointMenus, ["a", "b"])
+        for key in ModelCommand.cam.spec.jointMenus { d.dynamicOptions[key] = ["Cam", "Follower"] }
+        d.choices["b"] = "Follower"
+        XCTAssertNil(d.engineCommand(bodies: names, profilePoints: [], occurrences: occ), "no outline yet")
+        d.toggle(Pick(kind: .edge, body: 0, index: 2, point: SIMD3(10, 30, 5)))
+        d.toggle(Pick(kind: .edge, body: 1, index: 4, point: SIMD3(40, 0, 5)))
+        var (name, p) = try XCTUnwrap(d.engineCommand(bodies: names, profilePoints: [], occurrences: occ))
+        XCTAssertEqual(name, "joint.cam")
+        XCTAssertEqual(p["a"] as? String, "Cam"); XCTAssertEqual(p["b"] as? String, "Follower")
+        let profile = try XCTUnwrap(p["profile"] as? [String: Any])
+        XCTAssertEqual(profile["edges"] as? [[Double]], [[10, 30, 5]], "the first body's edges only")
+        XCTAssertEqual(profile["occurrence"] as? String, "Disc:1")
+        XCTAssertEqual(p["follower"] as? String, "knife"); XCTAssertNil(p["radius"]); XCTAssertNil(p["flip"])
+        d.choices["follower"] = "roller"; d.values["Roller radius"] = 6; d.choices["side"] = "other"
+        (name, p) = try XCTUnwrap(d.engineCommand(bodies: names, profilePoints: [], occurrences: occ))
+        XCTAssertEqual(p["radius"] as? Double, 6); XCTAssertEqual(p["flip"] as? Bool, true)
+        d.choices["b"] = "Cam"
+        XCTAssertNil(d.engineCommand(bodies: names, profilePoints: [], occurrences: occ), "the cam cannot follow itself")
+    }
+
     /// Rib and Web take curves of one sketch and send them with the sketch, down into the part
     /// by default; a depth of 0 means up to the part, and Both sides makes the wall symmetric.
     /// Coil sends its size, turns, pitch and section. What they send, trigon-core's
@@ -745,7 +771,7 @@ final class CommandTests: XCTestCase {
         XCTAssertEqual(name, "explode.show"); XCTAssertEqual(p["view"] as? String, "none")
 
         XCTAssertEqual(ModelCommand.assembleTools, [.componentsFromBodies, .joint, .asBuiltJoint, .driveJoint, .jointLimits, .rigidGroup,
-                                                    .gear, .rackPinion, .screw, .motionLink, .explode])
+                                                    .gear, .rackPinion, .screw, .cam, .motionLink, .explode])
     }
 
     /// The Plastic tab's commands send what trigon-core's plastic test runs.

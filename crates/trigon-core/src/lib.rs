@@ -2771,6 +2771,44 @@ mod tests {
         if (before - after).abs() < 10.0 { Err(format!("the arm spans {before} then {after} along X: {drive}")) } else { Ok(()) }
     }
 
+    /// A cam as the app sends it: an eccentric disc (radius 30 about (10, 0)) on a revolute
+    /// joint about Z, a tappet on a slider along X touching it, and the cam joint between them
+    /// with the cam's outline picked as a point on its top edge. Turned 90°, the tappet's tip
+    /// moves to √(30² − 10²), as a knife edge on that circle does.
+    #[test]
+    fn the_apps_cam_runs() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute(
+            "solid.box",
+            &json!({ "length": 180, "width": 180, "height": 10, "corner": [-90, -90, -20], "operation": "new", "body_name": "Base" }),
+        )?;
+        core.execute("sketch.create", &json!({ "plane": "XY" }))?;
+        core.execute("sketch.circle.center", &json!({ "center": [10.0, 0.0], "radius": 30.0 }))?;
+        core.execute("sketch.finish", &json!({}))?;
+        core.execute("solid.extrude", &json!({ "distance": 5.0, "operation": "new", "body_name": "Disc" }))?;
+        core.execute(
+            "solid.box",
+            &json!({ "length": 20, "width": 4, "height": 5, "corner": [40, -2, 0], "operation": "new", "body_name": "Tappet" }),
+        )?;
+        core.execute("component.from_bodies", &json!({ "bodies": ["Base", "Disc", "Tappet"] }))?;
+        core.execute("occurrence.ground", &json!({ "occurrence": "Base:1", "grounded": true }))?;
+        let at = |o: &str, p: [f64; 3], z: [f64; 3]| json!({ "occurrence": o, "point": p, "z": z });
+        for (kind, name, occ, p, z) in
+            [("revolute", "Cam", "Disc:1", [0.0, 0.0, 0.0], [0.0, 0.0, 1.0]), ("slider", "Follower", "Tappet:1", [0.0, 0.0, 2.5], [1.0, 0.0, 0.0])]
+        {
+            core.execute("joint.create", &json!({ "type": kind, "name": name, "a": at(occ, p, z), "b": at("Base:1", p, z), "flip": true }))?;
+        }
+        let r = core.execute(
+            "joint.cam",
+            &json!({ "a": "Cam", "b": "Follower", "profile": { "edges": [[10.0, 30.0, 5.0]], "occurrence": "Disc:1" }, "follower": "knife" }),
+        )?;
+        let start = joint_value(&mut core, "Follower")?;
+        core.execute("joint.drive", &json!({ "joint": "Cam", "value": 90.0 }))?;
+        let moved = joint_value(&mut core, "Follower")? - start;
+        let want = (30.0f64 * 30.0 - 10.0 * 10.0).sqrt() - 40.0;
+        if (moved.abs() - want.abs()).abs() > 1e-2 { Err(format!("the tappet moved {moved}, not {want}: {r}")) } else { Ok(()) }
+    }
+
     /// A grounded base with two arms, each on a revolute joint (A, B) to the base's top.
     fn two_hinges() -> Result<Core, String> {
         let mut core = Core::default();
