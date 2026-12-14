@@ -371,17 +371,7 @@ final class Renderer: NSObject, MTKViewDelegate {
     func pick(at p: CGPoint, viewSize: CGSize, radius: Double = 22, edgeRadius: Double = 14, kinds: Set<Pick.Kind> = [.face, .edge]) -> Pick? {
         let w = Int(viewSize.width * scale), h = Int(viewSize.height * scale)
         guard w > 0, h > 0, !bodies.isEmpty else { return nil }
-        let idDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r32Uint, width: w, height: h, mipmapped: false)
-        idDesc.usage = [.renderTarget]
-        idDesc.storageMode = .private
-        let depthOutDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r32Float, width: w, height: h, mipmapped: false)
-        depthOutDesc.usage = [.renderTarget]
-        depthOutDesc.storageMode = .private
-        let zDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth32Float, width: w, height: h, mipmapped: false)
-        zDesc.usage = [.renderTarget]
-        zDesc.storageMode = .memoryless
-        guard let ids = device.makeTexture(descriptor: idDesc), let depths = device.makeTexture(descriptor: depthOutDesc),
-              let z = device.makeTexture(descriptor: zDesc), let cmd = queue.makeCommandBuffer() else { return nil }
+        guard let (ids, depths, z) = pickTargets(w, h), let cmd = queue.makeCommandBuffer() else { return nil }
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = ids
         pass.colorAttachments[0].loadAction = .clear
@@ -427,5 +417,23 @@ final class Renderer: NSObject, MTKViewDelegate {
         let ray = camera.ray(through: pixel, size: SIMD2(Double(viewSize.width), Double(viewSize.height)))
         let along = Double(hit.depth) / max(simd_dot(ray.direction, -camera.back), 1e-9)
         return Pick(kind: hit.kind, body: hit.body, index: hit.index, point: ray.origin + ray.direction * along)
+    }
+
+    /// The pick pass's targets, made once per view size and kept: a hover picks at every move of
+    /// the pointer, and full-screen textures each time were tens of megabytes. Safe to reuse:
+    /// `pick` waits for its pass to finish before it returns.
+    private var pickCache: (w: Int, h: Int, ids: MTLTexture, depths: MTLTexture, z: MTLTexture)?
+
+    private func pickTargets(_ w: Int, _ h: Int) -> (MTLTexture, MTLTexture, MTLTexture)? {
+        if let c = pickCache, c.w == w, c.h == h { return (c.ids, c.depths, c.z) }
+        let target = { (format: MTLPixelFormat, storage: MTLStorageMode) -> MTLTexture? in
+            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: w, height: h, mipmapped: false)
+            d.usage = [.renderTarget]
+            d.storageMode = storage
+            return self.device.makeTexture(descriptor: d)
+        }
+        guard let ids = target(.r32Uint, .private), let depths = target(.r32Float, .private), let z = target(.depth32Float, .memoryless) else { return nil }
+        pickCache = (w, h, ids, depths, z)
+        return (ids, depths, z)
     }
 }
