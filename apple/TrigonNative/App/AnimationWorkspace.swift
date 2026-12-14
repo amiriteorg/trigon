@@ -64,7 +64,7 @@ struct AnimationPanel: View {
                     number("From", $motion.from)
                     number("To", $motion.to)
                 }
-                Text("Degrees for a turn, millimetres for a slide.").font(.system(size: 10)).foregroundStyle(Theme.dim)
+                Text("Degrees for a turn, millimetres for a slide.").font(.system(size: 11)).foregroundStyle(Theme.dim)
             }
             Text(String(format: "%d frames, %.1f s", clip.frames, clip.seconds)).font(.system(size: 11)).foregroundStyle(Theme.dim)
             HStack(spacing: 8) {

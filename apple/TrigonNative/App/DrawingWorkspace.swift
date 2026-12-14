@@ -171,7 +171,7 @@ struct SheetPanel: View {
                 .keyboardType(.numbersAndPunctuation)
                 #endif
                 .frame(minWidth: 36)
-            Text(unit).font(.system(size: 10)).foregroundStyle(Theme.dim)
+            Text(unit).font(.system(size: 11)).foregroundStyle(Theme.dim)
         }
         .padding(.horizontal, 7).padding(.vertical, 4)
         .background(Theme.field, in: RoundedRectangle(cornerRadius: 5))

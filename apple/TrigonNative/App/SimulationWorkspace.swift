@@ -20,10 +20,7 @@ struct StressPanel: View {
             Text(bodyName.map { "On \($0)" } ?? "Tap the faces to hold fixed, then the faces to load.")
                 .font(.system(size: 11)).foregroundStyle(Theme.dim)
             row("Material") {
-                Picker("Material", selection: $study.material) {
-                    ForEach(StressStudy.menu, id: \.self) { Text(StressStudy.title($0)).tag($0) }
-                }
-                .labelsHidden().pickerStyle(.menu).tint(Theme.text)
+                ChoiceMenu(title: "Material", selection: $study.material, options: StressStudy.menu.map { ($0, StressStudy.title($0)) })
             }
             if study.material == StressStudy.custom {
                 HStack(spacing: 6) {
@@ -38,10 +35,7 @@ struct StressPanel: View {
             pickField("Fixed", .fixed, count: study.fixed.count)
             row("Case") {
                 HStack(spacing: 6) {
-                    Picker("Case", selection: $study.current) {
-                        ForEach(study.cases.indices, id: \.self) { i in Text(study.cases[i].name).tag(i) }
-                    }
-                    .labelsHidden().pickerStyle(.menu).tint(Theme.text).fixedSize()
+                    ChoiceMenu(title: "Case", selection: $study.current, options: study.cases.indices.map { ($0, study.cases[$0].name) })
                     Spacer(minLength: 0)
                     caseButton("plus", "Add load case") { study.addCase() }
                     caseButton("minus", "Remove load case") { study.removeCase() }.disabled(study.cases.count < 2)
@@ -114,7 +108,7 @@ struct StressPanel: View {
 
     private func numberField(_ label: String, _ value: Binding<Double>) -> some View {
         HStack(spacing: 4) {
-            Text(label).font(.system(size: 10)).foregroundStyle(Theme.dim).fixedSize()
+            Text(label).font(.system(size: 11)).foregroundStyle(Theme.dim).fixedSize()
             TextField(label, value: value, format: .number)
                 .textFieldStyle(.plain).font(.system(size: 12).monospacedDigit())
                 #if os(iOS)
@@ -147,7 +141,7 @@ struct StressPanel: View {
                     Button { showCase(i) } label: {
                         HStack(spacing: 6) {
                             Text(c.name).font(.system(size: 12, weight: i == study.current ? .semibold : .regular))
-                            if c.name == worst { Text("worst").font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.dim) }
+                            if c.name == worst { Text("worst").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.dim) }
                             Spacer()
                             Text(r.error == nil ? StressResult.figures(r.maxStress, "MPa") : "failed").font(.system(size: 11).monospacedDigit())
                             if let f = r.safetyFactor { Text("SF " + StressResult.figures(f)).font(.system(size: 11).monospacedDigit()).foregroundStyle(Theme.dim) }
@@ -170,7 +164,7 @@ struct StressPanel: View {
                 number("Largest stress", StressResult.figures(r.maxStress, "MPa"))
                 number("Largest displacement", StressResult.figures(r.maxDisplacement, "mm"))
                 if let s = r.safetyFactor { number("Safety factor", StressResult.figures(s), strong: true) }
-                Text(String(format: "%d elements, %.1f s", r.elements, r.seconds)).font(.system(size: 10)).foregroundStyle(Theme.dim)
+                Text(String(format: "%d elements, %.1f s", r.elements, r.seconds)).font(.system(size: 11)).foregroundStyle(Theme.dim)
             }
             Picker("Show", selection: $field) {
                 Text("Stress").tag(String?.some("stress"))
@@ -186,10 +180,10 @@ struct StressPanel: View {
                                             Color(red: 0.90, green: 0.15, blue: 0.10)], startPoint: .leading, endPoint: .trailing)
                         .frame(height: 8).clipShape(Capsule())
                     HStack {
-                        Text("0").font(.system(size: 10))
+                        Text("0").font(.system(size: 11))
                         Spacer()
                         Text(field == "displacement" ? StressResult.figures(r.maxDisplacement, "mm") : StressResult.figures(r.maxStress, "MPa"))
-                            .font(.system(size: 10))
+                            .font(.system(size: 11))
                     }
                     .foregroundStyle(Theme.dim)
                 }
@@ -288,7 +282,7 @@ struct WindPanel: View {
                     number("Lift", StressResult.figures(r.lift, "N"))
                     number("Reynolds number", StressResult.figures(r.reynolds))
                     Text(String(format: "%@, %.1f s · pressure: blue low, red high", r.converged ? "Converged" : "Not converged", r.seconds))
-                        .font(.system(size: 10)).foregroundStyle(Theme.dim)
+                        .font(.system(size: 11)).foregroundStyle(Theme.dim)
                     if let slice = r.slice, let image = slice.image {
                         Image(decorative: image, scale: 1)
                             .resizable().interpolation(.high)
@@ -296,7 +290,7 @@ struct WindPanel: View {
                             .clipShape(RoundedRectangle(cornerRadius: 5))
                             .accessibilityLabel("Air speed on a slice along the flow")
                         Text("Air speed along the flow, through the middle: blue still, red \(StressResult.figures(slice.top, "m/s"))")
-                            .font(.system(size: 10)).foregroundStyle(Theme.dim)
+                            .font(.system(size: 11)).foregroundStyle(Theme.dim)
                     }
                 }
             }

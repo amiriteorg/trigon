@@ -82,7 +82,7 @@ struct AppearancePanel: View {
                     Button { assign(m.id, onFace) } label: {
                         VStack(spacing: 4) {
                             MaterialSwatch(material: m, selected: current == m.id)
-                            Text(m.name).font(.system(size: 9)).lineLimit(2).multilineTextAlignment(.center)
+                            Text(m.name).font(.system(size: 11)).lineLimit(2).minimumScaleFactor(0.8).multilineTextAlignment(.center)
                                 .foregroundStyle(Theme.dim).frame(height: 24, alignment: .top)
                         }
                         .contentShape(Rectangle())

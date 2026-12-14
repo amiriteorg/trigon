@@ -105,9 +105,9 @@ private struct ParameterRow: View {
                 }
             }
             if let e = row.error {
-                Text(e).font(.system(size: 10)).foregroundStyle(Theme.dim)
+                Text(e).font(.system(size: 11)).foregroundStyle(Theme.dim)
             } else if !row.comment.isEmpty {
-                Text(row.comment).font(.system(size: 10)).foregroundStyle(Theme.dim)
+                Text(row.comment).font(.system(size: 11)).foregroundStyle(Theme.dim)
             }
         }
         .onAppear { text = row.expression }

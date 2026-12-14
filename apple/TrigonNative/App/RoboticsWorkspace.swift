@@ -96,7 +96,7 @@ struct RoboticsPanel: View {
         SectionCaption("ROBOT FILES")
         Button { importing = true } label: { Label("Import URDF…", systemImage: "square.and.arrow.down").font(.system(size: 12)) }
             .buttonStyle(.plain)
-        Text("Pick the .urdf file, or its folder when it uses mesh files.").font(.system(size: 10)).foregroundStyle(Theme.dim)
+        Text("Pick the .urdf file, or its folder when it uses mesh files.").font(.system(size: 11)).foregroundStyle(Theme.dim)
         HStack(spacing: 10) {
             ForEach(RobotFile.allCases) { kind in
                 Button { Task { await export(kind) } } label: { Label(kind.rawValue, systemImage: "square.and.arrow.up").font(.system(size: 12)) }

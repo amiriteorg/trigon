@@ -468,7 +468,7 @@ struct BrowserPanel: View {
             HStack {
                 SectionCaption("BROWSER")
                 Spacer()
-                Text("\(bodies.count) bod\(bodies.count == 1 ? "y" : "ies")").font(.system(size: 10)).foregroundStyle(Theme.dim)
+                Text("\(bodies.count) bod\(bodies.count == 1 ? "y" : "ies")").font(.system(size: 11)).foregroundStyle(Theme.dim)
             }
             .padding(.horizontal, 12).frame(height: 30)
             Divider().overlay(Theme.border)
@@ -1081,7 +1081,7 @@ struct DialogPanel: View {
             ForEach(options, id: \.0) { option in Text(option.1).tag(option.0) }
         }
         .labelsHidden()
-        if options.count <= 3 { picker.pickerStyle(.segmented) } else { picker.pickerStyle(.menu) }
+        if options.count <= 3 { picker.pickerStyle(.segmented) } else { ChoiceMenu(title: label, selection: selection, options: options) }
     }
 
     private func field<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
@@ -1089,6 +1089,39 @@ struct DialogPanel: View {
             Text(label).font(.system(size: 12)).foregroundStyle(Theme.dim).frame(width: 84, alignment: .leading)
             content()
         }
+    }
+}
+
+/// A choice from a menu, drawn as Trigon's fields are (a menu picker's own label takes the
+/// system's 17-point type, whatever font it is given).
+struct ChoiceMenu<Value: Hashable>: View {
+    let title: String
+    @Binding var selection: Value
+    let options: [(Value, String)]
+
+    private var current: String { options.first { $0.0 == selection }?.1 ?? "" }
+
+    var body: some View {
+        Menu {
+            Picker(title, selection: $selection) {
+                ForEach(options.indices, id: \.self) { i in Text(options[i].1).tag(options[i].0) }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Text(current).font(.system(size: 13)).lineLimit(1)
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.dim)
+            }
+            .foregroundStyle(Theme.text)
+            .padding(.horizontal, 10)
+            .frame(minHeight: 32)
+            .background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.controlRadius))
+            .contentShape(Rectangle())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .fixedSize()
+        .accessibilityLabel(title)
+        .accessibilityValue(current)
     }
 }
 
