@@ -8,6 +8,17 @@ use solidcraft_engine::doc::render_settings::RenderSetup;
 use solidcraft_engine::render::RenderMode;
 use solidcraft_engine::render::job::{JobId, Phase};
 
+/// Trigon's GPU path tracer as a render job host, with SolidCraft's CPU preview beside it,
+/// rendering with the Trigon materials in `looks` (shared: whoever edits the document's looks
+/// updates them). The tracer has its own device; without a GPU it is listed as unavailable and
+/// final renders fail clearly.
+pub fn render_host_with(looks: trigon_render::executor::Looks) -> Result<solidcraft_engine::render::job::CpuHost, String> {
+    use solidcraft_engine::render::job::{CpuHost, ImageExecutor};
+    let extra: Vec<std::sync::Arc<dyn ImageExecutor>> =
+        vec![std::sync::Arc::new(trigon_render::executor::PathTraceExecutor::headless().with_looks(looks))];
+    CpuHost::for_platform_with(extra).map_err(|e| e.to_string())
+}
+
 /// A design file (`.solidcraft`), a JSON script (`{"commands": [...]}`), or a file the engine
 /// opens itself (STEP, meshes, saved JSON designs).
 pub fn load(path: &str) -> Result<Session, String> {
@@ -98,7 +109,7 @@ pub fn render(input: &str, out: &str, r: &Render) -> Result<Value, String> {
     setup.height = r.height.unwrap_or(setup.height);
     setup.mode = if r.preview { RenderMode::Preview } else { RenderMode::Final };
     let looks: trigon_render::executor::Looks = std::sync::Arc::new(std::sync::RwLock::new(studio));
-    let host = crate::setup::render_host_with(looks)?;
+    let host = crate::batch::render_host_with(looks)?;
     session.set_render_job_host(Some(host)).map_err(|e| e.to_string())?;
     let mut params = json!({ "settings": setup, "transparent_background": r.transparent });
     if let Some(samples) = r.samples {

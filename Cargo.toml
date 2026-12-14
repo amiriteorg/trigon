@@ -12,16 +12,12 @@ rust-version = "1.95"
 # Bump all of these together, to the same commit.
 [workspace.dependencies]
 solidcraft-engine = { git = "https://github.com/amiriteorg/trigon-engine", rev = "0f880431ec9372c3e9854daa4645a6ec86461bdc" }
-solidcraft-ui-egui = { git = "https://github.com/amiriteorg/trigon-engine", rev = "0f880431ec9372c3e9854daa4645a6ec86461bdc" }
 solidcraft-mcp = { git = "https://github.com/amiriteorg/trigon-engine", rev = "0f880431ec9372c3e9854daa4645a6ec86461bdc" }
 solidcraft-gpu = { git = "https://github.com/amiriteorg/trigon-engine", rev = "0f880431ec9372c3e9854daa4645a6ec86461bdc" }
 solidcraft-geom = { git = "https://github.com/amiriteorg/trigon-engine", rev = "0f880431ec9372c3e9854daa4645a6ec86461bdc" }
 solidcraft-render = { git = "https://github.com/amiriteorg/trigon-engine", rev = "0f880431ec9372c3e9854daa4645a6ec86461bdc" }
-# The same wgpu as egui-wgpu (SolidCraft's).
+# The same wgpu as the engine's viewport.
 wgpu = { version = "30", default-features = false, features = ["std", "wgsl"] }
-eframe = { version = "0.36", default-features = false, features = ["persistence", "default_fonts", "wgpu", "accesskit"] }
-egui = "0.36"
-egui-wgpu = "0.36"
 pollster = "0.4"
 log = "0.4"
 
@@ -57,4 +53,3 @@ truck-shapeops = { git = "https://github.com/amiriteorg/trigon-engine", rev = "0
 truck-stepio = { git = "https://github.com/amiriteorg/trigon-engine", rev = "0f880431ec9372c3e9854daa4645a6ec86461bdc" }
 truck-meshalgo = { git = "https://github.com/amiriteorg/trigon-engine", rev = "0f880431ec9372c3e9854daa4645a6ec86461bdc" }
 matext4cgmath = { git = "https://github.com/amiriteorg/trigon-engine", rev = "0f880431ec9372c3e9854daa4645a6ec86461bdc" }
-egui-wgpu = { git = "https://github.com/amiriteorg/trigon-engine", rev = "0f880431ec9372c3e9854daa4645a6ec86461bdc" }

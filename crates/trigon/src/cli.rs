@@ -166,7 +166,7 @@ pub fn mcp(args: &[String]) -> Result<(), String> {
         None => Session::default(),
     };
     let mut headless = solidcraft_mcp::Headless::new(session);
-    match crate::setup::render_host_with(looks) {
+    match crate::batch::render_host_with(looks) {
         Ok(host) => {
             if let Err(e) = headless.session.set_render_job_host(Some(host)) {
                 eprintln!("trigon mcp: no render jobs: {e}");

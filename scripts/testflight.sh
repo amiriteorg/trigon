@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Archive Trigon and upload it to App Store Connect for TestFlight.
+# Archive Trigon (the native app, scheme TrigonNative) and upload it to App Store Connect for TestFlight.
 #   scripts/testflight.sh [BUILD_NUMBER]        archive, export and upload
 #   UPLOAD=0 scripts/testflight.sh [BUILD]       archive and export only (an .ipa in build/testflight)
 # The build number defaults to the commit count, so every commit uploads a higher one.
@@ -24,7 +24,7 @@ AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$KEY" -authenticationKey
 rm -rf "$OUT"
 mkdir -p "$OUT"
 echo "Archiving build $BUILD"
-xcodebuild -project apple/Trigon.xcodeproj -scheme Trigon -configuration Release \
+xcodebuild -project apple/Trigon.xcodeproj -scheme TrigonNative -configuration Release \
   -destination 'generic/platform=iOS' -archivePath "$OUT/Trigon.xcarchive" \
   DEVELOPMENT_TEAM="$TEAM" CURRENT_PROJECT_VERSION="$BUILD" "${AUTH[@]}" archive >"$OUT/archive.log" 2>&1 ||
   { tail -30 "$OUT/archive.log" >&2; exit 1; }

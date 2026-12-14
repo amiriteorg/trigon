@@ -117,7 +117,7 @@ pub fn render(
         }
     };
     let looks: trigon_render::executor::Looks = Arc::new(std::sync::RwLock::new(studio));
-    let host = crate::setup::render_host_with(looks)?;
+    let host = crate::batch::render_host_with(looks)?;
     std::fs::create_dir_all(out_dir).map_err(|e| format!("{}: {e}", out_dir.display()))?;
     let mut files = Vec::with_capacity(animation.frames as usize);
     for frame in 0..animation.frames {

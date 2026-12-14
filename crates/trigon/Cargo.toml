@@ -1,15 +1,13 @@
 [package]
 name = "trigon"
-description = "Trigon: SolidCraft on iPadOS and macOS"
+description = "Trigon without a window: trigon-cli (render, look, animate) and trigon-mcp"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish = false
 
-# The workspace lints, except unsafe_code: denied, not forbidden, so that the one exported C entry
-# point the iPad app's main() calls (src/ios.rs) can allow `#[unsafe(no_mangle)]`.
 [lints.rust]
-unsafe_code = "deny"
+unsafe_code = "forbid"
 
 [lints.clippy]
 unwrap_used = "deny"
@@ -20,44 +18,21 @@ unimplemented = "deny"
 unreachable = "deny"
 dbg_macro = "warn"
 
-[lib]
-# staticlib: linked into the iPad app (apple/). lib: used by the macOS binary.
-crate-type = ["staticlib", "lib"]
-
-[[bin]]
-name = "trigon"
-path = "src/main.rs"
-required-features = ["desktop"]
-
 # Trigon's command line: `trigon-cli mcp` (the design tools for agents) and `trigon-cli render`.
 [[bin]]
 name = "trigon-cli"
 path = "src/bin/trigon-cli.rs"
-required-features = ["desktop"]
 
 # The design tools for agents (MCP on stdio): `trigon-cli mcp` under its own name.
 [[bin]]
 name = "trigon-mcp"
 path = "src/bin/trigon-mcp.rs"
-required-features = ["desktop"]
-
-[features]
-default = ["desktop"]
-# The eframe window (macOS, and any desktop eframe runs on). The iPad build turns it off: the
-# UIKit host in apple/ owns the window and calls the C API in src/ffi.rs.
-desktop = ["dep:eframe", "dep:solidcraft-mcp", "dep:solidcraft-gpu"]
 
 [dependencies]
 solidcraft-engine = { workspace = true }
-solidcraft-ui-egui = { workspace = true }
-eframe = { workspace = true, optional = true }
-# trigon-cli and trigon-mcp (desktop only): the MCP server and offscreen screenshots.
-solidcraft-mcp = { workspace = true, optional = true }
-solidcraft-gpu = { workspace = true, optional = true }
-egui-wgpu = { workspace = true }
-pollster = { workspace = true }
-egui = { workspace = true }
-log = { workspace = true }
+# The MCP server and offscreen screenshots.
+solidcraft-mcp = { workspace = true }
+solidcraft-gpu = { workspace = true }
 trigon-render = { path = "../trigon-render" }
 # Trigon documents (.trigon): materials and scenes over the design.
 trigon-studio = { path = "../trigon-studio" }
@@ -65,15 +40,8 @@ trigon-studio = { path = "../trigon-studio" }
 trigon-sim = { path = "../trigon-sim" }
 trigon-drawing = { path = "../trigon-drawing" }
 trigon-flow = { path = "../trigon-flow" }
-# Picker requests handed to the UIKit view as JSON.
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-# The brand's logo PNG.
 image = { version = "0.25", default-features = false, features = ["png"] }
 # Animations as one animated PNG (APNG).
 png = "0.18"
-# Agent keys and remote-agent tokens in the Keychain (iPadOS and macOS).
-keyring = { version = "3.6", default-features = false, features = ["apple-native"] }
-# HTTPS for API agents, as SolidCraft's desktop host does it.
-ureq = { version = "3.4", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
