@@ -698,6 +698,30 @@ def i_line():
     return [line([(10, 54), (54, 10)]), dot(10, 54), dot(54, 10)]
 
 
+def _axes3d():
+    # A faint corner of space: the plane's two axes and the one out of it, dashed.
+    o = (14, 50)
+    return [line([o, (58, 50)], DIM, THIN, DASH), line([o, (4, 60)], DIM, THIN, DASH), line([o, (14, 6)], DIM, THIN, DASH)]
+
+
+def i_line3d():
+    # A line climbing out of the plane, bent once in space.
+    return [*_axes3d(), line([(22, 56), (36, 34), (54, 12)]), line([(36, 34), (36, 52)], DIM, THIN, DASH),
+            dot(22, 56), dot(36, 34), dot(54, 12)]
+
+
+def i_spline3d():
+    # A curve rising through space, its points off the plane.
+    return [*_axes3d(), path("M20,56 C30,30 44,58 54,10"), line([(37, 40), (37, 54)], DIM, THIN, DASH), dot(20, 56), dot(37, 40), dot(54, 10)]
+
+
+def i_sketch3d():
+    # A pencil drawing a line that leaves the plane.
+    return [poly([(4, 46), (30, 60), (56, 46), (30, 32)], "#3a3a41", stroke=DIM, w=THIN), line([(16, 47), (30, 40), (30, 16)]),
+            dot(16, 47), dot(30, 40), dot(30, 16),
+            path("M50,4 L60,14 L44,30 L35,32 L37,23 Z", fill=HOT, stroke=INK)]
+
+
 def i_rect():
     return [path("M8,14 H56 V50 H8 Z"), dot(8, 14), dot(56, 50)]
 

@@ -95,7 +95,7 @@ struct CommandInputs {
 /// A modelling command as SolidCraft runs it: chosen from the ribbon, it opens its dialog on the
 /// right; picks in the viewport fill its selection fields; OK runs it in the engine.
 enum ModelCommand: String, CaseIterable, Identifiable {
-    case sketch = "New Sketch", extrude = "Extrude", revolve = "Revolve", hole = "Hole"
+    case sketch = "New Sketch", sketch3d = "3D Sketch", extrude = "Extrude", revolve = "Revolve", hole = "Hole"
     case box = "Box", cylinder = "Cylinder", sphere = "Sphere"
     case fillet = "Fillet", chamfer = "Chamfer", shell = "Shell", pressPull = "Press Pull"
     case combine = "Combine", emboss = "Emboss", rib = "Rib", web = "Web", coil = "Coil"
@@ -608,6 +608,9 @@ enum ModelCommand: String, CaseIterable, Identifiable {
                 if !i.profiles.isEmpty { p["profiles"] = i.profiles }
                 return ("solid.emboss", p)
             }
+        case .sketch3d:
+            // Started at once (no plane to choose); see ContentView.open.
+            return CommandSpec(icon: "tg_sketch3d") { _ in ("sketch.create3d", [:]) }
         case .rib, .web:
             // A wall along sketch curves, grown until it meets the part (or to a depth). A rib
             // is one wall along all the curves; a web, a wall along each.

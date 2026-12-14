@@ -179,8 +179,9 @@ final class ViewportModel: ObservableObject {
     func show(sketch next: SketchInfo?) {
         let entering = sketch == nil && next != nil
         sketch = next
-        if entering, let next { face(next) }
-        if next == nil { drawing.anchor = nil; drawing.cursor = nil; drawing.through = []; drawing.selected = []; drawn = nil }
+        // A flat sketch turns the view square to its plane; a 3D sketch keeps the view in space.
+        if entering, let next, !next.threeD { face(next) }
+        if next == nil { drawing.anchor = nil; drawing.cursor = nil; drawing.through = []; drawing.selected = []; drawn = nil; drawing.points3 = []; drawing.cursor3 = nil }
         updateOverlays()
         redraw()
     }
@@ -229,7 +230,30 @@ final class ViewportModel: ObservableObject {
         live = drawing.live(to: c).map { ($0, p) }
     }
 
+    /// Where a 3D tool's point lands under screen point `p`: on a 3D point already drawn (or
+    /// a sketch point) within `SketchDrawing.snap` screen points, exactly; else on the model under
+    /// the finger (a face or an edge); else on the sketch plane.
+    func point3(_ p: SIMD2<Double>) -> SIMD3<Double>? {
+        guard let renderer, let s = sketch else { return nil }
+        let cam = renderer.camera
+        let ends = s.wires.flatMap { w in [w.points.first, w.points.last].compactMap { $0 } } + drawing.points3 + s.points.map(\.world)
+        let near = ends.compactMap { e in cam.project(e, size: size).map { (e, simd_distance($0, p)) } }
+            .filter { $0.1 <= SketchDrawing.snap }.min { $0.1 < $1.1 }
+        if let (e, _) = near { return e }
+        if let hit = renderer.pick(at: CGPoint(x: p.x, y: p.y), viewSize: CGSize(width: size.x, height: size.y), kinds: [.face, .edge]) {
+            return hit.point
+        }
+        guard let q = sketchPoint(p, grid: false) else { return nil }
+        return s.world(q)
+    }
+
     func sketchDown(_ p: SIMD2<Double>) {
+        if drawing.tool.isThreeD {
+            drawing.cursor3 = point3(p)
+            updateOverlays()
+            redraw()
+            return
+        }
         if drawing.tool == .select || drawing.tool.modifies { return }
         guard let q = sketchPoint(p) else { return }
         shapeStartedThisTouch = drawing.anchor == nil
@@ -241,6 +265,12 @@ final class ViewportModel: ObservableObject {
     }
 
     func sketchMove(_ p: SIMD2<Double>) {
+        if drawing.tool.isThreeD {
+            drawing.cursor3 = point3(p)
+            updateOverlays()
+            redraw()
+            return
+        }
         if drawing.tool == .select || drawing.tool.modifies { return }
         guard let q = sketchPoint(p) else { return }
         drawing.cursor = q
@@ -252,6 +282,14 @@ final class ViewportModel: ObservableObject {
     /// The end of a touch: a drag draws from where it began to here; a tap adds a point, and
     /// a tap on the line's last point ends the line.
     func sketchUp(_ p: SIMD2<Double>, dragged: Bool) {
+        if drawing.tool.isThreeD {
+            // Each tap a point in space: a 3D line's next segment, a 3D spline's next point.
+            if let q = point3(p), let command = drawing.add3D(q) { onCommand?(command.name, command.params) }
+            drawing.cursor3 = drawing.points3.isEmpty ? nil : drawing.cursor3
+            updateOverlays()
+            redraw()
+            return
+        }
         if drawing.tool == .select {
             // A tap picks the curve under it, or takes it out again; a tap on nothing clears.
             guard !dragged, let s = sketch, let cam = renderer?.camera else { return }
@@ -310,7 +348,11 @@ final class ViewportModel: ObservableObject {
 
     /// Finishes the spline being drawn, open, through the points tapped.
     func finishSpline() {
-        if let command = drawing.spline(closed: false) { onCommand?(command.name, command.params) }
+        if drawing.tool == .spline3d {
+            if let command = drawing.spline3D() { onCommand?(command.name, command.params) }
+        } else if let command = drawing.spline(closed: false) {
+            onCommand?(command.name, command.params)
+        }
         endShape()
     }
 
@@ -318,6 +360,8 @@ final class ViewportModel: ObservableObject {
     func endShape() {
         drawing.anchor = nil
         drawing.through = []
+        drawing.points3 = []
+        drawing.cursor3 = nil
         live = nil
         snapped = nil
         updateOverlays()
@@ -400,6 +444,9 @@ final class ViewportModel: ObservableObject {
             (segments(s.curves.filter(\.reference).map(\.points)), SIMD4(0.55, 0.58, 0.62, 0.7), 1),
             (segments(s.curves.filter { $0.construction && !$0.reference }.map(\.points)), SIMD4(0.95, 0.62, 0.25, 1), 1.25),
             (segments(s.curves.filter { !$0.construction && !$0.reference }.map(\.points)), SIMD4(0.93, 0.95, 0.97, 1), 2),
+            // The 3D curves: drawn ones bright, those taken from the model dim.
+            (segments(s.wires.filter { !$0.reference }.map(\.points)), SIMD4(0.97, 0.98, 1.0, 1), 2.25),
+            (segments(s.wires.filter(\.reference).map(\.points)), SIMD4(0.55, 0.58, 0.62, 0.7), 1),
             (segments(drawing.preview(on: s)), SIMD4(0.97, 0.98, 1.0, 1), 2),
             (segments(s.curves.filter { drawing.selected.contains($0.id) }.map(\.points)), SIMD4(1.0, 1.0, 1.0, 1), 5),
             (segments(pointMarkers), SIMD4(1, 1, 1, 1), 3),

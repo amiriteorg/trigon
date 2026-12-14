@@ -690,6 +690,14 @@ impl Core {
             })
             .collect();
         let points: Vec<Value> = ss.sketch.points.iter().map(|p| json!({ "id": p.id, "at": w(p.pos), "local": [p.pos.x, p.pos.y] })).collect();
+        // Its 3D curves (wires): drawn ones and those taken from the model, as polylines in the
+        // component's frame, which is the world's for the design's own sketches.
+        let wires: Vec<Value> = ss
+            .sketch
+            .wires
+            .iter()
+            .map(|wire| json!({ "id": wire.id, "reference": wire.link.is_some(), "points": wire.pts.iter().map(|p| v(*p)).collect::<Vec<_>>() }))
+            .collect();
         json!({
             "active": true,
             "id": id,
@@ -697,6 +705,8 @@ impl Core {
             "plane": { "origin": v(ss.plane.origin), "x": v(ss.plane.x), "y": v(ss.plane.y) },
             "curves": curves,
             "points": points,
+            "wires": wires,
+            "three_d": ss.sketch.view.three_d,
             "profiles": ss.profiles.len(),
         })
     }
@@ -3483,6 +3493,32 @@ mod tests {
         core.execute("timeline.roll_to", &json!({ "position": "end" }))?;
         let back: Vec<bool> = features(&core).iter().map(|f| f["rolled_back"] == true).collect();
         if rolled == [false, true] && back == [false, false] { Ok(()) } else { Err(format!("rolled {rolled:?}, back {back:?}")) }
+    }
+
+    /// A 3D sketch as the app draws it: started with 3D on, a 3D line through three points
+    /// off any plane, a 3D spline after it; the sketch the app reads says it is 3D and gives
+    /// each drawn 3D curve with its points in the world, so the viewport can draw them.
+    #[test]
+    fn a_3d_sketch_reads_back_its_curves() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("sketch.create3d", &json!({}))?;
+        core.execute("sketch.line3d", &json!({ "points": [[0.0, 0.0, 0.0], [10.0, 0.0, 5.0], [10.0, 10.0, 20.0]] }))?;
+        core.execute("sketch.spline3d", &json!({ "points": [[10.0, 10.0, 20.0], [0.0, 20.0, 30.0], [-10.0, 10.0, 40.0]] }))?;
+        let sk = core.sketch();
+        let wires = sk["wires"].as_array().cloned().unwrap_or_default();
+        let ends = |w: &Value| -> Option<([f64; 3], [f64; 3])> {
+            let pts: Vec<[f64; 3]> = w["points"].as_array()?.iter().filter_map(|p| Some([p[0].as_f64()?, p[1].as_f64()?, p[2].as_f64()?])).collect();
+            Some((*pts.first()?, *pts.last()?))
+        };
+        let got: Vec<_> = wires.iter().filter_map(ends).collect();
+        let near = |a: [f64; 3], b: [f64; 3]| (0..3).all(|k| (a[k] - b[k]).abs() < 1e-6);
+        let ok = sk["three_d"] == true
+            && got.len() == 3
+            && near(got[0].0, [0.0, 0.0, 0.0])
+            && near(got[1].1, [10.0, 10.0, 20.0])
+            && near(got[2].1, [-10.0, 10.0, 40.0])
+            && wires.iter().all(|w| w["id"].as_str().is_some_and(|s| !s.is_empty()));
+        if ok { Ok(()) } else { Err(format!("3D sketch read back as {sk}")) }
     }
 
     /// A grounded base with two arms, each on a revolute joint (A, B) to the base's top.

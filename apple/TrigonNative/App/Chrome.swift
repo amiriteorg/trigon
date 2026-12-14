@@ -289,6 +289,8 @@ struct Ribbon: View {
     /// EXPORT; Mesh; Utilities).
     var tabGroups: [RibbonTab: [(String, [RibbonItem])]] = [:]
     let sketching: Bool
+    /// The sketch being edited is a 3D sketch: its 3D tools are offered.
+    var threeD = false
     @Binding var tool: SketchTool
     var search: String
     var run: (ModelCommand) -> Void
@@ -346,7 +348,7 @@ struct Ribbon: View {
         let match = { (c: ModelCommand) in search.isEmpty || c.rawValue.lowercased().contains(search) }
         switch tab {
         case .solid:
-            let create: [ModelCommand] = [.sketch, .extrude, .revolve, .sweep, .loft, .hole, .box, .cylinder, .sphere, .torus, .thread, .emboss, .rib, .web, .coil, .pattern, .mirror]
+            let create: [ModelCommand] = [.sketch, .sketch3d, .extrude, .revolve, .sweep, .loft, .hole, .box, .cylinder, .sphere, .torus, .thread, .emboss, .rib, .web, .coil, .pattern, .mirror]
             let modify: [ModelCommand] = [.pressPull, .fillet, .chamfer, .shell, .draft, .offsetFace, .scale, .combine, .splitBody, .move, .parameters]
             // The most used as icons, the rest in the group's menu; a search shows every match.
             if !create.filter(match).isEmpty { RibbonGroup(title: "Create", commands: create.filter(match), shown: search.isEmpty ? 9 : .max, run: run) }
@@ -385,7 +387,7 @@ struct Ribbon: View {
     }
 
     @ViewBuilder private var sketchGroups: some View {
-        sketchGroup("CREATE", [SketchTool.select] + SketchTool.allCases.filter { $0 != .select && !$0.modifies })
+        sketchGroup("CREATE", [SketchTool.select] + SketchTool.tools(threeD: threeD).filter { $0 != .select && !$0.modifies })
         sketchGroup("MODIFY", SketchTool.allCases.filter(\.modifies))
         VStack(spacing: 2) {
             Button(action: finishSketch) {

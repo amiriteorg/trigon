@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Sketch3d</title>
+  <polygon points="4.00,46.00 30.00,60.00 56.00,46.00 30.00,32.00" fill="#3a3a41" stroke="#8a8e96" stroke-width="2.8" stroke-linejoin="round"/>
+  <polyline points="16.00,47.00 30.00,40.00 30.00,16.00" fill="none" stroke="#e6e8ec" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="16.00" cy="47.00" r="4.4" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
+  <circle cx="30.00" cy="40.00" r="4.4" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
+  <circle cx="30.00" cy="16.00" r="4.4" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
+  <path d="M50,4 L60,14 L44,30 L35,32 L37,23 Z" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

@@ -112,7 +112,8 @@ struct ContentView: View {
                     Rectangle().fill(Theme.border).frame(height: 1)
                     Ribbon(tab: $tab, workspace: $workspace, renderGroups: workspaceGroups,
                            tabGroups: ribbonActions,
-                           sketching: viewport.isSketching, tool: $viewport.drawing.tool, search: search, run: open,
+                           sketching: viewport.isSketching, threeD: viewport.sketch?.threeD ?? false,
+                           tool: $viewport.drawing.tool, search: search, run: open,
                            finishSketch: { run("sketch.finish") }, endShape: { viewport.endShape() })
                         .padding(.horizontal, 4)
                 }
@@ -488,6 +489,13 @@ struct ContentView: View {
         showingParameters = command == .parameters
         showingConfigurations = false
         if command == .parameters { dialog = nil; return }
+        // A 3D sketch needs no plane: it starts at once, its 3D tools out.
+        if command == .sketch3d {
+            dialog = nil
+            viewport.drawing.tool = .line3d
+            run("sketch.create3d", [:])
+            return
+        }
         var d = CommandDialog(command, sketch: offeredSketch ?? document.timeline.last(where: { $0.kind == "Sketch" })?.name)
         d.planes = document.timeline.filter { $0.kind.contains("Plane") && !$0.rolledBack && !$0.suppressed }.map(\.name)
         for key in command.spec.jointMenus { d.dynamicOptions[key] = document.joints }
@@ -957,6 +965,14 @@ struct ContentView: View {
                     HStack(spacing: 8) { SCIcon(name: "tg_sketch", size: 18); Text(s.name).font(.system(size: 13, weight: .semibold)) }
                     Text(sketchPrompt)
                         .font(.system(size: 11)).foregroundStyle(Theme.dim)
+                    // Fusion's 3D Sketch option: curves may leave the plane, drawn through
+                    // points on the model or the plane.
+                    Toggle(isOn: Binding(get: { s.threeD }, set: { on in
+                        applyToSketch("sketch.options", ["sketch_3d": on])
+                        viewport.drawing.tool = on ? .line3d : .line
+                        viewport.endShape()
+                    })) { Text("3D sketch").font(.system(size: 12)) }
+                    .tint(Theme.accent)
                     HStack {
                         Text("Closed profiles: \(s.profiles)").font(.system(size: 11)).foregroundStyle(Theme.dim)
                         Spacer()
@@ -975,13 +991,13 @@ struct ContentView: View {
                             Text(String(format: "%@ %.1f mm", viewport.drawing.tool == .fillet ? "Radius" : "Distance", viewport.drawing.amount))
                                 .font(.system(size: 12))
                         }
-                    } else if viewport.drawing.tool == .spline {
+                    } else if viewport.drawing.tool == .spline || viewport.drawing.tool == .spline3d {
                         Button { viewport.finishSpline() } label: {
                             Text("Done").font(.system(size: 12, weight: .semibold)).frame(maxWidth: .infinity).padding(.vertical, 6)
                                 .background(Theme.field, in: RoundedRectangle(cornerRadius: 6))
                         }
                         .buttonStyle(.plain)
-                        .disabled(viewport.drawing.spline(closed: false) == nil)
+                        .disabled(viewport.drawing.tool == .spline3d ? viewport.drawing.spline3D() == nil : viewport.drawing.spline(closed: false) == nil)
                     } else if viewport.drawing.tool == .text {
                         TextField("Text", text: $viewport.drawing.text)
                             .textFieldStyle(.plain).font(.system(size: 12))

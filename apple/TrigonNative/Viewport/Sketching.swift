@@ -16,6 +16,15 @@ struct SketchInfo: Equatable, Sendable {
     var xAxis = SIMD3<Double>(1, 0, 0)
     var yAxis = SIMD3<Double>(0, 1, 0)
     var curves: [Curve] = []
+    /// A 3D curve of the sketch (drawn in space, or taken from the model): its world polyline.
+    struct Wire: Equatable, Sendable {
+        var id: String
+        var points: [SIMD3<Double>]
+        var reference = false
+    }
+    var wires: [Wire] = []
+    /// Its curves may leave its plane (3D Sketch).
+    var threeD = false
     /// Each sketch point: where it is in the world, and in the sketch's own coordinates.
     var points: [(world: SIMD3<Double>, local: SIMD2<Double>)] = []
     var profiles = 0
@@ -23,7 +32,7 @@ struct SketchInfo: Equatable, Sendable {
     var normal: SIMD3<Double> { simd_normalize(simd_cross(xAxis, yAxis)) }
 
     static func == (a: SketchInfo, b: SketchInfo) -> Bool {
-        a.name == b.name && a.origin == b.origin && a.curves == b.curves && a.profiles == b.profiles
+        a.name == b.name && a.origin == b.origin && a.curves == b.curves && a.profiles == b.profiles && a.wires == b.wires && a.threeD == b.threeD
             && a.points.map(\.local) == b.points.map(\.local)
     }
 
@@ -47,6 +56,10 @@ struct SketchInfo: Equatable, Sendable {
             return (w, SIMD2(l[0].doubleValue, l[1].doubleValue))
         }
         profiles = json["profiles"] as? Int ?? 0
+        wires = (json["wires"] as? [[String: Any]] ?? []).map { w in
+            Wire(id: w["id"] as? String ?? "", points: (w["points"] as? [Any] ?? []).compactMap(v3), reference: w["reference"] as? Bool ?? false)
+        }
+        threeD = json["three_d"] as? Bool ?? false
     }
 
     init() {}
@@ -77,11 +90,21 @@ enum SketchTool: String, CaseIterable, Identifiable {
     case threePointArc = "3-Point Arc", centerArc = "Center Arc", tangentArc = "Tangent Arc"
     case polygon = "Polygon", edgePolygon = "Edge Polygon", slot = "Slot", ellipse = "Ellipse", spline = "Spline", conic = "Conic"
     case text = "Text", point = "Point"
+    /// In a 3D sketch: through points in space (on the model, or on the sketch plane).
+    case line3d = "3D Line", spline3d = "3D Spline"
     /// Picks curves to constrain, dimension or delete.
     case select = "Select"
     /// Change curves already drawn, by tapping them.
     case trim = "Trim", extend = "Extend", offset = "Offset", fillet = "Fillet", chamfer = "Chamfer"
     var id: String { rawValue }
+
+    /// A 3D sketch's tool: its points are in space, not on the plane.
+    var isThreeD: Bool { self == .line3d || self == .spline3d }
+
+    /// The tools the ribbon offers: the 3D ones first in a 3D sketch, and only there.
+    static func tools(threeD: Bool) -> [SketchTool] {
+        threeD ? allCases.filter(\.isThreeD) + allCases.filter { !$0.isThreeD } : allCases.filter { !$0.isThreeD }
+    }
 
     /// A modify tool: taps pick curves (see `SketchDrawing.modify`) rather than place points.
     var modifies: Bool { [.trim, .extend, .offset, .fillet, .chamfer].contains(self) }
@@ -114,6 +137,8 @@ enum SketchTool: String, CaseIterable, Identifiable {
         case .ellipse: "tg_ellipse"
         case .spline: "tg_spline"
         case .text: "tg_text"
+        case .line3d: "tg_line3d"
+        case .spline3d: "tg_spline3d"
         }
     }
 
@@ -123,7 +148,7 @@ enum SketchTool: String, CaseIterable, Identifiable {
         case .point, .text, .select, .trim, .extend, .offset, .fillet, .chamfer: 1
         case .threePointCircle, .threePointArc, .centerArc, .ellipse, .threePointRectangle, .conic: 3
         // As many as are tapped, until Done or a tap on the first.
-        case .spline: .max
+        case .spline, .spline3d, .line3d: .max
         default: 2
         }
     }
@@ -154,6 +179,8 @@ enum SketchTool: String, CaseIterable, Identifiable {
         case .ellipse: ["the centre", "the end of the long axis", "a point on the short side"]
         case .spline: ["the first point", "the points it passes through, then Done (or the first point again to close it)"]
         case .text: ["where the text starts"]
+        case .line3d: ["a point on the model or the plane", "the next point, and on (the last point again ends it)"]
+        case .spline3d: ["a point on the model or the plane", "the points it passes through, then Done"]
         }
     }
 }
@@ -179,6 +206,34 @@ struct SketchDrawing {
     var textHeight = 5.0
     /// An offset's distance, a fillet's radius or a chamfer's distance, mm.
     var amount = 2.0
+    /// A 3D tool's points so far (a 3D line's last point, a 3D spline's all), and where the
+    /// finger is in space.
+    var points3: [SIMD3<Double>] = []
+    var cursor3: SIMD3<Double>?
+
+    /// A 3D tool's tap at `p` in space: a 3D line's segment from its last point (the last point
+    /// again ends the line); a 3D spline's next point (sent by `spline3D` at Done).
+    mutating func add3D(_ p: SIMD3<Double>) -> (name: String, params: [String: Any])? {
+        let q = { (v: SIMD3<Double>) in [v.x, v.y, v.z] }
+        switch tool {
+        case .line3d:
+            guard let last = points3.last else { points3 = [p]; return nil }
+            if simd_distance(last, p) < 1e-9 { points3 = []; return nil }
+            points3 = [p]
+            return ("sketch.line3d", ["points": [q(last), q(p)]])
+        case .spline3d:
+            points3.append(p)
+            return nil
+        default:
+            return nil
+        }
+    }
+
+    /// The 3D spline through the points tapped, or nil while there are fewer than two.
+    func spline3D() -> (name: String, params: [String: Any])? {
+        guard tool == .spline3d, points3.count >= 2 else { return nil }
+        return ("sketch.spline3d", ["points": points3.map { [$0.x, $0.y, $0.z] }])
+    }
 
     /// A modify tool's tap, on curve `curve` (nil: on nothing) at sketch point `q`: the command
     /// it completes, if any. Offset and Fillet keep their first curve in `selected`.
@@ -274,7 +329,7 @@ struct SketchDrawing {
         guard simd_distance(a, end) > 1e-6, !wantsMore(after: end) else { return nil }
         let mid = through.first ?? end
         switch tool {
-        case .point, .text, .select, .trim, .extend, .offset, .fillet, .chamfer, .spline, .tangentArc:
+        case .point, .text, .select, .trim, .extend, .offset, .fillet, .chamfer, .spline, .tangentArc, .line3d, .spline3d:
             return nil
         case .ellipse:
             return ("sketch.ellipse", ["center": p(a), "major": p(mid), "minor": p(end)])
@@ -313,12 +368,17 @@ struct SketchDrawing {
 
     /// The rubber band from the anchor to the cursor, as world-space polylines.
     func preview(on sketch: SketchInfo) -> [[SIMD3<Double>]] {
+        if tool.isThreeD {
+            // The points so far, on to where the finger is in space.
+            let chain = points3 + (cursor3.map { [$0] } ?? [])
+            return chain.count >= 2 ? [chain] : []
+        }
         guard let a = anchor, let c = cursor else { return [] }
         let ring = { (center: SIMD2<Double>, r: Double, from: Double, sweep: Double) -> [SIMD3<Double>] in
             (0...64).map { i in sketch.world(center + SIMD2(cos(from + sweep * Double(i) / 64), sin(from + sweep * Double(i) / 64)) * r) }
         }
         switch tool {
-        case .point, .text, .select, .trim, .extend, .offset, .fillet, .chamfer:
+        case .point, .text, .select, .trim, .extend, .offset, .fillet, .chamfer, .line3d, .spline3d:
             return []
         case .tangentArc:
             return [[sketch.world(a), sketch.world(c)]]
