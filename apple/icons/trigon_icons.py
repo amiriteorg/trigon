@@ -363,6 +363,12 @@ def i_remove():
             line([(22, 22), (42, 42)], HOT, 3.6), line([(42, 22), (22, 42)], HOT, 3.6)]
 
 
+def i_config():
+    # Variants of one part: a small and a large block, the large one lit, a table's rows beside.
+    return [*box(-6, -6, 0, 12, 12, 8, ox=18, oy=46), *box(-10, -10, 0, 20, 20, 14, ox=38, oy=44, hot="top"),
+            line([(8, 10), (30, 10)], LINE, 2.4), line([(8, 17), (30, 17)], DIM, 2.4), line([(8, 24), (22, 24)], DIM, 2.4)]
+
+
 def i_text():
     return [text(32, 46, "Aa", 30, LINE)]
 

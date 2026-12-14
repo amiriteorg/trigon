@@ -15,7 +15,7 @@ Legend: **=** about level, **−** has less, **+** has more, **·** missing.
 | Constraints | full set, shown on the sketch | the same | **−** horizontal/vertical, parallel, perpendicular, equal, tangent, coincident, concentric, symmetric, fix, midpoint, collinear, dimensions of a curve and between two | a point onto a middle, showing them on the sketch |
 | Solid features | extrude, revolve, sweep, loft, rib, web, coil, shell, draft, split, thread | the same, plus emboss, decal | **−** extrude, revolve, sweep, loft, rib, web, coil, emboss, decal, draft, split, offset face, scale, torus, thread, combine | extrude to object and taper; sweep rails; split, replace and delete face |
 | Construction | planes, axes and points many ways | the same | **−** offset, angle, midplane, tangent planes | 3-point, 2-edge, perpendicular and along-path planes; axes; points |
-| History and parameters | timeline, parameters, configurations | browser, parameters, iParts and iAssemblies | **−** feature menu (edit, suppress, reorder, delete, roll back), parameters table with expressions | editing each feature in its own dialog, drag to reorder, configurations |
+| History and parameters | timeline, parameters, configurations | browser, parameters, iParts and iAssemblies | **−** feature menu (edit, suppress, reorder, delete, roll back), parameters table with expressions, configurations (parameters and feature suppression) | editing each feature in its own dialog, drag to reorder; configuring joints and materials |
 | Surfaces | extrude to patch, trim, extend, stitch, thicken | fewer than Fusion | **=** against Inventor, **−** against Fusion: extrude, revolve, sweep, loft, patch, offset, thicken, stitch, trim, untrim, extend, blend, ruled | boundary, match, fair; trim by sketch curves |
 | Sheet metal | rules, flanges, unfold, flat pattern | the strongest of the three | **−** rules, base and edge flange, hem, fold, unfold, convert, DXF flat pattern | contour flange, perforate, bend tables |
 | Plastic | rules, boss, snap fit, lip, rest | few dedicated tools | **=** against Fusion: boss, snap fit, lip and groove, rest, rules | a rule library and per-body rules |
@@ -37,5 +37,5 @@ Legend: **=** about level, **−** has less, **+** has more, **·** missing.
 - It is behind in the depth of each area rather than in missing areas: every workspace exists,
   and each "lacks" cell above is a list of commands, not a missing workspace.
 - The largest gaps by how often people need them: 3D sketch and sketch dimensions between
-  curves, extrude options, configurations, and the
+  curves, extrude options, and the
   drawing's offset sections and sheets. `native-port-plan.md` orders them that way.

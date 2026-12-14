@@ -194,6 +194,7 @@ impl Core {
             "trigon.sketch_on_face" => self.sketch_on_face(params),
             "trigon.decal" => self.decal(params),
             "trigon.delete_component" => self.delete_component(params),
+            "trigon.config_set" => self.config_set(params),
             "trigon.convert_mesh" => self.convert_mesh(params),
             "trigon.motion_pose" => self.motion_pose(params),
             "trigon.motion_rest" => Ok(self.motion_rest()),
@@ -330,6 +331,26 @@ impl Core {
             }
         }
         Ok(json!({ "deleted": deleted, "bodies": bodies }))
+    }
+
+    /// A configuration's cells, `{row, values}`, as `config.row` sets them; when the row is the
+    /// active one the design takes them at once (the engine's `config.row` only records them).
+    /// One undo step.
+    fn config_set(&mut self, p: &Value) -> Result<Value, String> {
+        let row = p.get("row").and_then(Value::as_str).ok_or("`row`: the configuration's name")?;
+        let values = p.get("values").cloned().ok_or("`values`: the cells to set")?;
+        let active = self.session.execute("config.table", &json!({ "reply": "short" })).map_err(|e| e.to_string())?;
+        let is_active = active["active"].as_str() == Some(row);
+        let depth = self.session.undo.len();
+        let set = self.session.execute("config.row", &json!({ "name": row, "values": values })).map_err(|e| e.to_string())?;
+        if !is_active {
+            return Ok(set);
+        }
+        let applied = self.session.execute("config.activate", &json!({ "row": row }));
+        if self.session.undo.len() == depth + 2 {
+            self.session.undo.truncate(depth + 1);
+        }
+        applied.map_err(|e| e.to_string())
     }
 
     /// Decal on a tapped face, `{path, face: [x, y, z], body, index, width?}`: the picture
@@ -3191,6 +3212,66 @@ mod tests {
         core.execute("edit.undo", &json!({}))?;
         let placed = core.execute("component.list", &json!({}))?.to_string().contains("Arm:1");
         if names(&core).len() == 2 && placed { Ok(()) } else { Err(format!("undo brought back {:?}, Arm:1 placed: {placed}", names(&core))) }
+    }
+
+    /// Configurations as the app makes them: a parameter and a fillet's suppression become
+    /// columns (the current design the Default row), a Large row without the fillet is added,
+    /// and activating each row rebuilds the design as that row says; one undo step each.
+    #[test]
+    fn the_apps_configurations_run() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("parameters.add", &json!({ "name": "width", "expression": "40 mm" }))?;
+        core.execute("solid.box", &json!({ "length": "width", "width": 30, "height": 10, "operation": "new" }))?;
+        core.execute("solid.fillet", &json!({ "edges": [[20.0, 0.0, 10.0]], "radius": 2.0 }))?;
+        core.execute("config.configure", &json!({ "params": ["width"], "features": ["Fillet1"] }))?;
+        core.execute("config.row", &json!({ "name": "Large", "values": { "param:width": "80 mm", "suppress:Fillet1": "true" } }))?;
+        let fillet_suppressed = |core: &Core| {
+            core.timeline()["features"].as_array().and_then(|f| f.iter().find(|f| f["name"] == "Fillet1")).map(|f| f["suppressed"] == true)
+        };
+        core.execute("config.activate", &json!({ "row": "Large" }))?;
+        let (large, suppressed) = (core.scene().max[0], fillet_suppressed(&core));
+        core.execute("config.activate", &json!({ "row": "Default" }))?;
+        let (small, kept) = (core.scene().max[0], fillet_suppressed(&core));
+        if (large - 80.0).abs() > 1e-3 || (small - 40.0).abs() > 1e-3 || suppressed != Some(true) || kept != Some(false) {
+            return Err(format!("Large {large} (fillet suppressed {suppressed:?}), Default {small} (suppressed {kept:?})"));
+        }
+        core.execute("edit.undo", &json!({}))?;
+        if (core.scene().max[0] - 80.0).abs() > 1e-3 {
+            return Err("undo does not go back to Large".into());
+        }
+        // A cell of the active row changes the design at once.
+        core.execute("config.activate", &json!({ "row": "Large" }))?;
+        core.execute("trigon.config_set", &json!({ "row": "Large", "values": { "param:width": "100 mm" } }))?;
+        if (core.scene().max[0] - 100.0).abs() > 1e-3 {
+            return Err(format!("the active row's new width shows {}", core.scene().max[0]));
+        }
+        core.execute("edit.undo", &json!({}))?;
+        if (core.scene().max[0] - 80.0).abs() > 1e-3 {
+            return Err(format!("one undo takes the cell back: {}", core.scene().max[0]));
+        }
+        // The panel's other commands: a copy of a row, renamed, a cell set, a column dropped,
+        // the design taken into a row, a row deleted.
+        core.execute("config.row", &json!({ "name": "Config 3", "from": "Large" }))?;
+        core.execute("config.row", &json!({ "name": "Config 3", "rename": "Wide" }))?;
+        core.execute("config.row", &json!({ "name": "Wide", "values": { "param:width": "120 mm" } }))?;
+        core.execute("config.activate", &json!({ "row": "Wide" }))?;
+        let wide = core.scene().max[0];
+        core.execute("config.column", &json!({ "feature": "Fillet1", "delete": true }))?;
+        core.execute("parameters.change", &json!({ "name": "width", "expression": "60 mm" }))?;
+        core.execute("config.update_from_design", &json!({ "row": "Wide" }))?;
+        core.execute("config.row", &json!({ "name": "Large", "delete": true }))?;
+        let table = core.execute("config.table", &json!({}))?;
+        let names: Vec<&str> = table["rows"].as_array().into_iter().flatten().filter_map(|r| r["name"].as_str()).collect();
+        let wide_now = table["rows"].as_array().and_then(|r| r.iter().find(|r| r["name"] == "Wide")).map(|r| r["values"]["param:width"].clone());
+        if (wide - 120.0).abs() > 1e-3
+            || names != ["Default", "Wide"]
+            || table["columns"] != json!(["param:width"])
+            || wide_now != Some(json!("60 mm"))
+        {
+            Err(format!("wide {wide}, rows {names:?}, table {table}"))
+        } else {
+            Ok(())
+        }
     }
 
     /// A grounded base with two arms, each on a revolute joint (A, B) to the base's top.

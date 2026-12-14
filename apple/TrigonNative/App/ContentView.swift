@@ -58,6 +58,7 @@ struct ContentView: View {
     @State private var clipError: String?
     @State private var measuring = false
     @State private var showingParameters = false
+    @State private var showingConfigurations = false
     @State private var measurement = Measurement()
     @State private var measureRows: [(String, String)] = []
     @State private var sectioning = false
@@ -411,6 +412,7 @@ struct ContentView: View {
         measuring = false
         feature = nil
         showingParameters = command == .parameters
+        showingConfigurations = false
         if command == .parameters { dialog = nil; return }
         var d = CommandDialog(command, sketch: offeredSketch ?? document.timeline.last(where: { $0.kind == "Sketch" })?.name)
         d.planes = document.timeline.filter { $0.kind.contains("Plane") && !$0.rolledBack && !$0.suppressed }.map(\.name)
@@ -869,6 +871,10 @@ struct ContentView: View {
                         ok: confirm, cancel: { dialog = nil }, canOK: pendingCommand(d) != nil)
         } else if showingParameters {
             ParametersPanel(rows: document.parameters, run: run, close: { showingParameters = false })
+        } else if showingConfigurations {
+            ConfigurationsPanel(table: document.configurations, parameters: document.parameters.filter(\.isUser).map(\.name),
+                                features: document.timeline.filter { $0.kind != "Sketch" }.map(\.name),
+                                run: run, close: { showingConfigurations = false })
         } else if let id = feature, let f = document.timeline.first(where: { $0.id == id }) {
             panel { Form { FeatureInspector(document: document, feature: f) { feature = nil } }.formStyle(.grouped).scrollContentBackground(.hidden) }
         } else if let s = document.sketch {
@@ -1051,7 +1057,10 @@ struct ContentView: View {
             .sheetMetal: [("Export", [RibbonItem(id: "flatdxf", icon: "tg_dxf", label: "Flat Pattern DXF") { exportFlatPattern() }])],
             .mesh: [("Insert", [RibbonItem(id: "insert-mesh", icon: "tg_import", label: "Insert Mesh") { decalFace = nil; importing = true }]),
                     ("Export", exports.filter { $0.id != "export-step" })],
-            .utilities: [("Design", [RibbonItem(id: "params", icon: "tg_params", label: "Parameters") { open(.parameters) }, insert, decal]),
+            .utilities: [("Design", [RibbonItem(id: "params", icon: "tg_params", label: "Parameters") { open(.parameters) },
+                                     RibbonItem(id: "configurations", icon: "tg_config", label: "Configurations") {
+                                         dialog = nil; showingParameters = false; showingConfigurations = true
+                                     }, insert, decal]),
                          ("Export", exports), ("Inspect", inspect)],
         ]
     }

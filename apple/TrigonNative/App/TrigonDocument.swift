@@ -27,6 +27,7 @@ final class TrigonDocument: ReferenceFileDocument {
     @Published private(set) var shownSketches: [ShownSketch] = []
     /// The Parameters table's rows.
     @Published private(set) var parameters: [Parameter] = []
+    @Published private(set) var configurations = ConfigTable()
     /// The design's joints, by name (Drive Joint's menu).
     @Published private(set) var joints: [String] = []
     /// The design's placed components (the Browser's Components).
@@ -264,6 +265,7 @@ final class TrigonDocument: ReferenceFileDocument {
         bodies = await engine.bodies()
         shownSketches = await engine.shownSketches()
         parameters = await engine.parameters()
+        configurations = await engine.configurations()
         joints = await engine.joints()
         occurrences = await engine.occurrences()
         sketch = await engine.sketch()

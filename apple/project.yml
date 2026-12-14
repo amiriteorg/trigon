@@ -170,6 +170,7 @@ targets:
       - path: TrigonNative/App/WindStudy.swift
       - path: TrigonNative/App/DocumentRename.swift
       - path: TrigonNative/App/Examples.swift
+      - path: TrigonNative/App/Configurations.swift
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES

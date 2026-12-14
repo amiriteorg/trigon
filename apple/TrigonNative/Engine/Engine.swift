@@ -151,6 +151,11 @@ actor Engine {
         (try? execute("parameters.list") as? [String: Any]).map(Parameter.rows) ?? []
     }
 
+    /// The design's configurations.
+    func configurations() -> ConfigTable {
+        (try? execute("config.table") as? [String: Any]).map(ConfigTable.init) ?? ConfigTable()
+    }
+
     /// The design's placed components, nested ones too.
     func occurrences() -> [Occurrence] {
         (try? execute("component.list") as? [String: Any]).map(Occurrence.all) ?? []

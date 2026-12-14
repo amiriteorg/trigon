@@ -91,7 +91,7 @@ Each phase is ordered by how often people need the command.
 - [x] Parameters table: user parameters (add, delete while unused) and every feature's and
       dimension's input as an expression that can use them; Return applies (one undo step).
 - [ ] Parameters: favourites, comments, rename, import and export.
-- [ ] Configurations (`config.*`).
+- [x] Configurations (`config.*`): parameters and feature suppression; joints and materials not yet.
 
 ### 5. Inspect
 - [x] Measure: area, length, diameter, distance and angle of one or two faces or edges; the
