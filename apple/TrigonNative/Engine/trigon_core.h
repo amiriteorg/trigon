@@ -70,3 +70,10 @@ bool tc_scene_image(const TcScene *scene, uint32_t index, TcImage *image);
 void tc_scene_free(TcScene *scene);
 
 void tc_string_free(char *s);
+
+// Lighting environment `name` (a preset: studio, softbox, sunset, overcast, dark) for the
+// viewport's studio, or with `irradiance` its diffuse light: its size, then its texels into
+// `out` (width * height * 4 floats, linear RGBA from the sky row down). False for an unknown
+// name or a wrong count.
+bool tc_environment_size(const char *name, bool irradiance, uint32_t *width, uint32_t *height);
+bool tc_environment_pixels(const char *name, bool irradiance, float *out, uint32_t count);

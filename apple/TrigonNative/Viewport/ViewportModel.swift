@@ -567,6 +567,14 @@ final class ViewportModel: ObservableObject {
 
     // MARK: Input, in view points
 
+    /// The Render workspace's live studio (nil: the modelling look). The model is lit by the
+    /// scene's environment, on its backdrop, with a shadow on the floor.
+    func setStudio(_ studio: Studio?) {
+        guard let renderer, renderer.studio != studio else { return }
+        renderer.studio = studio
+        redraw()
+    }
+
     /// What a finger held on the model offers: everything under it, front to back.
     struct HoldMenu: Equatable {
         let at: SIMD2<Double>

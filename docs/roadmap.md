@@ -11,17 +11,27 @@ comparison is [comparison.md](comparison.md); the port's history is
 The viewport lights every model with one fixed look; the Render workspace's lighting, rotation,
 exposure and background only reach the path tracer. In Render, the viewport becomes the studio.
 
-- [ ] The lighting environment (Studio, Softbox, Sunset, Overcast, Dark) lights the model in the
-      viewport: reflections and diffuse light from the same map the path tracer uses.
-- [ ] Rotation, intensity and exposure change the viewport as they are dragged.
-- [ ] The background as set: the environment itself, a colour, or a checker for transparent.
-- [ ] A ground under the model with a soft contact shadow, which can be switched off.
+- [x] The lighting environment (Studio, Softbox, Sunset, Overcast, Dark) lights the model in the
+      viewport: reflections and diffuse light (its irradiance) from the same map the path
+      tracer uses, turned and exposed as it does, through the same tone curve.
+- [x] Rotation, intensity and exposure change the viewport as they are dragged.
+- [x] The background as set: the environment itself, a colour (with a colour well), or a
+      checker for transparent.
+- [x] A ground under the model with a soft contact shadow.
+- [ ] Switching the ground shadow off; a shadow cast from the environment's brightest light.
+- [ ] Rough metals as bright as the path tracer makes them: the viewport blurs reflections
+      by roughness from a box-filtered map; a GGX-prefiltered map would match (bead-blasted
+      aluminium's sides still read darker than in a render).
 - [ ] Materials read as materials: metals mirror the environment, plastics show a soft gloss,
       glass is see-through, each with its roughness.
 - [ ] Changing a material on a body or face shows at once, before any render.
 - [ ] A camera for the render: framing, focal length, depth of field, saved with the scene.
 - [ ] Progressive path tracing in the viewport (refines while still), stoppable at any time.
 - [ ] Your own HDR environment from Files.
+- [ ] Drag and drop: a material or texture dragged from the library onto a body or face.
+- [ ] A far larger material library: plastics (gloss, matte, textured, translucent), glass
+      (clear, frosted, tinted), metals (finishes and anodised colours), rubber, wood, stone,
+      fabric, paint in any colour, each with a swatch rendered in the studio.
 
 ## 2. One coherent look
 

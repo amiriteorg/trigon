@@ -137,7 +137,63 @@ struct Looks: Equatable, Sendable {
 
 extension LookScene {
     /// A background as `tc_set_look` takes it.
+    /// The scene with one value changed, by the key the engine takes (`intensity`,
+    /// `rotation_deg`, `exposure_ev`): what a slider shows while it is dragged.
+    func with(_ key: String, _ value: Double) -> LookScene {
+        var s = self
+        switch key {
+        case "intensity": s.intensity = value
+        case "rotation_deg": s.rotation = value
+        case "exposure_ev": s.exposure = value
+        default: break
+        }
+        return s
+    }
+
     static func backgroundJSON(_ kind: String, _ color: SIMD3<Double>) -> [String: Any] {
         kind == "color" ? ["kind": "color", "color": [color.x, color.y, color.z]] : ["kind": kind]
+    }
+}
+
+/// The Render workspace's live studio: the scene's lighting environment, turned, scaled and
+/// exposed as the path tracer does it, and its background, for the viewport.
+struct Studio: Equatable {
+    enum Background: Equatable {
+        /// The environment itself, behind the model.
+        case environment
+        /// A plain colour (linear RGB).
+        case color(SIMD3<Double>)
+        /// Transparent: drawn as a checkerboard.
+        case checker
+    }
+
+    var preset: String
+    var intensity: Double
+    /// Radians about the world's Z axis.
+    var rotation: Double
+    /// 2 to the exposure in stops.
+    var exposureScale: Double
+    var background: Background
+
+    init(_ scene: LookScene) {
+        preset = scene.preset
+        intensity = scene.intensity
+        rotation = scene.rotation * .pi / 180
+        exposureScale = pow(2, scene.exposure)
+        switch scene.background {
+        case "environment": background = .environment
+        case "transparent": background = .checker
+        default: background = .color(scene.backgroundColor)
+        }
+    }
+
+    /// Where world direction `d` reads the map (u across from +X towards +Y, v down from +Z),
+    /// after the path tracer's turn Rz(-rotation): `Environment::pixel_of`'s mapping.
+    static func mapUV(_ d: SIMD3<Double>, rotation: Double) -> SIMD2<Double> {
+        let (s, c) = (sin(-rotation), cos(-rotation))
+        let e = simd_normalize(SIMD3(c * d.x - s * d.y, s * d.x + c * d.y, d.z))
+        var u = atan2(e.y, e.x) / (2 * .pi)
+        if u < 0 { u += 1 }
+        return SIMD2(u, acos(max(-1, min(1, e.z))) / .pi)
     }
 }

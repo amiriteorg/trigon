@@ -1,4 +1,5 @@
 import MetalKit
+import Accelerate
 import simd
 
 /// Matches `Uniforms` in Shaders.metal.
@@ -26,6 +27,33 @@ struct Uniforms {
     var stripes: Float = 12
     /// Draft: the pull direction, and the sine of the draft angle in w.
     var pull = SIMD4<Float>()
+    /// 1 in the Render workspace's studio: lit by the environment map (texture 0).
+    var studio: UInt32 = 0
+    var envIntensity: Float = 1
+    /// 2 to the exposure in stops.
+    var exposure: Float = 1
+    var envLevels: Float = 1
+    /// cos and sin of minus the environment's turn about Z.
+    var envRot = SIMD2<Float>(1, 0)
+}
+
+private struct BackdropUniforms {
+    var inverseViewProj: simd_float4x4
+    var eye: SIMD3<Float>
+    var kind: UInt32
+    var color: SIMD3<Float>
+    var envIntensity: Float
+    var envRot: SIMD2<Float>
+    var exposure: Float
+    var envLevels: Float
+}
+
+private struct GroundUniforms {
+    var viewProj: simd_float4x4
+    var centre: SIMD4<Float>
+    var extent: SIMD4<Float>
+    var eye: SIMD3<Float>
+    var strength: Float
 }
 
 /// Draws the design with Metal. Built for Apple silicon: reverse-Z depth, 4× MSAA resolved in
@@ -105,6 +133,26 @@ final class Renderer: NSObject, MTKViewDelegate {
         var sectioned: UInt32
     }
 
+    /// The Render workspace's live studio, or nil for the modelling look. Changing the
+    /// lighting preset loads its map; the rest applies at the next frame.
+    var studio: Studio? {
+        didSet {
+            if studio?.preset != oldValue?.preset {
+                environment = studio.flatMap { loadEnvironment($0.preset, irradiance: false) }
+                irradiance = studio.flatMap { loadEnvironment($0.preset, irradiance: true) }
+            }
+        }
+    }
+    /// The studio's lighting environment as a mipmapped texture, and its diffuse light.
+    private var environment: MTLTexture?
+    private var irradiance: MTLTexture?
+    /// Something to bind when there is no environment.
+    private let blankEnvironment: MTLTexture
+    private let backdropPipeline: MTLRenderPipelineState
+    private let groundPipeline: MTLRenderPipelineState
+    /// The model's bounds, for the studio's ground.
+    private var bounds: (min: SIMD3<Double>, max: SIMD3<Double>)?
+
     var camera = Camera.looking(at: .zero, distance: 300)
     /// Everything highlighted as selected (a dialog's picks, or the one picked).
     var selection: [Pick] = []
@@ -175,6 +223,32 @@ final class Renderer: NSObject, MTKViewDelegate {
         pictureDepth.isDepthWriteEnabled = false
         guard let picture = try? device.makeRenderPipelineState(descriptor: pictureDescriptor),
               let pictureState = device.makeDepthStencilState(descriptor: pictureDepth) else { return nil }
+        // The studio's backdrop (opaque, behind everything) and its ground (a shadow, blended).
+        let backdropDescriptor = MTLRenderPipelineDescriptor()
+        backdropDescriptor.vertexFunction = library.makeFunction(name: "backdrop_vertex")
+        backdropDescriptor.fragmentFunction = library.makeFunction(name: "backdrop_fragment")
+        backdropDescriptor.depthAttachmentPixelFormat = .depth32Float
+        backdropDescriptor.rasterSampleCount = view.sampleCount
+        backdropDescriptor.colorAttachments[0].pixelFormat = view.colorPixelFormat
+        let groundDescriptor = MTLRenderPipelineDescriptor()
+        groundDescriptor.vertexFunction = library.makeFunction(name: "ground_vertex")
+        groundDescriptor.fragmentFunction = library.makeFunction(name: "ground_fragment")
+        groundDescriptor.depthAttachmentPixelFormat = .depth32Float
+        groundDescriptor.rasterSampleCount = view.sampleCount
+        let shade = groundDescriptor.colorAttachments[0]!
+        shade.pixelFormat = view.colorPixelFormat
+        shade.isBlendingEnabled = true
+        shade.sourceRGBBlendFactor = .sourceAlpha
+        shade.destinationRGBBlendFactor = .oneMinusSourceAlpha
+        shade.sourceAlphaBlendFactor = .zero
+        shade.destinationAlphaBlendFactor = .one
+        let blankDescriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: 1, height: 1, mipmapped: false)
+        guard let backdrop = try? device.makeRenderPipelineState(descriptor: backdropDescriptor),
+              let ground = try? device.makeRenderPipelineState(descriptor: groundDescriptor),
+              let blank = device.makeTexture(descriptor: blankDescriptor) else { return nil }
+        backdropPipeline = backdrop
+        groundPipeline = ground
+        blankEnvironment = blank
         picturePipeline = picture
         self.pictureState = pictureState
         linePipeline = line
@@ -201,6 +275,7 @@ final class Renderer: NSObject, MTKViewDelegate {
 
     /// Replaces the GPU's copy of the design.
     func load(_ scene: SceneSnapshot) {
+        bounds = scene.isEmpty ? nil : (scene.min, scene.max)
         bodies = scene.bodies.compactMap { b in
             var interleaved = [Float]()
             interleaved.reserveCapacity(b.positions.count * 2)
@@ -277,7 +352,77 @@ final class Renderer: NSObject, MTKViewDelegate {
         if let a = analysis { u.analysis = a.mode; u.stripes = a.stripeCount; u.pull = a.pull }
         // Hover kind 0 is "nothing": a hovered body is 4, as the shaders read it.
         if let h = hover { u.hoverKind = h.kind == .body ? 4 : h.kind.rawValue; u.hoverBody = UInt32(h.body); u.hoverIndex = UInt32(h.index) }
+        if let s = studio, let env = environment {
+            u.studio = 1
+            u.envIntensity = Float(s.intensity)
+            u.exposure = Float(s.exposureScale)
+            u.envLevels = Float(env.mipmapLevelCount)
+            u.envRot = SIMD2(Float(cos(-s.rotation)), Float(sin(-s.rotation)))
+        }
         return u
+    }
+
+    /// Lighting environment `preset` as a texture: linear half floats, mipmapped so a rough
+    /// surface reads a blurred map. Nil for an unknown preset.
+    private func loadEnvironment(_ preset: String, irradiance: Bool) -> MTLTexture? {
+        var w: UInt32 = 0, h: UInt32 = 0
+        guard tc_environment_size(preset, irradiance, &w, &h), w > 0, h > 0 else { return nil }
+        var texels = [Float](repeating: 0, count: Int(w * h) * 4)
+        guard tc_environment_pixels(preset, irradiance, &texels, UInt32(texels.count)) else { return nil }
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: Int(w), height: Int(h), mipmapped: true)
+        d.usage = [.shaderRead]
+        guard let texture = device.makeTexture(descriptor: d) else { return nil }
+        texture.replace(region: MTLRegionMake2D(0, 0, Int(w), Int(h)), mipmapLevel: 0, withBytes: Self.halfFloats(texels), bytesPerRow: Int(w) * 8)
+        if let cmd = queue.makeCommandBuffer(), let blit = cmd.makeBlitCommandEncoder() {
+            blit.generateMipmaps(for: texture)
+            blit.endEncoding()
+            cmd.commit()
+        }
+        return texture
+    }
+
+    /// `values` as IEEE half floats, for a half-float texture.
+    private static func halfFloats(_ values: [Float]) -> [UInt16] {
+        var src = values
+        let count = src.count
+        var halves = [UInt16](repeating: 0, count: count)
+        src.withUnsafeMutableBytes { from in
+            halves.withUnsafeMutableBytes { to in
+                var a = vImage_Buffer(data: from.baseAddress, height: 1, width: vImagePixelCount(count), rowBytes: from.count)
+                var b = vImage_Buffer(data: to.baseAddress, height: 1, width: vImagePixelCount(count), rowBytes: to.count)
+                _ = vImageConvert_PlanarFtoPlanar16F(&a, &b, vImage_Flags(kvImageNoFlags))
+            }
+        }
+        return halves
+    }
+
+    /// The studio's backdrop (the environment, a colour or a checker) and the soft shadow the
+    /// model lays on the floor, behind and under everything else.
+    private func drawStudio(_ enc: MTLRenderCommandEncoder, _ u: Uniforms) {
+        guard let s = studio else { return }
+        let env = environment ?? blankEnvironment
+        var b = BackdropUniforms(inverseViewProj: u.viewProj.inverse, eye: u.eye, kind: 0, color: .zero,
+                                 envIntensity: u.envIntensity, envRot: u.envRot, exposure: u.exposure, envLevels: u.envLevels)
+        switch s.background {
+        case .environment: b.kind = environment == nil ? 1 : 0; b.color = SIMD3(repeating: 0.2)
+        case .color(let c): b.kind = 1; b.color = SIMD3<Float>(c)
+        case .checker: b.kind = 2
+        }
+        enc.setDepthStencilState(overState)
+        enc.setRenderPipelineState(backdropPipeline)
+        enc.setFragmentBytes(&b, length: MemoryLayout<BackdropUniforms>.stride, index: 0)
+        enc.setFragmentTexture(env, index: 0)
+        enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        guard let (lo, hi) = bounds else { return }
+        let half = SIMD2<Float>(Float(hi.x - lo.x), Float(hi.y - lo.y)) * 0.5
+        var g = GroundUniforms(viewProj: u.viewProj,
+                               centre: SIMD4(Float((lo.x + hi.x) / 2), Float((lo.y + hi.y) / 2), Float(lo.z), 0),
+                               extent: SIMD4(max(half.x, 1), max(half.y, 1), 0, 0), eye: u.eye, strength: 0.42)
+        enc.setDepthStencilState(gridState)
+        enc.setRenderPipelineState(groundPipeline)
+        enc.setVertexBytes(&g, length: MemoryLayout<GroundUniforms>.stride, index: 0)
+        enc.setFragmentBytes(&g, length: MemoryLayout<GroundUniforms>.stride, index: 0)
+        enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
     }
 
     /// The selection as pick ids, as the shaders compare them.
@@ -290,6 +435,8 @@ final class Renderer: NSObject, MTKViewDelegate {
         enc.setDepthStencilState(depthState)
         let ids = selectedIDs
         enc.setFragmentBytes(ids, length: ids.count * 4, index: 3)
+        enc.setFragmentTexture(environment ?? blankEnvironment, index: 0)
+        enc.setFragmentTexture(irradiance ?? blankEnvironment, index: 1)
         enc.setVertexBytes(ids, length: ids.count * 4, index: 3)
         enc.setCullMode(.none)
         // The engine's triangles wind counter-clockwise seen from outside; Metal's default is
@@ -322,7 +469,8 @@ final class Renderer: NSObject, MTKViewDelegate {
                 enc.drawIndexedPrimitives(type: .triangle, indexCount: f.count, indexType: .uint32, indexBuffer: f.indices, indexBufferOffset: 0)
             }
         }
-        for (i, b) in bodies.enumerated() {
+        // The studio shows the model as a render does: no edges drawn (picking still finds them).
+        for (i, b) in bodies.enumerated() where pick || studio == nil {
             guard let edges = b.edges, let ids = b.edgeIDs, b.segments > 0 else { continue }
             var u = base
             u.body = UInt32(i)
@@ -341,9 +489,10 @@ final class Renderer: NSObject, MTKViewDelegate {
         let size = SIMD2<Double>(Double(view.drawableSize.width), Double(view.drawableSize.height))
         var u = uniforms(size: size)
         u.edgeWidth = Float(1.25 * scale)
+        drawStudio(enc, u)
         encode(enc, u, pick: false)
         drawPictures(enc, u)
-        drawLines(enc, gridLines, buffers: gridBuffers, state: gridState, viewProj: u.viewProj, size: size)
+        if studio == nil { drawLines(enc, gridLines, buffers: gridBuffers, state: gridState, viewProj: u.viewProj, size: size) }
         drawOverlays(enc, viewProj: u.viewProj, size: size)
         enc.endEncoding()
         cmd.present(drawable)

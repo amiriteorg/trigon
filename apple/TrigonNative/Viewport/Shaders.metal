@@ -22,7 +22,51 @@ struct Uniforms {
     uint analysis;        // 0 none, 1 zebra, 2 draft
     float stripes;        // zebra: stripes across the reflected sky
     float4 pull;          // draft: pull direction xyz, sine of the draft angle w
+    uint studio;          // 1: the Render workspace's studio, lit by the environment (texture 0)
+    float envIntensity;   // the environment's strength
+    float exposure;       // 2 to the exposure in stops
+    float envLevels;      // the environment map's mip levels
+    float2 envRot;        // cos and sin of minus the environment's turn about Z
 };
+
+// ---- the studio: the path tracer's environment, live ----
+
+constexpr sampler envSampler(filter::linear, mip_filter::linear, s_address::repeat, t_address::clamp_to_edge);
+
+// Where world direction `d` reads the equirectangular map, as the path tracer's `pixel_of`
+// after its turn Rz(-rotation): u from +X towards +Y, v down from +Z.
+inline float2 envUV(float3 d, float2 rot) {
+    float3 e = normalize(float3(rot.x * d.x - rot.y * d.y, rot.y * d.x + rot.x * d.y, d.z));
+    float u = atan2(e.y, e.x) / (2.0 * M_PI_F);
+    return float2(u < 0.0 ? u + 1.0 : u, acos(clamp(e.z, -1.0, 1.0)) / M_PI_F);
+}
+
+// The path tracer's tone curve (Narkowicz 2016, ACES filmic), then sRGB for the screen.
+inline float3 acesDisplay(float3 x) {
+    float3 v = clamp(x, 0.0, 1e4);
+    float3 m = saturate((v * (2.51 * v + 0.03)) / (v * (2.43 * v + 0.59) + 0.14));
+    return select(1.055 * pow(m, 1.0 / 2.4) - 0.055, m * 12.92, m <= 0.0031308);
+}
+
+// A material lit by the environment: diffuse from its irradiance (texture 1),
+// the reflection from the map as sharp as the surface is smooth, metals tinted, Fresnel at
+// grazing angles. Linear in, display out.
+inline float3 studioShade(constant Uniforms &u, texture2d<float> env, texture2d<float> irradianceMap, float3 albedo,
+                          float metallic, float roughness, float3 n, float3 world) {
+    float3 v = normalize(u.eye - world);
+    float rough = clamp(roughness, 0.04, 1.0);
+    float top = max(u.envLevels - 1.0, 0.0);
+    float3 irradiance = irradianceMap.sample(envSampler, envUV(n, u.envRot), level(0)).rgb;
+    // A rough surface reflects a wide cone: the blur grows as the square root of roughness,
+    // so a bead-blasted metal catches the soft boxes around its mirror direction as the path
+    // tracer's integral does, not only the dark room straight along it.
+    float3 reflected = env.sample(envSampler, envUV(reflect(-v, n), u.envRot), level(sqrt(rough) * (top - 1.0))).rgb;
+    float nv = saturate(dot(n, v));
+    float3 f0 = mix(float3(0.04), albedo, metallic);
+    float3 fresnel = f0 + (max(float3(1.0 - rough), f0) - f0) * pow(1.0 - nv, 5.0);
+    float3 diffuse = (1.0 - fresnel) * (1.0 - metallic) * albedo * irradiance;
+    return acesDisplay((diffuse + fresnel * reflected) * u.envIntensity * u.exposure);
+}
 
 inline bool cutAway(constant Uniforms &u, float3 p) { return u.sectioned != 0 && dot(p, u.clip.xyz) > u.clip.w; }
 
@@ -72,7 +116,8 @@ vertex VOut mesh_vertex(VIn in [[stage_in]], uint vid [[vertex_id]], constant Un
 // the viewer, the design looks the same however it is turned.
 fragment float4 mesh_fragment(VOut in [[stage_in]], uint prim [[primitive_id]], bool front [[front_facing]],
                               constant Uniforms &u [[buffer(1)]], device const uint *triFace [[buffer(2)]],
-                              device const uint *selected [[buffer(3)]]) {
+                              device const uint *selected [[buffer(3)]], texture2d<float> env [[texture(0)]],
+                              texture2d<float> irradianceMap [[texture(1)]]) {
     if (cutAway(u, in.world)) discard_fragment();
     if (u.sectioned != 0 && !front) {
         // Inside the body, seen through the cut: the section, flat and hatched as a drawing shows it.
@@ -125,6 +170,9 @@ fragment float4 mesh_fragment(VOut in [[stage_in]], uint prim [[primitive_id]], 
         float d = dot(nw, u.pull.xyz);
         float3 tint = d >= u.pull.w ? float3(0.25, 0.75, 0.35) : d <= -u.pull.w ? float3(0.85, 0.25, 0.20) : float3(0.95, 0.80, 0.20);
         c = tint * (0.55 + 0.45 * saturate(diffuse + 0.2));
+    }
+    if (u.studio != 0 && u.hasValues == 0 && u.analysis == 0) {
+        c = studioShade(u, env, irradianceMap, max(u.color, float3(0)), u.metallic, u.roughness, nw, in.world);
     }
     uint face = triFace[prim];
     if (isSelected(u, selected, pickID(KIND_FACE, u.body, face))) {
@@ -296,4 +344,72 @@ fragment float4 picture_fragment(POut in [[stage_in]], constant PictureUniforms 
     c.a *= u.opacity;
     if (c.a < 0.004) discard_fragment();
     return c;
+}
+
+// ---- the studio's backdrop and ground ----
+
+struct BackdropUniforms {
+    float4x4 inverseViewProj;
+    float3 eye;
+    uint kind;            // 0 the environment, 1 a colour, 2 a checker (transparent)
+    float3 color;         // linear, for a colour
+    float envIntensity;
+    float2 envRot;
+    float exposure;
+    float envLevels;
+};
+
+struct BackdropOut { float4 position [[position]]; float2 ndc; };
+
+// One triangle over the whole screen, at the far plane (reverse Z: depth 0).
+vertex BackdropOut backdrop_vertex(uint vid [[vertex_id]]) {
+    float2 p = float2(float((vid << 1) & 2), float(vid & 2)) * 2.0 - 1.0;
+    BackdropOut o;
+    o.position = float4(p, 0.0, 1.0);
+    o.ndc = p;
+    return o;
+}
+
+fragment float4 backdrop_fragment(BackdropOut in [[stage_in]], constant BackdropUniforms &b [[buffer(0)]],
+                                  texture2d<float> env [[texture(0)]]) {
+    if (b.kind == 1) return float4(pow(max(b.color, float3(0)), float3(1.0 / 2.2)), 1);
+    if (b.kind == 2) {
+        bool odd = (int(floor(in.position.x / 24.0)) + int(floor(in.position.y / 24.0))) & 1;
+        return float4(float3(odd ? 0.36 : 0.30), 1);
+    }
+    float4 nearP = b.inverseViewProj * float4(in.ndc, 1.0, 1.0);
+    float4 farP = b.inverseViewProj * float4(in.ndc, 0.1, 1.0);
+    float3 d = normalize(farP.xyz / farP.w - nearP.xyz / nearP.w);
+    // A touch soft, as a lens focused on the model sees what is far behind it.
+    float3 c = env.sample(envSampler, envUV(d, b.envRot), level(1.0)).rgb;
+    return float4(acesDisplay(c * b.envIntensity * b.exposure), 1);
+}
+
+struct GroundUniforms {
+    float4x4 viewProj;
+    float4 centre;        // xy the model's middle, z the ground's height
+    float4 extent;        // xy half the model's footprint
+    float3 eye;
+    float strength;
+};
+
+struct GroundOut { float4 position [[position]]; float3 world; };
+
+vertex GroundOut ground_vertex(uint vid [[vertex_id]], constant GroundUniforms &g [[buffer(0)]]) {
+    float2 corner = float2((vid & 1) ? 1.0 : -1.0, (vid & 2) ? 1.0 : -1.0);
+    float3 p = float3(g.centre.xy + corner * g.extent.xy * 3.0, g.centre.z);
+    GroundOut o;
+    o.position = g.viewProj * float4(p, 1);
+    o.world = p;
+    return o;
+}
+
+// A shadow catcher: nothing but the soft shadow the model lays on the floor under it, darkest
+// in the middle of its footprint and fading out past its edge. Seen from below, nothing.
+fragment float4 ground_fragment(GroundOut in [[stage_in]], constant GroundUniforms &g [[buffer(0)]]) {
+    if (g.eye.z < g.centre.z) discard_fragment();
+    float2 q = (in.world.xy - g.centre.xy) / max(g.extent.xy, float2(1e-3));
+    float d = length(q);
+    float shadow = (1.0 - smoothstep(0.35, 1.45, d)) * g.strength;
+    return float4(0, 0, 0, shadow);
 }

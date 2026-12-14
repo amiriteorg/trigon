@@ -377,3 +377,34 @@ pub extern "C" fn tc_string_free(s: *mut c_char) {
         drop(unsafe { CString::from_raw(s) });
     }
 }
+
+/// The size of lighting environment `name` (a preset) for the viewport's studio, or with
+/// `irradiance` of its diffuse light; false for an unknown name.
+#[unsafe(no_mangle)]
+pub extern "C" fn tc_environment_size(name: *const c_char, irradiance: bool, width: *mut u32, height: *mut u32) -> bool {
+    let Some(name) = arg(name) else { return false };
+    if width.is_null() || height.is_null() {
+        return false;
+    }
+    let Ok(Some((w, h, _))) = catch_unwind(|| crate::studio_map(name, irradiance)) else { return false };
+    // SAFETY: checked non-null; the caller gives two u32s to fill.
+    unsafe {
+        width.write(w);
+        height.write(h);
+    }
+    true
+}
+
+/// Lighting environment `name`'s texels into `out`, `count` floats (width × height × 4: linear
+/// RGBA, row by row from the sky down); false when the name is unknown or `count` is not that.
+#[unsafe(no_mangle)]
+pub extern "C" fn tc_environment_pixels(name: *const c_char, irradiance: bool, out: *mut f32, count: u32) -> bool {
+    let Some(name) = arg(name) else { return false };
+    let Ok(Some((_, _, rgba))) = catch_unwind(|| crate::studio_map(name, irradiance)) else { return false };
+    if out.is_null() || rgba.len() * 4 != count as usize {
+        return false;
+    }
+    // SAFETY: `out` holds `count` floats, which is exactly the texels' length.
+    unsafe { std::ptr::copy_nonoverlapping(rgba.as_ptr().cast::<f32>(), out, count as usize) };
+    true
+}

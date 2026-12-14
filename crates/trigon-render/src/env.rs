@@ -197,6 +197,10 @@ impl Environment {
     pub fn width(&self) -> u32 {
         self.width
     }
+    /// The map's linear RGB, row by row from the top (+Z).
+    pub fn pixels(&self) -> &[[f32; 3]] {
+        &self.pixels
+    }
     pub fn height(&self) -> u32 {
         self.height
     }

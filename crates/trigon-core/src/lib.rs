@@ -99,6 +99,75 @@ fn top_of(stack: &[solidcraft_engine::Snapshot]) -> Option<usize> {
     stack.last().map(doc_addr)
 }
 
+/// Lighting environment `name` (a preset) as the viewport's studio draws it: width, height and
+/// linear RGBA texels, row by row from the top (the sky, +Z) as the path tracer reads it.
+pub fn environment_map(name: &str) -> Option<(u32, u32, Vec<[f32; 4]>)> {
+    let env = trigon_render::env::Environment::preset(name)?;
+    let rgba = env.pixels().iter().map(|&[r, g, b]| [r, g, b, 1.0]).collect();
+    Some((env.width(), env.height(), rgba))
+}
+
+/// The diffuse light environment `env` gives a surface facing each direction: its irradiance
+/// over pi (so an even sky of radiance L gives L), as a 32 × 16 map laid out as the
+/// environment's own. Summed over the environment shrunk to 64 × 32, each texel weighted by
+/// the cosine to the normal and its solid angle.
+pub fn irradiance_of(env: &trigon_render::env::Environment) -> (u32, u32, Vec<[f32; 4]>) {
+    use std::f64::consts::PI;
+    const SW: u32 = 64;
+    const SH: u32 = 32;
+    const OW: u32 = 32;
+    const OH: u32 = 16;
+    let (w, h, pixels) = (env.width(), env.height(), env.pixels());
+    let dir = |x: f64, y: f64, w: u32, h: u32| {
+        let theta = PI * y / f64::from(h);
+        let phi = 2.0 * PI * x / f64::from(w);
+        [theta.sin() * phi.cos(), theta.sin() * phi.sin(), theta.cos()]
+    };
+    // The environment shrunk by averaging, with each texel's direction and solid angle.
+    let mut source = Vec::with_capacity((SW * SH) as usize);
+    for sy in 0..SH {
+        for sx in 0..SW {
+            let (x0, x1) = (sx * w / SW, ((sx + 1) * w / SW).max(sx * w / SW + 1));
+            let (y0, y1) = (sy * h / SH, ((sy + 1) * h / SH).max(sy * h / SH + 1));
+            let mut sum = [0.0f64; 3];
+            for y in y0..y1.min(h) {
+                for x in x0..x1.min(w) {
+                    let p = pixels[(y * w + x) as usize];
+                    for k in 0..3 {
+                        sum[k] += f64::from(p[k]);
+                    }
+                }
+            }
+            let n = f64::from((x1.min(w) - x0) * (y1.min(h) - y0)).max(1.0);
+            let d = dir(f64::from(sx) + 0.5, f64::from(sy) + 0.5, SW, SH);
+            let solid = (2.0 * PI / f64::from(SW)) * (PI / f64::from(SH)) * (PI * (f64::from(sy) + 0.5) / f64::from(SH)).sin();
+            source.push((d, [sum[0] / n, sum[1] / n, sum[2] / n], solid));
+        }
+    }
+    let mut out = Vec::with_capacity((OW * OH) as usize);
+    for oy in 0..OH {
+        for ox in 0..OW {
+            let n = dir(f64::from(ox) + 0.5, f64::from(oy) + 0.5, OW, OH);
+            let mut e = [0.0f64; 3];
+            for (d, l, solid) in &source {
+                let c = n[0] * d[0] + n[1] * d[1] + n[2] * d[2];
+                if c > 0.0 {
+                    for k in 0..3 {
+                        e[k] += l[k] * c * solid;
+                    }
+                }
+            }
+            out.push([(e[0] / PI) as f32, (e[1] / PI) as f32, (e[2] / PI) as f32, 1.0]);
+        }
+    }
+    (OW, OH, out)
+}
+
+/// Environment `name`'s map, or with `irradiance` its diffuse light ([`irradiance_of`]).
+pub fn studio_map(name: &str, irradiance: bool) -> Option<(u32, u32, Vec<[f32; 4]>)> {
+    if irradiance { trigon_render::env::Environment::preset(name).map(|e| irradiance_of(&e)) } else { environment_map(name) }
+}
+
 /// A study's results carried onto a body's scene vertices.
 #[derive(Clone, Debug, Default)]
 struct SimResults {
@@ -4277,6 +4346,48 @@ mod tests {
             return Err(format!("{} then {} pictures", first.len(), again.len()));
         }
         if decodes == 1 { Ok(()) } else { Err(format!("decoded {decodes} times")) }
+    }
+
+    /// The viewport's studio gets the same lighting the path tracer uses: each preset's map,
+    /// linear RGBA from the top (sky) row down, finite and not negative; a studio's sky
+    /// brighter than its floor; an unknown preset none.
+    #[test]
+    fn the_viewport_gets_each_lighting_environment() -> Result<(), String> {
+        for name in trigon_render::env::Environment::PRESETS {
+            let (w, h, rgba) = environment_map(name).ok_or(format!("no map for {name}"))?;
+            if w == 0 || h == 0 || rgba.len() != (w * h) as usize || rgba.iter().flatten().any(|v| !v.is_finite() || *v < 0.0) {
+                return Err(format!("{name}: {w}×{h}, {} texels", rgba.len()));
+            }
+            if rgba.iter().any(|t| t[3] != 1.0) {
+                return Err(format!("{name}: alpha is not 1"));
+            }
+        }
+        let (w, h, studio) = environment_map("studio").ok_or("no studio")?;
+        let row = |y: u32| (0..w).map(|x| studio[(y * w + x) as usize][1]).sum::<f32>() / w as f32;
+        if row(h / 8) <= row(h - 1 - h / 8) {
+            return Err(format!("the studio's sky {} is not brighter than its floor {}", row(h / 8), row(h - 1 - h / 8)));
+        }
+        if environment_map("nowhere").is_some() { Err("a map for an unknown preset".into()) } else { Ok(()) }
+    }
+
+    /// The studio's diffuse light is the environment's irradiance, cosine-weighted over the
+    /// half of the sky a surface faces, over pi: under an even sky of radiance L that is L in
+    /// every direction; under the studio, a face turned up gets more than one turned down.
+    #[test]
+    fn the_studio_lights_diffuse_surfaces_by_irradiance() -> Result<(), String> {
+        let even = trigon_render::env::Environment::constant([0.5, 0.25, 1.0]).map_err(|e| e.to_string())?;
+        let (w, h, map) = irradiance_of(&even);
+        if w == 0 || h == 0 || map.len() != (w * h) as usize {
+            return Err(format!("{w}×{h}, {} texels", map.len()));
+        }
+        for t in &map {
+            if (t[0] - 0.5).abs() > 0.02 || (t[1] - 0.25).abs() > 0.01 || (t[2] - 1.0).abs() > 0.04 || t[3] != 1.0 {
+                return Err(format!("under an even sky: {t:?}"));
+            }
+        }
+        let (w, h, studio) = environment_map("studio").map(|_| irradiance_of(&trigon_render::env::Environment::studio())).ok_or("no studio")?;
+        let (up, down) = (studio[(w / 2) as usize][1], studio[((h - 1) * w + w / 2) as usize][1]);
+        if up > down { Ok(()) } else { Err(format!("facing up {up}, facing down {down}")) }
     }
 
     /// Fills undo to the engine's limit with cheap steps (a parameter each).

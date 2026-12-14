@@ -235,6 +235,9 @@ struct ContentView: View {
         .sheet(item: $drawing) { d in DrawingSheet(result: d) }
         .task { await document.load() }
         .onChange(of: document.scene.revision) { viewport.show(document.scene) }
+        // In Render the viewport is the studio: the scene's lighting and background, live.
+        .onChange(of: workspace, initial: true) { syncStudio() }
+        .onChange(of: document.looks.scene) { syncStudio() }
         .onChange(of: document.sketch) { viewport.show(sketch: document.sketch) }
         .onChange(of: document.shownSketches) { viewport.shownSketches = document.shownSketches }
         .onChange(of: dialog) { syncDialog() }
@@ -933,6 +936,10 @@ struct ContentView: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private func syncStudio() {
+        viewport.setStudio(workspace == .render ? Studio(document.looks.scene) : nil)
+    }
+
     /// Which right-hand panel is shown, as `rightPanel` chooses it: a new one animates in.
     private var panelID: String {
         switch workspace {
@@ -993,7 +1000,8 @@ struct ContentView: View {
                                 },
                                 close: { renderPanel = nil })
             case .scene:
-                ScenePanel(looks: document.looks, quality: $quality, set: { setLook(["scene": $0], name: "Scene") }, close: { renderPanel = nil })
+                ScenePanel(looks: document.looks, quality: $quality, set: { setLook(["scene": $0], name: "Scene") },
+                           live: { viewport.setStudio(Studio($0)) }, close: { renderPanel = nil })
             case nil:
                 EmptyView()
             }

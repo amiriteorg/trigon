@@ -109,6 +109,9 @@ struct ScenePanel: View {
     let looks: Looks
     @Binding var quality: RenderQuality
     var set: ([String: Any]) -> Void
+    /// The scene shown while a slider is dragged (the viewport's studio follows the finger;
+    /// the change is kept, one undo step, when the drag ends).
+    var live: (LookScene) -> Void = { _ in }
     var close: () -> Void
     @State private var intensity = 1.0
     @State private var rotation = 0.0
@@ -118,10 +121,8 @@ struct ScenePanel: View {
         VStack(alignment: .leading, spacing: 12) {
             PanelHeader(icon: "tg_environment_map", title: "Scene", close: close)
             row("Lighting") {
-                Picker("Lighting", selection: Binding(get: { looks.scene.preset }, set: { set(["preset": $0]) })) {
-                    ForEach(looks.presets, id: \.self) { Text($0.capitalized).tag($0) }
-                }
-                .labelsHidden().pickerStyle(.menu).tint(Theme.text)
+                ChoiceMenu(title: "Lighting", selection: Binding(get: { looks.scene.preset }, set: { set(["preset": $0]) }),
+                           options: looks.presets.map { ($0, $0.capitalized) })
             }
             slider("Intensity", value: $intensity, range: 0.2...3, key: "intensity", format: "%.1f×")
             slider("Turn", value: $rotation, range: 0...360, key: "rotation_deg", format: "%.0f°")
@@ -130,11 +131,19 @@ struct ScenePanel: View {
                 Picker("Background", selection: Binding(get: { looks.scene.background }, set: { kind in
                     set(["background": LookScene.backgroundJSON(kind, looks.scene.backgroundColor)])
                 })) {
-                    Text("Light").tag("environment")
+                    Text("Studio").tag("environment")
                     Text("Colour").tag("color")
                     Text("Clear").tag("transparent")
                 }
                 .labelsHidden().pickerStyle(.segmented)
+            }
+            if looks.scene.background == "color" {
+                row("Colour") {
+                    ColorPicker("Background colour", selection: Binding(get: { Self.display(looks.scene.backgroundColor) }, set: { c in
+                        set(["background": LookScene.backgroundJSON("color", Self.linear(c))])
+                    }), supportsOpacity: false)
+                    .labelsHidden()
+                }
             }
             row("Quality") {
                 Picker("Quality", selection: $quality) {
@@ -149,6 +158,16 @@ struct ScenePanel: View {
         .glassPane()
         .onAppear { sync() }
         .onChange(of: looks.scene) { sync() }
+    }
+
+    /// A linear colour as the colour well shows it (sRGB), and back.
+    private static func display(_ c: SIMD3<Double>) -> Color {
+        Color(.sRGB, red: pow(c.x, 1 / 2.2), green: pow(c.y, 1 / 2.2), blue: pow(c.z, 1 / 2.2))
+    }
+
+    private static func linear(_ color: Color) -> SIMD3<Double> {
+        let r = color.resolve(in: EnvironmentValues())
+        return SIMD3(pow(Double(r.red), 2.2), pow(Double(r.green), 2.2), pow(Double(r.blue), 2.2))
     }
 
     private func sync() {
@@ -170,6 +189,7 @@ struct ScenePanel: View {
             HStack(spacing: 8) {
                 Slider(value: value, in: range) { editing in if !editing { set([key: value.wrappedValue]) } }
                     .tint(Theme.accent)
+                    .onChange(of: value.wrappedValue) { _, v in live(looks.scene.with(key, v)) }
                 Text(String(format: format, value.wrappedValue)).font(.system(size: 11).monospacedDigit())
                     .foregroundStyle(Theme.dim).frame(width: 56, alignment: .trailing)
             }
