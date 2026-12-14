@@ -722,6 +722,17 @@ def i_sketch3d():
             path("M50,4 L60,14 L44,30 L35,32 L37,23 Z", fill=HOT, stroke=INK)]
 
 
+def i_ws_robot():
+    # A robot arm: a base, two links and a gripper, the joints as white pins.
+    return [poly([(10, 58), (34, 58), (30, 48), (14, 48)], LEFT),
+            line([(22, 46), (22, 28)], INK, 9), line([(22, 46), (22, 28)], TOP, 5.6),
+            line([(22, 28), (46, 16)], INK, 9), line([(22, 28), (46, 16)], TOP, 5.6),
+            line([(46, 16), (54, 26)], INK, 4.4), line([(46, 16), (58, 14)], INK, 4.4),
+            line([(46, 16), (54, 26)], LINE, 2.4), line([(46, 16), (58, 14)], LINE, 2.4),
+            circle(22, 46, 4.2, stroke=INK, fill=HOT, w=1.6), circle(22, 28, 4.2, stroke=INK, fill=HOT, w=1.6),
+            circle(46, 16, 3.6, stroke=INK, fill=HOT, w=1.6)]
+
+
 def i_rect():
     return [path("M8,14 H56 V50 H8 Z"), dot(8, 14), dot(56, 50)]
 

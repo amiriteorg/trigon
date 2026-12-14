@@ -228,7 +228,7 @@ struct RibbonGroup: View {
 
 /// The workspaces, as SolidCraft's and Fusion's: the same design, a different job.
 enum Workspace: String, CaseIterable, Identifiable {
-    case design = "Design", render = "Render", animation = "Animation", simulation = "Simulation", drawing = "Drawing"
+    case design = "Design", render = "Render", animation = "Animation", simulation = "Simulation", robotics = "Robotics", drawing = "Drawing"
     var id: String { rawValue }
     var icon: String {
         switch self {
@@ -236,6 +236,7 @@ enum Workspace: String, CaseIterable, Identifiable {
         case .render: "tg_ws_render"
         case .animation: "tg_ws_animate"
         case .simulation: "tg_compute"
+        case .robotics: "tg_ws_robot"
         case .drawing: "tg_ws_drawing"
         }
     }

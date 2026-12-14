@@ -245,6 +245,17 @@ final class TrigonDocument: ReferenceFileDocument {
         }
     }
 
+    /// The robot at a frame of a dynamic run (no undo step; `rest` puts the design back).
+    func poseRobot(_ frame: RobotRun.Frame) async {
+        do {
+            let (c, p) = RobotRun.pose(frame)
+            try await engine.execute(c, p)
+            scene = await engine.scene().dressed(looks.faceLooks)
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
     /// The design as it was before the first pose.
     func rest() async {
         _ = try? await engine.execute("trigon.motion_rest")

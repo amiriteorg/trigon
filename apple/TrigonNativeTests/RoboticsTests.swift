@@ -1,0 +1,44 @@
+import XCTest
+
+/// The Robotics workspace: joints to drive, a run played back frame by frame, robots in and
+/// out. trigon-core's `a_urdf_robot_imports`, `a_robot_runs_and_poses` and
+/// `a_robot_round_trips_through_urdf` run what it sends.
+final class RoboticsTests: XCTestCase {
+    func testJointsFromTheJointList() throws {
+        let json: [String: Any] = ["joints": [
+            ["name": "shoulder", "type": "revolute", "values": [["value": 30.0, "unit": "deg", "limits": [-90.0, 90.0]]]],
+            ["name": "slide", "type": "slider", "values": [["value": 0.0, "unit": "mm", "limits": [0.0, 50.0]]]],
+            ["name": "wrist", "type": "revolute", "values": [["value": 5.0, "unit": "deg"]]],
+            ["name": "weld", "type": "rigid", "values": [[String: Any]]()],
+        ]]
+        let joints = RobotJoint.all(json)
+        XCTAssertEqual(joints.map(\.name), ["shoulder", "slide", "wrist"], "rigid joints hold, no slider")
+        XCTAssertEqual(joints[0].range, -90...90)
+        XCTAssertEqual(joints[1].range, 0...50)
+        XCTAssertEqual(joints[2].range, -180...180, "no limits: a turn either way")
+        let (name, p) = joints[0].drive(to: 45)
+        XCTAssertEqual(name, "joint.drive"); XCTAssertEqual(p["value"] as? Double, 45)
+    }
+
+    func testARunPlaysBackFrameByFrame() throws {
+        let run = RobotRun(["joints": ["shoulder"], "impacts": 1, "frames": [
+            ["time": 0.0, "values": ["shoulder": 30.0]], ["time": 0.5, "values": ["shoulder": 70.0]], ["time": 1.0, "values": ["shoulder": 90.0]],
+        ]])
+        XCTAssertEqual(run.duration, 1)
+        XCTAssertEqual(run.frame(at: 0.7)?.values["shoulder"], 70)
+        XCTAssertEqual(run.frame(at: 5)?.values["shoulder"], 90)
+        XCTAssertEqual(run.impacts, 1)
+        let (pose, p) = RobotRun.pose(try XCTUnwrap(run.frames.last))
+        XCTAssertEqual(pose, "trigon.robot_pose"); XCTAssertEqual(p["values"] as? [String: Double], ["shoulder": 90])
+        let (name, q) = RobotRun.command(seconds: 2, gravity: false)
+        XCTAssertEqual(name, "trigon.robot_run"); XCTAssertEqual(q["gravity"] as? Bool, false)
+    }
+
+    func testRobotsInAndOut() {
+        XCTAssertEqual(RobotFile.importURDF("/r/arm.urdf").0, "trigon.import_urdf")
+        let folder = URL(fileURLWithPath: "/tmp/out")
+        XCTAssertEqual(RobotFile.urdf.export(name: "Arm", in: folder).1["path"] as? String, "/tmp/out/Arm.urdf")
+        XCTAssertEqual(RobotFile.sdf.export(name: "Arm", in: folder).1["path"] as? String, "/tmp/out/Arm")
+        XCTAssertEqual(RobotFile.mjcf.export(name: "Arm", in: folder).0, "file.export_mjcf")
+    }
+}

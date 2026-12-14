@@ -26,6 +26,8 @@ log = { workspace = true }
 # Decoding canvases and decals for the viewport: the engine's own image crate (already built for
 # it), PNG and JPEG as it takes them.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+# URDF robots in (crate already built for the engine, 0.21.1).
+roxmltree = "0.21"
 
 # The workspace forbids unsafe code; this crate's C API (src/ffi.rs) is its one place, as in
 # crates/trigon.

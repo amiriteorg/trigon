@@ -619,6 +619,8 @@ struct ContentView: View {
                     RibbonItem(id: "dxf", icon: "tg_dxf", label: "Export DXF", enabled: sheetDXF != nil) { shareSheet = sheetDXF },
                 ]),
             ]
+        // Robotics works in its panel: joints, the run, robot files.
+        case .robotics: []
         default: renderGroups
         }
     }
@@ -910,6 +912,8 @@ struct ContentView: View {
                                movie: movie, error: clipError, close: { animPanel = false })
                     .onAppear { if !document.joints.contains(motion.joint) { motion.joint = document.joints.first ?? "" } }
             }
+        } else if workspace == .robotics {
+            RoboticsPanel(document: document, undo: undo, name: title, share: { shareSheet = $0 })
         } else if workspace == .simulation {
             if windPanel {
                 WindPanel(wind: $wind, bodyName: wind.bodies.isEmpty ? nil : wind.bodies.compactMap { bodyNames[$0] }.joined(separator: ", "), result: windResult, running: windRunning,

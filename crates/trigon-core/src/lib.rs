@@ -9,6 +9,7 @@ use solidcraft_engine::Session;
 use solidcraft_engine::geom::prelude::*;
 
 pub mod ffi;
+mod urdf;
 
 /// The open design and its looks.
 #[derive(Default)]
@@ -195,6 +196,9 @@ impl Core {
             "trigon.decal" => self.decal(params),
             "trigon.delete_component" => self.delete_component(params),
             "trigon.config_set" => self.config_set(params),
+            "trigon.import_urdf" => self.import_urdf(params),
+            "trigon.robot_run" => self.robot_run(params),
+            "trigon.robot_pose" => self.robot_pose(params),
             "trigon.convert_mesh" => self.convert_mesh(params),
             "trigon.motion_pose" => self.motion_pose(params),
             "trigon.motion_rest" => Ok(self.motion_rest()),
@@ -351,6 +355,233 @@ impl Core {
             self.session.undo.truncate(depth + 1);
         }
         applied.map_err(|e| e.to_string())
+    }
+
+    /// A URDF robot in, `{path}` (see [`urdf`]): each link a component of its visual geometry,
+    /// placed by the joints' frames, each joint a Trigon joint made where the parts are, with its
+    /// limits; the root link grounded. Says how many links and joints, and what it left out.
+    fn import_urdf(&mut self, p: &Value) -> Result<Value, String> {
+        let path = p.get("path").and_then(Value::as_str).ok_or("a robot needs `path`: its URDF file")?;
+        let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
+        let robot = urdf::parse(&text)?;
+        let (root, frames) = urdf::world_frames(&robot)?;
+        let dir = std::path::Path::new(path).parent().map(std::path::Path::to_path_buf).unwrap_or_default();
+        let mut warnings: Vec<String> = Vec::new();
+        let run = |core: &mut Core, command: &str, params: Value| core.session.execute(command, &params).map_err(|e| format!("{command}: {e}"));
+        let mut used_names = std::collections::HashSet::new();
+        for link in &robot.links {
+            let at = frames.get(&link.name).copied().unwrap_or(urdf::IDENTITY);
+            let mut bodies: Vec<String> = Vec::new();
+            let mut mesh_component: Option<String> = None;
+            let mut fresh = |base: &str| {
+                let mut name = base.to_string();
+                let mut k = 2;
+                while !used_names.insert(name.clone()) {
+                    name = format!("{base} {k}");
+                    k += 1;
+                }
+                name
+            };
+            for visual in &link.visuals {
+                let place = urdf::mul(&at, &visual.origin);
+                let made = match &visual.geometry {
+                    urdf::Geometry::Box([x, y, z]) => {
+                        let name = fresh(&link.name);
+                        run(
+                            self,
+                            "solid.box",
+                            json!({ "length": x, "width": y, "height": z, "corner": [-x / 2.0, -y / 2.0, -z / 2.0], "operation": "new", "body_name": name }),
+                        )?;
+                        Some(name)
+                    }
+                    urdf::Geometry::Cylinder { radius, length } => {
+                        let name = fresh(&link.name);
+                        run(
+                            self,
+                            "solid.cylinder",
+                            json!({ "radius": radius, "height": length, "base": [0.0, 0.0, -length / 2.0], "operation": "new", "body_name": name }),
+                        )?;
+                        Some(name)
+                    }
+                    urdf::Geometry::Sphere { radius } => {
+                        let name = fresh(&link.name);
+                        run(self, "solid.sphere", json!({ "radius": radius, "operation": "new", "body_name": name }))?;
+                        Some(name)
+                    }
+                    urdf::Geometry::Mesh { file, scale } => {
+                        match Self::urdf_mesh(&dir, file) {
+                            Some(found) if mesh_component.is_none() => {
+                                if scale.iter().any(|s| (s - 1.0).abs() > 1e-9) {
+                                    warnings.push(format!("{}: the mesh's scale {scale:?} is left out", link.name));
+                                }
+                                let r = run(self, "file.insert_mesh", json!({ "path": found.to_string_lossy(), "units": "m", "name": link.name }))?;
+                                let occurrence = r["occurrence"]
+                                    .as_u64()
+                                    .map(Value::from)
+                                    .or_else(|| r["occurrence"].as_str().map(Value::from))
+                                    .ok_or("the mesh came in without an occurrence")?;
+                                run(self, "occurrence.move", json!({ "occurrence": occurrence, "space": "world", "matrix": urdf::rows(&place) }))?;
+                                mesh_component =
+                                    r["component"].as_u64().map(|c| c.to_string()).or_else(|| r["component_name"].as_str().map(str::to_owned));
+                            }
+                            Some(_) => warnings.push(format!("{}: only its first mesh is read", link.name)),
+                            None => warnings.push(format!("{}: mesh {file} was not found beside the URDF", link.name)),
+                        }
+                        None
+                    }
+                };
+                if let Some(name) = made {
+                    run(self, "solid.move", json!({ "bodies": [name.clone()], "matrix": urdf::rows(&place) }))?;
+                    bodies.push(name);
+                }
+            }
+            // A link with nothing to show still takes part in its joints: a 2 mm marker at its
+            // frame, hidden, so the robot looks (and measures) as its visuals are.
+            if bodies.is_empty() && mesh_component.is_none() {
+                let name = fresh(&link.name);
+                run(
+                    self,
+                    "solid.box",
+                    json!({ "length": 2, "width": 2, "height": 2, "corner": [-1, -1, -1], "operation": "new", "body_name": name }),
+                )?;
+                run(self, "solid.move", json!({ "bodies": [name.clone()], "matrix": urdf::rows(&at) }))?;
+                run(self, "browser.visibility", json!({ "visible": false, "items": [name.clone()] }))?;
+                bodies.push(name);
+            }
+            // One component per link, named after it: the mesh's, else one from the first body.
+            let component = match mesh_component {
+                Some(c) => c,
+                None => {
+                    let first = bodies.remove(0);
+                    let r = run(self, "component.from_bodies", json!({ "bodies": [first] }))?;
+                    let made =
+                        r["components"][0]["id"].as_u64().map(|c| c.to_string()).or_else(|| r["components"][0].as_u64().map(|c| c.to_string()));
+                    made.unwrap_or(first)
+                }
+            };
+            let renamed = run(
+                self,
+                "component.rename",
+                json!({ "component": component.parse::<u64>().map(Value::from).unwrap_or(Value::from(component.clone())), "name": link.name }),
+            );
+            if renamed.is_err() {
+                warnings.push(format!("{}: its component kept its own name", link.name));
+            }
+            if !bodies.is_empty() {
+                run(self, "component.move_bodies", json!({ "bodies": bodies, "component": link.name }))?;
+            }
+        }
+        // Each link's placement, by its component's name.
+        let list = run(self, "component.list", json!({}))?;
+        let occurrence_of = |name: &str| -> Option<String> {
+            list["components"].as_array()?.iter().find(|c| c["name"] == name)?["occurrences"].as_array()?.first()?["name"].as_str().map(str::to_owned)
+        };
+        let mut joints = 0;
+        for j in &robot.joints {
+            let kind = match j.kind.as_str() {
+                "revolute" | "continuous" => "revolute",
+                "prismatic" => "slider",
+                "fixed" => "rigid",
+                "planar" => "planar",
+                other => {
+                    warnings.push(format!("joint {}: a {other} joint is left out", j.name));
+                    continue;
+                }
+            };
+            let (Some(a), Some(b)) = (occurrence_of(&j.parent), occurrence_of(&j.child)) else {
+                warnings.push(format!("joint {}: its links were not made", j.name));
+                continue;
+            };
+            let frame = frames.get(&j.child).copied().unwrap_or(urdf::IDENTITY);
+            let z = urdf::turn(&frame, j.axis);
+            let mut params = json!({ "type": kind, "a": a, "b": b, "name": j.name,
+                "at": { "occurrence": b, "point": [frame[0][3], frame[1][3], frame[2][3]], "z": z } });
+            if let Some((lo, hi)) = j.limit {
+                let k = if kind == "revolute" { 180.0 / std::f64::consts::PI } else { 1000.0 };
+                params["limits"] = json!([[lo * k, hi * k]]);
+            }
+            run(self, "joint.as_built", params)?;
+            joints += 1;
+        }
+        if let Some(base) = occurrence_of(&root) {
+            run(self, "occurrence.ground", json!({ "occurrence": base, "grounded": true }))?;
+        }
+        Ok(json!({ "robot": robot.name, "links": robot.links.len(), "joints": joints, "warnings": warnings }))
+    }
+
+    /// The robot run as a dynamic simulation, `{duration?: s (default 2), frames?: (default 60),
+    /// gravity?: bool (default true)}`: its moving parts under gravity through their joints,
+    /// end-stops at their limits, from where they are, at rest. Back come the joints simulated
+    /// (by name) and the frames: each a time and every joint's value (degrees or mm). The
+    /// design does not move.
+    fn robot_run(&mut self, p: &Value) -> Result<Value, String> {
+        let duration = p.get("duration").and_then(Value::as_f64).unwrap_or(2.0).clamp(0.01, 600.0);
+        let frames = p.get("frames").and_then(Value::as_u64).unwrap_or(60).clamp(1, 2000) as f64;
+        let gravity = if p.get("gravity").and_then(Value::as_bool).unwrap_or(true) { -9806.65 } else { 0.0 };
+        let run = self
+            .session
+            .execute("motion.simulate", &json!({ "duration": duration, "output_interval": duration / frames, "gravity": [0.0, 0.0, gravity] }))
+            .map_err(|e| e.to_string())?;
+        let list = self.session.execute("joint.list", &json!({ "quiet": true })).map_err(|e| e.to_string())?;
+        let names: std::collections::HashMap<u64, String> =
+            list["joints"].as_array().into_iter().flatten().filter_map(|j| Some((j["id"].as_u64()?, j["name"].as_str()?.to_string()))).collect();
+        let frames: Vec<Value> = run["samples"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|s| {
+                let values: serde_json::Map<String, Value> = s["joints"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|j| Some((names.get(&j["joint"].as_u64()?)?.clone(), j["values"].get(0)?.clone())))
+                    .collect();
+                json!({ "time": s["time"], "values": values })
+            })
+            .collect();
+        let joints: Vec<&String> = run["joints"].as_array().into_iter().flatten().filter_map(|j| names.get(&j.as_u64()?)).collect();
+        Ok(json!({ "joints": joints, "frames": frames, "impacts": run["impacts"].as_array().map_or(0, Vec::len), "warnings": run["warnings"] }))
+    }
+
+    /// Shows the robot at `{values: {joint: value}}` (a frame of `trigon.robot_run`), as a
+    /// motion study's pose is shown: no undo step, and `trigon.motion_rest` puts the design back.
+    fn robot_pose(&mut self, p: &Value) -> Result<Value, String> {
+        let values = p.get("values").and_then(Value::as_object).ok_or("a pose needs `values`: each joint's")?.clone();
+        if self.motion_rest.is_none() {
+            let redo = std::mem::take(&mut self.session.redo);
+            let s = &self.session;
+            let before = solidcraft_engine::Snapshot::of(s, "Motion");
+            self.motion_rest = Some(MotionRest { before, undo: s.undo.len(), redo });
+        }
+        let mut result = Ok(json!({ "posed": values.len() }));
+        for (joint, value) in &values {
+            if let Err(e) = self.session.execute("joint.drive", &json!({ "joint": joint, "value": value })) {
+                result = Err(e.to_string());
+                break;
+            }
+        }
+        if let Some(rest) = &self.motion_rest {
+            self.session.undo.truncate(rest.undo);
+            self.session.redo.clear();
+        }
+        result
+    }
+
+    /// Where a URDF's mesh file is: `package://<package>/<path>` and plain paths are looked for
+    /// beside the URDF, a folder above it, and in a `meshes` folder beside it.
+    fn urdf_mesh(dir: &std::path::Path, file: &str) -> Option<std::path::PathBuf> {
+        let rest = file.strip_prefix("file://").unwrap_or(file);
+        let in_package = rest.strip_prefix("package://").map(|r| r.split_once('/').map_or(r, |(_, p)| p));
+        let tail = in_package.unwrap_or(rest);
+        let name = std::path::Path::new(tail).file_name()?;
+        let candidates = [
+            dir.join(tail),
+            dir.parent().map(|d| d.join(tail)).unwrap_or_default(),
+            dir.join("meshes").join(name),
+            dir.join(name),
+            std::path::PathBuf::from(rest),
+        ];
+        candidates.into_iter().find(|c| c.is_file())
     }
 
     /// Decal on a tapped face, `{path, face: [x, y, z], body, index, width?}`: the picture
@@ -3519,6 +3750,138 @@ mod tests {
             && near(got[2].1, [-10.0, 10.0, 40.0])
             && wires.iter().all(|w| w["id"].as_str().is_some_and(|s| !s.is_empty()));
         if ok { Ok(()) } else { Err(format!("3D sketch read back as {sk}")) }
+    }
+
+    /// A small arm in URDF: a 0.2 m base block, a link on a revolute joint 0.1 m above it
+    /// turning about Y (limits ±90°) whose visual is a cylinder lifted 0.15 m in its frame, and a
+    /// gripper box on a prismatic joint along X at the top of that link (0 to 0.05 m).
+    pub(crate) const TEST_ARM_URDF: &str = r#"<?xml version="1.0"?>
+<robot name="test_arm">
+  <link name="base">
+    <visual><geometry><box size="0.2 0.2 0.1"/></geometry><origin xyz="0 0 0.05" rpy="0 0 0"/></visual>
+  </link>
+  <link name="upper">
+    <visual><origin xyz="0 0 0.15" rpy="0 0 0"/><geometry><cylinder radius="0.02" length="0.3"/></geometry></visual>
+  </link>
+  <link name="gripper">
+    <visual><origin xyz="0 0 0"/><geometry><box size="0.04 0.04 0.04"/></geometry></visual>
+  </link>
+  <joint name="shoulder" type="revolute">
+    <parent link="base"/><child link="upper"/>
+    <origin xyz="0 0 0.1" rpy="0 0 0"/><axis xyz="0 1 0"/>
+    <limit lower="-1.5707963" upper="1.5707963" effort="10" velocity="1"/>
+  </joint>
+  <joint name="slide" type="prismatic">
+    <parent link="upper"/><child link="gripper"/>
+    <origin xyz="0 0 0.3"/><axis xyz="1 0 0"/>
+    <limit lower="0" upper="0.05" effort="5" velocity="0.1"/>
+  </joint>
+</robot>"#;
+
+    /// A URDF robot imported: a component per link, placed by the joints' frames (metres to
+    /// millimetres), the joints as Trigon joints with their limits, the base grounded.
+    #[test]
+    fn a_urdf_robot_imports() -> Result<(), String> {
+        let dir = std::env::temp_dir().join(format!("trigon-urdf-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let path = dir.join("arm.urdf");
+        std::fs::write(&path, TEST_ARM_URDF).map_err(|e| e.to_string())?;
+        let mut core = Core::default();
+        let r = core.execute("trigon.import_urdf", &json!({ "path": path.to_string_lossy() }));
+        std::fs::remove_dir_all(&dir).ok();
+        let r = r?;
+        if r["links"] != 3 || r["joints"] != 2 {
+            return Err(format!("imported {r}"));
+        }
+        // Placed: the base 0..100 mm up, the arm's cylinder 100..400, the gripper about 400.
+        let scene = core.scene();
+        if (scene.min[2] - 0.0).abs() > 1e-3 || (scene.max[2] - 420.0).abs() > 1e-3 {
+            return Err(format!("the robot spans z {} to {}", scene.min[2], scene.max[2]));
+        }
+        let list = core.execute("joint.list", &json!({}))?;
+        let joint = |name: &str| list["joints"].as_array().and_then(|j| j.iter().find(|j| j["name"] == name)).cloned().unwrap_or_default();
+        let (shoulder, slide) = (joint("shoulder"), joint("slide"));
+        if shoulder["type"] != "revolute" || slide["type"] != "slider" {
+            return Err(format!("joints {list}"));
+        }
+        let limits = |j: &Value| -> Vec<f64> { j["values"][0]["limits"].as_array().into_iter().flatten().filter_map(Value::as_f64).collect() };
+        let near = |got: Vec<f64>, want: [f64; 2]| got.len() == 2 && (got[0] - want[0]).abs() < 1e-3 && (got[1] - want[1]).abs() < 1e-3;
+        if !near(limits(&shoulder), [-90.0, 90.0]) || !near(limits(&slide), [0.0, 50.0]) {
+            return Err(format!("limits: shoulder {:?}, slide {:?}", limits(&shoulder), limits(&slide)));
+        }
+        let components = core.execute("component.list", &json!({}))?;
+        let grounded =
+            components["components"][0]["children"].as_array().is_some_and(|c| c.iter().any(|o| o["name"] == "base:1" && o["grounded"] == true));
+        if grounded { Ok(()) } else { Err(format!("the base is not grounded: {components}")) }
+    }
+
+    /// A robot runs as the Robotics workspace runs it: the URDF arm tipped 30° falls under
+    /// gravity to its 90° stop (the gripper slides to its 50 mm one); the run comes back as
+    /// frames of joint values by name; a frame posed shows it without an undo step, and resting
+    /// puts the design back as it was.
+    #[test]
+    fn a_robot_runs_and_poses() -> Result<(), String> {
+        let dir = std::env::temp_dir().join(format!("trigon-robot-run-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let path = dir.join("arm.urdf");
+        std::fs::write(&path, TEST_ARM_URDF).map_err(|e| e.to_string())?;
+        let mut core = Core::default();
+        let imported = core.execute("trigon.import_urdf", &json!({ "path": path.to_string_lossy() }));
+        std::fs::remove_dir_all(&dir).ok();
+        imported?;
+        core.execute("joint.drive", &json!({ "joint": "shoulder", "value": 30.0 }))?;
+        let undo = core.session.undo.len();
+        let run = core.execute("trigon.robot_run", &json!({ "duration": 1.0, "frames": 20 }))?;
+        let frames = run["frames"].as_array().cloned().unwrap_or_default();
+        let shoulder = |f: &Value| f["values"]["shoulder"].as_f64().unwrap_or(f64::NAN);
+        if frames.len() != 21 || (shoulder(&frames[0]) - 30.0).abs() > 1e-6 || (shoulder(&frames[20]) - 90.0).abs() > 1e-3 {
+            return Err(format!(
+                "{} frames, shoulder {} to {}",
+                frames.len(),
+                shoulder(&frames[0]),
+                shoulder(&frames[frames.len().saturating_sub(1)])
+            ));
+        }
+        if !frames.windows(2).all(|w| shoulder(&w[1]) >= shoulder(&w[0]) - 1e-6) {
+            return Err("the arm rises again while it falls".into());
+        }
+        let mid = frames[3]["values"].clone();
+        core.execute("trigon.robot_pose", &json!({ "values": mid }))?;
+        let posed = joint_value(&mut core, "shoulder")?;
+        if (posed - mid["shoulder"].as_f64().unwrap_or(f64::NAN)).abs() > 1e-3 || core.session.undo.len() != undo {
+            return Err(format!("posed at {posed}, undo {} (was {undo})", core.session.undo.len()));
+        }
+        core.execute("trigon.motion_rest", &json!({}))?;
+        let rested = joint_value(&mut core, "shoulder")?;
+        if (rested - 30.0).abs() > 1e-6 { Err(format!("rested at {rested}")) } else { Ok(()) }
+    }
+
+    /// A robot goes out and back in: the URDF arm imported, exported as URDF (with its meshes
+    /// beside it) and imported again has the same links and joints, and the same height.
+    #[test]
+    fn a_robot_round_trips_through_urdf() -> Result<(), String> {
+        let dir = std::env::temp_dir().join(format!("trigon-urdf-trip-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("out")).map_err(|e| e.to_string())?;
+        let path = dir.join("arm.urdf");
+        std::fs::write(&path, TEST_ARM_URDF).map_err(|e| e.to_string())?;
+        let result = (|| -> Result<(), String> {
+            let mut first = Core::default();
+            first.execute("trigon.import_urdf", &json!({ "path": path.to_string_lossy() }))?;
+            let out = dir.join("out").join("arm.urdf");
+            first.execute("file.export_urdf", &json!({ "path": out.to_string_lossy() }))?;
+            let mut again = Core::default();
+            let r = again.execute("trigon.import_urdf", &json!({ "path": out.to_string_lossy() }))?;
+            let (h0, h1) = (first.scene().max[2] - first.scene().min[2], again.scene().max[2] - again.scene().min[2]);
+            // The export may add a root link fixed to the world; the moving joints come back.
+            let list = again.execute("joint.list", &json!({}))?;
+            let kind = |name: &str| list["joints"].as_array().and_then(|j| j.iter().find(|j| j["name"] == name)).map(|j| j["type"].clone());
+            if kind("shoulder") != Some(json!("revolute")) || kind("slide") != Some(json!("slider")) || (h0 - h1).abs() > 0.5 {
+                return Err(format!("back in: {r}; height {h0} then {h1}; {list}"));
+            }
+            Ok(())
+        })();
+        std::fs::remove_dir_all(&dir).ok();
+        result
     }
 
     /// A grounded base with two arms, each on a revolute joint (A, B) to the base's top.

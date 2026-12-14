@@ -5576,6 +5576,7 @@ dependencies = [
  "cad-values",
  "image",
  "log",
+ "roxmltree",
  "serde_json",
  "solidcraft-engine",
  "solidcraft-engine-app",
