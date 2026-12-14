@@ -254,10 +254,32 @@ impl Triangle {
 pub struct FlatScene {
     pub triangles: Vec<Triangle>,
     pub materials: Vec<Material>,
+    /// Pictures on faces, in world space (the tracer moves them with the geometry).
+    pub decals: Vec<Decal>,
     /// World position of the local origin (the centre of the geometry's bounds), mm.
     pub origin: Vec3,
     /// Largest dimension of the geometry's bounds, mm (0 for an empty scene).
     pub extent: f64,
+}
+
+/// Most decals a render takes, and most picture texels all of them hold together.
+pub const MAX_DECALS: usize = 64;
+pub const MAX_DECAL_TEXELS: usize = 8 * 1024 * 1024;
+
+/// A picture on a face: a rectangle in the world with an RGBA picture on it, and the part of
+/// it the face covers. A hit on the rectangle's plane, inside it and inside the cover, takes
+/// the picture's colour over its own, by the picture's alpha and the decal's opacity.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Decal {
+    /// Bottom-left, bottom-right, top-right and top-left corners, world mm.
+    pub corners: [[f64; 3]; 4],
+    /// The picture: `size` pixels, RGBA (sRGB, straight alpha), rows from the top.
+    pub size: [u32; 2],
+    pub rgba: std::sync::Arc<Vec<u8>>,
+    pub opacity: f32,
+    /// Triangles of picture coordinates (s, t from the bottom-left) the face covers; empty:
+    /// the whole rectangle.
+    pub cover: Vec<[[f32; 2]; 3]>,
 }
 
 /// Counts a scene before flattening it: triangles, and whether any body is too large.
@@ -305,7 +327,7 @@ pub fn flatten_with(scene: &ProductScene, studio: Option<&trigon_studio::Studio>
             hi = Vec3::new(hi.x.max(p.x), hi.y.max(p.y), hi.z.max(p.z));
         }
     }
-    let mut flat = FlatScene { triangles: reserve(count)?, materials: Vec::new(), origin: Vec3::ZERO, extent: 0.0 };
+    let mut flat = FlatScene { triangles: reserve(count)?, materials: Vec::new(), decals: Vec::new(), origin: Vec3::ZERO, extent: 0.0 };
     if count == 0 || lo.x.is_nan() || hi.x.is_nan() || lo.x > hi.x {
         return Ok(flat);
     }

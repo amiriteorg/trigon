@@ -609,3 +609,37 @@ fn brushing_spreads_the_reflection_across_the_strokes() -> Result<(), String> {
     assert!(seen[2] < 0.05, "vertical strokes spread it sideways, along the dark horizon ({})", seen[2]);
     Ok(())
 }
+
+/// A decal paints the surface it lies on: a red picture over half of a white slab's top, under
+/// a uniform white sky, turns that half red and leaves the rest white; one only a cover
+/// triangle shows paints half as much again; one held off the surface paints nothing.
+#[test]
+fn a_decal_paints_the_face_it_lies_on() -> Result<(), String> {
+    let Some(gpu) = gpu()? else { return Ok(()) };
+    let env = Environment::constant([1.0; 3]).got()?;
+    let red = |z: f64, cover: Vec<[[f32; 2]; 3]>| scene::Decal {
+        corners: [[-10.0, -10.0, z], [0.0, -10.0, z], [0.0, 10.0, z], [-10.0, 10.0, z]],
+        size: [2, 2],
+        rgba: Arc::new([255u8, 0, 0, 255].repeat(4)),
+        opacity: 1.0,
+        cover,
+    };
+    let mut share = Vec::new();
+    for decal in [None, Some(red(0.0, Vec::new())), Some(red(0.0, vec![[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]]])), Some(red(5.0, Vec::new()))] {
+        let mut s = flat(&[cuboid(Vec3::new(-10.0, -10.0, -2.0), Vec3::new(10.0, 10.0, 0.0))], Material::lambertian([1.0; 3]));
+        s.decals = decal.into_iter().collect();
+        let settings = Settings { camera: ortho(StandardView::Top, 30.0), width: 40, height: 40, max_bounces: 4, ..Default::default() };
+        let px = render(&gpu, &s, &env, settings, 64)?;
+        let covered: Vec<_> = px.iter().filter(|p| p[3] >= 1.0).collect();
+        let painted = covered.iter().filter(|p| p[0] > 0.8 && p[1] < 0.2 && p[2] < 0.2).count();
+        let white = covered.iter().filter(|p| p.iter().take(3).all(|c| *c > 0.8)).count();
+        assert!(painted + white + 8 * 40 >= covered.len(), "red or white but for edges: {painted} + {white} of {}", covered.len());
+        share.push(painted as f64 / covered.len().max(1) as f64);
+    }
+    eprintln!("painted shares: {share:?}");
+    assert!(share[0] < 0.01, "no decal, nothing red: {}", share[0]);
+    assert!((share[1] - 0.5).abs() < 0.08, "half the top red: {}", share[1]);
+    assert!((share[2] - 0.25).abs() < 0.08, "a quarter, through the cover: {}", share[2]);
+    assert!(share[3] < 0.01, "off the surface, nothing: {}", share[3]);
+    Ok(())
+}

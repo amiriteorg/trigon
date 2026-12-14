@@ -229,7 +229,16 @@ fn bits(v: [f32; 3], w: u32) -> [u32; 4] {
 }
 
 /// The scene table (see the shader's header): nodes, triangles in leaf order, materials.
-pub fn pack_scene(scene: &FlatScene, bvh: &Bvh) -> Result<(Vec<[u32; 4]>, u32, u32)> {
+/// A packed scene table and where its parts start.
+pub struct Packed {
+    pub table: Vec<[u32; 4]>,
+    pub triangles: u32,
+    pub materials: u32,
+    /// Where the decal table starts, and how many decals it has.
+    pub decals: [u32; 2],
+}
+
+pub fn pack_scene(scene: &FlatScene, bvh: &Bvh) -> Result<Packed> {
     let mut out = reserve(2 * bvh.nodes.len() + 6 * scene.triangles.len() + 5 * scene.materials.len() + 1)?;
     for n in &bvh.nodes {
         out.push(bits(n.min, n.first));
@@ -259,11 +268,73 @@ pub fn pack_scene(scene: &FlatScene, bvh: &Bvh) -> Result<(Vec<[u32; 4]>, u32, u
         out.push([er.to_bits(), eg.to_bits(), eb.to_bits(), 0]);
         out.push(tex.map(f32::to_bits));
     }
+    let dec_offset = out.len();
+    let decals = pack_decals(&mut out, scene)?;
     if out.is_empty() {
         out.push([0; 4]);
     }
     let offset = |n: usize| u32::try_from(n).map_err(|_| Error::Limit("scene table too large".into()));
-    Ok((out, offset(tri_offset)?, offset(mat_offset)?))
+    Ok(Packed { table: out, triangles: offset(tri_offset)?, materials: offset(mat_offset)?, decals: [offset(dec_offset)?, decals] })
+}
+
+/// The decal table (see the shader's header), 6 entries per decal, then each one's texels (four
+/// RGBA8 to an entry) and cover triangles (two entries each). Decals with no picture, an
+/// unusable rectangle or past the limits are left out. Returns how many headers it wrote.
+fn pack_decals(out: &mut Vec<[u32; 4]>, scene: &FlatScene) -> Result<u32> {
+    let tol = (scene.extent * 1e-4).max(0.01) as f32;
+    let mut texels = 0usize;
+    let usable: Vec<&crate::scene::Decal> = scene
+        .decals
+        .iter()
+        .filter(|d| {
+            let n = d.size[0] as usize * d.size[1] as usize;
+            let ok = n > 0 && d.rgba.len() >= n * 4 && d.opacity > 0.0 && texels + n <= crate::scene::MAX_DECAL_TEXELS;
+            if ok {
+                texels += n;
+            }
+            ok
+        })
+        .take(crate::scene::MAX_DECALS)
+        .collect();
+    let first = out.len();
+    let index = |n: usize| u32::try_from(n).map_err(|_| Error::Limit("decal table too large".into()));
+    // Headers first, their data offsets filled in as the data is laid down after them.
+    out.resize(first + 6 * usable.len(), [0; 4]);
+    for (k, d) in usable.iter().enumerate() {
+        let v = |p: [f64; 3]| Vec3::new(p[0], p[1], p[2]);
+        let o = v(d.corners[0]) - scene.origin;
+        let along = v(d.corners[1]) - v(d.corners[0]);
+        let up = v(d.corners[3]) - v(d.corners[0]);
+        let normal = along.cross(up);
+        let (la, lu, ln) = (along.dot(along), up.dot(up), normal.len());
+        let head = first + 6 * k;
+        if !(la > 0.0 && lu > 0.0 && ln > 0.0) || ![o, along, up].iter().all(|p| p.is_finite()) {
+            // An empty rectangle: its opacity stays 0, so the shader skips it.
+            continue;
+        }
+        let f = |p: Vec3, w: f32| [(p.x as f32).to_bits(), (p.y as f32).to_bits(), (p.z as f32).to_bits(), w.to_bits()];
+        out[head] = f(o, d.opacity.clamp(0.0, 1.0));
+        out[head + 1] = f(along, (1.0 / la) as f32);
+        out[head + 2] = f(up, (1.0 / lu) as f32);
+        out[head + 3] = f(normal * (1.0 / ln), tol);
+        let texel_at = out.len();
+        let n = d.size[0] as usize * d.size[1] as usize;
+        for chunk in d.rgba[..n * 4].chunks(16) {
+            let mut e = [0u32; 4];
+            for (slot, px) in e.iter_mut().zip(chunk.chunks(4)) {
+                *slot = u32::from_le_bytes([px[0], px[1], px[2], px.get(3).copied().unwrap_or(255)]);
+            }
+            out.push(e);
+        }
+        let cover_at = out.len();
+        for t in &d.cover {
+            out.push([t[0][0].to_bits(), t[0][1].to_bits(), t[1][0].to_bits(), t[1][1].to_bits()]);
+            out.push([t[2][0].to_bits(), t[2][1].to_bits(), 0, 0]);
+        }
+        out[head + 4] = [index(texel_at)?, d.size[0], d.size[1], index(cover_at)?];
+        out[head + 5] = [index(d.cover.len())?, 0, 0, 0];
+    }
+    index(usable.len())
 }
 
 fn bytes<const N: usize, T: Copy>(data: &[[T; N]], to: impl Fn(T) -> [u8; 4]) -> Result<Vec<u8>> {
@@ -334,8 +405,14 @@ impl Tracer {
                 return Err(Error::Limit(format!("the {what} buffer needs {bytes} bytes; this GPU binds at most {max}")));
             }
         }
-        let (table, tri_offset, mat_offset) = pack_scene(scene, bvh)?;
-        let params = Self::params(&settings, scene, bvh, env, &tables, tri_offset, mat_offset)?;
+        let Packed { table, triangles: tri_offset, materials: mat_offset, decals: [dec_offset, decals] } = pack_scene(scene, bvh)?;
+        let table_bytes = table.len() as u64 * 16;
+        if table_bytes > max {
+            return Err(Error::Limit(format!("the scene buffer with its decals needs {table_bytes} bytes; this GPU binds at most {max}")));
+        }
+        let mut params = Self::params(&settings, scene, bvh, env, &tables, tri_offset, mat_offset)?;
+        params[10][2] = dec_offset;
+        params[10][3] = decals;
         let device = &gpu.device;
         let guard = scopes(device);
         let storage = wgpu::BufferUsages::STORAGE;

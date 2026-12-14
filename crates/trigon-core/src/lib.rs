@@ -683,7 +683,20 @@ impl Core {
         let scene = solidcraft_engine::product_scene::extract(&self.session).map_err(|e| e.to_string())?;
         // Trigon's tracer on a host of its own: SolidCraft's executors never stand in for it.
         let looks: trigon_render::executor::Looks = std::sync::Arc::new(std::sync::RwLock::new(self.studio.clone()));
-        let tracer = trigon_render::executor::PathTraceExecutor::headless().with_looks(looks);
+        // Decals are part of the look; reference canvases are a modelling aid and stay out.
+        let decals = self
+            .images()
+            .into_iter()
+            .filter(|i| i.decal)
+            .map(|i| trigon_render::scene::Decal {
+                corners: i.corners.map(|c| c.map(f64::from)),
+                size: i.size,
+                rgba: std::sync::Arc::new(i.rgba),
+                opacity: i.opacity,
+                cover: i.cover,
+            })
+            .collect();
+        let tracer = trigon_render::executor::PathTraceExecutor::headless().with_looks(looks).with_decals(decals);
         let host = CpuHost::with_executor(std::sync::Arc::new(tracer)).map_err(|e| e.to_string())?;
         let request = ImageRequest {
             studio_weights: None,
@@ -3061,6 +3074,31 @@ mod tests {
         core.execute("trigon.sketch_on_face", &json!({ "face": [16.8477, 12.7403, 20.0134] }))?;
         let planes = core.timeline().to_string().matches("\"Plane\"").count() + core.timeline().to_string().matches("Tangent").count();
         if planes > 0 { Err(format!("a construction plane was made: {}", core.timeline())) } else { Ok(()) }
+    }
+
+    /// A render shows a decal: a red picture laid over a box's whole top, seen from above,
+    /// turns the box red in the image.
+    #[test]
+    fn a_render_shows_a_decal() -> Result<(), String> {
+        if trigon_render::gpu::Gpu::headless().is_err() {
+            eprintln!("skipping: no GPU");
+            return Ok(());
+        }
+        let dir = std::env::temp_dir().join(format!("trigon-render-decal-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let picture = dir.join("red.png");
+        image::RgbaImage::from_pixel(4, 4, image::Rgba([220, 20, 20, 255])).save(&picture).map_err(|e| e.to_string())?;
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 40, "width": 40, "height": 10, "operation": "new" }))?;
+        core.execute("canvas.decal", &json!({ "path": picture.to_string_lossy(), "face": [20.0, 20.0, 10.0], "width": 80.0 }))?;
+        let out = dir.join("render.png");
+        let camera = ViewCamera { eye: [20.0, 20.0, 200.0], target: [20.0, 20.0, 10.0], up: [0.0, 1.0, 0.0], fov: 0.4 };
+        core.render(&out.to_string_lossy(), 32, 32, 16, camera)?;
+        let png = image::open(&out).map_err(|e| e.to_string())?.to_rgba8();
+        std::fs::remove_dir_all(&dir).ok();
+        let centre = png.get_pixel(16, 16).0;
+        let (r, g) = (u16::from(centre[0]), u16::from(centre[1]));
+        if r > 60 && r > 2 * g { Ok(()) } else { Err(format!("the top's centre is {centre:?}, not red")) }
     }
 
     /// A grounded base with two arms, each on a revolute joint (A, B) to the base's top.

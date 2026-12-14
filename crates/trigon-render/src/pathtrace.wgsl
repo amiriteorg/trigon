@@ -13,6 +13,11 @@
 //                            (transmission, clearcoat, clearcoat roughness, texture kind),
 //                            (emission.rgb, 0), (texture parameters)
 //   texture kinds: 0 none; 1 brushed (axis.xyz, strength); 2 noise (scale, colour, roughness, 0)
+//   decals     6 each (from frame2.z, frame2.w of them): (corner.xyz, opacity),
+//                            (along.xyz, 1/|along|²), (up.xyz, 1/|up|²), (normal.xyz, plane tolerance),
+//                            (texels at, width, height, cover at), (cover triangles, 0, 0, 0);
+//              then each one's texels, four RGBA8 (sRGB) to an entry, rows from the top, and its
+//              cover triangles in picture coordinates, two entries each (s0 t0 s1 t1), (s2 t2 0 0)
 // `env` holds W*H texels (rgb, conditional CDF) then H rows (marginal CDF, row weight, 0, 0).
 
 struct Params {
@@ -26,7 +31,7 @@ struct Params {
     size: vec4<u32>,     // width, height, first row of this dispatch, rows in it
     counts: vec4<u32>,   // triangle table offset, material table offset, triangles, nodes
     frame: vec4<u32>,    // sample index, seed, max bounces, environment width
-    frame2: vec4<u32>,   // environment height, next-event estimation on, 0, 0
+    frame2: vec4<u32>,   // environment height, next-event estimation on, decal table offset, decals
     scalars: vec4<f32>,  // environment total weight, intensity, ray offset, sample clamp (0 = off)
 };
 
@@ -287,6 +292,79 @@ fn apply_texture(m: ptr<function, Mat>, n: ptr<function, vec3<f32>>, p: vec3<f32
     }
     (*m).alpha = rough * rough;
     (*m).f0 = mix(vec3<f32>(dielectric_f0((*m).ior)), (*m).base, (*m).metallic);
+}
+
+// ---- decals: pictures on faces ----
+
+fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
+    return select(pow((c + 0.055) / 1.055, vec3<f32>(2.4)), c / 12.92, c <= vec3<f32>(0.04045));
+}
+
+fn decal_texel(at: u32, i: u32) -> vec4<f32> {
+    return unpack4x8unorm(scene[at + i / 4u][i % 4u]);
+}
+
+fn edge_side(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>) -> f32 {
+    return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+}
+
+fn in_triangle(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>, c: vec2<f32>) -> bool {
+    let d0 = edge_side(p, a, b);
+    let d1 = edge_side(p, b, c);
+    let d2 = edge_side(p, c, a);
+    let has_neg = d0 < -1e-6 || d1 < -1e-6 || d2 < -1e-6;
+    let has_pos = d0 > 1e-6 || d1 > 1e-6 || d2 > 1e-6;
+    return !(has_neg && has_pos);
+}
+
+// A hit on a decal (on its plane, inside its rectangle and the part its face covers) takes the
+// picture's colour over its own by the picture's alpha and the decal's opacity, as paint: a
+// dielectric there, however metallic the body.
+fn apply_decals(m: ptr<function, Mat>, p: vec3<f32>) {
+    var changed = false;
+    for (var k = 0u; k < P.frame2.w; k++) {
+        let at = P.frame2.z + 6u * k;
+        let o = bitcast<vec4<f32>>(scene[at]);
+        let along = bitcast<vec4<f32>>(scene[at + 1u]);
+        let up = bitcast<vec4<f32>>(scene[at + 2u]);
+        let nrm = bitcast<vec4<f32>>(scene[at + 3u]);
+        let info = scene[at + 4u];
+        let covers = scene[at + 5u].x;
+        let r = p - o.xyz;
+        if (o.w <= 0.0 || abs(dot(r, nrm.xyz)) > nrm.w) {
+            continue;
+        }
+        let st = vec2<f32>(dot(r, along.xyz) * along.w, dot(r, up.xyz) * up.w);
+        if (any(st < vec2<f32>(0.0)) || any(st > vec2<f32>(1.0))) {
+            continue;
+        }
+        if (covers > 0u) {
+            var inside = false;
+            for (var i = 0u; i < covers; i++) {
+                let c0 = bitcast<vec4<f32>>(scene[info.w + 2u * i]);
+                let c1 = bitcast<vec4<f32>>(scene[info.w + 2u * i + 1u]);
+                if (in_triangle(st, c0.xy, c0.zw, c1.xy)) {
+                    inside = true;
+                    break;
+                }
+            }
+            if (!inside) {
+                continue;
+            }
+        }
+        let w = info.y;
+        let h = info.z;
+        let x = min(u32(st.x * f32(w)), w - 1u);
+        let y = min(u32((1.0 - st.y) * f32(h)), h - 1u);
+        let c = decal_texel(info.x, y * w + x);
+        let a = clamp(c.w * o.w, 0.0, 1.0);
+        (*m).base = mix((*m).base, srgb_to_linear(c.xyz), a);
+        (*m).metallic = mix((*m).metallic, 0.0, a);
+        changed = true;
+    }
+    if (changed) {
+        (*m).f0 = mix(vec3<f32>(dielectric_f0((*m).ior)), (*m).base, (*m).metallic);
+    }
 }
 
 // ---- clearcoat: a clear dielectric layer (index 1.5) over the base ----
@@ -758,6 +836,9 @@ fn trace_main(@builtin(global_invocation_id) gid: vec3<u32>) {
         }
         if (m.tex_kind != 0u) {
             apply_texture(&m, &ns, p);
+        }
+        if (P.frame2.w != 0u) {
+            apply_decals(&m, p);
         }
         if (m.transmission > 0.0 && rng_next(&rng) < m.transmission) {
             if (bounce == 0u) {

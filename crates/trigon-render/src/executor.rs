@@ -51,6 +51,7 @@ pub struct PathTraceExecutor {
     gpu: std::result::Result<Arc<Gpu>, String>,
     environment: Arc<Environment>,
     looks: Looks,
+    decals: Arc<Vec<scene::Decal>>,
 }
 
 /// Trigon's materials for the design being rendered, shared with the app that edits them; a
@@ -60,12 +61,19 @@ pub type Looks = Arc<std::sync::RwLock<Option<trigon_studio::Studio>>>;
 impl PathTraceExecutor {
     /// On an existing device (an application's), lit by the studio environment.
     pub fn new(gpu: Arc<Gpu>) -> Self {
-        PathTraceExecutor { gpu: Ok(gpu), environment: Arc::new(Environment::studio()), looks: Looks::default() }
+        PathTraceExecutor { gpu: Ok(gpu), environment: Arc::new(Environment::studio()), looks: Looks::default(), decals: Arc::default() }
     }
 
     /// Renders with the materials in `looks` over SolidCraft's (see [`scene::flatten_with`]).
     pub fn with_looks(mut self, looks: Looks) -> Self {
         self.looks = looks;
+        self
+    }
+
+    /// Renders `decals` (pictures on faces, which a product scene does not carry) over the
+    /// surfaces they lie on.
+    pub fn with_decals(mut self, decals: Vec<scene::Decal>) -> Self {
+        self.decals = Arc::new(decals);
         self
     }
 
@@ -79,7 +87,7 @@ impl PathTraceExecutor {
     }
 
     pub fn unavailable(reason: impl Into<String>) -> Self {
-        PathTraceExecutor { gpu: Err(reason.into()), environment: Arc::new(Environment::studio()), looks: Looks::default() }
+        PathTraceExecutor { gpu: Err(reason.into()), environment: Arc::new(Environment::studio()), looks: Looks::default(), decals: Arc::default() }
     }
 
     /// Lights renders with `environment` instead of the studio.
@@ -234,6 +242,7 @@ impl ImageExecutor for PathTraceExecutor {
             gpu,
             environment,
             looks,
+            decals: self.decals.clone(),
             request,
             options,
             cancel,
@@ -270,6 +279,7 @@ struct Work {
     environment: Arc<Environment>,
     /// Trigon's materials as they were when the job started.
     looks: Option<trigon_studio::Studio>,
+    decals: Arc<Vec<scene::Decal>>,
     request: ImageRequest,
     options: JobOptions,
     cancel: CancelToken,
@@ -326,7 +336,8 @@ impl ImageWork for Work {
             Stage::Prepare(scene) => {
                 let cancel = self.cancel.clone();
                 let cancelled = move || cancel.is_cancelled();
-                let flat = scene::flatten_with(&scene, self.looks.as_ref(), &cancelled).map_err(job_error)?;
+                let mut flat = scene::flatten_with(&scene, self.looks.as_ref(), &cancelled).map_err(job_error)?;
+                flat.decals = self.decals.as_ref().clone();
                 drop(scene);
                 let bvh = bvh::build(&flat.triangles, &cancelled).map_err(job_error)?;
                 self.cancel.check()?;
