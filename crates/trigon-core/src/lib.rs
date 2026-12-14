@@ -84,6 +84,23 @@ pub struct SceneBody {
     pub roughness: f32,
 }
 
+/// A picture placed in the design: a canvas, or a decal on a face.
+#[derive(Clone, Debug, Default)]
+pub struct SceneImage {
+    pub id: u64,
+    /// The picture's bottom-left, bottom-right, top-right and top-left corners in the world.
+    pub corners: [[f32; 3]; 4],
+    pub opacity: f32,
+    /// Its size in pixels, and its pixels: RGBA, rows from the top.
+    pub size: [u32; 2],
+    pub rgba: Vec<u8>,
+    /// A decal's part its face shows, as triangles of image coordinates [s, t] (0 to 1 from the
+    /// bottom-left corner, along the bottom and up the left edge); empty: the whole picture.
+    pub cover: Vec<[[f32; 2]; 3]>,
+    /// On a face itself, as part of the body's look.
+    pub decal: bool,
+}
+
 /// The design as it is drawn now.
 #[derive(Clone, Debug, Default)]
 pub struct Scene {
@@ -167,6 +184,7 @@ impl Core {
         match command {
             // Trigon's own commands, built on the engine's.
             "trigon.sketch_on_face" => self.sketch_on_face(params),
+            "trigon.decal" => self.decal(params),
             "trigon.convert_mesh" => self.convert_mesh(params),
             "trigon.motion_pose" => self.motion_pose(params),
             "trigon.motion_rest" => Ok(self.motion_rest()),
@@ -238,6 +256,85 @@ impl Core {
         let plane = self.session.execute("construct.plane.tangent", &json!({ "face": { "face": face } })).map_err(|e| e.to_string())?;
         let name = plane["name"].as_str().ok_or("the tangent plane has no name")?.to_owned();
         self.session.execute("sketch.create", &json!({ "plane": name })).map_err(|e| e.to_string())
+    }
+
+    /// Decal on a tapped face, `{path, face: [x, y, z], body, index, width?}`: the picture
+    /// centred where the face was tapped. The point a tap reads back from the GPU's depth lies
+    /// a little off the face, which the engine refuses, so it is first put on the face's plane.
+    fn decal(&mut self, p: &Value) -> Result<Value, String> {
+        let path = p.get("path").and_then(Value::as_str).ok_or("a decal needs `path`: the picture")?;
+        let body = p.get("body").and_then(Value::as_str).ok_or("a decal needs the tapped face's `body`")?;
+        let index = p.get("index").and_then(Value::as_u64).ok_or("a decal needs the tapped face's `index`")?;
+        let at: Vec<f64> = p.get("face").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_f64).collect();
+        let [x, y, z] = at[..] else { return Err("`face` is the tapped point, [x, y, z]".into()) };
+        let world = self.world();
+        let solid = world.bodies.iter().find(|b| b.name == body).ok_or_else(|| format!("no body {body}"))?;
+        let mesh = solid.mesh();
+        let triangle = mesh
+            .triangles
+            .iter()
+            .zip(&mesh.tri_face)
+            .find(|(_, f)| u64::from(**f) == index)
+            .map(|(t, _)| t.map(|v| mesh.positions[v as usize]))
+            .ok_or_else(|| format!("{body} has no face {index}"))?;
+        let [a, b, c] = triangle;
+        let n = (b - a).cross(c - a);
+        let length = n.len();
+        if length <= 0.0 {
+            return Err("the tapped face has no area".into());
+        }
+        let n = n * (1.0 / length);
+        let q = cad_values::Vec3::new(x, y, z);
+        let on = q - n * (q - a).dot(n);
+        let mut params = json!({ "path": path, "face": { "face": [on.x, on.y, on.z], "body": body, "index": index } });
+        if let Some(width) = p.get("width") {
+            params["width"] = width.clone();
+        }
+        self.session.execute("canvas.decal", &params).map_err(|e| e.to_string())
+    }
+
+    /// The pictures placed in the design, as the viewport draws them: each visible canvas with
+    /// any opacity, where its component's first occurrence puts it, decoded and turned upright.
+    /// A decal (a picture on a face itself) covers only what its face shows of it; one its face
+    /// no longer reaches is left out.
+    pub fn images(&self) -> Vec<SceneImage> {
+        const MAX_SIDE: u32 = 2048;
+        let doc = &self.session.doc;
+        let state = self.world();
+        let (vals, _) = doc.param_values();
+        let mut out = Vec::new();
+        for c in &doc.canvases {
+            if !c.visible || c.opacity <= 0.0 || doc.canvas_rolled_back(c) {
+                continue;
+            }
+            let Ok(corners) = doc.canvas_corners(&vals, c, &state) else { continue };
+            let decal = c.on_face();
+            let cover = if decal { doc.canvas_face_cover(&vals, c, &state) } else { None };
+            if cover.as_ref().is_some_and(Vec::is_empty) {
+                continue;
+            }
+            let bytes = c.bytes();
+            let decoded = match image::guess_format(bytes) {
+                Ok(image::ImageFormat::Png | image::ImageFormat::Jpeg) => image::load_from_memory(bytes).ok(),
+                _ => None,
+            };
+            let Some(mut picture) = decoded else { continue };
+            solidcraft_engine::render::image_orientation::turn(&mut picture, c.orientation);
+            if picture.width() > MAX_SIDE || picture.height() > MAX_SIDE {
+                picture = picture.thumbnail(MAX_SIDE, MAX_SIDE);
+            }
+            let rgba = picture.to_rgba8();
+            out.push(SceneImage {
+                id: c.id,
+                corners: corners.map(|p| [p.x as f32, p.y as f32, p.z as f32]),
+                opacity: c.opacity.clamp(0.0, 1.0) as f32,
+                size: [rgba.width(), rgba.height()],
+                rgba: rgba.into_raw(),
+                cover: cover.unwrap_or_default().into_iter().map(|t| t.map(|p| p.map(|x| x as f32))).collect(),
+                decal,
+            });
+        }
+        out
     }
 
     /// Changes whenever the design does (render-only changes too).
@@ -2851,6 +2948,71 @@ mod tests {
         }
         let stopped = turned(true)?;
         if stopped.is_nan() || stopped.abs() < 1.0 { Err(format!("with contact the arm turned to {stopped}")) } else { Ok(()) }
+    }
+
+    /// A decal on a box's top face comes back as one picture lying on that face, its pixels
+    /// decoded, and covering only the face: one 60 mm wide on a 40 mm face shows the middle
+    /// two thirds of it.
+    #[test]
+    fn a_decal_comes_back_on_its_face() -> Result<(), String> {
+        let dir = std::env::temp_dir().join(format!("trigon-decal-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let path = dir.join("logo.png");
+        image::RgbaImage::from_fn(8, 4, |x, _| image::Rgba([if x < 4 { 255 } else { 0 }, 0, 0, 255])).save(&path).map_err(|e| e.to_string())?;
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 40, "width": 40, "height": 10, "operation": "new" }))?;
+        if !core.images().is_empty() {
+            return Err("a picture before any was placed".into());
+        }
+        core.execute("canvas.decal", &json!({ "path": path.to_string_lossy(), "face": [20.0, 20.0, 10.0], "width": 60.0 }))?;
+        let images = core.images();
+        let [image] = images.as_slice() else { return Err(format!("{} pictures", images.len())) };
+        if image.size != [8, 4] || image.rgba.len() != 8 * 4 * 4 || image.rgba[0] != 255 {
+            return Err(format!("pixels {:?}, first {:?}", image.size, &image.rgba[..4.min(image.rgba.len())]));
+        }
+        if image.corners.iter().any(|c| (c[2] - 10.0).abs() > 1e-4) {
+            return Err(format!("not on the top: {:?}", image.corners));
+        }
+        let s: Vec<f32> = image.cover.iter().flatten().map(|p| p[0]).collect();
+        let (lo, hi) = (s.iter().copied().fold(f32::MAX, f32::min), s.iter().copied().fold(f32::MIN, f32::max));
+        if s.is_empty() || (lo - 1.0 / 6.0).abs() > 1e-3 || (hi - 5.0 / 6.0).abs() > 1e-3 {
+            return Err(format!("the cover spans s {lo}..{hi}, not the face's 1/6..5/6"));
+        }
+        std::fs::remove_dir_all(&dir).ok();
+        Ok(())
+    }
+
+    /// A decal as the app places it: on the face tapped, named by its body and index, centred
+    /// at the tapped point, which the GPU reads back a little off the face (here 0.0134 mm
+    /// above the top, which `canvas.decal` refuses as on no face).
+    #[test]
+    fn a_decal_goes_on_the_tapped_face() -> Result<(), String> {
+        let dir = std::env::temp_dir().join(format!("trigon-tapped-decal-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let path = dir.join("logo.png");
+        image::RgbaImage::from_pixel(4, 2, image::Rgba([40, 40, 45, 255])).save(&path).map_err(|e| e.to_string())?;
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 40, "width": 40, "height": 20, "operation": "new" }))?;
+        let scene = core.scene();
+        let b = &scene.bodies[0];
+        let top = b
+            .indices
+            .chunks(3)
+            .zip(&b.tri_face)
+            .find(|(t, _)| t.iter().all(|&v| (b.positions[v as usize * 3 + 2] - 20.0).abs() < 1e-4))
+            .map(|(_, f)| *f)
+            .ok_or("no top face")?;
+        let tapped = [16.8477, 12.7403, 20.0134];
+        core.execute("trigon.decal", &json!({ "path": path.to_string_lossy(), "face": tapped, "body": b.name, "index": top }))?;
+        let images = core.images();
+        std::fs::remove_dir_all(&dir).ok();
+        let [image] = images.as_slice() else { return Err(format!("{} pictures", images.len())) };
+        let centre: Vec<f32> = (0..3).map(|k| image.corners.iter().map(|c| c[k]).sum::<f32>() / 4.0).collect();
+        if (centre[2] - 20.0).abs() > 1e-3 || (centre[0] - 16.8477).abs() > 0.05 || (centre[1] - 12.7403).abs() > 0.05 {
+            Err(format!("centred at {centre:?}"))
+        } else {
+            Ok(())
+        }
     }
 
     /// A grounded base with two arms, each on a revolute joint (A, B) to the base's top.

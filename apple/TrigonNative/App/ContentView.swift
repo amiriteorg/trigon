@@ -44,6 +44,8 @@ struct ContentView: View {
     @State private var makingSheet = false
     @State private var shareSheet: URL?
     @State private var importing = false
+    /// The face a picture is going on, while the file picker is open for a decal (nil: Insert).
+    @State private var decalFace: Pick?
     @State private var animPanel = true
     @State private var preview: Task<Void, Never>?
     @State private var previewStart: Camera?
@@ -175,7 +177,8 @@ struct ContentView: View {
         .statusBarHidden()
         #endif
         .fileImporter(isPresented: $importing,
-                      allowedContentTypes: Interchange.allExtensions.compactMap { UTType(filenameExtension: $0) },
+                      allowedContentTypes: (decalFace == nil ? Interchange.allExtensions : Interchange.pictureExtensions)
+                          .compactMap { UTType(filenameExtension: $0) },
                       onCompletion: { insert($0.map { [$0] }) })
         .sheet(item: $render) { r in RenderSheet(result: r) }
         .sheet(item: $drawing) { d in DrawingSheet(result: d) }
@@ -928,7 +931,7 @@ struct ContentView: View {
             Button("Render", systemImage: "camera.aperture") { renderView() }.keyboardShortcut("r", modifiers: .command)
             Button("Drawing", systemImage: "doc.richtext") { makeDrawing() }.keyboardShortcut("d", modifiers: .command)
             Divider()
-            Button("Insert…", systemImage: "square.and.arrow.down") { importing = true }.keyboardShortcut("i", modifiers: [.command, .shift])
+            Button("Insert…", systemImage: "square.and.arrow.down") { decalFace = nil; importing = true }.keyboardShortcut("i", modifiers: [.command, .shift])
             Menu("Export", systemImage: "square.and.arrow.up") {
                 ForEach(Interchange.exports, id: \.0) { ext, label in Button(label) { export(ext) } }
             }
@@ -955,8 +958,20 @@ struct ContentView: View {
         let copy = folder.appendingPathComponent(picked.lastPathComponent)
         guard (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)) != nil,
               (try? FileManager.default.copyItem(at: picked, to: copy)) != nil,
-              let (command, params) = Interchange.insert(copy) else { return }
+              let (command, params) = decalFace.map({ Interchange.decal(copy, on: $0, bodies: bodyNames) }) ?? Interchange.insert(copy) else { return }
+        decalFace = nil
         run(command, params)
+    }
+
+    /// Decal: a picture on the selected face, centred where it was tapped. Asks for the
+    /// picture once a face is selected.
+    private func placeDecal() {
+        guard let face = viewport.selections.last(where: { $0.kind == .face }) else {
+            document.explain("Select a face for the decal, then choose Decal.")
+            return
+        }
+        decalFace = face
+        importing = true
     }
 
     /// The Browser: the document's tree, with its menus.
@@ -1005,13 +1020,14 @@ struct ContentView: View {
         let exports = Interchange.exports.map { ext, label in
             RibbonItem(id: "export-\(ext)", icon: "tg_export", label: "Export \(label)", badge: label) { export(ext) }
         }
-        let insert = RibbonItem(id: "insert", icon: "tg_import", label: "Insert") { importing = true }
+        let insert = RibbonItem(id: "insert", icon: "tg_import", label: "Insert") { decalFace = nil; importing = true }
+        let decal = RibbonItem(id: "decal", icon: "tg_decal", label: "Decal") { placeDecal() }
         return [
             .solid: [("Inspect", inspect)],
             .sheetMetal: [("Export", [RibbonItem(id: "flatdxf", icon: "tg_dxf", label: "Flat Pattern DXF") { exportFlatPattern() }])],
-            .mesh: [("Insert", [RibbonItem(id: "insert-mesh", icon: "tg_import", label: "Insert Mesh") { importing = true }]),
+            .mesh: [("Insert", [RibbonItem(id: "insert-mesh", icon: "tg_import", label: "Insert Mesh") { decalFace = nil; importing = true }]),
                     ("Export", exports.filter { $0.id != "export-step" })],
-            .utilities: [("Design", [RibbonItem(id: "params", icon: "tg_params", label: "Parameters") { open(.parameters) }, insert]),
+            .utilities: [("Design", [RibbonItem(id: "params", icon: "tg_params", label: "Parameters") { open(.parameters) }, insert, decal]),
                          ("Export", exports), ("Inspect", inspect)],
         ]
     }

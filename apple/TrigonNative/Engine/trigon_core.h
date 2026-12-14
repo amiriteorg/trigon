@@ -25,6 +25,17 @@ typedef struct {
     const float *values;
 } TcBody;
 
+typedef struct {
+    float corners[12];        // bottom-left, bottom-right, top-right, top-left: x, y, z each (mm)
+    float opacity;
+    uint32_t width;
+    uint32_t height;
+    const uint8_t *rgba;      // width * height * 4 bytes, rows from the top
+    const float *cover;       // triangles of image coordinates (s, t), six floats each
+    uint32_t cover_count;     // none: the whole picture
+    bool decal;               // on a face itself
+} TcImage;
+
 TcCore *tc_new(void);
 void tc_free(TcCore *core);
 char *tc_open(TcCore *core, const char *path);
@@ -54,6 +65,8 @@ uint32_t tc_scene_body_count(const TcScene *scene);
 uint64_t tc_scene_revision(const TcScene *scene);
 bool tc_scene_bounds(const TcScene *scene, float *min, float *max);
 bool tc_scene_body(const TcScene *scene, uint32_t index, TcBody *body);
+uint32_t tc_scene_image_count(const TcScene *scene);
+bool tc_scene_image(const TcScene *scene, uint32_t index, TcImage *image);
 void tc_scene_free(TcScene *scene);
 
 void tc_string_free(char *s);

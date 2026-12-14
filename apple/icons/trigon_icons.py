@@ -344,6 +344,14 @@ def i_contact():
             line([iso(0, -6, 14, ox=32, oy=38), iso(0, 6, 14, ox=32, oy=38), iso(0, 6, 0, ox=32, oy=38)], HOT, 3.2)]
 
 
+def i_decal():
+    # A picture laid on a block's top face: a white frame with a hill and a sun.
+    P = iso
+    pic = [P(-9, -9, 14), P(9, -9, 14), P(9, 9, 14), P(-9, 9, 14)]
+    hill = [P(-9, 9, 14), P(-2, -2, 14), P(3, 3, 14), P(9, -3, 14), P(9, 9, 14)]
+    return [*box(-14, -14, 0, 28, 28, 14), poly(pic, HOT, w=1.8), poly(hill, RIGHT, w=1.4), ellipse(*P(4, -5, 14), 3.2, 1.9, fill=LEFT, w=1.2)]
+
+
 def i_text():
     return [text(32, 46, "Aa", 30, LINE)]
 

@@ -37,10 +37,36 @@ struct FaceLook: Equatable, Sendable {
     let roughness: Float
 }
 
+/// A picture placed in the design (a canvas, or a decal on a face), copied out of the engine.
+struct SceneImage: Sendable {
+    /// Bottom-left, bottom-right, top-right and top-left, in the world (mm).
+    let corners: [SIMD3<Float>]
+    let opacity: Float
+    let width: Int
+    let height: Int
+    /// RGBA, rows from the top.
+    let rgba: [UInt8]
+    /// Triangles of image coordinates (s, t from the bottom-left) it shows through; empty: all.
+    let cover: [SIMD2<Float>]
+    let decal: Bool
+
+    /// The picture as triangles to draw: position and texture coordinate (u right, v down) per
+    /// corner, three per triangle. Image coordinates map onto the picture's corners, so a
+    /// decal's cover lands on the part of its face it covers.
+    var triangles: [(position: SIMD3<Float>, uv: SIMD2<Float>)] {
+        guard corners.count == 4 else { return [] }
+        let st: [SIMD2<Float>] = cover.isEmpty ? [SIMD2(0, 0), SIMD2(1, 0), SIMD2(1, 1), SIMD2(0, 0), SIMD2(1, 1), SIMD2(0, 1)] : cover
+        let (o, along, up) = (corners[0], corners[1] - corners[0], corners[3] - corners[0])
+        return st.map { p in (o + along * p.x + up * p.y, SIMD2(p.x, 1 - p.y)) }
+    }
+}
+
 /// The design as drawn now. `revision` changes whenever the design does.
 struct SceneSnapshot: Sendable {
     var revision: UInt64 = 0
     var bodies: [SceneBody] = []
+    /// Canvases and decals.
+    var images: [SceneImage] = []
     var min = SIMD3<Double>(repeating: 0)
     var max = SIMD3<Double>(repeating: 0)
     var isEmpty: Bool { bodies.isEmpty }

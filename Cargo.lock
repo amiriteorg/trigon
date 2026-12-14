@@ -5574,6 +5574,7 @@ name = "trigon-core"
 version = "0.1.0"
 dependencies = [
  "cad-values",
+ "image",
  "log",
  "serde_json",
  "solidcraft-engine",

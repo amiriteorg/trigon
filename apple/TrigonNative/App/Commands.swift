@@ -833,6 +833,17 @@ enum Interchange {
         return command.map { ($0, ["path": url.path]) }
     }
 
+    /// Pictures a decal takes.
+    static let pictureExtensions = ["png", "jpg", "jpeg", "svg"]
+
+    /// The command that lays the picture at `url` on the face picked (by its body's name and
+    /// index), centred where it was tapped; nil for another kind of file or a pick that is no
+    /// face of a named body.
+    static func decal(_ url: URL, on face: Pick, bodies: [Int: String]) -> (String, [String: Any])? {
+        guard face.kind == .face, pictureExtensions.contains(url.pathExtension.lowercased()), let body = bodies[face.body] else { return nil }
+        return ("trigon.decal", ["path": url.path, "face": CommandInputs.point(face), "body": body, "index": face.index])
+    }
+
     /// The command that exports the design as `ext`, named `name`, into `folder`.
     static func export(_ ext: String, name: String, in folder: URL) -> (String, [String: Any]) {
         ("file.export", ["path": folder.appendingPathComponent("\(name).\(ext)").path])

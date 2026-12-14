@@ -261,3 +261,39 @@ vertex LOut line_vertex(uint vid [[vertex_id]], uint seg [[instance_id]], consta
 }
 
 fragment float4 line_fragment(LOut in [[stage_in]], constant LineUniforms &u [[buffer(1)]]) { return u.color; }
+
+// Canvases and decals: textured triangles (x, y, z, u, v per corner) at their faces' depth,
+// drawn a hair nearer so a decal shows on its face, blended by the picture's alpha and opacity.
+struct PictureUniforms {
+    float4x4 viewProj;
+    float4 clip;
+    float opacity;
+    uint sectioned;
+};
+
+struct POut {
+    float4 position [[position]];
+    float3 world;
+    float2 uv;
+};
+
+vertex POut picture_vertex(uint vid [[vertex_id]], device const float *v [[buffer(0)]], constant PictureUniforms &u [[buffer(1)]]) {
+    POut o;
+    device const float *p = v + vid * 5;
+    o.world = float3(p[0], p[1], p[2]);
+    o.uv = float2(p[3], p[4]);
+    o.position = u.viewProj * float4(o.world, 1);
+    // Reverse Z: a larger depth is nearer. 0.05% of the distance nearer beats the face it is on.
+    o.position.z *= 1.0005;
+    return o;
+}
+
+fragment float4 picture_fragment(POut in [[stage_in]], constant PictureUniforms &u [[buffer(1)]],
+                                 texture2d<float> picture [[texture(0)]]) {
+    if (u.sectioned != 0 && dot(in.world, u.clip.xyz) > u.clip.w) discard_fragment();
+    constexpr sampler s(filter::linear, mip_filter::linear, address::clamp_to_edge);
+    float4 c = picture.sample(s, in.uv);
+    c.a *= u.opacity;
+    if (c.a < 0.004) discard_fragment();
+    return c;
+}

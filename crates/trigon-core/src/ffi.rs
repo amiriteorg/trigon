@@ -37,6 +37,25 @@ pub struct TcBody {
 pub struct TcScene {
     scene: Scene,
     names: Vec<CString>,
+    images: Vec<crate::SceneImage>,
+}
+
+/// One picture of a scene (a canvas or a decal) as the C side reads it: pointers into the scene,
+/// valid until it is freed.
+#[repr(C)]
+pub struct TcImage {
+    /// Bottom-left, bottom-right, top-right and top-left corners: x, y, z each.
+    pub corners: [f32; 12],
+    pub opacity: f32,
+    pub width: u32,
+    pub height: u32,
+    /// RGBA, rows from the top, `width * height * 4` bytes.
+    pub rgba: *const u8,
+    /// Triangles of image coordinates (s, t: six floats each) the picture shows through; none:
+    /// the whole picture.
+    pub cover: *const f32,
+    pub cover_count: u32,
+    pub decal: bool,
 }
 
 fn arg<'a>(s: *const c_char) -> Option<&'a str> {
@@ -234,10 +253,10 @@ pub extern "C" fn tc_revision(core: *const Core) -> u64 {
 pub extern "C" fn tc_scene(core: *const Core) -> *mut TcScene {
     // SAFETY: as in `with`; read only.
     let Some(core) = (unsafe { core.as_ref() }) else { return std::ptr::null_mut() };
-    match catch_unwind(AssertUnwindSafe(|| core.scene())) {
-        Ok(scene) => {
+    match catch_unwind(AssertUnwindSafe(|| (core.scene(), core.images()))) {
+        Ok((scene, images)) => {
             let names = scene.bodies.iter().map(|b| CString::new(b.name.replace('\0', " ")).unwrap_or_default()).collect();
-            Box::into_raw(Box::new(TcScene { scene, names }))
+            Box::into_raw(Box::new(TcScene { scene, names, images }))
         }
         Err(_) => std::ptr::null_mut(),
     }
@@ -307,6 +326,41 @@ pub extern "C" fn tc_scene_body(scene: *const TcScene, index: u32, body: *mut Tc
 }
 
 /// Frees a scene from tc_scene.
+/// How many pictures the scene has.
+#[unsafe(no_mangle)]
+pub extern "C" fn tc_scene_image_count(scene: *const TcScene) -> u32 {
+    // SAFETY: `scene` came from tc_scene and is not freed yet.
+    unsafe { scene.as_ref() }.map_or(0, |s| u32::try_from(s.images.len()).unwrap_or(u32::MAX))
+}
+
+/// Picture `index` into `image`; false past the end.
+#[unsafe(no_mangle)]
+pub extern "C" fn tc_scene_image(scene: *const TcScene, index: u32, image: *mut TcImage) -> bool {
+    // SAFETY: as above; `image` points at a writable TcImage.
+    let Some(s) = (unsafe { scene.as_ref() }) else { return false };
+    let Some(i) = s.images.get(index as usize) else { return false };
+    if image.is_null() {
+        return false;
+    }
+    let mut corners = [0.0; 12];
+    for (k, c) in i.corners.iter().flatten().enumerate() {
+        corners[k] = *c;
+    }
+    let view = TcImage {
+        corners,
+        opacity: i.opacity,
+        width: i.size[0],
+        height: i.size[1],
+        rgba: i.rgba.as_ptr(),
+        cover: i.cover.as_ptr().cast::<f32>(),
+        cover_count: u32::try_from(i.cover.len()).unwrap_or(u32::MAX),
+        decal: i.decal,
+    };
+    // SAFETY: checked non-null above; the caller gives a TcImage to fill.
+    unsafe { image.write(view) };
+    true
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn tc_scene_free(scene: *mut TcScene) {
     if !scene.is_null() {

@@ -199,6 +199,18 @@ actor Engine {
                 roughness: b.roughness,
                 values: b.values == nil ? [] : copy(b.values, v)))
         }
+        for i in 0..<tc_scene_image_count(scene) {
+            var m = TcImage()
+            guard tc_scene_image(scene, i, &m), m.width > 0, m.height > 0, let rgba = m.rgba else { continue }
+            let c = withUnsafeBytes(of: m.corners) { Array($0.bindMemory(to: Float.self)) }
+            let cover = m.cover.map { Array(UnsafeBufferPointer(start: $0, count: Int(m.cover_count) * 6)) } ?? []
+            snapshot.images.append(SceneImage(
+                corners: (0..<4).map { SIMD3(c[$0 * 3], c[$0 * 3 + 1], c[$0 * 3 + 2]) },
+                opacity: m.opacity, width: Int(m.width), height: Int(m.height),
+                rgba: Array(UnsafeBufferPointer(start: rgba, count: Int(m.width) * Int(m.height) * 4)),
+                cover: stride(from: 0, to: cover.count, by: 2).map { SIMD2(cover[$0], cover[$0 + 1]) },
+                decal: m.decal))
+        }
         return snapshot
     }
 }

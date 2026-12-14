@@ -86,6 +86,9 @@ final class TrigonDocument: ReferenceFileDocument {
     /// what the engine said (the ids a sketch shape created), nil when it failed. A change is
     /// one step on the system's undo stack (⌘Z, the Edit menu, three-finger undo).
     @discardableResult
+    /// Shows a line of guidance where errors show, until the next command.
+    func explain(_ text: String) { message = text }
+
     func run(_ command: String, _ params: [String: Any] = [:], undo: UndoManager? = nil) async -> Any? {
         var answer: Any?
         do {

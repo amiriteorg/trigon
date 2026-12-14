@@ -70,6 +70,24 @@ final class Renderer: NSObject, MTKViewDelegate {
     }
     private var bodies: [GPUBody] = []
 
+    /// A canvas or decal on the GPU: its triangles (x, y, z, u, v) and its picture.
+    private struct GPUPicture {
+        let vertices: MTLBuffer
+        let count: Int
+        let texture: MTLTexture
+        let opacity: Float
+    }
+    private var pictures: [GPUPicture] = []
+    private let picturePipeline: MTLRenderPipelineState
+    private let pictureState: MTLDepthStencilState
+
+    private struct PictureUniforms {
+        var viewProj: simd_float4x4
+        var clip: SIMD4<Float>
+        var opacity: Float
+        var sectioned: UInt32
+    }
+
     var camera = Camera.looking(at: .zero, distance: 300)
     /// Everything highlighted as selected (a dialog's picks, or the one picked).
     var selection: [Pick] = []
@@ -123,6 +141,25 @@ final class Renderer: NSObject, MTKViewDelegate {
               let meshPick = pipeline("mesh_vertex", "mesh_pick", mesh: true, pick: true),
               let edgePick = pipeline("edge_pick_vertex", "edge_pick", mesh: false, pick: true),
               let line = pipeline("line_vertex", "line_fragment", mesh: false, pick: false) else { return nil }
+        let pictureDescriptor = MTLRenderPipelineDescriptor()
+        pictureDescriptor.vertexFunction = library.makeFunction(name: "picture_vertex")
+        pictureDescriptor.fragmentFunction = library.makeFunction(name: "picture_fragment")
+        pictureDescriptor.depthAttachmentPixelFormat = .depth32Float
+        pictureDescriptor.rasterSampleCount = view.sampleCount
+        let blend = pictureDescriptor.colorAttachments[0]!
+        blend.pixelFormat = view.colorPixelFormat
+        blend.isBlendingEnabled = true
+        blend.sourceRGBBlendFactor = .sourceAlpha
+        blend.destinationRGBBlendFactor = .oneMinusSourceAlpha
+        blend.sourceAlphaBlendFactor = .one
+        blend.destinationAlphaBlendFactor = .oneMinusSourceAlpha
+        let pictureDepth = MTLDepthStencilDescriptor()
+        pictureDepth.depthCompareFunction = .greaterEqual
+        pictureDepth.isDepthWriteEnabled = false
+        guard let picture = try? device.makeRenderPipelineState(descriptor: pictureDescriptor),
+              let pictureState = device.makeDepthStencilState(descriptor: pictureDepth) else { return nil }
+        picturePipeline = picture
+        self.pictureState = pictureState
         linePipeline = line
         meshPipeline = mesh
         edgePipeline = edge
@@ -170,6 +207,41 @@ final class Renderer: NSObject, MTKViewDelegate {
                 return (buffer, face.count, look)
             }
             return gpu
+        }
+        pictures = scene.images.compactMap(picture)
+    }
+
+    /// A picture's triangles and texture (mipmapped, so a large one stays smooth far off).
+    private func picture(_ image: SceneImage) -> GPUPicture? {
+        let triangles = image.triangles
+        guard !triangles.isEmpty, image.rgba.count >= image.width * image.height * 4 else { return nil }
+        let floats = triangles.flatMap { [$0.position.x, $0.position.y, $0.position.z, $0.uv.x, $0.uv.y] }
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: image.width, height: image.height, mipmapped: true)
+        d.usage = [.shaderRead]
+        guard let vertices = device.makeBuffer(bytes: floats, length: floats.count * 4, options: .storageModeShared),
+              let texture = device.makeTexture(descriptor: d) else { return nil }
+        texture.replace(region: MTLRegionMake2D(0, 0, image.width, image.height), mipmapLevel: 0, withBytes: image.rgba, bytesPerRow: image.width * 4)
+        if texture.mipmapLevelCount > 1, let cmd = queue.makeCommandBuffer(), let blit = cmd.makeBlitCommandEncoder() {
+            blit.generateMipmaps(for: texture)
+            blit.endEncoding()
+            cmd.commit()
+        }
+        return GPUPicture(vertices: vertices, count: triangles.count, texture: texture, opacity: image.opacity)
+    }
+
+    /// The canvases and decals, over the faces they lie on and behind anything nearer.
+    private func drawPictures(_ enc: MTLRenderCommandEncoder, _ base: Uniforms) {
+        guard !pictures.isEmpty else { return }
+        enc.setDepthStencilState(pictureState)
+        enc.setRenderPipelineState(picturePipeline)
+        enc.setCullMode(.none)
+        for p in pictures {
+            var u = PictureUniforms(viewProj: base.viewProj, clip: base.clip, opacity: p.opacity, sectioned: base.sectioned)
+            enc.setVertexBuffer(p.vertices, offset: 0, index: 0)
+            enc.setVertexBytes(&u, length: MemoryLayout<PictureUniforms>.stride, index: 1)
+            enc.setFragmentBytes(&u, length: MemoryLayout<PictureUniforms>.stride, index: 1)
+            enc.setFragmentTexture(p.texture, index: 0)
+            enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: p.count)
         }
     }
 
@@ -253,6 +325,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         var u = uniforms(size: size)
         u.edgeWidth = Float(1.25 * scale)
         encode(enc, u, pick: false)
+        drawPictures(enc, u)
         drawLines(enc, [(grid.minor, SIMD4(0.205, 0.205, 0.225, 1), 1), (grid.major, SIMD4(0.27, 0.27, 0.29, 1), 1)],
                   state: gridState, viewProj: u.viewProj, size: size)
         drawOverlays(enc, viewProj: u.viewProj, size: size)
