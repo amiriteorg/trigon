@@ -25,12 +25,12 @@ enum CubeGeometry {
         Face(normal: SIMD3(0, 0, -1), u: SIMD3(1, 0, 0), v: SIMD3(0, 1, 0), label: "BOTTOM"),
     ]
 
-    /// How much of each half-side the drawn chamfers take (the cube spans -1…1): thin, as
-    /// Fusion's, so the faces read as faces.
-    static let chamfer = 0.16
-    /// How far in from a face's border a tap still picks the edge or corner there: wider than the
-    /// drawn chamfer, so edges and corners are as easy to hit with a finger as faces.
-    static let reach = 0.3
+    /// How much of each half-side the drawn chamfers take (the cube spans -1…1): wide enough to
+    /// see and hit with a fingertip, narrow enough that the faces read as faces.
+    static let chamfer = 0.24
+    /// How far in from a face's border a tap still picks the edge or corner there, beyond the
+    /// drawn chamfer: together about 20 points across at the cube's size.
+    static let reach = 0.16
 
     /// One facet: the view it picks, its outline on screen, and its outward normal; `face` is
     /// the index into `faces` for a square face, else nil.

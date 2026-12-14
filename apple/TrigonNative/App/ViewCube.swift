@@ -18,8 +18,8 @@ struct ViewCube: View {
     @State private var pressed: SIMD3<Int>?
     @State private var dragging = false
 
-    private let side: CGFloat = 120
-    private var radius: Double { 28 }
+    private let side: CGFloat = 126
+    private var radius: Double { 30 }
     private var centre: SIMD2<Double> { SIMD2(Double(side) / 2 + 2, Double(side) / 2 + 2) }
 
     var body: some View {
@@ -108,30 +108,49 @@ struct ViewCube: View {
     }
 
     private func draw(_ cells: [CubeGeometry.Cell], in ctx: inout GraphicsContext) {
-        // Flat and clean, as Fusion's: light faces lit a little by how they face the light, the
-        // thin chamfers a step darker, a fine outline, and the part under the pointer white.
+        // A glass cube, as the chrome: smoked graphite faces lit a little by how they face the
+        // light, bright rims on the chamfers (glass edges catch the light), white names, and the
+        // part under the pointer glowing white. A facet seen almost edge-on (the far edges at the
+        // outline) is only filled: outlining a sliver draws stray double lines.
         for cell in cells {
             let shade = CubeGeometry.light(cell.normal, axes: axes)
+            let facing = CubeGeometry.towardViewer(cell.normal, axes: axes)
             let outline = path(cell.outline)
             let lit = cell.part == pressed || cell.part == hovered
-            let tone = cell.face != nil ? 0.66 + 0.22 * shade : 0.50 + 0.22 * shade
-            ctx.fill(outline, with: .color(lit ? Color(white: cell.part == pressed ? 0.80 : 0.97) : Color(white: tone)))
-            ctx.stroke(outline, with: .color(Color(white: 0.12).opacity(0.7)), lineWidth: 0.75)
+            let isFace = cell.face != nil
+            ctx.fill(outline, with: .color(Theme.graphite.opacity(0.92)))
+            // Shine fades as a facet turns edge-on, so the far edges at the outline stay dark.
+            let sheen = (isFace ? 0.07 + 0.20 * shade : 0.22 + 0.42 * shade) * min(1, max(0, facing) / 0.35)
+            ctx.fill(outline, with: .color(.white.opacity(lit ? (cell.part == pressed ? 0.78 : 0.55) : sheen)))
+            if facing > 0.22 {
+                ctx.stroke(outline, with: .color(.white.opacity(isFace ? 0.22 : 0.38)), lineWidth: 0.7)
+            }
             guard let k = cell.face else { continue }
             // The face's name, upright on it and sized to fit it.
             let face = CubeGeometry.faces[k]
-            let facing = CubeGeometry.towardViewer(face.normal, axes: axes)
             guard facing > 0.3 else { continue }
-            let label = ctx.resolve(Text(face.label).font(.system(size: 20, weight: .bold)).foregroundColor(Color(white: 0.16)))
+            let ink = lit ? Color(white: 0.08) : Color.white.opacity(0.9)
+            let label = ctx.resolve(Text(face.label).font(.system(size: 20, weight: .semibold)).foregroundColor(ink))
             let size = label.measure(in: CGSize(width: 400, height: 100))
             let width = 2 * (1 - CubeGeometry.chamfer) * 0.84
-            let k2 = min(width / max(size.width, 1), 0.44 / max(size.height, 1))
+            let k2 = min(width / max(size.width, 1), 0.42 / max(size.height, 1))
+            // Turned a quarter at a time to read as upright as the view allows.
+            let turns = [(cell.su, cell.sv), (cell.sv, -cell.su), (-cell.su, -cell.sv), (-cell.sv, cell.su)]
+            let (right, down) = turns.max { $0.0.x < $1.0.x } ?? (cell.su, cell.sv)
             var on = ctx
-            on.concatenate(CGAffineTransform(a: cell.su.x * k2, b: cell.su.y * k2, c: cell.sv.x * k2, d: cell.sv.y * k2,
+            on.concatenate(CGAffineTransform(a: right.x * k2, b: right.y * k2, c: down.x * k2, d: down.y * k2,
                                              tx: cell.origin.x, ty: cell.origin.y))
             on.opacity = min(1, (facing - 0.3) / 0.25)
             on.draw(label, at: .zero)
         }
-        if let hull = silhouette(cells) { ctx.stroke(path(hull), with: .color(Color(white: 0.06).opacity(0.8)), lineWidth: 1) }
+        guard let hull = silhouette(cells) else { return }
+        // A soft specular sweep across the upper left, clipped to the cube, and a fine rim.
+        var shine = ctx
+        shine.clip(to: path(hull))
+        let r = radius * 1.8
+        shine.fill(Path(ellipseIn: CGRect(x: centre.x - r * 1.05, y: centre.y - r * 1.15, width: r * 1.3, height: r * 1.0)),
+                   with: .radialGradient(Gradient(colors: [.white.opacity(0.16), .white.opacity(0)]),
+                                         center: CGPoint(x: centre.x - r * 0.45, y: centre.y - r * 0.7), startRadius: 0, endRadius: r * 0.75))
+        ctx.stroke(path(hull), with: .color(.white.opacity(0.35)), lineWidth: 0.9)
     }
 }
