@@ -14,11 +14,23 @@ struct RoboticsPanel: View {
     @State private var dragging: [String: Double] = [:]
     @State private var seconds = 2.0
     @State private var gravity = true
-    @State private var run: RobotRun?
-    @State private var time: Double?
-    @State private var player: Task<Void, Never>?
-    @State private var running = false
     @State private var importing = false
+    /// The run's playback: posing the robot frame by frame, and stopping cleanly.
+    @StateObject private var player: RobotPlayer
+
+    init(document: TrigonDocument, undo: UndoManager?, name: String, share: @escaping (URL) -> Void, close: @escaping () -> Void = {}) {
+        self.document = document
+        self.undo = undo
+        self.name = name
+        self.share = share
+        self.close = close
+        _player = StateObject(wrappedValue: RobotPlayer(pose: { [weak document] in await document?.poseRobot($0) },
+                                                        rest: { [weak document] in await document?.rest() }))
+    }
+
+    private var running: Bool { player.running }
+    private var run: RobotRun? { player.run }
+    private var time: Double? { player.time }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -115,53 +127,18 @@ struct RoboticsPanel: View {
 
     /// Runs the simulation and plays it back in real time.
     private func start() {
-        let settled = stop(rest: true)
-        running = true
         let (c, p) = RobotRun.command(seconds: seconds, frames: max(Int(seconds * 30), 1), gravity: gravity)
-        player = Task {
-            // From the design at rest, never from the last run's pose.
-            await settled.value
-            guard let json = await document.query(c, p) as? [String: Any] else {
-                document.explain("The robot could not be simulated: are its parts joined, and one grounded?")
-                running = false
-                return
-            }
-            let result = RobotRun(json)
-            run = result
-            let clock = ContinuousClock(), began = clock.now
-            for frame in result.frames {
-                if Task.isCancelled { break }
-                let due = began + .milliseconds(Int(frame.time * 1000))
-                if clock.now < due { try? await Task.sleep(until: due, clock: clock) }
-                // Stopped while waiting: no pose after the stop (it would land after the rest).
-                if Task.isCancelled { break }
-                await document.poseRobot(frame)
-                time = frame.time
-            }
-            // A stopped playback leaves `running` to whatever stopped it (a new run may have begun).
-            if !Task.isCancelled { running = false }
-        }
+        player.play({ [document] in
+            (await document.query(c, p) as? [String: Any]).map(RobotRun.init)
+        }, failed: { [document] in
+            document.explain("The robot could not be simulated: are its parts joined, and one grounded?")
+        })
     }
 
-    /// Stops the playback; with `rest`, the design goes back to where it was before the run.
-    /// The task returned ends once the playback has posed its last frame and the design has
-    /// rested: whatever comes next waits for it, so no late pose lands on top.
+    /// Stops the playback; with `rest`, the design goes back to where it was before the run
+    /// (see `RobotPlayer.stop`).
     @discardableResult
-    private func stop(rest: Bool) -> Task<Void, Never> {
-        let playing = player
-        playing?.cancel()
-        player = nil
-        running = false
-        let resting = rest && run != nil
-        if resting {
-            run = nil
-            time = nil
-        }
-        return Task {
-            await playing?.value
-            if resting { await document.rest() }
-        }
-    }
+    private func stop(rest: Bool) -> Task<Void, Never> { player.stop(rest: rest) }
 
     private func importRobot(_ picked: URL) async {
         let lent = picked.startAccessingSecurityScopedResource()

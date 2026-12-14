@@ -97,3 +97,70 @@ enum RobotFile: String, CaseIterable, Identifiable {
         }
     }
 }
+
+/// Plays a robot's run back in real time, pose by pose, and stops it cleanly: no pose lands
+/// after a stop (it would come after the rest and leave the robot posed), and what comes
+/// next waits for the playback to end and the design to rest.
+@MainActor
+final class RobotPlayer: ObservableObject {
+    @Published private(set) var run: RobotRun?
+    @Published private(set) var time: Double?
+    @Published private(set) var running = false
+    private var task: Task<Void, Never>?
+    private let pose: (RobotRun.Frame) async -> Void
+    private let rest: () async -> Void
+
+    init(pose: @escaping (RobotRun.Frame) async -> Void, rest: @escaping () async -> Void) {
+        self.pose = pose
+        self.rest = rest
+    }
+
+    /// Runs `simulate` (from the design at rest) and plays what it gives back; `failed` when
+    /// it gives nothing.
+    func play(_ simulate: @escaping () async -> RobotRun?, failed: @escaping () -> Void = {}) {
+        let settled = stop(rest: true)
+        running = true
+        task = Task {
+            await settled.value
+            guard !Task.isCancelled else { return }
+            guard let result = await simulate() else {
+                failed()
+                if !Task.isCancelled { running = false }
+                return
+            }
+            run = result
+            let clock = ContinuousClock(), began = clock.now
+            for frame in result.frames {
+                if Task.isCancelled { break }
+                let due = began + .milliseconds(Int(frame.time * 1000))
+                if clock.now < due { try? await Task.sleep(until: due, clock: clock) }
+                // Stopped while waiting: no pose after the stop.
+                if Task.isCancelled { break }
+                await pose(frame)
+                time = frame.time
+            }
+            // A stopped playback leaves `running` to whatever stopped it (a new run may have begun).
+            if !Task.isCancelled { running = false }
+        }
+    }
+
+    /// Stops the playback; with `rest`, the design goes back to where it was before the run.
+    /// The task returned ends once the playback has ended and the design has rested.
+    @discardableResult
+    func stop(rest resting: Bool) -> Task<Void, Never> {
+        let playing = task
+        playing?.cancel()
+        task = nil
+        running = false
+        let rests = resting && run != nil
+        if rests {
+            run = nil
+            time = nil
+        }
+        let rest = self.rest
+        return Task {
+            await playing?.value
+            if rests { await rest() }
+        }
+    }
+}
