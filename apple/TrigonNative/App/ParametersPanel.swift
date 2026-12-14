@@ -14,7 +14,7 @@ struct ParametersPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            PanelHeader(icon: "sc_params", title: "Parameters", close: close)
+            PanelHeader(icon: "tg_params", title: "Parameters", close: close)
             // Adding sits at the top, above the on-screen keyboard.
             HStack(spacing: 6) {
                 field("Name", text: $newName).frame(width: 80)

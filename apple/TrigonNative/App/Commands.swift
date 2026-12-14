@@ -180,7 +180,7 @@ enum ModelCommand: String, CaseIterable, Identifiable {
         case .loft, .surfaceLoft:
             // Sections are whole sketches, from the first to the last.
             let solid = self == .loft
-            return CommandSpec(icon: "sc_loft", picks: [PickField(key: "sections", label: "Sections", accepts: .sketches, empty: "Tap each sketch, in order")],
+            return CommandSpec(icon: "tg_loft", picks: [PickField(key: "sections", label: "Sections", accepts: .sketches, empty: "Tap each sketch, in order")],
                                operation: solid) { i in
                 let sections = i.picks("sections").compactMap(\.sketch)
                 guard sections.count >= 2 else { return nil }
@@ -190,7 +190,7 @@ enum ModelCommand: String, CaseIterable, Identifiable {
             }
         case .sweep, .surfaceSweep:
             let solid = self == .sweep
-            return CommandSpec(icon: "sc_sweep", picks: [PickField(key: "profile", label: "Profile", accepts: .sketches, single: true, empty: "Tap a sketch"),
+            return CommandSpec(icon: "tg_sweep", picks: [PickField(key: "profile", label: "Profile", accepts: .sketches, single: true, empty: "Tap a sketch"),
                                                          PickField(key: "path", label: "Path", accepts: .curves, empty: "Tap its curves, in order")],
                                values: [("Twist", 0, "deg")], operation: solid) { i in
                 let path = i.picks("path")
@@ -203,7 +203,7 @@ enum ModelCommand: String, CaseIterable, Identifiable {
         case .surfaceExtrude, .patch:
             // Walls up from a sketch's profiles, or the profiles themselves as faces.
             let extrude = self == .surfaceExtrude
-            return CommandSpec(icon: extrude ? "sc_extrude" : "sc_patch", picks: [PickField(key: "profiles", label: "Profiles", accepts: .profiles)],
+            return CommandSpec(icon: extrude ? "tg_extrude" : "tg_patch", picks: [PickField(key: "profiles", label: "Profiles", accepts: .profiles)],
                                values: extrude ? [("Distance", 10, "mm")] : []) { i in
                 guard let sketch = i.dialog.sketch else { return nil }
                 var p: [String: Any] = ["sketch": sketch]
@@ -212,7 +212,7 @@ enum ModelCommand: String, CaseIterable, Identifiable {
                 return (extrude ? "surface.extrude" : "surface.patch", p)
             }
         case .surfaceRevolve:
-            return CommandSpec(icon: "sc_revolve", picks: [PickField(key: "profiles", label: "Profiles", accepts: .profiles)],
+            return CommandSpec(icon: "tg_revolve", picks: [PickField(key: "profiles", label: "Profiles", accepts: .profiles)],
                                values: [("Angle", 360, "deg")], choices: [("axis", "Axis", [("x", "Sketch X"), ("y", "Sketch Y")] + Self.world)]) { i in
                 guard let sketch = i.dialog.sketch else { return nil }
                 var p: [String: Any] = ["sketch": sketch, "axis": i.choice("axis"), "angle": "\(i.v("Angle")) deg"]
@@ -220,25 +220,25 @@ enum ModelCommand: String, CaseIterable, Identifiable {
                 return ("surface.revolve", p)
             }
         case .thicken:
-            return CommandSpec(icon: "sc_thicken", picks: [Self.bodies("Surfaces")], values: [("Thickness", 1, "mm")], operation: true) { i in
+            return CommandSpec(icon: "tg_thicken", picks: [Self.bodies("Surfaces")], values: [("Thickness", 1, "mm")], operation: true) { i in
                 let names = i.names("bodies")
                 guard !names.isEmpty else { return nil }
                 return ("surface.thicken", ["bodies": names, "thickness": i.v("Thickness"), "operation": i.dialog.operation])
             }
         case .stitch:
-            return CommandSpec(icon: "sc_stitch", picks: [Self.bodies("Surfaces")]) { i in
+            return CommandSpec(icon: "tg_stitch", picks: [Self.bodies("Surfaces")]) { i in
                 let names = i.names("bodies")
                 guard names.count >= 2 else { return nil }
                 return ("surface.stitch", ["bodies": names])
             }
         case .componentsFromBodies:
-            return CommandSpec(icon: "sc_component", picks: [Self.bodies()]) { i in
+            return CommandSpec(icon: "tg_component", picks: [Self.bodies()]) { i in
                 let names = i.names("bodies")
                 return names.isEmpty ? nil : ("component.from_bodies", ["bodies": names])
             }
         case .joint:
             // A face of each part: b moves to meet a, then turns or slides as the type lets it.
-            return CommandSpec(icon: "sc_joint", picks: [PickField(key: "a", label: "Part A face", accepts: .faces, single: true),
+            return CommandSpec(icon: "tg_joint", picks: [PickField(key: "a", label: "Part A face", accepts: .faces, single: true),
                                                          PickField(key: "b", label: "Part B face", accepts: .faces, single: true)],
                                values: [("Angle", 0, "deg"), ("Offset", 0, "mm")], choices: [("type", "Type", Self.jointTypes)]) { i in
                 guard let a = i.picks("a").first, let b = i.picks("b").first, a.body != b.body,
@@ -251,20 +251,20 @@ enum ModelCommand: String, CaseIterable, Identifiable {
             }
         case .driveJoint:
             // The joint from the design's (its menu's options come from it), to an angle or distance.
-            return CommandSpec(icon: "sc_drive", values: [("Value", 45, "deg or mm")], choices: [("joint", "Joint", [])]) { i in
+            return CommandSpec(icon: "tg_drive", values: [("Value", 45, "deg or mm")], choices: [("joint", "Joint", [])]) { i in
                 let joint = i.choice("joint")
                 return joint.isEmpty ? nil : ("joint.drive", ["joint": joint, "value": i.v("Value")])
             }
         case .explode:
             // Parts pushed apart from the assembly's middle (the design keeps the view), or put
             // back together.
-            return CommandSpec(icon: "sc_explode", values: [("Scale", 1, "×")],
+            return CommandSpec(icon: "tg_explode", values: [("Scale", 1, "×")],
                                choices: [("show", "Show", [("exploded", "Exploded"), ("assembled", "Assembled")])]) { i in
                 i.choice("show") == "assembled" ? ("explode.show", ["view": "none"]) : ("trigon.explode", ["scale": i.v("Scale")])
             }
         case .jointLimits:
             // Both zero clears the joint's limits.
-            return CommandSpec(icon: "sc_joint", values: [("Min", -90, "deg or mm"), ("Max", 90, "deg or mm")],
+            return CommandSpec(icon: "tg_joint", values: [("Min", -90, "deg or mm"), ("Max", 90, "deg or mm")],
                                choices: [("joint", "Joint", [])]) { i in
                 let joint = i.choice("joint")
                 guard !joint.isEmpty else { return nil }
@@ -273,7 +273,7 @@ enum ModelCommand: String, CaseIterable, Identifiable {
             }
         case .asBuiltJoint:
             // Two parts where they stand: the joint keeps them so.
-            return CommandSpec(icon: "sc_as_built", picks: [PickField(key: "a", label: "Part A", accepts: .bodies, single: true),
+            return CommandSpec(icon: "tg_as_built", picks: [PickField(key: "a", label: "Part A", accepts: .bodies, single: true),
                                                             PickField(key: "b", label: "Part B", accepts: .bodies, single: true)],
                                choices: [("type", "Type", Self.jointTypes)]) { i in
                 guard let a = i.picks("a").first, let b = i.picks("b").first, a.body != b.body,
@@ -281,13 +281,13 @@ enum ModelCommand: String, CaseIterable, Identifiable {
                 return ("joint.as_built", ["type": i.choice("type"), "a": oa, "b": ob])
             }
         case .rigidGroup:
-            return CommandSpec(icon: "sc_rigid_group", picks: [Self.bodies("Parts")]) { i in
+            return CommandSpec(icon: "tg_rigid_group", picks: [Self.bodies("Parts")]) { i in
                 var seen = Set<String>()
                 let parts = i.picks("bodies").compactMap { i.occurrences[$0.body] }.filter { seen.insert($0).inserted }
                 return parts.count < 2 ? nil : ("joint.rigid_group", ["occurrences": parts])
             }
         case .gear:
-            return CommandSpec(icon: "sc_gear", values: [("Teeth A", 20, ""), ("Teeth B", 40, "")],
+            return CommandSpec(icon: "tg_gear", values: [("Teeth A", 20, ""), ("Teeth B", 40, "")],
                                choices: Self.twoJoints + [("mesh", "Mesh", [("external", "External"), ("internal", "Internal (ring)")])]) { i in
                 guard var p = Self.jointPair(i) else { return nil }
                 p["ra"] = i.v("Teeth A"); p["rb"] = i.v("Teeth B")
@@ -295,14 +295,14 @@ enum ModelCommand: String, CaseIterable, Identifiable {
                 return ("joint.gear", p)
             }
         case .rackPinion:
-            return CommandSpec(icon: "sc_rack_pinion", values: [("Radius", 10, "mm")], choices: Self.twoJoints) { i in
+            return CommandSpec(icon: "tg_rack_pinion", values: [("Radius", 10, "mm")], choices: Self.twoJoints) { i in
                 guard var p = Self.jointPair(i) else { return nil }
                 p["radius"] = i.v("Radius")
                 return ("joint.rack_pinion", p)
             }
         case .screw:
             // One cylindrical joint (its turn drives its travel), or a turning and a sliding one.
-            return CommandSpec(icon: "sc_screw", values: [("Pitch", 1, "mm")], choices: Self.twoJoints) { i in
+            return CommandSpec(icon: "tg_screw", values: [("Pitch", 1, "mm")], choices: Self.twoJoints) { i in
                 let (a, b) = (i.choice("a"), i.choice("b"))
                 guard !a.isEmpty else { return nil }
                 var p: [String: Any] = a == b ? ["joint": a] : ["a": a, "b": b]
@@ -310,20 +310,20 @@ enum ModelCommand: String, CaseIterable, Identifiable {
                 return ("joint.screw", p)
             }
         case .motionLink:
-            return CommandSpec(icon: "sc_motion_link", values: [("Ratio", 1, ""), ("Offset", 0, "deg or mm")], choices: Self.twoJoints) { i in
+            return CommandSpec(icon: "tg_motion_link", values: [("Ratio", 1, ""), ("Offset", 0, "deg or mm")], choices: Self.twoJoints) { i in
                 guard var p = Self.jointPair(i) else { return nil }
                 p["ratio"] = i.v("Ratio"); p["offset"] = i.v("Offset")
                 return ("joint.motion_link", p)
             }
         case .convertMesh:
-            return CommandSpec(icon: "sc_body", picks: [PickField(key: "body", label: "Mesh body", accepts: .bodies, single: true)],
+            return CommandSpec(icon: "tg_body", picks: [PickField(key: "body", label: "Mesh body", accepts: .bodies, single: true)],
                                values: [("Tolerance", 0.05, "mm")]) { i in
                 guard let body = i.names("body").first else { return nil }
                 return ("trigon.convert_mesh", ["body": body, "tolerance": "\(i.v("Tolerance")) mm"])
             }
         case .plasticRule:
             // Trigon's plastic rule, made active: the wall and draft plastic features take.
-            return CommandSpec(icon: "sc_plastic_rule", values: [("Thickness", 2, "mm"), ("Draft", 1, "deg")]) { i in
+            return CommandSpec(icon: "tg_plastic_rule", values: [("Thickness", 2, "mm"), ("Draft", 1, "deg")]) { i in
                 guard i.v("Thickness") > 0 else { return nil }
                 return ("plastic.manage_rules", ["name": "Trigon", "thickness": "\(i.v("Thickness")) mm", "draft": "\(i.v("Draft")) deg", "active": true])
             }
@@ -332,11 +332,11 @@ enum ModelCommand: String, CaseIterable, Identifiable {
             let face = PickField(key: "face", label: self == .lip ? "Rim face" : "Face", accepts: .faces, single: true)
             let spec: (icon: String, values: [(String, Double, String)], choices: [(String, String, [(String, String)])])
             switch self {
-            case .boss: spec = ("sc_boss", [("Diameter", 8, "mm"), ("Height", 10, "mm"), ("Hole", 3, "mm")], [])
-            case .rest: spec = ("sc_rest", [("Width", 10, "mm"), ("Height", 2, "mm")], [])
-            case .snapFit: spec = ("sc_snap_fit", [("Length", 8, "mm"), ("Thickness", 1.5, "mm"), ("Width", 5, "mm"),
+            case .boss: spec = ("tg_boss", [("Diameter", 8, "mm"), ("Height", 10, "mm"), ("Hole", 3, "mm")], [])
+            case .rest: spec = ("tg_rest", [("Width", 10, "mm"), ("Height", 2, "mm")], [])
+            case .snapFit: spec = ("tg_snap_fit", [("Length", 8, "mm"), ("Thickness", 1.5, "mm"), ("Width", 5, "mm"),
                                                    ("Catch Depth", 1, "mm"), ("Catch Length", 2, "mm")], [("hook", "Hook", Self.directions)])
-            default: spec = ("sc_lip", [("Width", 1, "mm"), ("Height", 1.5, "mm")], [("type", "Type", [("lip", "Lip"), ("groove", "Groove")])])
+            default: spec = ("tg_lip", [("Width", 1, "mm"), ("Height", 1.5, "mm")], [("type", "Type", [("lip", "Lip"), ("groove", "Groove")])])
             }
             let kind = self
             return CommandSpec(icon: spec.icon, picks: [face], values: spec.values, choices: spec.choices) { i in
@@ -357,13 +357,13 @@ enum ModelCommand: String, CaseIterable, Identifiable {
             }
         case .sheetRules:
             // Trigon's own rule, made active: the thickness and bend radius every sheet takes.
-            return CommandSpec(icon: "sc_sheet_rules", values: [("Thickness", 2.5, "mm"), ("Bend Radius", 2.5, "mm")]) { i in
+            return CommandSpec(icon: "tg_sheet_rules", values: [("Thickness", 2.5, "mm"), ("Bend Radius", 2.5, "mm")]) { i in
                 guard i.v("Thickness") > 0 else { return nil }
                 return ("sheet.manage_rules", ["name": "Trigon", "thickness": "\(i.v("Thickness")) mm",
                                                "bend_radius": "\(i.v("Bend Radius")) mm", "active": true])
             }
         case .baseFlange:
-            return CommandSpec(icon: "sc_flange", picks: [PickField(key: "profiles", label: "Profiles", accepts: .profiles)]) { i in
+            return CommandSpec(icon: "tg_flange", picks: [PickField(key: "profiles", label: "Profiles", accepts: .profiles)]) { i in
                 guard let sketch = i.dialog.sketch else { return nil }
                 var base: [String: Any] = ["sketch": sketch]
                 if !i.profiles.isEmpty { base["profiles"] = i.profiles }
@@ -371,7 +371,7 @@ enum ModelCommand: String, CaseIterable, Identifiable {
             }
         case .edgeFlange, .hem:
             let flange = self == .edgeFlange
-            return CommandSpec(icon: flange ? "sc_flange" : "sc_hem", picks: [PickField(key: "edges", label: "Edges", accepts: .edges)],
+            return CommandSpec(icon: flange ? "tg_flange" : "tg_hem", picks: [PickField(key: "edges", label: "Edges", accepts: .edges)],
                                values: flange ? [("Height", 15, "mm"), ("Angle", 90, "deg")] : [("Length", 6, "mm")]) { i in
                 let edges = i.picks("edges").map(CommandInputs.point)
                 guard !edges.isEmpty else { return nil }
@@ -379,26 +379,26 @@ enum ModelCommand: String, CaseIterable, Identifiable {
                               : ("sheet.hem", ["edges": edges, "length": i.v("Length")])
             }
         case .fold:
-            return CommandSpec(icon: "sc_fold", picks: [PickField(key: "line", label: "Bend line", accepts: .curves, single: true, empty: "Tap a sketch line")],
+            return CommandSpec(icon: "tg_fold", picks: [PickField(key: "line", label: "Bend line", accepts: .curves, single: true, empty: "Tap a sketch line")],
                                values: [("Angle", 90, "deg")]) { i in
                 guard let line = i.picks("line").first, let sketch = line.sketch, let curve = line.curve else { return nil }
                 return ("sheet.fold", ["sketch": sketch, "curve": curve, "angle": "\(i.v("Angle")) deg"])
             }
         case .unfold, .refold:
-            return CommandSpec(icon: self == .unfold ? "sc_unfold" : "sc_refold",
+            return CommandSpec(icon: self == .unfold ? "tg_unfold" : "tg_refold",
                                picks: [PickField(key: "body", label: "Sheet", accepts: .bodies, single: true, empty: "The last sheet")]) { i in
                 var p: [String: Any] = [:]
                 if let body = i.names("body").first { p["body"] = body }
                 return (self == .unfold ? "sheet.unfold" : "sheet.refold", p)
             }
         case .convertSheet:
-            return CommandSpec(icon: "sc_convert_sheet", picks: [PickField(key: "face", label: "Flat face", accepts: .faces, single: true)]) { i in
+            return CommandSpec(icon: "tg_convert_sheet", picks: [PickField(key: "face", label: "Flat face", accepts: .faces, single: true)]) { i in
                 guard let f = i.picks("face").first, let body = i.bodies[f.body] else { return nil }
                 return ("sheet.convert", ["body": body, "face": CommandInputs.point(f)])
             }
         case .surfaceTrim:
             // The tap on the surface says which side stays; a tapped face cuts, else a plane.
-            return CommandSpec(icon: "sc_trim", picks: [PickField(key: "keep", label: "Side to keep", accepts: .faces, single: true),
+            return CommandSpec(icon: "tg_trim", picks: [PickField(key: "keep", label: "Side to keep", accepts: .faces, single: true),
                                                                 PickField(key: "tool", label: "Cutting face", accepts: .faceOrPlane, single: true,
                                                                           empty: "Or the plane below")],
                                choices: [("plane", "Plane", Self.planes)]) { i in
@@ -412,12 +412,12 @@ enum ModelCommand: String, CaseIterable, Identifiable {
                 return ("surface.trim", p)
             }
         case .untrim:
-            return CommandSpec(icon: "sc_untrim", picks: [PickField(key: "face", label: "Face", accepts: .faces, single: true)]) { i in
+            return CommandSpec(icon: "tg_untrim", picks: [PickField(key: "face", label: "Face", accepts: .faces, single: true)]) { i in
                 guard let f = i.picks("face").first, let body = i.bodies[f.body] else { return nil }
                 return ("surface.untrim", ["face": ["body": body, "point": CommandInputs.point(f)]])
             }
         case .surfaceExtend:
-            return CommandSpec(icon: "sc_extend", picks: [PickField(key: "edges", label: "Edges", accepts: .edges)],
+            return CommandSpec(icon: "tg_extend", picks: [PickField(key: "edges", label: "Edges", accepts: .edges)],
                                values: [("Distance", 5, "mm")],
                                choices: [("mode", "Extension", [("natural", "Natural"), ("tangent", "Tangent"), ("curvature", "Curvature")])]) { i in
                 guard let (body, edges) = Self.edgesOfOne(i, "edges") else { return nil }
@@ -425,7 +425,7 @@ enum ModelCommand: String, CaseIterable, Identifiable {
             }
         case .blendSurface:
             let continuity = [("g1", "Tangent"), ("g2", "Curvature"), ("g0", "Position")]
-            return CommandSpec(icon: "sc_blend_surface", picks: [PickField(key: "from", label: "From edge", accepts: .edges, single: true),
+            return CommandSpec(icon: "tg_blend_surface", picks: [PickField(key: "from", label: "From edge", accepts: .edges, single: true),
                                                                  PickField(key: "to", label: "To edge", accepts: .edges, single: true)],
                                choices: [("continuity", "Continuity", continuity)]) { i in
                 guard let (a, ea) = Self.edgesOfOne(i, "from"), let (b, eb) = Self.edgesOfOne(i, "to") else { return nil }
@@ -433,79 +433,79 @@ enum ModelCommand: String, CaseIterable, Identifiable {
                 return ("surface.blend", ["from": ["body": a, "edges": ea], "to": ["body": b, "edges": eb], "continuity": [g, g]])
             }
         case .ruledSurface:
-            return CommandSpec(icon: "sc_ruled", picks: [PickField(key: "edges", label: "Edges", accepts: .edges)],
+            return CommandSpec(icon: "tg_ruled", picks: [PickField(key: "edges", label: "Edges", accepts: .edges)],
                                values: [("Distance", 5, "mm")], choices: [("mode", "Direction", [("normal", "Normal"), ("tangent", "Tangent")])]) { i in
                 guard let (body, edges) = Self.edgesOfOne(i, "edges") else { return nil }
                 return ("surface.ruled", ["body": body, "edges": edges, "distance": i.v("Distance"), "mode": i.choice("mode")])
             }
         case .reverseNormal:
-            return CommandSpec(icon: "sc_reverse_normal", picks: [PickField(key: "body", label: "Surface", accepts: .bodies, single: true)]) { i in
+            return CommandSpec(icon: "tg_reverse_normal", picks: [PickField(key: "body", label: "Surface", accepts: .bodies, single: true)]) { i in
                 i.names("body").first.map { ("surface.reverse_normal", ["body": $0]) }
             }
         case .unstitch:
-            return CommandSpec(icon: "sc_unstitch", picks: [PickField(key: "body", label: "Surface", accepts: .bodies, single: true)]) { i in
+            return CommandSpec(icon: "tg_unstitch", picks: [PickField(key: "body", label: "Surface", accepts: .bodies, single: true)]) { i in
                 i.names("body").first.map { ("surface.unstitch", ["body": $0]) }
             }
         case .offsetSurface:
-            return CommandSpec(icon: "sc_offset_surface", picks: [PickField(key: "faces", label: "Faces", accepts: .faces)],
+            return CommandSpec(icon: "tg_offset_surface", picks: [PickField(key: "faces", label: "Faces", accepts: .faces)],
                                values: [("Distance", 2, "mm")]) { i in
                 let faces = i.picks("faces")
                 guard !faces.isEmpty else { return nil }
                 return ("surface.offset", ["faces": faces.map(CommandInputs.point), "distance": i.v("Distance")])
             }
         case .sketch:
-            return CommandSpec(icon: "sc_new", picks: [PickField(key: "plane", label: "Face", accepts: .faceOrPlane, single: true, empty: "Or the plane below")],
+            return CommandSpec(icon: "tg_new", picks: [PickField(key: "plane", label: "Face", accepts: .faceOrPlane, single: true, empty: "Or the plane below")],
                                choices: [("on", "Plane", Self.planes)]) { i in
                 // On a face: a flat one is the plane, a curved one its tangent plane where tapped.
                 if let f = i.picks("plane").first { return ("trigon.sketch_on_face", ["face": CommandInputs.point(f)]) }
                 return ("sketch.create", ["plane": i.choice("on")])
             }
         case .extrude:
-            return CommandSpec(icon: "sc_extrude", picks: [PickField(key: "profiles", label: "Profiles", accepts: .profiles)],
+            return CommandSpec(icon: "tg_extrude", picks: [PickField(key: "profiles", label: "Profiles", accepts: .profiles)],
                                values: [("Distance", 10, "mm")], operation: true) { i in
                 Self.extrudeLike("solid.extrude", i, ["distance": i.v("Distance")])
             }
         case .revolve:
-            return CommandSpec(icon: "sc_revolve", picks: [PickField(key: "profiles", label: "Profiles", accepts: .profiles)],
+            return CommandSpec(icon: "tg_revolve", picks: [PickField(key: "profiles", label: "Profiles", accepts: .profiles)],
                                values: [("Angle", 360, "deg")],
                                choices: [("axis", "Axis", [("x", "Sketch X"), ("y", "Sketch Y")] + Self.world)], operation: true) { i in
                 Self.extrudeLike("solid.revolve", i, ["axis": i.choice("axis"), "angle": "\(i.v("Angle")) deg"])
             }
         case .hole:
-            return CommandSpec(icon: "sc_hole", picks: [PickField(key: "face", label: "Face", accepts: .faces, single: true)],
+            return CommandSpec(icon: "tg_hole", picks: [PickField(key: "face", label: "Face", accepts: .faces, single: true)],
                                values: [("Diameter", 5, "mm"), ("Depth", 10, "mm")]) { i in
                 guard let f = i.picks("face").first else { return nil }
                 return ("solid.hole", ["position": CommandInputs.point(f), "diameter": i.v("Diameter"), "depth": i.v("Depth")])
             }
         case .box:
-            return CommandSpec(icon: "sc_box", values: [("Length", 40, "mm"), ("Width", 30, "mm"), ("Height", 20, "mm")], operation: true) { i in
+            return CommandSpec(icon: "tg_box", values: [("Length", 40, "mm"), ("Width", 30, "mm"), ("Height", 20, "mm")], operation: true) { i in
                 ("solid.box", ["length": i.v("Length"), "width": i.v("Width"), "height": i.v("Height"), "operation": i.dialog.operation])
             }
         case .cylinder:
-            return CommandSpec(icon: "sc_cylinder", values: [("Radius", 15, "mm"), ("Height", 30, "mm")], operation: true) { i in
+            return CommandSpec(icon: "tg_cylinder", values: [("Radius", 15, "mm"), ("Height", 30, "mm")], operation: true) { i in
                 ("solid.cylinder", ["radius": i.v("Radius"), "height": i.v("Height"), "operation": i.dialog.operation])
             }
         case .sphere:
-            return CommandSpec(icon: "sc_sphere", values: [("Radius", 15, "mm")], operation: true) { i in
+            return CommandSpec(icon: "tg_sphere", values: [("Radius", 15, "mm")], operation: true) { i in
                 ("solid.sphere", ["radius": i.v("Radius"), "operation": i.dialog.operation])
             }
         case .fillet, .chamfer:
             let fillet = self == .fillet
-            return CommandSpec(icon: fillet ? "sc_fillet" : "sc_chamfer", picks: [PickField(key: "edges", label: "Edges", accepts: .edges)],
+            return CommandSpec(icon: fillet ? "tg_fillet" : "tg_chamfer", picks: [PickField(key: "edges", label: "Edges", accepts: .edges)],
                                values: fillet ? [("Radius", 2, "mm")] : [("Distance", 1, "mm")]) { i in
                 let edges = i.picks("edges").compactMap(i.edge)
                 guard !edges.isEmpty else { return nil }
                 return fillet ? ("solid.fillet", ["edges": edges, "radius": i.v("Radius")]) : ("solid.chamfer", ["edges": edges, "distance": i.v("Distance")])
             }
         case .shell:
-            return CommandSpec(icon: "sc_shell", picks: [PickField(key: "faces", label: "Faces to remove", accepts: .faces)],
+            return CommandSpec(icon: "tg_shell", picks: [PickField(key: "faces", label: "Faces to remove", accepts: .faces)],
                                values: [("Thickness", 2, "mm")]) { i in
                 let faces = i.picks("faces")
                 guard !faces.isEmpty else { return nil }
                 return ("solid.shell", ["faces": faces.map(CommandInputs.point), "thickness": i.v("Thickness")])
             }
         case .pressPull:
-            return CommandSpec(icon: "sc_presspull", picks: [PickField(key: "face", label: "Face", accepts: .faces, single: true)],
+            return CommandSpec(icon: "tg_presspull", picks: [PickField(key: "face", label: "Face", accepts: .faces, single: true)],
                                values: [("Distance", 5, "mm")]) { i in
                 guard let f = i.picks("face").first else { return nil }
                 return ("solid.press_pull", ["face": CommandInputs.point(f), "distance": i.v("Distance")])
@@ -513,7 +513,7 @@ enum ModelCommand: String, CaseIterable, Identifiable {
         case .combine:
             // SolidCraft's Combine: a target body, the tool bodies joined to it, cut from it or
             // intersected with it.
-            return CommandSpec(icon: "sc_combine",
+            return CommandSpec(icon: "tg_combine",
                                picks: [PickField(key: "target", label: "Target body", accepts: .bodies, single: true),
                                        PickField(key: "tools", label: "Tool bodies", accepts: .bodies)],
                                choices: [("operation", "Operation", [("join", "Join"), ("cut", "Cut"), ("intersect", "Intersect")]),
@@ -525,7 +525,7 @@ enum ModelCommand: String, CaseIterable, Identifiable {
             }
         case .emboss:
             // A sketch's profiles raised from (or cut into) a face, wrapped round a cylinder.
-            return CommandSpec(icon: "sc_emboss",
+            return CommandSpec(icon: "tg_emboss",
                                picks: [PickField(key: "profiles", label: "Profiles", accepts: .profiles),
                                        PickField(key: "face", label: "Face", accepts: .faces, single: true, empty: "Inferred")],
                                values: [("Depth", 1, "mm")],
@@ -537,14 +537,14 @@ enum ModelCommand: String, CaseIterable, Identifiable {
                 return ("solid.emboss", p)
             }
         case .draft:
-            return CommandSpec(icon: "sc_draft", picks: [PickField(key: "faces", label: "Faces", accepts: .faces)],
+            return CommandSpec(icon: "tg_draft", picks: [PickField(key: "faces", label: "Faces", accepts: .faces)],
                                values: [("Angle", 3, "deg")], choices: [("neutral", "Neutral", Self.planes)]) { i in
                 let faces = i.picks("faces")
                 guard !faces.isEmpty else { return nil }
                 return ("solid.draft", ["faces": faces.map(CommandInputs.point), "angle": "\(i.v("Angle")) deg", "neutral": i.choice("neutral")])
             }
         case .offsetFace:
-            return CommandSpec(icon: "sc_offset_face", picks: [PickField(key: "faces", label: "Faces", accepts: .faces)],
+            return CommandSpec(icon: "tg_offset_face", picks: [PickField(key: "faces", label: "Faces", accepts: .faces)],
                                values: [("Distance", 1, "mm")]) { i in
                 let faces = i.picks("faces")
                 guard !faces.isEmpty else { return nil }
@@ -552,49 +552,49 @@ enum ModelCommand: String, CaseIterable, Identifiable {
             }
         case .splitBody:
             // Tap the body where to cut: the plane goes through that point, across the axis chosen.
-            return CommandSpec(icon: "sc_split_body", picks: [PickField(key: "body", label: "Body, where", accepts: .bodies, single: true)],
+            return CommandSpec(icon: "tg_split_body", picks: [PickField(key: "body", label: "Body, where", accepts: .bodies, single: true)],
                                choices: [("across", "Across", Self.world)]) { i in
                 guard let at = i.picks("body").first, let name = i.bodies[at.body] else { return nil }
                 let normal: [Double] = switch i.choice("across") { case "Y": [0, 1, 0]; case "Z": [0, 0, 1]; default: [1, 0, 0] }
                 return ("solid.split_body", ["body": name, "plane": ["origin": CommandInputs.point(at), "normal": normal]])
             }
         case .thread:
-            return CommandSpec(icon: "sc_thread", picks: [PickField(key: "face", label: "Cylinder", accepts: .faces, single: true)],
+            return CommandSpec(icon: "tg_thread", picks: [PickField(key: "face", label: "Cylinder", accepts: .faces, single: true)],
                                choices: [("kind", "Thread", [("cosmetic", "Cosmetic"), ("modeled", "Modeled")])]) { i in
                 guard let f = i.picks("face").first else { return nil }
                 return ("solid.thread", ["face": CommandInputs.point(f), "modeled": i.choice("kind") == "modeled"])
             }
         case .scale:
-            return CommandSpec(icon: "sc_scale", picks: [Self.bodies()], values: [("Factor", 2, "×")]) { i in
+            return CommandSpec(icon: "tg_scale", picks: [Self.bodies()], values: [("Factor", 2, "×")]) { i in
                 let names = i.names("bodies")
                 guard !names.isEmpty, i.v("Factor") > 0 else { return nil }
                 return ("solid.scale", ["bodies": names, "factor": i.v("Factor")])
             }
         case .torus:
-            return CommandSpec(icon: "sc_torus", values: [("Major radius", 20, "mm"), ("Minor radius", 4, "mm")], operation: true) { i in
+            return CommandSpec(icon: "tg_torus", values: [("Major radius", 20, "mm"), ("Minor radius", 4, "mm")], operation: true) { i in
                 guard i.v("Minor radius") > 0, i.v("Major radius") > i.v("Minor radius") else { return nil }
                 return ("solid.torus", ["major": i.v("Major radius"), "minor": i.v("Minor radius"), "operation": i.dialog.operation])
             }
         case .planeAngle:
-            return CommandSpec(icon: "sc_plane_angle", values: [("Angle", 30, "deg")],
+            return CommandSpec(icon: "tg_plane_angle", values: [("Angle", 30, "deg")],
                                choices: [("base", "Base", Self.planes), ("axis", "About", Self.world)]) { i in
                 ("construct.plane.at_angle", ["base": i.choice("base"), "axis": i.choice("axis"), "angle": "\(i.v("Angle")) deg"])
             }
         case .midplane:
-            return CommandSpec(icon: "sc_plane_midplane",
+            return CommandSpec(icon: "tg_plane_midplane",
                                picks: [PickField(key: "a", label: "First face", accepts: .faces, single: true),
                                        PickField(key: "b", label: "Second face", accepts: .faces, single: true)]) { i in
                 guard let a = i.picks("a").first, let b = i.picks("b").first else { return nil }
                 return ("construct.plane.midplane", ["a": ["face": CommandInputs.point(a)], "b": ["face": CommandInputs.point(b)]])
             }
         case .mirror:
-            return CommandSpec(icon: "sc_mirror", picks: [Self.bodies()], choices: [("plane", "Plane", Self.planes)]) { i in
+            return CommandSpec(icon: "tg_mirror", picks: [Self.bodies()], choices: [("plane", "Plane", Self.planes)]) { i in
                 let names = i.names("bodies")
                 guard !names.isEmpty else { return nil }
                 return ("solid.mirror", ["bodies": names, "plane": i.choice("plane")])
             }
         case .pattern:
-            return CommandSpec(icon: "sc_pattern", picks: [Self.bodies()],
+            return CommandSpec(icon: "tg_pattern", picks: [Self.bodies()],
                                values: [("Count", 4, ""), ("Spacing", 20, "mm"), ("Angle", 360, "deg")],
                                choices: [("type", "Type", [("rectangular", "Linear"), ("circular", "Circular")]), ("axis", "Axis", Self.world)]) { i in
                 let names = i.names("bodies"), count = Int(i.v("Count").rounded())
@@ -606,7 +606,7 @@ enum ModelCommand: String, CaseIterable, Identifiable {
                 return ("solid.pattern.rectangular", ["bodies": names, "dir1": dir, "count1": count, "spacing1": i.v("Spacing")])
             }
         case .move:
-            return CommandSpec(icon: "sc_move", picks: [Self.bodies()],
+            return CommandSpec(icon: "tg_move", picks: [Self.bodies()],
                                values: [("X", 0, "mm"), ("Y", 0, "mm"), ("Z", 10, "mm"), ("Turn", 0, "deg")],
                                choices: [("mode", "Mode", [("move", "Move"), ("copy", "Copy")])]) { i in
                 let names = i.names("bodies")
@@ -616,14 +616,14 @@ enum ModelCommand: String, CaseIterable, Identifiable {
                 return ("solid.move", p)
             }
         case .offsetPlane:
-            return CommandSpec(icon: "sc_plane", picks: [PickField(key: "face", label: "Face", accepts: .faceOrPlane, single: true, empty: "Base plane")],
+            return CommandSpec(icon: "tg_plane", picks: [PickField(key: "face", label: "Face", accepts: .faceOrPlane, single: true, empty: "Base plane")],
                                values: [("Offset", 10, "mm")], choices: [("base", "Base", Self.planes)]) { i in
                 let base: Any = i.picks("face").first.map { ["face": CommandInputs.point($0)] } ?? i.choice("base")
                 return ("construct.plane.offset", ["base": base, "offset": i.v("Offset")])
             }
         case .parameters:
             // Opens the Parameters table, not a dialog.
-            return CommandSpec(icon: "sc_params")
+            return CommandSpec(icon: "tg_params")
         }
     }
 

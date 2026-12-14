@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Rest</title>
+  <polygon points="7.75,40.00 32.00,54.00 32.00,48.00 7.75,34.00" fill="#a7abb3" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
+  <polygon points="56.25,40.00 32.00,54.00 32.00,48.00 56.25,34.00" fill="#7c8089" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
+  <polygon points="32.00,20.00 56.25,34.00 32.00,48.00 7.75,34.00" fill="#d9dbe0" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
+  <polygon points="21.61,34.00 32.00,40.00 32.00,36.00 21.61,30.00" fill="#a7abb3" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
+  <polygon points="42.39,34.00 32.00,40.00 32.00,36.00 42.39,30.00" fill="#7c8089" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
+  <polygon points="32.00,24.00 42.39,30.00 32.00,36.00 21.61,30.00" fill="#ffffff" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
+</svg>

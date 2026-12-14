@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Pan</title>
+  <polygon points="33.30,32.00 33.30,12.00 35.72,12.00 32.00,6.00 28.28,12.00 30.70,12.00 30.70,32.00" fill="#ffffff" stroke="#17171b" stroke-width="1.6" stroke-linejoin="round"/>
+  <polygon points="30.70,32.00 30.70,52.00 28.28,52.00 32.00,58.00 35.72,52.00 33.30,52.00 33.30,32.00" fill="#ffffff" stroke="#17171b" stroke-width="1.6" stroke-linejoin="round"/>
+  <polygon points="32.00,30.70 12.00,30.70 12.00,28.28 6.00,32.00 12.00,35.72 12.00,33.30 32.00,33.30" fill="#ffffff" stroke="#17171b" stroke-width="1.6" stroke-linejoin="round"/>
+  <polygon points="32.00,33.30 52.00,33.30 52.00,35.72 58.00,32.00 52.00,28.28 52.00,30.70 32.00,30.70" fill="#ffffff" stroke="#17171b" stroke-width="1.6" stroke-linejoin="round"/>
+</svg>

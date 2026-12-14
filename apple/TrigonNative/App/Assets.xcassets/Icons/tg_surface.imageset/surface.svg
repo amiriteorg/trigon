@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Surface</title>
+  <path d="M8,40 Q22,22 34,34 T58,26 L50,50 Q38,58 26,48 T6,52 Z" fill="#a7abb3" stroke="#17171b" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M8,40 Q22,22 34,34 T58,26" fill="none" stroke="#d9dbe0" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

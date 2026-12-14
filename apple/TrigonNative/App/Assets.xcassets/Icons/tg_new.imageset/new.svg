@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>New</title>
+  <polygon points="14.00,8.00 40.00,8.00 50.00,18.00 50.00,56.00 14.00,56.00" fill="#d9dbe0" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
+  <circle cx="40.00" cy="44.00" r="9.00" fill="#ffffff" stroke="#17171b" stroke-width="1.6"/>
+  <polyline points="35.50,44.00 44.50,44.00" fill="none" stroke="#17171b" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="40.00,39.50 40.00,48.50" fill="none" stroke="#17171b" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

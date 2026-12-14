@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Fold</title>
+  <polygon points="28.54,26.00 45.86,36.00 25.07,48.00 7.75,38.00" fill="#d9dbe0" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
+  <polygon points="45.86,36.00 25.07,48.00 35.46,40.00 56.25,28.00" fill="#ffffff" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
+  <polyline points="47.59,35.00 23.34,49.00" fill="none" stroke="#17171b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="3 3"/>
+</svg>

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Convert sheet</title>
+  <polygon points="11.22,40.00 32.00,52.00 32.00,48.00 11.22,36.00" fill="#a7abb3" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
+  <polygon points="52.78,40.00 32.00,52.00 32.00,48.00 52.78,36.00" fill="#7c8089" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
+  <polygon points="32.00,24.00 52.78,36.00 32.00,48.00 11.22,36.00" fill="#d9dbe0" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
+  <polygon points="33.10,28.00 33.10,22.50 34.79,22.50 32.00,18.00 29.21,22.50 30.90,22.50 30.90,28.00" fill="#ffffff" stroke="#17171b" stroke-width="1.6" stroke-linejoin="round"/>
+  <polygon points="32.00,6.00 52.78,18.00 32.00,30.00 11.22,18.00" fill="#ffffff" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
+</svg>

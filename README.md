@@ -80,6 +80,9 @@ app also runs on Apple silicon Macs as a "Designed for iPad" app.
 - **Icon:** `assets/icon.png` (app icon, opaque) and `assets/logo-128.png` (app bar, transparent),
   the glass trefoil, placed by its optical centre rather than its bounding box. The source's faint
   alpha speckle is cut away: only the trefoil's own region is kept.
+- **Native app icons:** every `tg_*` icon in `apple/TrigonNative/App/Assets.xcassets/Icons` is Trigon's own,
+  drawn by `apple/icons/trigon_icons.py` from shared parts (graphite and silver, no hue);
+  `python3 apple/icons/trigon_icons.py --sheet out.html` writes a contact sheet to review them.
 - **Interface icons:** `assets/icons/trigon/<id>.svg` are drawn instead of SolidCraft's icon of that
   id (and its aliases): bold line art with one blue accent, for reading at arm's length. So far the
   navigation bar and the Model and Sketch tabs' main tools. They use SolidCraft's icon format and

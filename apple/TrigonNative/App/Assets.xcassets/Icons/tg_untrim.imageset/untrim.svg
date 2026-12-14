@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Untrim</title>
+  <polyline points="10.00,50.00 54.00,14.00" fill="none" stroke="#e6e8ec" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="14.00,18.00 50.00,46.00" fill="none" stroke="#e6e8ec" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="50.00" cy="46.00" r="3.2" fill="#ffffff" stroke="#17171b" stroke-width="1.6"/>
+</svg>

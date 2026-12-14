@@ -16,7 +16,7 @@ struct StressPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 11) {
-            PanelHeader(icon: "sc_compute", title: "Static Stress", close: close)
+            PanelHeader(icon: "tg_compute", title: "Static Stress", close: close)
             Text(bodyName.map { "On \($0)" } ?? "Tap the faces to hold fixed, then the faces to load.")
                 .font(.system(size: 11)).foregroundStyle(Theme.dim)
             row("Material") {
@@ -240,7 +240,7 @@ struct WindPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 11) {
-            PanelHeader(icon: "sc_spin", title: "Wind Tunnel", close: close)
+            PanelHeader(icon: "tg_spin", title: "Wind Tunnel", close: close)
             Text(bodyName.map { "In the tunnel: \($0)" } ?? "Tap the bodies to put in the tunnel.")
                 .font(.system(size: 11)).foregroundStyle(Theme.dim)
             row("Fluid") {

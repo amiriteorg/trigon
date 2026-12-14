@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Update</title>
+  <path d="M16.41,23.00 A18,18 0 1 1 23.00,47.59" fill="none" stroke="#17171b" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M16.41,23.00 A18,18 0 1 1 23.00,47.59" fill="none" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <polygon points="17.37,44.34 24.95,44.21 21.05,50.97" fill="#ffffff" stroke="#17171b" stroke-width="1.4" stroke-linejoin="round"/>
+</svg>

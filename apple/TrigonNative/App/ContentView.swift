@@ -461,9 +461,9 @@ struct ContentView: View {
     /// The Render workspace's ribbon: APPEARANCE, SCENE and RENDER.
     private var renderGroups: [(String, [RibbonItem])] {
         [
-            ("Appearance", [RibbonItem(id: "appearance", icon: "sc_appearance", label: "Appearance") { renderPanel = .appearance }]),
-            ("Scene", [RibbonItem(id: "scene", icon: "sc_environment_map", label: "Scene Settings") { renderPanel = .scene }]),
-            ("Render", [RibbonItem(id: "render", icon: "sc_render_image", label: rendering ? "Rendering…" : "Render", enabled: !rendering) { renderView() }]),
+            ("Appearance", [RibbonItem(id: "appearance", icon: "tg_appearance", label: "Appearance") { renderPanel = .appearance }]),
+            ("Scene", [RibbonItem(id: "scene", icon: "tg_environment_map", label: "Scene Settings") { renderPanel = .scene }]),
+            ("Render", [RibbonItem(id: "render", icon: "tg_render_image", label: rendering ? "Rendering…" : "Render", enabled: !rendering) { renderView() }]),
         ]
     }
 
@@ -473,17 +473,17 @@ struct ContentView: View {
         case .simulation: simulationGroups
         case .animation:
             [
-                ("Clip", [RibbonItem(id: "turntable", icon: "sc_ws_animate", label: "Turntable") { animPanel = true }]),
-                ("Play", [RibbonItem(id: "preview", icon: preview == nil ? "sc_play" : "sc_stop", label: preview == nil ? "Preview" : "Stop",
+                ("Clip", [RibbonItem(id: "turntable", icon: "tg_ws_animate", label: "Turntable") { animPanel = true }]),
+                ("Play", [RibbonItem(id: "preview", icon: preview == nil ? "tg_play" : "tg_stop", label: preview == nil ? "Preview" : "Stop",
                                      enabled: clipProgress == nil) { togglePreview() }]),
-                ("Render", [RibbonItem(id: "render-clip", icon: "sc_render_image", label: "Render Clip", enabled: clipProgress == nil) { renderClip() }]),
+                ("Render", [RibbonItem(id: "render-clip", icon: "tg_render_image", label: "Render Clip", enabled: clipProgress == nil) { renderClip() }]),
             ]
         case .drawing:
             [
-                ("Sheet", [RibbonItem(id: "update-sheet", icon: "sc_update", label: "Update Drawing", enabled: !makingSheet) { makeSheet() }]),
+                ("Sheet", [RibbonItem(id: "update-sheet", icon: "tg_update", label: "Update Drawing", enabled: !makingSheet) { makeSheet() }]),
                 ("Export", [
-                    RibbonItem(id: "pdf", icon: "sc_export", label: "Export PDF", enabled: sheetPDF != nil) { shareSheet = sheetPDF },
-                    RibbonItem(id: "dxf", icon: "sc_dxf", label: "Export DXF", enabled: sheetDXF != nil) { shareSheet = sheetDXF },
+                    RibbonItem(id: "pdf", icon: "tg_export", label: "Export PDF", enabled: sheetPDF != nil) { shareSheet = sheetPDF },
+                    RibbonItem(id: "dxf", icon: "tg_dxf", label: "Export DXF", enabled: sheetDXF != nil) { shareSheet = sheetDXF },
                 ]),
             ]
         default: renderGroups
@@ -607,17 +607,17 @@ struct ContentView: View {
     /// The Simulation workspace's ribbon: STUDY, SOLVE and RESULTS.
     private var simulationGroups: [(String, [RibbonItem])] {
         [
-            ("Study", [RibbonItem(id: "stress", icon: "sc_compute", label: "Static Stress") { stressPanel = true; windPanel = false },
-                       RibbonItem(id: "wind", icon: "sc_spin", label: "Wind Tunnel") { windPanel = true; stressPanel = false }]),
+            ("Study", [RibbonItem(id: "stress", icon: "tg_compute", label: "Static Stress") { stressPanel = true; windPanel = false },
+                       RibbonItem(id: "wind", icon: "tg_spin", label: "Wind Tunnel") { windPanel = true; stressPanel = false }]),
             ("Setup", [
-                RibbonItem(id: "fixed", icon: "sc_c_fix", label: "Fixed") { stressPanel = true; study.picking = .fixed },
-                RibbonItem(id: "load", icon: "sc_move", label: "Force") { stressPanel = true; study.picking = .load },
+                RibbonItem(id: "fixed", icon: "tg_c_fix", label: "Fixed") { stressPanel = true; study.picking = .fixed },
+                RibbonItem(id: "load", icon: "tg_move", label: "Force") { stressPanel = true; study.picking = .load },
             ]),
-            ("Solve", [RibbonItem(id: "solve", icon: "sc_play", label: solving ? "Solving…" : "Solve",
+            ("Solve", [RibbonItem(id: "solve", icon: "tg_play", label: solving ? "Solving…" : "Solve",
                                   enabled: !solving && study.json(bodies: bodyNames) != nil) { solve() }]),
             ("Results", [
-                RibbonItem(id: "show-stress", icon: "sc_curvature_map", label: "Stress", enabled: stressResult?.error == nil && stressResult != nil) { simField = "stress" },
-                RibbonItem(id: "show-displacement", icon: "sc_zebra", label: "Displacement", enabled: stressResult?.error == nil && stressResult != nil) { simField = "displacement" },
+                RibbonItem(id: "show-stress", icon: "tg_curvature_map", label: "Stress", enabled: stressResult?.error == nil && stressResult != nil) { simField = "stress" },
+                RibbonItem(id: "show-displacement", icon: "tg_zebra", label: "Displacement", enabled: stressResult?.error == nil && stressResult != nil) { simField = "displacement" },
             ]),
         ]
     }
@@ -797,7 +797,7 @@ struct ContentView: View {
         } else if let s = document.sketch {
             panel(fits: true) {
                 VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 8) { SCIcon(name: "sc_sketch", size: 18); Text(s.name).font(.system(size: 13, weight: .semibold)) }
+                    HStack(spacing: 8) { SCIcon(name: "tg_sketch", size: 18); Text(s.name).font(.system(size: 13, weight: .semibold)) }
                     Text(sketchPrompt)
                         .font(.system(size: 11)).foregroundStyle(Theme.dim)
                     HStack {
@@ -937,23 +937,23 @@ struct ContentView: View {
     /// The ribbon's app actions, by tab: inspection, files in and out, the parameters.
     private var ribbonActions: [RibbonTab: [(String, [RibbonItem])]] {
         let inspect = [
-            RibbonItem(id: "measure", icon: "sc_measure", label: "Measure") { startMeasuring() },
-            RibbonItem(id: "section", icon: "sc_section", label: "Section Analysis") { sectioning = true },
-            RibbonItem(id: "interference", icon: "sc_interference", label: "Interference") { checkInterference() },
-            RibbonItem(id: "zebra", icon: "sc_zebra", label: "Zebra Analysis") { analyse(.zebra) },
-            RibbonItem(id: "draft", icon: "sc_draft_analysis", label: "Draft Analysis") { analyse(.draft) },
-            RibbonItem(id: "curvature", icon: "sc_curvature_map", label: "Curvature Map") { analyse(.curvature) },
+            RibbonItem(id: "measure", icon: "tg_measure", label: "Measure") { startMeasuring() },
+            RibbonItem(id: "section", icon: "tg_section", label: "Section Analysis") { sectioning = true },
+            RibbonItem(id: "interference", icon: "tg_interference", label: "Interference") { checkInterference() },
+            RibbonItem(id: "zebra", icon: "tg_zebra", label: "Zebra Analysis") { analyse(.zebra) },
+            RibbonItem(id: "draft", icon: "tg_draft_analysis", label: "Draft Analysis") { analyse(.draft) },
+            RibbonItem(id: "curvature", icon: "tg_curvature_map", label: "Curvature Map") { analyse(.curvature) },
         ]
         let exports = Interchange.exports.map { ext, label in
-            RibbonItem(id: "export-\(ext)", icon: "sc_export", label: "Export \(label)", badge: label) { export(ext) }
+            RibbonItem(id: "export-\(ext)", icon: "tg_export", label: "Export \(label)", badge: label) { export(ext) }
         }
-        let insert = RibbonItem(id: "insert", icon: "sc_import", label: "Insert") { importing = true }
+        let insert = RibbonItem(id: "insert", icon: "tg_import", label: "Insert") { importing = true }
         return [
             .solid: [("Inspect", inspect)],
-            .sheetMetal: [("Export", [RibbonItem(id: "flatdxf", icon: "sc_dxf", label: "Flat Pattern DXF") { exportFlatPattern() }])],
-            .mesh: [("Insert", [RibbonItem(id: "insert-mesh", icon: "sc_import", label: "Insert Mesh") { importing = true }]),
+            .sheetMetal: [("Export", [RibbonItem(id: "flatdxf", icon: "tg_dxf", label: "Flat Pattern DXF") { exportFlatPattern() }])],
+            .mesh: [("Insert", [RibbonItem(id: "insert-mesh", icon: "tg_import", label: "Insert Mesh") { importing = true }]),
                     ("Export", exports.filter { $0.id != "export-step" })],
-            .utilities: [("Design", [RibbonItem(id: "params", icon: "sc_params", label: "Parameters") { open(.parameters) }, insert]),
+            .utilities: [("Design", [RibbonItem(id: "params", icon: "tg_params", label: "Parameters") { open(.parameters) }, insert]),
                          ("Export", exports), ("Inspect", inspect)],
         ]
     }
@@ -1242,7 +1242,7 @@ struct MeasurePanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            PanelHeader(icon: "sc_measure", title: "Measure", close: close)
+            PanelHeader(icon: "tg_measure", title: "Measure", close: close)
             Text(count == 0 ? "The whole design. Tap one or two faces or edges to measure them." : "\(count) picked. A third tap replaces the first.")
                 .font(.system(size: 11)).foregroundStyle(Theme.dim)
             ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
@@ -1273,7 +1273,7 @@ struct InterferencePanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            PanelHeader(icon: "sc_interference", title: "Interference", close: close)
+            PanelHeader(icon: "tg_interference", title: "Interference", close: close)
             if let clashes {
                 if clashes.isEmpty {
                     Text("No bodies overlap.").font(.system(size: 12))
@@ -1312,14 +1312,14 @@ struct AnalysisPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if analysis.kind == .zebra {
-                PanelHeader(icon: "sc_zebra", title: "Zebra Analysis", close: close)
+                PanelHeader(icon: "tg_zebra", title: "Zebra Analysis", close: close)
                 Stepper(value: $analysis.stripes, in: 4...40, step: 2) {
                     Text("\(analysis.stripes) stripes").font(.system(size: 12))
                 }
                 Text("Stripes that run on across an edge mean the faces join smoothly; a step or a kink means they do not.")
                     .font(.system(size: 11)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
             } else if analysis.kind == .curvature {
-                PanelHeader(icon: "sc_curvature_map", title: "Curvature Map", close: close)
+                PanelHeader(icon: "tg_curvature_map", title: "Curvature Map", close: close)
                 HStack(spacing: 8) {
                     Text("Radius").font(.system(size: 12)).foregroundStyle(Theme.dim)
                     TextField("Radius", value: $analysis.radius, format: .number)
@@ -1334,7 +1334,7 @@ struct AnalysisPanel: View {
                 Text("Blue is flat; the colour runs through green and yellow to red where a face bends as tightly as this radius or more.")
                     .font(.system(size: 11)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
             } else {
-                PanelHeader(icon: "sc_draft_analysis", title: "Draft Analysis", close: close)
+                PanelHeader(icon: "tg_draft_analysis", title: "Draft Analysis", close: close)
                 Picker("Pull", selection: $analysis.direction) {
                     ForEach(SurfaceAnalysis.directions, id: \.self) { Text($0).tag($0) }
                 }
@@ -1359,7 +1359,7 @@ struct SectionPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            PanelHeader(icon: "sc_section", title: "Section Analysis", close: close)
+            PanelHeader(icon: "tg_section", title: "Section Analysis", close: close)
             Picker("Across", selection: $section.axis) {
                 Text("X").tag("X"); Text("Y").tag("Y"); Text("Z").tag("Z")
             }

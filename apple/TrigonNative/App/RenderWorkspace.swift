@@ -70,7 +70,7 @@ struct AppearancePanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            PanelHeader(icon: "sc_appearance", title: "Appearance", close: close)
+            PanelHeader(icon: "tg_appearance", title: "Appearance", close: close)
             Text(body_.map { "On \($0)" } ?? "Tap a body or a face, then a material.")
                 .font(.system(size: 11)).foregroundStyle(Theme.dim)
             if face != nil {
@@ -116,7 +116,7 @@ struct ScenePanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            PanelHeader(icon: "sc_environment_map", title: "Scene", close: close)
+            PanelHeader(icon: "tg_environment_map", title: "Scene", close: close)
             row("Lighting") {
                 Picker("Lighting", selection: Binding(get: { looks.scene.preset }, set: { set(["preset": $0]) })) {
                     ForEach(looks.presets, id: \.self) { Text($0.capitalized).tag($0) }

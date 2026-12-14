@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Render image</title>
+  <polygon points="8.00,16.00 56.00,16.00 56.00,50.00 8.00,50.00" fill="#3a3a41" stroke="#e6e8ec" stroke-width="2.2" stroke-linejoin="round"/>
+  <circle cx="30.00" cy="34.00" r="10.00" fill="#ffffff" stroke="#17171b" stroke-width="2.4"/>
+  <path d="M24.50,30.50 A7.00,7.00 0 0 1 32.50,26.50" fill="none" stroke="#d9dbe0" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <ellipse cx="30.00" cy="34.00" rx="10.00" ry="3.20" fill="none" stroke="#17171b" stroke-width="1.4" stroke-dasharray="2.5 2.5"/>
+  <path d="M38,44 L46,32 L54,44 Z" fill="#a7abb3" stroke="#17171b" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

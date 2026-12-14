@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Patch</title>
+  <path d="M10,46 L20,18 L50,16 L56,44 Z" fill="none" stroke="#e6e8ec" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M10,46 L20,18 L50,16 L56,44 Z" fill="#ffffff" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round" fill-opacity="0.85"/>
+  <path d="M10,46 L20,18 L50,16 L56,44 Z" fill="none" stroke="#17171b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

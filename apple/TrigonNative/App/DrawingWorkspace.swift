@@ -69,7 +69,7 @@ struct SheetPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                SCIcon(name: "sc_ws_drawing", size: 20)
+                SCIcon(name: "tg_ws_drawing", size: 20)
                 Text("Sheet").font(.system(size: 13, weight: .semibold))
                 Spacer()
                 if !note.isEmpty { Text(note).font(.system(size: 11)).foregroundStyle(Theme.dim) }

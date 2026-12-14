@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Measure</title>
+  <polygon points="8.00,42.00 46.00,8.00 56.00,18.00 18.00,52.00" fill="#d9dbe0" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
+  <polyline points="14.00,37.00 19.00,42.00" fill="none" stroke="#17171b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="20.80,31.00 25.80,36.00" fill="none" stroke="#17171b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="27.60,25.00 32.60,30.00" fill="none" stroke="#17171b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="34.40,19.00 39.40,24.00" fill="none" stroke="#17171b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="41.20,13.00 46.20,18.00" fill="none" stroke="#17171b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="48.00,7.00 53.00,12.00" fill="none" stroke="#17171b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

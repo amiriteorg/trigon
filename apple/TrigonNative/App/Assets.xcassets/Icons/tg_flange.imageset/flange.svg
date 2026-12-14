@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Flange</title>
+  <polygon points="28.54,26.00 56.25,42.00 35.46,54.00 7.75,38.00" fill="#d9dbe0" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
+  <polygon points="56.25,42.00 35.46,54.00 35.46,34.00 56.25,22.00" fill="#ffffff" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
+</svg>

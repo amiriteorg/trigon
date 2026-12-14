@@ -32,10 +32,10 @@ struct AppBar: View {
                     mark(named: true)
                     mark(named: false)
                 }
-                BarButton(icon: "sc_home", label: "Home") { dismiss() }
+                BarButton(icon: "tg_home", label: "Home") { dismiss() }
                 fileMenu
-                BarButton(icon: "sc_undo", label: "Undo", action: onUndo).disabled(!canUndo)
-                BarButton(icon: "sc_redo", label: "Redo", action: onRedo).disabled(!canRedo)
+                BarButton(icon: "tg_undo", label: "Undo", action: onUndo).disabled(!canUndo)
+                BarButton(icon: "tg_redo", label: "Redo", action: onRedo).disabled(!canRedo)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Text(title)
@@ -197,11 +197,11 @@ enum Workspace: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var icon: String {
         switch self {
-        case .design: "sc_ws_design"
-        case .render: "sc_ws_render"
-        case .animation: "sc_ws_animate"
-        case .simulation: "sc_compute"
-        case .drawing: "sc_ws_drawing"
+        case .design: "tg_ws_design"
+        case .render: "tg_ws_render"
+        case .animation: "tg_ws_animate"
+        case .simulation: "tg_compute"
+        case .drawing: "tg_ws_drawing"
         }
     }
     /// Whether the native app has it yet.
@@ -354,7 +354,7 @@ struct Ribbon: View {
         sketchGroup("MODIFY", SketchTool.allCases.filter(\.modifies))
         VStack(spacing: 2) {
             Button(action: finishSketch) {
-                SCIcon(name: "sc_finish", size: 25).frame(width: 44, height: 36).contentShape(Rectangle())
+                SCIcon(name: "tg_finish", size: 25).frame(width: 44, height: 36).contentShape(Rectangle())
             }
             .buttonStyle(RibbonButtonStyle())
             .keyboardShortcut(.return, modifiers: .command)
@@ -426,12 +426,12 @@ struct BrowserPanel: View {
             Divider().overlay(Theme.border)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    row(name, icon: "sc_component", depth: 0)
-                    row("Origin", icon: "sc_origin", depth: 1)
+                    row(name, icon: "tg_component", depth: 0)
+                    row("Origin", icon: "tg_origin", depth: 1)
                     folder("Bodies", count: bodies.count, visible: bodies.isEmpty ? nil : bodies.contains(where: \.visible),
                            toggle: { setVisible(["visible": $0, "folder": "bodies"]) }) {
                         ForEach(bodies) { b in
-                            row(b.name, icon: "sc_body", depth: 2, dim: !b.visible,
+                            row(b.name, icon: "tg_body", depth: 2, dim: !b.visible,
                                 eye: (b.visible, { setVisible(["visible": !b.visible, "items": [b.name]]) }),
                                 lit: selectedBodies.contains(b.name) ? .selected : touchedBodies.contains(b.name) ? .touched : nil)
                                 .onTapGesture { selectBody(b.name, Self.extending) }
@@ -449,7 +449,7 @@ struct BrowserPanel: View {
                     if !components.isEmpty {
                         folder("Components", count: components.count) {
                             ForEach(components) { o in
-                                row(o.name, icon: "sc_component", depth: 2)
+                                row(o.name, icon: "tg_component", depth: 2)
                                     .overlay(alignment: .trailing) {
                                         if o.grounded {
                                             Image(systemName: "pin.fill").font(.system(size: 10)).foregroundStyle(Theme.dim).padding(.trailing, 12)
@@ -466,7 +466,7 @@ struct BrowserPanel: View {
                         folder("Sketches", count: sketches.count, visible: sketches.contains(where: \.visible),
                                toggle: { setVisible(["visible": $0, "folder": "sketches"]) }) {
                             ForEach(sketches) { s in
-                                row(s.name, icon: "sc_sketch", depth: 2, dim: !s.visible || s.rolledBack,
+                                row(s.name, icon: "tg_sketch", depth: 2, dim: !s.visible || s.rolledBack,
                                     eye: (s.visible, { setVisible(["visible": !s.visible, "items": [s.name]]) }),
                                     lit: selectedFeature == s.id ? .selected : nil)
                                     .onTapGesture { select(s) }
@@ -552,8 +552,8 @@ struct BrowserPanel: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 4) {
                 if let visible, let toggle { eyeButton(visible) { toggle(!visible) } } else { Color.clear.frame(width: 30, height: 28) }
-                SCIcon(name: open.contains(title) ? "sc_disclosure_open" : "sc_disclosure_closed", size: 9)
-                SCIcon(name: "sc_folder", size: 15)
+                SCIcon(name: open.contains(title) ? "tg_disclosure_open" : "tg_disclosure_closed", size: 9)
+                SCIcon(name: "tg_folder", size: 15)
                 Text(title).font(.system(size: 12))
                 Text("\(count)").font(.system(size: 11)).foregroundStyle(Theme.dim)
                 Spacer(minLength: 4)
@@ -571,54 +571,54 @@ struct BrowserPanel: View {
 enum FeatureIcon {
     static func of(_ kind: String) -> String {
         switch kind {
-        case "Sketch": "sc_sketch"
-        case "Extrude": "sc_extrude"
-        case "Revolve": "sc_revolve"
-        case "Fillet": "sc_fillet"
-        case "Chamfer": "sc_chamfer"
-        case "Box": "sc_box"
-        case "Combine": "sc_combine"
-        case "Emboss": "sc_emboss"
-        case "Loft": "sc_loft"
-        case let k where k.contains("Boss"): "sc_boss"
-        case let k where k.contains("Snap"): "sc_snap_fit"
-        case let k where k.contains("Lip"): "sc_lip"
-        case let k where k.contains("Rest"): "sc_rest"
-        case let k where k.contains("Transfer") || k.contains("Component"): "sc_component"
-        case let k where k.contains("Joint"): "sc_joint"
-        case let k where k.contains("Flange"): "sc_flange"
-        case let k where k.contains("Hem"): "sc_hem"
-        case let k where k.contains("Unfold"): "sc_unfold"
-        case let k where k.contains("Refold"): "sc_refold"
-        case let k where k.contains("Fold"): "sc_fold"
-        case let k where k.contains("Convert"): "sc_convert_sheet"
-        case let k where k.contains("Untrim"): "sc_untrim"
-        case let k where k.contains("Trim"): "sc_trim"
-        case let k where k.contains("Unstitch"): "sc_unstitch"
-        case let k where k.contains("Extend"): "sc_extend"
-        case let k where k.contains("Blend"): "sc_blend_surface"
-        case let k where k.contains("Ruled"): "sc_ruled"
-        case let k where k.contains("Reverse"): "sc_reverse_normal"
-        case let k where k.contains("Patch"): "sc_patch"
-        case let k where k.contains("Thicken"): "sc_thicken"
-        case let k where k.contains("Stitch"): "sc_stitch"
-        case let k where k.contains("Surface"): "sc_surface"
-        case let k where k.contains("Import") || k.contains("Mesh"): "sc_import"
-        case "Sweep": "sc_sweep"
-        case let k where k.contains("Draft"): "sc_draft"
-        case let k where k.contains("Thread"): "sc_thread"
-        case let k where k.contains("Scale"): "sc_scale"
-        case let k where k.contains("Torus"): "sc_torus"
-        case let k where k.contains("Split"): "sc_split_body"
-        case let k where k.contains("Offset"): "sc_offset_face"
-        case let k where k.contains("Plane"): "sc_plane"
-        case "Cylinder": "sc_cylinder"
-        case "Sphere": "sc_sphere"
-        case "Hole": "sc_hole"
-        case "Shell": "sc_shell"
-        case "Mirror": "sc_mirror"
-        case let k where k.contains("Pattern"): "sc_pattern_circ"
-        default: "sc_edit"
+        case "Sketch": "tg_sketch"
+        case "Extrude": "tg_extrude"
+        case "Revolve": "tg_revolve"
+        case "Fillet": "tg_fillet"
+        case "Chamfer": "tg_chamfer"
+        case "Box": "tg_box"
+        case "Combine": "tg_combine"
+        case "Emboss": "tg_emboss"
+        case "Loft": "tg_loft"
+        case let k where k.contains("Boss"): "tg_boss"
+        case let k where k.contains("Snap"): "tg_snap_fit"
+        case let k where k.contains("Lip"): "tg_lip"
+        case let k where k.contains("Rest"): "tg_rest"
+        case let k where k.contains("Transfer") || k.contains("Component"): "tg_component"
+        case let k where k.contains("Joint"): "tg_joint"
+        case let k where k.contains("Flange"): "tg_flange"
+        case let k where k.contains("Hem"): "tg_hem"
+        case let k where k.contains("Unfold"): "tg_unfold"
+        case let k where k.contains("Refold"): "tg_refold"
+        case let k where k.contains("Fold"): "tg_fold"
+        case let k where k.contains("Convert"): "tg_convert_sheet"
+        case let k where k.contains("Untrim"): "tg_untrim"
+        case let k where k.contains("Trim"): "tg_trim"
+        case let k where k.contains("Unstitch"): "tg_unstitch"
+        case let k where k.contains("Extend"): "tg_extend"
+        case let k where k.contains("Blend"): "tg_blend_surface"
+        case let k where k.contains("Ruled"): "tg_ruled"
+        case let k where k.contains("Reverse"): "tg_reverse_normal"
+        case let k where k.contains("Patch"): "tg_patch"
+        case let k where k.contains("Thicken"): "tg_thicken"
+        case let k where k.contains("Stitch"): "tg_stitch"
+        case let k where k.contains("Surface"): "tg_surface"
+        case let k where k.contains("Import") || k.contains("Mesh"): "tg_import"
+        case "Sweep": "tg_sweep"
+        case let k where k.contains("Draft"): "tg_draft"
+        case let k where k.contains("Thread"): "tg_thread"
+        case let k where k.contains("Scale"): "tg_scale"
+        case let k where k.contains("Torus"): "tg_torus"
+        case let k where k.contains("Split"): "tg_split_body"
+        case let k where k.contains("Offset"): "tg_offset_face"
+        case let k where k.contains("Plane"): "tg_plane"
+        case "Cylinder": "tg_cylinder"
+        case "Sphere": "tg_sphere"
+        case "Hole": "tg_hole"
+        case "Shell": "tg_shell"
+        case "Mirror": "tg_mirror"
+        case let k where k.contains("Pattern"): "tg_pattern_circ"
+        default: "tg_edit"
         }
     }
 }
@@ -632,14 +632,14 @@ struct NavBar: View {
     var view: (String) -> Void
     var body: some View {
         HStack(spacing: 14) {
-            SCIcon(name: "sc_orbit", size: 20).help("Orbit: one finger, or drag")
-            SCIcon(name: "sc_pan", size: 20).help("Pan: two fingers")
-            SCIcon(name: "sc_zoom", size: 20).help("Zoom: pinch")
-            Button(action: fit) { SCIcon(name: "sc_fit", size: 20) }.help("Fit")
-            Button(action: home) { SCIcon(name: "sc_home", size: 20) }.help("Home view")
+            SCIcon(name: "tg_orbit", size: 20).help("Orbit: one finger, or drag")
+            SCIcon(name: "tg_pan", size: 20).help("Pan: two fingers")
+            SCIcon(name: "tg_zoom", size: 20).help("Zoom: pinch")
+            Button(action: fit) { SCIcon(name: "tg_fit", size: 20) }.help("Fit")
+            Button(action: home) { SCIcon(name: "tg_home", size: 20) }.help("Home view")
             Menu {
                 ForEach(["Front", "Back", "Left", "Right", "Top", "Bottom", "Isometric"], id: \.self) { v in Button(v) { view(v) } }
-            } label: { SCIcon(name: "sc_lookat", size: 20) }
+            } label: { SCIcon(name: "tg_lookat", size: 20) }
             .menuIndicator(.hidden)
             .help("Views")
         }

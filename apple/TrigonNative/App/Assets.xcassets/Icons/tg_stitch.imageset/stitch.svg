@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Stitch</title>
+  <path d="M8,40 L30,30 L30,52 L8,58 Z" fill="#a7abb3" stroke="#17171b" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M30,30 L56,36 L56,56 L30,52 Z" fill="#d9dbe0" stroke="#17171b" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="30.00,30.00 30.00,52.00" fill="none" stroke="#ffffff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="26.00,34.00 34.00,36.00" fill="none" stroke="#17171b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="26.00,40.00 34.00,42.00" fill="none" stroke="#17171b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="26.00,46.00 34.00,48.00" fill="none" stroke="#17171b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

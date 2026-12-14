@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Body</title>
+  <polygon points="14.68,38.00 32.00,48.00 32.00,32.00 14.68,22.00" fill="#a7abb3" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
+  <polygon points="49.32,38.00 32.00,48.00 32.00,32.00 49.32,22.00" fill="#7c8089" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
+  <polygon points="32.00,12.00 49.32,22.00 32.00,32.00 14.68,22.00" fill="#d9dbe0" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
+</svg>

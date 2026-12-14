@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Ws drawing</title>
+  <polygon points="8.00,12.00 56.00,12.00 56.00,52.00 8.00,52.00" fill="#d9dbe0" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
+  <path d="M14,44 H34 V22 H14 Z" fill="none" stroke="#17171b" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="40.00,22.00 50.00,22.00" fill="none" stroke="#17171b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="40.00,30.00 50.00,30.00" fill="none" stroke="#17171b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <polygon points="38.00,40.00 54.00,40.00 54.00,50.00 38.00,50.00" fill="none" stroke="#17171b" stroke-width="1.4" stroke-linejoin="round"/>
+</svg>

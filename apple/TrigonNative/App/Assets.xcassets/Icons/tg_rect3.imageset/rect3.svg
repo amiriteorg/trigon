@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Rect3</title>
+  <path d="M10,40 L34,12 L54,28 L30,56 Z" fill="none" stroke="#e6e8ec" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="10.00" cy="40.00" r="3.2" fill="#ffffff" stroke="#17171b" stroke-width="1.6"/>
+  <circle cx="34.00" cy="12.00" r="3.2" fill="#ffffff" stroke="#17171b" stroke-width="1.6"/>
+  <circle cx="54.00" cy="28.00" r="3.2" fill="#ffffff" stroke="#17171b" stroke-width="1.6"/>
+</svg>

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Slot overall</title>
+  <path d="M20,22 H44 A10,10 0 0 1 44,42 H20 A10,10 0 0 1 20,22 Z" fill="none" stroke="#e6e8ec" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="10.00" cy="32.00" r="3.2" fill="#ffffff" stroke="#17171b" stroke-width="1.6"/>
+  <circle cx="54.00" cy="32.00" r="3.2" fill="#ffffff" stroke="#17171b" stroke-width="1.6"/>
+</svg>

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Redo</title>
+  <path d="M42,20 H24 A12,12 0 0 0 24,44 H46" fill="none" stroke="#e6e8ec" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <polygon points="52.00,20.00 40.00,11.00 40.00,29.00" fill="#e6e8ec" stroke="#17171b" stroke-width="0" stroke-linejoin="round"/>
+</svg>

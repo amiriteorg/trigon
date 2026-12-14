@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Cylinder</title>
+  <path d="M17.00,18.00 L17.00,44.00 A15.00,6.30 0 0 0 47.00,44.00 L47.00,18.00 Z" fill="#a7abb3" stroke="#17171b" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M37.25,49.92 A15.00,6.30 0 0 0 47.00,44.00 L47.00,18.00 L37.25,23.92 Z" fill="#7c8089" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M17.00,18.00 L17.00,44.00 A15.00,6.30 0 0 0 47.00,44.00 L47.00,18.00 Z" fill="none" stroke="#17171b" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <ellipse cx="32.00" cy="18.00" rx="15.00" ry="6.30" fill="#d9dbe0" stroke="#17171b" stroke-width="2.4"/>
+</svg>

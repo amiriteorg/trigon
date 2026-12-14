@@ -28,7 +28,7 @@ struct AnimationPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            PanelHeader(icon: "sc_ws_animate", title: "Animation", close: close)
+            PanelHeader(icon: "tg_ws_animate", title: "Animation", close: close)
             Picker("Clip", selection: $kind) { ForEach(ClipKind.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
                 .labelsHidden().pickerStyle(.segmented).disabled(playing || progress != nil)
             row("Length") {

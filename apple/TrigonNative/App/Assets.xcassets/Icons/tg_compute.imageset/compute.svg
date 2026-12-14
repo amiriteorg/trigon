@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Compute</title>
+  <polygon points="11.22,40.00 32.00,52.00 32.00,38.00 11.22,26.00" fill="#a7abb3" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
+  <polygon points="52.78,40.00 32.00,52.00 32.00,38.00 52.78,26.00" fill="#7c8089" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
+  <polygon points="32.00,14.00 52.78,26.00 32.00,38.00 11.22,26.00" fill="#d9dbe0" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
+  <polyline points="37.20,17.00 16.41,29.00" fill="none" stroke="#17171b" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="42.39,20.00 21.61,32.00" fill="none" stroke="#17171b" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="47.59,23.00 26.80,35.00" fill="none" stroke="#17171b" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="26.80,17.00 47.59,29.00" fill="none" stroke="#17171b" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="21.61,20.00 42.39,32.00" fill="none" stroke="#17171b" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="16.41,23.00 37.20,35.00" fill="none" stroke="#17171b" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

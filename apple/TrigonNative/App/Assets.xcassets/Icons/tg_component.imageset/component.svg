@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Component</title>
+  <polygon points="14.68,36.00 25.07,42.00 25.07,30.00 14.68,24.00" fill="#a7abb3" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
+  <polygon points="35.46,36.00 25.07,42.00 25.07,30.00 35.46,24.00" fill="#7c8089" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
+  <polygon points="25.07,18.00 35.46,24.00 25.07,30.00 14.68,24.00" fill="#d9dbe0" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
+  <polygon points="35.46,40.00 45.86,46.00 45.86,34.00 35.46,28.00" fill="#d9dbe0" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
+  <polygon points="56.25,40.00 45.86,46.00 45.86,34.00 56.25,28.00" fill="#a7abb3" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
+  <polygon points="45.86,22.00 56.25,28.00 45.86,34.00 35.46,28.00" fill="#ffffff" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
+  <polygon points="11.22,46.00 21.61,52.00 21.61,44.00 11.22,38.00" fill="#a7abb3" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
+  <polygon points="32.00,46.00 21.61,52.00 21.61,44.00 32.00,38.00" fill="#7c8089" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
+  <polygon points="21.61,32.00 32.00,38.00 21.61,44.00 11.22,38.00" fill="#d9dbe0" stroke="#17171b" stroke-width="2.4" stroke-linejoin="round"/>
+</svg>
