@@ -433,6 +433,23 @@ final class CommandTests: XCTestCase {
         XCTAssertTrue(ModelCommand.assembleTools.contains(.contactSet))
     }
 
+    /// A field that takes bodies holds whole bodies, whichever face or edge was tapped, so the
+    /// body lights whole (Combine's target and tools); a body in the target is not a tool too.
+    func testBodyFieldsHoldWholeBodies() throws {
+        let names = [0: "A", 1: "B", 2: "C"]
+        var d = CommandDialog(.combine)
+        d.toggle(face(1))
+        XCTAssertEqual(d.picks.map(\.kind), [.body], "the target is the body")
+        XCTAssertEqual(d.picks.first?.index, Pick.wholeBody)
+        XCTAssertEqual(d.active, "tools")
+        d.toggle(Pick(kind: .edge, body: 1, index: 3, point: .zero))
+        d.toggle(Pick(kind: .face, body: 2, index: 0, point: .zero))
+        d.toggle(Pick(kind: .face, body: 0, index: 5, point: .zero))
+        let (name, p) = try XCTUnwrap(d.engineCommand(bodies: names, profilePoints: []))
+        XCTAssertEqual(name, "solid.combine"); XCTAssertEqual(p["target"] as? String, "A")
+        XCTAssertEqual(p["tools"] as? [String], ["B", "C"], "the target is no tool")
+    }
+
     /// Rib and Web take curves of one sketch and send them with the sketch, down into the part
     /// by default; a depth of 0 means up to the part, and Both sides makes the wall symmetric.
     /// Coil sends its size, turns, pitch and section. What they send, trigon-core's

@@ -3402,6 +3402,63 @@ mod tests {
         Ok(())
     }
 
+    /// Combine and Join as the app sends them, on two overlapping 20 mm cubes (A at the
+    /// origin, B moved 10 along X; 4000 mm³ shared): Join makes one body of 12000 mm³, Cut
+    /// leaves A 4000 (B consumed, or kept with Keep), Intersect the shared 4000; and an
+    /// Extrude with Join on top of A makes it taller, still one body.
+    #[test]
+    fn the_apps_combine_and_join_run() -> Result<(), String> {
+        let bodies = |core: &mut Core| -> Result<Vec<(String, f64)>, String> {
+            let m = core.execute("inspect.measure", &json!({}))?;
+            Ok(m["bodies"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|b| (b["name"].as_str().unwrap_or("").to_string(), b["volume_mm3"].as_f64().unwrap_or(0.0)))
+                .collect())
+        };
+        let two = || -> Result<Core, String> {
+            let mut core = Core::default();
+            core.execute("solid.box", &json!({ "length": 20, "width": 20, "height": 20, "operation": "new", "body_name": "A" }))?;
+            core.execute(
+                "solid.box",
+                &json!({ "length": 20, "width": 20, "height": 20, "corner": [10, 0, 0], "operation": "new", "body_name": "B" }),
+            )?;
+            Ok(core)
+        };
+        let cases: [(&str, bool, &[(&str, f64)]); 4] = [
+            ("join", false, &[("A", 12000.0)]),
+            ("cut", false, &[("A", 4000.0)]),
+            ("cut", true, &[("A", 4000.0), ("B", 8000.0)]),
+            ("intersect", false, &[("A", 4000.0)]),
+        ];
+        for (operation, keep, want) in cases {
+            let mut core = two()?;
+            core.execute("solid.combine", &json!({ "target": "A", "tools": ["B"], "operation": operation, "keep_tools": keep }))
+                .map_err(|e| format!("{operation}: {e}"))?;
+            let mut got = bodies(&mut core)?;
+            got.sort_by(|a, b| a.0.cmp(&b.0));
+            let ok = got.len() == want.len() && got.iter().zip(want.iter()).all(|((n, v), (wn, wv))| n == wn && (v - wv).abs() < 1e-3);
+            if !ok {
+                return Err(format!("{operation} (keep {keep}): {got:?}, not {want:?}"));
+            }
+        }
+        // Extrude Join: a 10 × 10 square on A's top, 5 up, joined to A.
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 20, "width": 20, "height": 20, "operation": "new", "body_name": "A" }))?;
+        core.execute("trigon.sketch_on_face", &json!({ "face": [10.0, 10.0, 20.0] }))?;
+        core.execute("sketch.rectangle.two_point", &json!({ "p0": [5.0, 5.0], "p1": [15.0, 15.0] }))?;
+        core.execute("sketch.finish", &json!({}))?;
+        let sketch = core.timeline()["features"]
+            .as_array()
+            .and_then(|f| f.iter().rev().find(|f| f["kind"] == "Sketch"))
+            .and_then(|f| f["name"].as_str().map(str::to_owned))
+            .ok_or("no sketch")?;
+        core.execute("solid.extrude", &json!({ "sketch": sketch, "distance": 5.0, "operation": "join" }))?;
+        let got = bodies(&mut core)?;
+        if got.len() == 1 && (got[0].1 - 8500.0).abs() < 1e-3 { Ok(()) } else { Err(format!("extrude join: {got:?}, not one body of 8500")) }
+    }
+
     /// A grounded base with two arms, each on a revolute joint (A, B) to the base's top.
     fn two_hinges() -> Result<Core, String> {
         let mut core = Core::default();

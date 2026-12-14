@@ -800,6 +800,8 @@ struct CommandDialog: Equatable {
         // A sketch is picked whole, whichever of its curves was tapped.
         var pick = pick
         if field.accepts == .sketches { pick.curve = nil }
+        // A body field holds the whole body, whichever face or edge was tapped: it lights whole.
+        if field.accepts == .bodies { pick = pick.wholeBody }
         var list = fields[field.key] ?? []
         let same: (Pick) -> Bool = switch field.accepts {
         case .bodies: { $0.body == pick.body }
