@@ -159,13 +159,29 @@ struct ContentView: View {
                 .accessibilityLabel("Opening \(title)")
             }
             if let message = document.message {
-                Text(message)
-                    .font(.callout)
-                    .padding(.horizontal, 14).padding(.vertical, 8)
+                // Worded for people; it goes after a few seconds, on a tap, or with the next
+                // thing done.
+                Button { document.dismissMessage() } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Image(systemName: "exclamationmark.circle").font(.system(size: 13))
+                        Text(EngineMessage.friendly(message)).font(.callout).multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.dim)
+                    }
+                    .padding(.horizontal, 14).padding(.vertical, 9)
+                    .frame(maxWidth: 620)
                     .glass()
-                    // Under the ribbon, where the on-screen keyboard never covers it.
-                    .frame(maxHeight: .infinity, alignment: .top)
-                    .padding(.top, 165)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Dismisses the message")
+                .transition(.move(edge: .top).combined(with: .opacity))
+                .task(id: message) {
+                    try? await Task.sleep(for: .seconds(EngineMessage.shownFor))
+                    if !Task.isCancelled, document.message == message { withAnimation { document.dismissMessage() } }
+                }
+                // Under the ribbon, where the on-screen keyboard never covers it.
+                .frame(maxHeight: .infinity, alignment: .top)
+                .padding(.top, 165)
             }
         }
         .background(Theme.bar)

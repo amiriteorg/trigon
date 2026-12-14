@@ -90,6 +90,9 @@ final class TrigonDocument: ReferenceFileDocument {
     /// Shows a line of guidance where errors show, until the next command.
     func explain(_ text: String) { message = text }
 
+    /// Takes the message away (tapped, timed out, or the next thing done).
+    func dismissMessage() { message = nil }
+
     func run(_ command: String, _ params: [String: Any] = [:], undo: UndoManager? = nil) async -> Any? {
         var answer: Any?
         do {
