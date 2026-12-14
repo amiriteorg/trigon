@@ -338,6 +338,12 @@ def i_cam():
             arrow(46, 20, 46, 6, w=2.2, head=4.5)]
 
 
+def i_contact():
+    # Two blocks meeting at a face, the contact white between them.
+    return [*box(-16, -6, 0, 14, 12, 14, ox=30, oy=38), *box(2, -6, 0, 14, 12, 14, ox=34, oy=38),
+            line([iso(0, -6, 14, ox=32, oy=38), iso(0, 6, 14, ox=32, oy=38), iso(0, 6, 0, ox=32, oy=38)], HOT, 3.2)]
+
+
 def i_text():
     return [text(32, 46, "Aa", 30, LINE)]
 

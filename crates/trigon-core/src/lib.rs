@@ -2809,6 +2809,50 @@ mod tests {
         if (moved.abs() - want.abs()).abs() > 1e-2 { Err(format!("the tappet moved {moved}, not {want}: {r}")) } else { Ok(()) }
     }
 
+    /// Contact as the app sends it: an arm hinged on a base, a grounded stop block in its
+    /// sweep. Without a contact set a quarter turn goes through the block; with the arm and
+    /// the block in one, the drive stops short where they meet.
+    #[test]
+    fn the_apps_contact_set_runs() -> Result<(), String> {
+        let turned = |contact: bool| -> Result<f64, String> {
+            let mut core = Core::default();
+            core.execute("solid.box", &json!({ "length": 40, "width": 40, "height": 10, "operation": "new", "body_name": "Base" }))?;
+            core.execute("solid.box", &json!({ "length": 20, "width": 4, "height": 4, "operation": "new", "body_name": "Arm" }))?;
+            core.execute(
+                "solid.box",
+                &json!({ "length": 4, "width": 4, "height": 4, "corner": [21, 25, 10], "operation": "new", "body_name": "Stop" }),
+            )?;
+            core.execute("component.from_bodies", &json!({ "bodies": ["Base", "Arm", "Stop"] }))?;
+            for o in ["Base:1", "Stop:1"] {
+                core.execute("occurrence.ground", &json!({ "occurrence": o, "grounded": true }))?;
+            }
+            core.execute(
+                "joint.create",
+                &json!({ "type": "revolute", "name": "Hinge",
+                "a": { "occurrence": "Base:1", "face": [15.0, 20.0, 10.0] }, "b": { "occurrence": "Arm:1", "face": [10.0, 2.0, 0.0] } }),
+            )?;
+            if contact {
+                core.execute("contact.create", &json!({ "occurrences": ["Arm:1", "Stop:1"] }))?;
+            }
+            let start = joint_value(&mut core, "Hinge")?;
+            for target in [90.0, -90.0] {
+                core.execute("joint.drive", &json!({ "joint": "Hinge", "value": start + target }))?;
+                let v = joint_value(&mut core, "Hinge")? - start;
+                if (v - target).abs() > 1e-3 {
+                    return Ok(v);
+                }
+                core.execute("joint.drive", &json!({ "joint": "Hinge", "value": start }))?;
+            }
+            Ok(f64::NAN)
+        };
+        let free = turned(false)?;
+        if !free.is_nan() {
+            return Err(format!("without contact the arm stopped at {free}"));
+        }
+        let stopped = turned(true)?;
+        if stopped.is_nan() || stopped.abs() < 1.0 { Err(format!("with contact the arm turned to {stopped}")) } else { Ok(()) }
+    }
+
     /// A grounded base with two arms, each on a revolute joint (A, B) to the base's top.
     fn two_hinges() -> Result<Core, String> {
         let mut core = Core::default();

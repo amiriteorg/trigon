@@ -114,7 +114,7 @@ enum ModelCommand: String, CaseIterable, Identifiable {
     case componentsFromBodies = "Components from Bodies", joint = "Joint", driveJoint = "Drive Joint"
     case asBuiltJoint = "As-Built Joint", jointLimits = "Joint Limits", rigidGroup = "Rigid Group"
     case gear = "Gear", rackPinion = "Rack and Pinion", screw = "Screw", cam = "Cam", motionLink = "Motion Link"
-    case explode = "Exploded View"
+    case contactSet = "Contact Set", explode = "Exploded View"
     case boss = "Boss", snapFit = "Snap Fit", lip = "Lip", rest = "Rest", plasticRule = "Plastic Rule"
     case convertMesh = "Convert Mesh"
 
@@ -123,7 +123,7 @@ enum ModelCommand: String, CaseIterable, Identifiable {
 
     /// The Solid tab's Assemble group.
     static let assembleTools: [ModelCommand] = [.componentsFromBodies, .joint, .asBuiltJoint, .driveJoint, .jointLimits, .rigidGroup,
-                                                .gear, .rackPinion, .screw, .cam, .motionLink, .explode]
+                                                .gear, .rackPinion, .screw, .cam, .motionLink, .contactSet, .explode]
 
     /// The Sheet Metal tab's groups.
     static let sheetCreate: [ModelCommand] = [.baseFlange, .edgeFlange, .hem, .fold]
@@ -285,6 +285,13 @@ enum ModelCommand: String, CaseIterable, Identifiable {
                 var seen = Set<String>()
                 let parts = i.picks("bodies").compactMap { i.occurrences[$0.body] }.filter { seen.insert($0).inserted }
                 return parts.count < 2 ? nil : ("joint.rigid_group", ["occurrences": parts])
+            }
+        case .contactSet:
+            // Parts that touch but do not pass through each other while joints are driven.
+            return CommandSpec(icon: "tg_contact", picks: [Self.bodies("Parts")]) { i in
+                var seen = Set<String>()
+                let parts = i.picks("bodies").compactMap { i.occurrences[$0.body] }.filter { seen.insert($0).inserted }
+                return parts.count < 2 ? nil : ("contact.create", ["occurrences": parts])
             }
         case .gear:
             return CommandSpec(icon: "tg_gear", values: [("Teeth A", 20, ""), ("Teeth B", 40, "")],

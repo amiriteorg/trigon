@@ -360,6 +360,23 @@ final class CommandTests: XCTestCase {
         XCTAssertNil(d.engineCommand(bodies: names, profilePoints: [], occurrences: occ), "the cam cannot follow itself")
     }
 
+    /// Contact Set takes two or more parts, each once, by occurrence. What it sends,
+    /// trigon-core's `the_apps_contact_set_runs` runs.
+    func testContactSetSendsItsParts() throws {
+        let names = [0: "Arm", 1: "Stop", 2: "Loose"], occ = [0: "Arm:1", 1: "Stop:1"]
+        var d = CommandDialog(.contactSet)
+        let tap = { (body: Int) in Pick(kind: .face, body: body, index: 0, point: .zero) }
+        d.toggle(tap(0))
+        XCTAssertNil(d.engineCommand(bodies: names, profilePoints: [], occurrences: occ), "a set of one")
+        d.toggle(tap(2))
+        XCTAssertNil(d.engineCommand(bodies: names, profilePoints: [], occurrences: occ), "a body with no component is no part")
+        d.toggle(tap(1))
+        let (name, p) = try XCTUnwrap(d.engineCommand(bodies: names, profilePoints: [], occurrences: occ))
+        XCTAssertEqual(name, "contact.create")
+        XCTAssertEqual(p["occurrences"] as? [String], ["Arm:1", "Stop:1"])
+        XCTAssertTrue(ModelCommand.assembleTools.contains(.contactSet))
+    }
+
     /// Rib and Web take curves of one sketch and send them with the sketch, down into the part
     /// by default; a depth of 0 means up to the part, and Both sides makes the wall symmetric.
     /// Coil sends its size, turns, pitch and section. What they send, trigon-core's
@@ -771,7 +788,7 @@ final class CommandTests: XCTestCase {
         XCTAssertEqual(name, "explode.show"); XCTAssertEqual(p["view"] as? String, "none")
 
         XCTAssertEqual(ModelCommand.assembleTools, [.componentsFromBodies, .joint, .asBuiltJoint, .driveJoint, .jointLimits, .rigidGroup,
-                                                    .gear, .rackPinion, .screw, .cam, .motionLink, .explode])
+                                                    .gear, .rackPinion, .screw, .cam, .motionLink, .contactSet, .explode])
     }
 
     /// The Plastic tab's commands send what trigon-core's plastic test runs.
