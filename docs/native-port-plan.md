@@ -133,7 +133,7 @@ Each phase is ordered by how often people need the command.
 - [x] Joints: as-built (two parts where they stand), limits, rigid group, gear (teeth or radii,
       external or ring), rack and pinion, screw (one cylindrical joint or a pair), motion link;
       their joint menus list the design's joints.
-- [ ] Joints: cam (needs a profile pick), contact sets.
+- [x] Joints: cam (needs a profile pick), contact sets.
 - [ ] Motion: drive, motion link, motion study, trace; exploded views.
 - [ ] Contact sets and interference.
 
@@ -145,7 +145,7 @@ Each phase is ordered by how often people need the command.
       Parameters, Insert, every export, the inspection tools.
 - [x] Insert DXF and SVG (File ▸ Insert): into the sketch being edited, or a new sketch on XY.
       Engine limits: an SVG's rounded corners (rx) come in square; SVG y runs down.
-- [ ] Canvases and decals.
+- [x] Canvases and decals (drawn in the viewport; decals placed on a tapped face).
 - [ ] Units, materials, checkpoints, saved views.
 
 ### 9. Workspaces, deeper
@@ -174,7 +174,7 @@ Each phase is ordered by how often people need the command.
 - [ ] Simulation: streamlines; choosing the slice's plane.
 - [x] Render: a material on one face (Appearance: This face | Whole body), drawn in the
       viewport over the body's, path traced, saved, undone.
-- [ ] Render: decals, environment preview in the viewport.
+- [ ] Render: decals in path traced images, environment preview in the viewport.
 - [x] Animation: a motion study clip (Turntable | Motion): a joint driven from one value to
       another over the clip, saved as the study Motion; preview poses it live and puts the
       design back after (no undo steps, saved at rest); Render Clip poses each frame.
