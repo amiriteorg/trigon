@@ -27,7 +27,10 @@ struct MaterialSwatch: View {
 
     var body: some View {
         // Linear material colour → display.
-        let c = SIMD3(pow(max(material.color.x, 0), 1 / 2.2), pow(max(material.color.y, 0), 1 / 2.2), pow(max(material.color.z, 0), 1 / 2.2))
+        // A light shows the colour it gives off.
+        let glow = material.emission.max() > 0
+        let shown = glow ? material.emission / material.emission.max() : material.color
+        let c = SIMD3(pow(max(shown.x, 0), 1 / 2.2), pow(max(shown.y, 0), 1 / 2.2), pow(max(shown.z, 0), 1 / 2.2))
         let base = Color(red: c.x, green: c.y, blue: c.z)
         let shine = material.metallic > 0.5 ? 0.85 : 0.45 * (1 - material.roughness)
         ZStack {
@@ -42,22 +45,27 @@ struct MaterialSwatch: View {
             }
         }
         .frame(width: size, height: size)
+        .shadow(color: glow ? base.opacity(0.8) : .clear, radius: glow ? size * 0.2 : 0)
         .overlay(Circle().stroke(selected ? Theme.text : Theme.border, lineWidth: selected ? 2.5 : 1).padding(-3))
     }
 }
 
-/// The Appearance panel: Trigon's material library; a tap puts the material on the selected body.
+/// The Appearance panel: Trigon's material library by category. A tap puts a material on the
+/// selected body or face; a swatch can also be dragged onto the model; the colour well puts the
+/// current material on in any colour.
 struct AppearancePanel: View {
     let looks: Looks
     let body_: String?
     /// The tapped face of the body, when a face was tapped.
     var face: Int? = nil
-    /// A material's id, and whether it goes on the face alone.
-    var assign: (String, Bool) -> Void
+    /// A material's id, whether it goes on the face alone, and a colour of its own (nil: the
+    /// material's).
+    var assign: (String, Bool, SIMD3<Double>?) -> Void
     /// Back to the design's own colour: the face alone, or the body.
     var clear: (Bool) -> Void
     var close: () -> Void
     @State private var faceOnly = true
+    @State private var category = "plastic"
 
     /// Whether a change goes on the tapped face rather than the whole body.
     private var onFace: Bool { face != nil && faceOnly }
@@ -68,28 +76,66 @@ struct AppearancePanel: View {
         return looks.assignments[b]
     }
 
+    /// The library material the current one is (a coloured one's id starts with it).
+    private var currentLibrary: LookMaterial? {
+        guard let c = current else { return nil }
+        return looks.materials.filter { c == $0.id || c.hasPrefix($0.id + "-") }.max { $0.id.count < $1.id.count }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             PanelHeader(icon: "tg_appearance", title: "Appearance", close: close)
-            Text(body_.map { "On \($0)" } ?? "Tap a body or a face, then a material.")
+            Text(body_.map { "On \($0)" } ?? "Tap a body or a face, then a material, or drag a material onto the model.")
                 .font(.system(size: 11)).foregroundStyle(Theme.dim)
             if face != nil {
                 Picker("Apply to", selection: $faceOnly) { Text("This face").tag(true); Text("Whole body").tag(false) }
                     .labelsHidden().pickerStyle(.segmented)
             }
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 10) {
-                ForEach(looks.materials) { m in
-                    Button { assign(m.id, onFace) } label: {
-                        VStack(spacing: 4) {
-                            MaterialSwatch(material: m, selected: current == m.id)
-                            Text(m.name).font(.system(size: 11)).lineLimit(2).minimumScaleFactor(0.8).multilineTextAlignment(.center)
-                                .foregroundStyle(Theme.dim).frame(height: 24, alignment: .top)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(looks.categories, id: \.self) { c in
+                        Button { withAnimation(Theme.spring) { category = c } } label: {
+                            Text(LookMaterial.categoryName(c)).font(.system(size: 12, weight: category == c ? .semibold : .regular))
+                                .padding(.horizontal, 12).frame(height: 32)
+                                .background(category == c ? Theme.field : .clear, in: Capsule())
+                                .overlay(Capsule().stroke(Theme.border, lineWidth: category == c ? 0 : 1))
+                                .contentShape(Capsule())
                         }
-                        .contentShape(Rectangle())
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(category == c ? .isSelected : [])
                     }
-                    .buttonStyle(.plain)
-                    .disabled(body_ == nil)
-                    .accessibilityLabel(m.name)
+                }
+            }
+            ScrollView {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 10) {
+                    ForEach(looks.materials(in: category)) { m in
+                        Button { assign(m.id, onFace, nil) } label: {
+                            VStack(spacing: 4) {
+                                MaterialSwatch(material: m, selected: currentLibrary?.id == m.id)
+                                Text(m.name).font(.system(size: 11)).lineLimit(2).minimumScaleFactor(0.8).multilineTextAlignment(.center)
+                                    .foregroundStyle(Theme.dim).frame(height: 28, alignment: .top)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        // Not disabled with nothing selected: it can still be dragged onto the
+                        // model (a tap then does nothing).
+                        // Dragged onto the model, it goes on the body it is dropped on.
+                        .draggable(LookMaterial.dragPayload(m.id)) { MaterialSwatch(material: m, size: 56) }
+                        .accessibilityLabel(m.name)
+                        .accessibilityHint("Puts it on the selected body, or drag it onto the model")
+                    }
+                }
+            }
+            .frame(maxHeight: 330)
+            if let m = currentLibrary, body_ != nil {
+                HStack(spacing: 10) {
+                    Text("Colour").font(.system(size: 12)).foregroundStyle(Theme.dim)
+                    ColorPicker("Colour of \(m.name)", selection: Binding(get: { Self.display(m.color) }, set: { c in
+                        assign(m.id, onFace, Self.linear(c))
+                    }), supportsOpacity: false)
+                    .labelsHidden()
+                    Spacer()
                 }
             }
             if current != nil {
@@ -101,6 +147,17 @@ struct AppearancePanel: View {
         .frame(width: Theme.panelWidth)
         .foregroundStyle(Theme.text)
         .glassPane()
+        .onAppear { if let c = currentLibrary?.category { category = c } else if let first = looks.categories.first { category = first } }
+    }
+
+    /// A linear colour as the colour well shows it (sRGB), and back.
+    static func display(_ c: SIMD3<Double>) -> Color {
+        Color(.sRGB, red: pow(max(c.x, 0), 1 / 2.2), green: pow(max(c.y, 0), 1 / 2.2), blue: pow(max(c.z, 0), 1 / 2.2))
+    }
+
+    static func linear(_ color: Color) -> SIMD3<Double> {
+        let r = color.resolve(in: EnvironmentValues())
+        return SIMD3(pow(Double(max(r.red, 0)), 2.2), pow(Double(max(r.green, 0)), 2.2), pow(Double(max(r.blue, 0)), 2.2))
     }
 }
 

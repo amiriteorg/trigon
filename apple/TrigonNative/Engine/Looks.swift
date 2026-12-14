@@ -10,6 +10,37 @@ struct LookMaterial: Identifiable, Equatable, Sendable {
     let metallic: Double
     let roughness: Double
     let transmission: Double
+    /// Light it gives off (linear RGB); zero for all but lights.
+    var emission = SIMD3<Double>.zero
+    var clearcoat = 0.0
+    /// The library's group: plastic, metal, glass, rubber, paint, ceramic, light.
+    var category = "other"
+
+    /// A category as the panel names it.
+    static func categoryName(_ category: String) -> String {
+        switch category {
+        case "plastic": "Plastics"
+        case "metal": "Metals"
+        case "glass": "Glass"
+        case "rubber": "Rubber"
+        case "paint": "Paint"
+        case "ceramic": "Ceramics"
+        case "light": "Lights"
+        default: category.capitalized
+        }
+    }
+
+    private static let dragPrefix = "trigon-material:"
+
+    /// What a swatch carries when dragged onto the model.
+    static func dragPayload(_ id: String) -> String { dragPrefix + id }
+
+    /// The material a dropped text is, or nil when it is not one dragged from the library.
+    static func dropped(_ text: String) -> String? {
+        guard text.hasPrefix(dragPrefix) else { return nil }
+        let id = String(text.dropFirst(dragPrefix.count))
+        return id.isEmpty ? nil : id
+    }
 }
 
 /// How the design is lit and shown when rendered.
@@ -63,7 +94,9 @@ struct Looks: Equatable, Sendable {
         materials = (json["materials"] as? [[String: Any]] ?? []).compactMap { m in
             guard let id = m["id"] as? String, let name = m["name"] as? String, let c = rgb(m["color"]) else { return nil }
             return LookMaterial(id: id, name: name, color: c, metallic: d(m["metallic"]) ?? 0,
-                                roughness: d(m["roughness"]) ?? 0.5, transmission: d(m["transmission"]) ?? 0)
+                                roughness: d(m["roughness"]) ?? 0.5, transmission: d(m["transmission"]) ?? 0,
+                                emission: rgb(m["emission"]) ?? .zero, clearcoat: d(m["clearcoat"]) ?? 0,
+                                category: m["category"] as? String ?? "other")
         }
         assignments = json["assignments"] as? [String: String] ?? [:]
         for f in json["face_assignments"] as? [[String: Any]] ?? [] {
@@ -86,6 +119,20 @@ struct Looks: Equatable, Sendable {
             }
         }
     }
+
+    /// The order the panel shows categories in; others after, as the engine lists them.
+    static let categoryOrder = ["plastic", "metal", "glass", "rubber", "paint", "ceramic", "light"]
+
+    /// The library's categories, in the panel's order.
+    var categories: [String] {
+        var seen: [String] = []
+        for m in materials where !seen.contains(m.category) { seen.append(m.category) }
+        let rank = { (c: String) in Self.categoryOrder.firstIndex(of: c) ?? Self.categoryOrder.count }
+        return seen.enumerated().sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }.map(\.element)
+    }
+
+    /// The library's materials in `category`, in order.
+    func materials(in category: String) -> [LookMaterial] { materials.filter { $0.category == category } }
 
     /// A body's faces that have their own material, resolved for the viewport.
     func faceLooks(for body: String) -> [FaceLook] {

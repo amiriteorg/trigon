@@ -958,7 +958,8 @@ impl Core {
             .iter()
             .map(|m| {
                 json!({ "id": m.id, "name": m.name, "color": m.base_color, "metallic": m.metallic,
-                        "roughness": m.roughness, "transmission": m.transmission })
+                        "roughness": m.roughness, "transmission": m.transmission, "emission": m.emission,
+                        "clearcoat": m.clearcoat, "category": trigon_studio::material::category_of(&m.id) })
             })
             .collect();
         let studio = self.studio.clone().unwrap_or_default();
@@ -1006,7 +1007,20 @@ impl Core {
         if let Some(a) = change.get("assign") {
             let body = a["body"].as_str().ok_or("assign needs `body`")?;
             let id = a["material"].as_str().ok_or("assign needs `material`")?;
-            let material = trigon_studio::material::library().into_iter().find(|m| m.id == id).ok_or_else(|| format!("no material `{id}`"))?;
+            let mut material = trigon_studio::material::library().into_iter().find(|m| m.id == id).ok_or_else(|| format!("no material `{id}`"))?;
+            // In a colour of its own: the library's material with that colour, its own material
+            // in the document (named by the colour), so two colours of one paint stay two.
+            if let Some(c) = a.get("color").filter(|c| !c.is_null()) {
+                let rgb: Vec<f32> = c.as_array().into_iter().flatten().filter_map(Value::as_f64).map(|v| v as f32).collect();
+                let [r, g, b] = rgb[..] else { return Err("`color` is [r, g, b], each 0 to 1".into()) };
+                if ![r, g, b].iter().all(|v| v.is_finite() && (0.0..=1.0).contains(v)) {
+                    return Err("`color` is [r, g, b], each 0 to 1".into());
+                }
+                let hex = [r, g, b].iter().map(|v| format!("{:02x}", (v * 255.0).round() as u8)).collect::<String>();
+                material.base_color = [r, g, b];
+                material.id = format!("{}-{hex}", material.id);
+                material.name = format!("{} #{hex}", material.name);
+            }
             let id = studio.adopt(&material);
             studio.assign(Self::look_target(body, &a["face"])?, &id);
         } else if let Some(u) = change.get("unassign") {
@@ -4388,6 +4402,31 @@ mod tests {
         let (w, h, studio) = environment_map("studio").map(|_| irradiance_of(&trigon_render::env::Environment::studio())).ok_or("no studio")?;
         let (up, down) = (studio[(w / 2) as usize][1], studio[((h - 1) * w + w / 2) as usize][1]);
         if up > down { Ok(()) } else { Err(format!("facing up {up}, facing down {down}")) }
+    }
+
+    /// Materials come grouped (each with its category) and can be put on in any colour: the
+    /// library's material with that colour, its own material in the document, so two colours
+    /// of one paint stay two; a colour out of range is refused.
+    #[test]
+    fn a_material_goes_on_in_any_colour() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 10, "width": 10, "height": 10, "operation": "new", "body_name": "A" }))?;
+        core.execute("solid.box", &json!({ "length": 5, "width": 5, "height": 5, "operation": "new", "body_name": "B" }))?;
+        let looks = core.looks();
+        let library = looks["materials"].as_array().ok_or("no materials")?;
+        if library.len() < 60 || library.iter().any(|m| m["category"].as_str().is_none_or(|c| c == "other")) {
+            return Err(format!("{} library materials, some without a category", library.len()));
+        }
+        core.set_look(&json!({ "assign": { "body": "A", "material": "paint-red-car", "color": [0.1, 0.5, 0.2] } }))?;
+        core.set_look(&json!({ "assign": { "body": "B", "material": "paint-red-car", "color": [0.9, 0.9, 0.1] } }))?;
+        let color = |core: &Core, body: &str| core.scene().bodies.iter().find(|b| b.name == body).map(|b| b.color);
+        if color(&core, "A") != Some([0.1, 0.5, 0.2]) || color(&core, "B") != Some([0.9, 0.9, 0.1]) {
+            return Err(format!("A {:?}, B {:?}", color(&core, "A"), color(&core, "B")));
+        }
+        if core.set_look(&json!({ "assign": { "body": "A", "material": "paint-red-car", "color": [2.0, 0.0, 0.0] } })).is_ok() {
+            return Err("a colour of 2 was taken".into());
+        }
+        Ok(())
     }
 
     /// Fills undo to the engine's limit with cheap steps (a parameter each).

@@ -28,10 +28,18 @@ exposure and background only reach the path tracer. In Render, the viewport beco
 - [ ] A camera for the render: framing, focal length, depth of field, saved with the scene.
 - [ ] Progressive path tracing in the viewport (refines while still), stoppable at any time.
 - [ ] Your own HDR environment from Files.
-- [ ] Drag and drop: a material or texture dragged from the library onto a body or face.
-- [ ] A far larger material library: plastics (gloss, matte, textured, translucent), glass
-      (clear, frosted, tinted), metals (finishes and anodised colours), rubber, wood, stone,
-      fabric, paint in any colour, each with a swatch rendered in the studio.
+- [x] Drag and drop: a material dragged from the library onto the model goes on the body it
+      lands on (and selects it).
+- [ ] A picture dragged in from Photos or Files becomes a decal on the face it lands on (built;
+      not yet tried with a real drag from another app).
+- [x] A larger library, 80 materials in seven groups: plastics in eight colours (gloss, matte,
+      soft-touch) and translucent; metals (steel, titanium, brass, bronze, cast iron, zinc,
+      nickel, silver and anodised aluminium in five colours, beside the originals); glass
+      (clear, frosted, four tints, polycarbonate); rubber and silicone; paints; ceramics;
+      lights. Any material in any colour from the panel's colour well.
+- [ ] Wood, stone, fabric and leather: need grain and weave textures the path tracer does not
+      draw yet.
+- [ ] Swatches rendered in the studio instead of drawn.
 
 ## 2. One coherent look
 

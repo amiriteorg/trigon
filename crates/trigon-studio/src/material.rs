@@ -129,33 +129,124 @@ impl Material {
 
 /// Trigon's built-in materials, in the order the library shows them. Values are typical measured
 /// ones (metal reflectances in linear RGB, plastics' index 1.5, glass 1.52).
+/// The categories the app groups the library under, in the order it shows them.
+pub const CATEGORIES: &[&str] = &["plastic", "metal", "glass", "rubber", "paint", "ceramic", "light"];
+
+/// A library material's category, from the first word of its id.
+pub fn category_of(id: &str) -> &'static str {
+    match id.split('-').next().unwrap_or("") {
+        "plastic" => "plastic",
+        "aluminium" | "steel" | "chrome" | "gold" | "copper" | "brass" | "bronze" | "titanium" | "iron" | "zinc" | "nickel" | "silver" => "metal",
+        "glass" | "acrylic" | "polycarbonate" => "glass",
+        "rubber" | "silicone" => "rubber",
+        "paint" => "paint",
+        "ceramic" | "porcelain" => "ceramic",
+        "light" => "light",
+        _ => "other",
+    }
+}
+
+/// The built-in materials: what a product render needs, grouped by [`category_of`]. Colours
+/// are linear RGB.
 pub fn library() -> Vec<Material> {
     let m = Material::base;
-    vec![
+    let noise = |scale: f32, color: f32, roughness: f32| Some(Procedural::Noise { scale, color, roughness });
+    let brushed = |strength: f32| Some(Procedural::Brushed { axis: [1.0, 0.0, 0.0], strength });
+    let glass =
+        |id: &str, name: &str, tint: [f32; 3], roughness: f32, ior: f32| Material { transmission: 1.0, ior, ..m(id, name, tint, 0.0, roughness) };
+    let car = |id: &str, name: &str, c: [f32; 3]| Material { clearcoat: 1.0, clearcoat_roughness: 0.02, ..m(id, name, c, 0.0, 0.4) };
+    let light = |id: &str, name: &str, e: [f32; 3]| Material { emission: e, ..m(id, name, [1.0, 1.0, 1.0], 0.0, 0.5) };
+    // Plastic colours: white, black, grey, red, blue, yellow, green, orange.
+    let colours: [(&str, &str, [f32; 3]); 8] = [
+        ("white", "White", [0.80, 0.80, 0.80]),
+        ("black", "Black", [0.03, 0.03, 0.03]),
+        ("grey", "Grey", [0.25, 0.25, 0.26]),
+        ("red", "Red", [0.58, 0.012, 0.012]),
+        ("blue", "Blue", [0.012, 0.10, 0.58]),
+        ("yellow", "Yellow", [0.87, 0.58, 0.007]),
+        ("green", "Green", [0.021, 0.30, 0.045]),
+        ("orange", "Orange", [0.87, 0.155, 0.007]),
+    ];
+    let mut lib = vec![
         m("plastic-white-gloss", "White plastic, gloss", [0.80, 0.80, 0.80], 0.0, 0.15),
         m("plastic-black-matte", "Black plastic, matte", [0.03, 0.03, 0.03], 0.0, 0.6),
-        Material {
-            texture: Some(Procedural::Noise { scale: 0.15, color: 0.04, roughness: 0.3 }),
-            ..m("plastic-grey-textured", "Grey plastic, textured", [0.25, 0.25, 0.26], 0.0, 0.55)
-        },
+        Material { texture: noise(0.15, 0.04, 0.3), ..m("plastic-grey-textured", "Grey plastic, textured", [0.25, 0.25, 0.26], 0.0, 0.55) },
         m("rubber-black", "Black rubber", [0.02, 0.02, 0.02], 0.0, 0.85),
         m("aluminium-polished", "Aluminium, polished", [0.91, 0.92, 0.92], 1.0, 0.08),
-        Material {
-            texture: Some(Procedural::Brushed { axis: [1.0, 0.0, 0.0], strength: 0.6 }),
-            ..m("aluminium-brushed", "Aluminium, brushed", [0.91, 0.92, 0.92], 1.0, 0.3)
-        },
-        Material {
-            texture: Some(Procedural::Noise { scale: 0.05, color: 0.0, roughness: 0.25 }),
-            ..m("aluminium-bead-blasted", "Aluminium, bead-blasted", [0.88, 0.89, 0.89], 1.0, 0.45)
-        },
+        Material { texture: brushed(0.6), ..m("aluminium-brushed", "Aluminium, brushed", [0.91, 0.92, 0.92], 1.0, 0.3) },
+        Material { texture: noise(0.05, 0.0, 0.25), ..m("aluminium-bead-blasted", "Aluminium, bead-blasted", [0.88, 0.89, 0.89], 1.0, 0.45) },
         m("steel-stainless", "Stainless steel", [0.67, 0.64, 0.60], 1.0, 0.2),
         m("chrome", "Chrome", [0.55, 0.56, 0.55], 1.0, 0.02),
         m("gold", "Gold", [1.0, 0.77, 0.34], 1.0, 0.12),
         m("copper", "Copper", [0.96, 0.64, 0.54], 1.0, 0.18),
-        Material { clearcoat: 1.0, clearcoat_roughness: 0.02, ..m("paint-red-car", "Car paint, red", [0.50, 0.02, 0.02], 0.0, 0.4) },
-        Material { transmission: 1.0, ior: 1.52, ..m("glass-clear", "Glass, clear", [1.0, 1.0, 1.0], 0.0, 0.0) },
-        Material { transmission: 1.0, ior: 1.49, ..m("acrylic-frosted", "Acrylic, frosted", [0.95, 0.97, 1.0], 0.0, 0.35) },
-    ]
+        car("paint-red-car", "Car paint, red", [0.50, 0.02, 0.02]),
+        glass("glass-clear", "Glass, clear", [1.0, 1.0, 1.0], 0.0, 1.52),
+        glass("acrylic-frosted", "Acrylic, frosted", [0.95, 0.97, 1.0], 0.35, 1.49),
+    ];
+    // Plastics: each colour in gloss, matte and soft-touch (the ones above stay as they were).
+    for (key, name, c) in colours {
+        for (finish, finish_name, roughness, grain) in
+            [("gloss", "gloss", 0.15, None), ("matte", "matte", 0.6, None), ("soft", "soft-touch", 0.75, noise(0.4, 0.02, 0.15))]
+        {
+            let id = format!("plastic-{key}-{finish}");
+            if lib.iter().any(|l| l.id == id) {
+                continue;
+            }
+            lib.push(Material { texture: grain, ..m(&id, &format!("{name} plastic, {finish_name}"), c, 0.0, roughness) });
+        }
+    }
+    lib.extend([
+        Material { transmission: 0.6, ..m("plastic-translucent-white", "Translucent plastic, white", [0.92, 0.92, 0.92], 0.0, 0.35) },
+        Material { transmission: 0.6, ..m("plastic-translucent-smoke", "Translucent plastic, smoke", [0.45, 0.45, 0.48], 0.0, 0.3) },
+        Material { transmission: 0.6, ..m("plastic-translucent-blue", "Translucent plastic, blue", [0.35, 0.55, 0.95], 0.0, 0.3) },
+        // Metals.
+        Material { texture: brushed(0.5), ..m("steel-brushed", "Steel, brushed", [0.62, 0.60, 0.58], 1.0, 0.3) },
+        m("steel-gunmetal", "Gunmetal", [0.35, 0.36, 0.38], 1.0, 0.3),
+        m("titanium", "Titanium", [0.62, 0.58, 0.53], 1.0, 0.25),
+        m("brass", "Brass", [0.91, 0.78, 0.42], 1.0, 0.15),
+        m("bronze", "Bronze", [0.71, 0.47, 0.29], 1.0, 0.25),
+        Material { texture: noise(0.3, 0.05, 0.2), ..m("iron-cast", "Cast iron", [0.45, 0.44, 0.43], 1.0, 0.6) },
+        Material { texture: noise(2.0, 0.06, 0.15), ..m("zinc-galvanised", "Galvanised zinc", [0.66, 0.67, 0.68], 1.0, 0.35) },
+        m("nickel", "Nickel", [0.66, 0.61, 0.53], 1.0, 0.1),
+        m("silver", "Silver", [0.97, 0.96, 0.91], 1.0, 0.08),
+        m("aluminium-anodised-black", "Anodised aluminium, black", [0.04, 0.04, 0.045], 1.0, 0.35),
+        m("aluminium-anodised-blue", "Anodised aluminium, blue", [0.12, 0.25, 0.65], 1.0, 0.3),
+        m("aluminium-anodised-red", "Anodised aluminium, red", [0.60, 0.06, 0.06], 1.0, 0.3),
+        m("aluminium-anodised-gold", "Anodised aluminium, gold", [0.85, 0.65, 0.25], 1.0, 0.3),
+        m("aluminium-anodised-grey", "Anodised aluminium, space grey", [0.35, 0.36, 0.38], 1.0, 0.32),
+        // Glass and clear plastics.
+        glass("glass-frosted", "Glass, frosted", [1.0, 1.0, 1.0], 0.3, 1.52),
+        glass("glass-tinted-blue", "Glass, blue tint", [0.70, 0.85, 1.0], 0.0, 1.52),
+        glass("glass-tinted-green", "Glass, green tint", [0.75, 1.0, 0.80], 0.0, 1.52),
+        glass("glass-smoke", "Glass, smoke", [0.55, 0.55, 0.58], 0.0, 1.52),
+        glass("glass-amber", "Glass, amber", [1.0, 0.70, 0.35], 0.0, 1.52),
+        glass("polycarbonate-clear", "Polycarbonate, clear", [1.0, 1.0, 1.0], 0.02, 1.585),
+        // Rubber and silicone.
+        m("rubber-grey", "Grey rubber", [0.12, 0.12, 0.12], 0.0, 0.85),
+        m("silicone-red", "Silicone, red", [0.45, 0.03, 0.03], 0.0, 0.6),
+        m("silicone-blue", "Silicone, blue", [0.03, 0.12, 0.45], 0.0, 0.6),
+        Material { transmission: 0.5, ..m("silicone-clear", "Silicone, clear", [0.95, 0.95, 0.95], 0.0, 0.5) },
+        // Paint.
+        car("paint-blue-car", "Car paint, blue", [0.02, 0.08, 0.45]),
+        car("paint-black-car", "Car paint, black", [0.01, 0.01, 0.01]),
+        car("paint-white-car", "Car paint, white", [0.75, 0.75, 0.75]),
+        Material { metallic: 0.6, ..car("paint-silver-metallic", "Car paint, silver metallic", [0.60, 0.61, 0.62]) },
+        m("paint-black-matte", "Paint, matte black", [0.02, 0.02, 0.02], 0.0, 0.7),
+        Material { clearcoat: 0.6, ..m("paint-yellow-gloss", "Paint, yellow gloss", [0.87, 0.58, 0.007], 0.0, 0.25) },
+        Material { clearcoat: 0.6, ..m("paint-green-gloss", "Paint, green gloss", [0.021, 0.30, 0.045], 0.0, 0.25) },
+        // Ceramics.
+        Material { clearcoat: 0.5, ..m("ceramic-white-glazed", "Ceramic, white glazed", [0.80, 0.80, 0.80], 0.0, 0.05) },
+        m("porcelain", "Porcelain", [0.85, 0.84, 0.80], 0.0, 0.1),
+        m("ceramic-grey-matte", "Ceramic, grey matte", [0.35, 0.35, 0.35], 0.0, 0.7),
+        Material { texture: noise(0.5, 0.05, 0.1), ..m("ceramic-terracotta", "Terracotta", [0.55, 0.20, 0.10], 0.0, 0.8) },
+        // Lights.
+        light("light-white", "Light, white", [5.0, 5.0, 5.0]),
+        light("light-warm", "Light, warm", [5.0, 3.6, 2.0]),
+        light("light-red", "Light, red", [5.0, 0.2, 0.2]),
+        light("light-blue", "Light, blue", [0.4, 1.2, 5.0]),
+        light("light-green", "Light, green", [0.3, 5.0, 0.6]),
+    ]);
+    lib
 }
 
 #[cfg(test)]
@@ -176,6 +267,23 @@ mod tests {
         assert!(lib.iter().any(|m| m.transmission > 0.0), "glass");
         assert!(lib.iter().any(|m| m.clearcoat > 0.0), "car paint");
         assert!(lib.iter().any(|m| m.metallic == 1.0 && m.texture.is_some()), "a textured metal");
+    }
+
+    /// A library to choose from as Fusion's or KeyShot's: every kind a product needs, each in
+    /// several finishes and colours, every one valid, under one of the categories the app
+    /// shows (its id's first word).
+    #[test]
+    fn the_library_covers_what_products_are_made_of() {
+        let lib = library();
+        assert!(lib.len() >= 60, "only {} materials", lib.len());
+        for category in CATEGORIES {
+            let n = lib.iter().filter(|m| category_of(&m.id) == *category).count();
+            assert!(n >= 3, "{category}: {n}");
+        }
+        assert!(lib.iter().all(|m| CATEGORIES.contains(&category_of(&m.id))), "a material outside the categories");
+        assert!(lib.iter().filter(|m| m.transmission > 0.0 && m.base_color != [1.0; 3]).count() >= 3, "tinted glass");
+        assert!(lib.iter().filter(|m| m.metallic == 1.0).count() >= 15, "metals");
+        assert!(lib.iter().any(|m| m.emission.iter().any(|e| *e > 0.0)), "lights");
     }
 
     /// Out-of-range and non-finite values are refused, each with what is wrong.

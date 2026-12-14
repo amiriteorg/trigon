@@ -70,6 +70,10 @@ final class TouchViewport: MTKView {
         super.init(frame: frame, device: device)
         isMultipleTouchEnabled = true
         contentScaleFactor = UIScreen.main.scale
+        // VoiceOver names it and passes touches through to it (orbit, pick, sketch).
+        isAccessibilityElement = true
+        accessibilityLabel = "Model"
+        accessibilityTraits = .allowsDirectInteraction
         addGestureRecognizer(UIHoverGestureRecognizer(target: self, action: #selector(hovered(_:))))
     }
     required init(coder: NSCoder) { super.init(coder: coder) }

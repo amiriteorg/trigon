@@ -88,6 +88,11 @@ struct ContentView: View {
                 // The shape's size while it is drawn, by the finger (above and right of it, clear
                 // of a fingertip).
                 .overlay(alignment: .topLeading) { LiveSize(label: viewport.liveLabel) }
+                // A material dragged from the library goes on the body it is dropped on; a
+                // picture dragged in (Photos, Files) becomes a decal on the face under it.
+                .onDrop(of: [.utf8PlainText, .image], isTargeted: nil) { providers, at in
+                    drop(providers, at: SIMD2(Double(at.x), Double(at.y)))
+                }
             // A finger held on the model: what is under it, front to back, over all the chrome.
             HoldMenuLayer(viewport: viewport, names: bodyNames)
                 .ignoresSafeArea()
@@ -936,6 +941,45 @@ struct ContentView: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    /// What was dropped on the model at `at` (view points): a library material onto the body
+    /// there (selected too, so the Appearance panel shows it), or a picture as a decal on the
+    /// face there. False when nothing under the drop can take it.
+    private func drop(_ providers: [NSItemProvider], at: SIMD2<Double>) -> Bool {
+        guard let provider = providers.first, let hit = viewport.pick(at, kinds: [.face]), let body = bodyNames[hit.body] else { return false }
+        if provider.canLoadObject(ofClass: NSString.self) {
+            _ = provider.loadObject(ofClass: NSString.self) { text, _ in
+                guard let text = text as? String, let id = LookMaterial.dropped(text) else { return }
+                Task { @MainActor in
+                    viewport.select(hit.wholeBody)
+                    setLook(["assign": ["body": body, "material": id]])
+                }
+            }
+            return true
+        }
+        _ = provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, _ in
+            guard let data, let png = Self.png(data) else { return }
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("decal-\(UUID().uuidString).png")
+            guard (try? png.write(to: url)) != nil else { return }
+            Task { @MainActor in
+                guard let (command, params) = Interchange.decal(url, on: hit, bodies: bodyNames) else {
+                    document.explain("That picture can't go on this face.")
+                    return
+                }
+                run(command, params)
+            }
+        }
+        return true
+    }
+
+    /// Any picture as PNG (a decal takes PNG or JPEG; Photos often gives HEIC).
+    nonisolated private static func png(_ data: Data) -> Data? {
+        #if os(iOS)
+        UIImage(data: data)?.pngData()
+        #else
+        NSImage(data: data).flatMap { $0.tiffRepresentation }.flatMap { NSBitmapImageRep(data: $0)?.representation(using: .png, properties: [:]) }
+        #endif
+    }
+
     private func syncStudio() {
         viewport.setStudio(workspace == .render ? Studio(document.looks.scene) : nil)
     }
@@ -988,10 +1032,11 @@ struct ContentView: View {
             switch renderPanel {
             case .appearance:
                 AppearancePanel(looks: document.looks, body_: selectedBody, face: selectedFace,
-                                assign: { id, onFace in
+                                assign: { id, onFace, color in
                                     guard let b = selectedBody else { return }
                                     var a: [String: Any] = ["body": b, "material": id]
                                     if onFace, let f = selectedFace { a["face"] = f }
+                                    if let c = color { a["color"] = [c.x, c.y, c.z] }
                                     setLook(["assign": a])
                                 },
                                 clear: { onFace in
