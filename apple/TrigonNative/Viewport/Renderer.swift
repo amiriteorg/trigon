@@ -42,12 +42,29 @@ final class Renderer: NSObject, MTKViewDelegate {
     private let linePipeline: MTLRenderPipelineState
     private let overState: MTLDepthStencilState
     /// The ground grid (on the XY plane, behind the model): minor and major lines.
-    var grid: (minor: [Float], major: [Float]) = ([], [])
+    var grid: (minor: [Float], major: [Float]) = ([], []) {
+        didSet { gridBuffers = [gridLines[0], gridLines[1]].map(lineBuffer) }
+    }
+    /// The grid's lines on the GPU, made when the grid changes, not at every frame.
+    private var gridBuffers: [MTLBuffer?] = []
+    private var gridLines: [(points: [Float], color: SIMD4<Float>, width: Float)] {
+        [(grid.minor, SIMD4(0.205, 0.205, 0.225, 1), 1), (grid.major, SIMD4(0.27, 0.27, 0.29, 1), 1)]
+    }
     private let gridState: MTLDepthStencilState
     /// Lines drawn over the model, each set in its colour and width (points).
     var overlays: [(points: [Float], color: SIMD4<Float>, width: Float)] = []
     /// Lines that bodies hide (finished sketches shown in the Browser), unlike `overlays`.
-    var sceneLines: [(points: [Float], color: SIMD4<Float>, width: Float)] = []
+    var sceneLines: [(points: [Float], color: SIMD4<Float>, width: Float)] = [] {
+        didSet { sceneLineBuffers = sceneLines.map(lineBuffer) }
+    }
+    /// The scene lines' points on the GPU, made when the lines change, not at every frame.
+    private var sceneLineBuffers: [MTLBuffer?] = []
+
+    /// A line set's points as a buffer, when too many for `setVertexBytes` (4 KB).
+    private func lineBuffer(_ set: (points: [Float], color: SIMD4<Float>, width: Float)) -> MTLBuffer? {
+        guard set.points.count * 4 > 4096 else { return nil }
+        return device.makeBuffer(bytes: set.points, length: set.points.count * 4, options: .storageModeShared)
+    }
     /// A section through the design (normal, offset), or nil for none.
     var section: SIMD4<Float>?
     /// A surface analysis drawn over the materials (zebra, draft), or none.
@@ -326,8 +343,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         u.edgeWidth = Float(1.25 * scale)
         encode(enc, u, pick: false)
         drawPictures(enc, u)
-        drawLines(enc, [(grid.minor, SIMD4(0.205, 0.205, 0.225, 1), 1), (grid.major, SIMD4(0.27, 0.27, 0.29, 1), 1)],
-                  state: gridState, viewProj: u.viewProj, size: size)
+        drawLines(enc, gridLines, buffers: gridBuffers, state: gridState, viewProj: u.viewProj, size: size)
         drawOverlays(enc, viewProj: u.viewProj, size: size)
         enc.endEncoding()
         cmd.present(drawable)
@@ -343,19 +359,19 @@ final class Renderer: NSObject, MTKViewDelegate {
     }
 
     private func drawOverlays(_ enc: MTLRenderCommandEncoder, viewProj: simd_float4x4, size: SIMD2<Double>) {
-        drawLines(enc, sceneLines, state: gridState, viewProj: viewProj, size: size)
+        drawLines(enc, sceneLines, buffers: sceneLineBuffers, state: gridState, viewProj: viewProj, size: size)
         drawLines(enc, overlays, state: overState, viewProj: viewProj, size: size)
     }
 
     private func drawLines(_ enc: MTLRenderCommandEncoder, _ sets: [(points: [Float], color: SIMD4<Float>, width: Float)],
-                           state: MTLDepthStencilState, viewProj: simd_float4x4, size: SIMD2<Double>) {
+                           buffers: [MTLBuffer?] = [], state: MTLDepthStencilState, viewProj: simd_float4x4, size: SIMD2<Double>) {
         enc.setDepthStencilState(state)
         enc.setRenderPipelineState(linePipeline)
-        for o in sets where o.points.count >= 6 {
+        for (i, o) in sets.enumerated() where o.points.count >= 6 {
             var lu = LineUniforms(viewProj: viewProj, viewport: SIMD2<Float>(size), width: o.width * Float(scale), color: o.color)
             if o.points.count * 4 <= 4096 {
                 enc.setVertexBytes(o.points, length: o.points.count * 4, index: 0)
-            } else if let b = device.makeBuffer(bytes: o.points, length: o.points.count * 4, options: .storageModeShared) {
+            } else if let b = (i < buffers.count ? buffers[i] : nil) ?? device.makeBuffer(bytes: o.points, length: o.points.count * 4, options: .storageModeShared) {
                 enc.setVertexBuffer(b, offset: 0, index: 0)
             } else { continue }
             enc.setVertexBytes(&lu, length: MemoryLayout<LineUniforms>.stride, index: 1)
