@@ -106,3 +106,28 @@ final class MotionFeelTests: XCTestCase {
         XCTAssertNil(nav.pivot)
     }
 }
+
+/// Two fingers must keep their roles for the whole gesture: swapped, the grab reads a half-turn
+/// twist and flips the model (and the floor) upside down.
+final class FingerOrderTests: XCTestCase {
+    func testTheFingersKeepTheirOrderWhateverOrderTheyComeIn() {
+        let a = SIMD2<Double>(100, 400), b = SIMD2<Double>(500, 420)
+        var first: [Int: SIMD2<Double>] = [:]
+        first[7] = a
+        first[3] = b
+        var second: [Int: SIMD2<Double>] = [:]
+        second[3] = b + SIMD2(4, 0)
+        second[7] = a + SIMD2(4, 0)
+        let start = Navigation.ordered(first), now = Navigation.ordered(second)
+        XCTAssertEqual(start, [b, a])
+        XCTAssertEqual(now, [b + SIMD2(4, 0), a + SIMD2(4, 0)], "the same finger first both times")
+        // Kept in order, a small slide keeps the model upright.
+        let cam = Camera.looking(at: .zero, distance: 200)
+        let size = SIMD2<Double>(1180, 820)
+        let moved = Camera.grab(from: cam, anchor: .zero, startTouches: (start[0], start[1]), touches: (now[0], now[1]), size: size)
+        XCTAssertGreaterThan(simd_dot(moved.upward, Camera.up), 0.5, "still upright")
+        // Swapped, the same slide turns it upside down: the bug the order prevents.
+        let swapped = Camera.grab(from: cam, anchor: .zero, startTouches: (start[0], start[1]), touches: (now[1], now[0]), size: size)
+        XCTAssertLessThan(simd_dot(swapped.upward, Camera.up), 0)
+    }
+}

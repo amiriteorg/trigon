@@ -55,6 +55,11 @@ final class TouchViewport: MTKView {
         model?.renderer?.scale = Double(contentScaleFactor)
     }
 
+    /// The fingers on the glass in their fixed order (see `Navigation.ordered`).
+    private var pair: [SIMD2<Double>] {
+        Navigation.ordered(Dictionary(uniqueKeysWithValues: fingers.map { (ObjectIdentifier($0.key), $0.value) }))
+    }
+
     private func at(_ t: UITouch) -> SIMD2<Double> {
         let p = t.preciseLocation(in: self)
         return SIMD2(Double(p.x), Double(p.y))
@@ -71,7 +76,7 @@ final class TouchViewport: MTKView {
         case 2:
             // A second finger: whatever the first was doing becomes a grab with both.
             if model.navigation.isOrbiting { model.endOrbit(); model.navigation.stop() }
-            let ps = Array(fingers.values)
+            let ps = pair
             model.beginGrab(ps[0], ps[1])
             pairDown = (ps, ProcessInfo.processInfo.systemUptime)
             downAt = nil
@@ -84,8 +89,8 @@ final class TouchViewport: MTKView {
         guard let model else { return }
         for t in touches where fingers[t] != nil { fingers[t] = at(t) }
         if fingers.count == 2 {
-            let keys = Array(fingers.keys).sorted { ObjectIdentifier($0) < ObjectIdentifier($1) }
-            if let a = fingers[keys[0]], let b = fingers[keys[1]] { model.moveGrab(a, b) }
+            let ps = pair
+            model.moveGrab(ps[0], ps[1])
             return
         }
         guard fingers.count == 1, let p = fingers.values.first, let start = downAt else { return }
@@ -105,7 +110,7 @@ final class TouchViewport: MTKView {
         guard let model else { return }
         let wasGrab = fingers.count == 2
         // Where both fingers were as the first of them lifts: a two-finger tap ends here.
-        let pairNow = Array(fingers.values)
+        let pairNow = pair
         for t in touches { fingers[t] = nil }
         if wasGrab {
             // Two fingers that barely moved and lifted quickly tapped; two such taps fit the design.

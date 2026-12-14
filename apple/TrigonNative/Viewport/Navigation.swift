@@ -51,6 +51,13 @@ final class Navigation {
         return nil
     }
 
+    /// Fingers in one fixed order (by their identity), the same at every frame of a gesture. An
+    /// order that changed mid-gesture would swap the fingers' roles, which a grab reads as a
+    /// half-turn twist: the model and the floor flip upside down.
+    static func ordered<K: Comparable>(_ fingers: [K: SIMD2<Double>]) -> [SIMD2<Double>] {
+        fingers.sorted { $0.key < $1.key }.map(\.value)
+    }
+
     /// The point a gesture at `p` holds on to: what is under it, else the plane through the
     /// design's middle facing the camera.
     static func anchor(at p: SIMD2<Double>, pick: Pick?, camera: Camera, size: SIMD2<Double>) -> SIMD3<Double> {
