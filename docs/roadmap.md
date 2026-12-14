@@ -61,7 +61,9 @@ exposure and background only reach the path tracer. In Render, the viewport beco
       setting the radius (or distance) as it is dragged, the result previewed live.
 - [x] Drag handles for Shell (into the body, the wall's thickness), Press Pull and Offset
       Face (out of the face, either way).
-- [ ] Drag handles for revolve angle and move/rotate (a gizmo).
+- [x] Move's gizmo: an arrow per axis (X red, Y green, Z blue) from the bodies' middle,
+      dragged to set that axis's offset, the move previewed live.
+- [ ] A turn ring on the gizmo; a drag handle for Revolve's angle.
 - [ ] A marking menu (press and hold empty space): the commands used most, by finger.
 - [ ] Sketch constraints and dimensions drawn on the sketch, editable by tap.
 - [ ] Undo and redo shown in the history with what each step was.

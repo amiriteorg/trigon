@@ -57,6 +57,30 @@ final class ViewportModel: ObservableObject {
     /// Marks drawn over the model, seen through it (the centre of mass, inside the part).
     var pointMarkers: [[SIMD3<Double>]] = [] { didSet { updateOverlays(); redraw() } }
     /// Extrude's pull handle while its dialog is open, and what a drag of it sets (the distance).
+    /// Move's gizmo: an arrow per axis from where the bodies are, each a fixed size on screen;
+    /// dragging one changes that axis's value by how far the finger goes along it.
+    struct GizmoArrow: Equatable {
+        var base: SIMD3<Double>
+        /// Unit, the axis.
+        var axis: SIMD3<Double>
+        /// The value the arrow's drag starts from.
+        var value: Double
+        var color: SIMD4<Float>
+    }
+
+    var gizmo: [GizmoArrow] = [] { didSet { if gizmo != oldValue { updateOverlays(); redraw() } } }
+    /// An arrow dragged: its index and the value it now gives.
+    var onGizmo: ((Int, Double) -> Void)?
+    /// The arrow being dragged: which, the arrow as the drag began, and where along it.
+    private var gizmoDrag: (index: Int, start: PullHandle, t0: Double, v0: Double)?
+
+    /// Arrow `a` of the gizmo as a handle the length it is drawn (70 points on screen).
+    private func gizmoHandle(_ a: GizmoArrow) -> PullHandle? {
+        guard let cam = renderer?.camera else { return nil }
+        let k = cam.scale(atDepth: max(cam.depth(of: a.base), 1e-6), height: size.y)
+        return PullHandle(base: a.base, normal: a.axis, distance: 70 * k)
+    }
+
     /// Whether the pull handle also outlines the extrusion it makes (Extrude's does; a
     /// fillet's, which the live preview shows, does not).
     var pullOutlinesProfiles = true
@@ -429,15 +453,20 @@ final class ViewportModel: ObservableObject {
             // and a square grip at its tip, sized on screen).
             var handle: [[SIMD3<Double>]] = []
             var outcome: [[SIMD3<Double>]] = []
-            if let h = pullHandle {
-                let cam = renderer.camera
-                let k = cam.scale(atDepth: max(cam.depth(of: h.tip), 1e-6), height: size.y)
+            let cam = renderer.camera
+            let arrow = { (h: PullHandle) -> [[SIMD3<Double>]] in
+                let k = cam.scale(atDepth: max(cam.depth(of: h.tip), 1e-6), height: self.size.y)
                 let side = simd_length(simd_cross(cam.back, h.normal)) > 1e-6 ? simd_normalize(simd_cross(cam.back, h.normal)) : cam.right
                 let head = h.distance >= 0 ? -h.normal : h.normal
-                handle = [[h.base, h.tip],
-                          [h.tip, h.tip + (head * 1.6 + side) * 7 * k], [h.tip, h.tip + (head * 1.6 - side) * 7 * k],
-                          [h.tip + (side + cam.upward) * 5 * k, h.tip + (side - cam.upward) * 5 * k, h.tip + (-side - cam.upward) * 5 * k,
-                           h.tip + (-side + cam.upward) * 5 * k, h.tip + (side + cam.upward) * 5 * k]]
+                return [[h.base, h.tip],
+                        [h.tip, h.tip + (head * 1.6 + side) * 7 * k], [h.tip, h.tip + (head * 1.6 - side) * 7 * k],
+                        [h.tip + (side + cam.upward) * 5 * k, h.tip + (side - cam.upward) * 5 * k, h.tip + (-side - cam.upward) * 5 * k,
+                         h.tip + (-side + cam.upward) * 5 * k, h.tip + (side + cam.upward) * 5 * k]]
+            }
+            let gizmoLines: [(points: [Float], color: SIMD4<Float>, width: Float)] =
+                gizmo.compactMap { a in gizmoHandle(a).map { (segments(arrow($0)), a.color, 3.5) } }
+            if let h = pullHandle {
+                handle = arrow(h)
                 let chosen = pickedProfiles.isEmpty ? profiles : pickedProfiles.sorted().filter { $0 < profiles.count }.map { profiles[$0] }
                 if pullOutlinesProfiles { outcome = h.preview(chosen) }
             }
@@ -448,7 +477,7 @@ final class ViewportModel: ObservableObject {
                 (segments(pickedProfiles.sorted().flatMap { rings(profiles[$0]) }), SIMD4(0.97, 0.98, 1.0, 1), 3),
                 (segments(pointMarkers), SIMD4(1, 1, 1, 1), 3),
                 (segments(pivotMark), SIMD4(1, 1, 1, 0.9), 2.5),
-            ]
+            ] + gizmoLines
             return
         }
         // What the point being drawn snapped to: dashed guides from the points it lines up
@@ -779,7 +808,13 @@ final class ViewportModel: ObservableObject {
 
     /// Whether screen point `p` is on the pull handle: within a fingertip of its arrow.
     private func grabsHandle(_ p: SIMD2<Double>) -> Bool {
-        guard let h = pullHandle, let cam = renderer?.camera,
+        guard let h = pullHandle else { return false }
+        return grabs(h, p)
+    }
+
+    /// Whether a finger at `p` is on handle `h`'s arrow (its shaft, or its tip, which is wider).
+    private func grabs(_ h: PullHandle, _ p: SIMD2<Double>) -> Bool {
+        guard let cam = renderer?.camera,
               let a = cam.project(h.base, size: size), let b = cam.project(h.tip, size: size) else { return false }
         let d = b - a, l2 = simd_length_squared(d)
         let f = l2 > 0 ? min(max(simd_dot(p - a, d) / l2, 0), 1) : 0
@@ -787,6 +822,16 @@ final class ViewportModel: ObservableObject {
     }
 
     func beginDrag(_ p: SIMD2<Double>) {
+        if let cam = renderer?.camera {
+            for (i, a) in gizmo.enumerated() {
+                guard let h = gizmoHandle(a), grabs(h, p) else { continue }
+                let (o, d) = cam.ray(through: p, size: size)
+                if let t0 = h.along(rayOrigin: o, direction: d) {
+                    gizmoDrag = (i, h, t0, a.value)
+                    return
+                }
+            }
+        }
         if grabsHandle(p) {
             pulling = true
             return
@@ -800,6 +845,13 @@ final class ViewportModel: ObservableObject {
     }
 
     func moveDrag(_ p: SIMD2<Double>) {
+        if let g = gizmoDrag, let cam = renderer?.camera {
+            let (o, d) = cam.ray(through: p, size: size)
+            guard let t = g.start.along(rayOrigin: o, direction: d) else { return }
+            let step = SketchDrawing.gridStep(mmPerPoint: cam.scale(atDepth: max(cam.depth(of: g.start.base), 1e-6), height: size.y))
+            onGizmo?(g.index, g.v0 + PullHandle.snapped(t - g.t0, step: step))
+            return
+        }
         if pulling {
             // The distance where the finger's ray passes nearest the handle's line, on the
             // zoom's grid so it lands on round sizes.
@@ -827,6 +879,7 @@ final class ViewportModel: ObservableObject {
     }
 
     func endDrag() {
+        if gizmoDrag != nil { gizmoDrag = nil; return }
         if pulling { pulling = false; return }
         if dragStart != nil { dragStart = nil; endGrab() } else { endOrbit() }
     }

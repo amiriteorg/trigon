@@ -52,6 +52,8 @@ struct ContentView: View {
     @State private var dialogPreview: Task<Void, Never>?
     /// The edge a fillet's or chamfer's handle stands on.
     @State private var edgeHandleOn: Pick?
+    /// Move's gizmo centre: the picked bodies' middle at rest, for those picks.
+    @State private var gizmoCentre: (picks: [Pick], centre: SIMD3<Double>)?
     @State private var previewStart: Camera?
     /// The Animation clip's kind, and its motion study.
     @State private var clipKind = ClipKind.turntable
@@ -566,7 +568,38 @@ struct ContentView: View {
 
     /// Extrude's pull handle: on the profiles while its dialog extrudes a distance, setting
     /// the dialog's distance as it is dragged.
+    /// Move's gizmo: an arrow per axis from the picked bodies' middle (at rest), moved by the
+    /// dialog's X, Y and Z; dragging one sets that value, which the live preview shows.
+    private func syncGizmo() {
+        guard workspace == .design, let d = dialog, d.command == .move else {
+            gizmoCentre = nil
+            viewport.gizmo = []
+            viewport.onGizmo = nil
+            return
+        }
+        let picked = d.picks.filter { $0.kind == .body }
+        if gizmoCentre?.picks != picked {
+            // The middle of their bounds, from the design at rest (a preview has them moved).
+            let points = document.scene.bodies.filter { b in picked.contains { $0.body == b.id } }.flatMap { b in
+                stride(from: 0, to: b.positions.count - 2, by: 3).map { SIMD3(Double(b.positions[$0]), Double(b.positions[$0 + 1]), Double(b.positions[$0 + 2])) }
+            }
+            gizmoCentre = points.isEmpty ? nil : (picked, (points.reduce(SIMD3(repeating: .infinity)) { simd_min($0, $1) }
+                + points.reduce(SIMD3(repeating: -.infinity)) { simd_max($0, $1) }) / 2)
+        }
+        guard let centre = gizmoCentre?.centre else { viewport.gizmo = []; return }
+        let keys = ["X", "Y", "Z"]
+        let shift = SIMD3(d.values["X"] ?? 0, d.values["Y"] ?? 0, d.values["Z"] ?? 0)
+        let axes: [(SIMD3<Double>, SIMD4<Float>)] = [(SIMD3(1, 0, 0), SIMD4(0.93, 0.36, 0.36, 1)),
+                                                      (SIMD3(0, 1, 0), SIMD4(0.47, 0.82, 0.42, 1)),
+                                                      (SIMD3(0, 0, 1), SIMD4(0.45, 0.63, 0.98, 1))]
+        viewport.gizmo = axes.enumerated().map { i, a in
+            ViewportModel.GizmoArrow(base: centre + shift, axis: a.0, value: d.values[keys[i]] ?? 0, color: a.1)
+        }
+        viewport.onGizmo = { i, v in dialog?.values[keys[i]] = v }
+    }
+
     private func syncPullHandle() {
+        syncGizmo()
         // A handle on what the dialog picked: Fillet and Chamfer on the first edge, into the
         // corner; Shell on the first face, into the body (the wall's thickness); Press Pull and
         // Offset Face on the face, out of it (either way). Dragging it sets the value, which the

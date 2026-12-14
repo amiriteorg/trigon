@@ -11,6 +11,12 @@ struct PullHandle: Equatable {
 
     var tip: SIMD3<Double> { base + normal * distance }
 
+    init(base: SIMD3<Double>, normal: SIMD3<Double>, distance: Double) {
+        self.base = base
+        self.normal = normal
+        self.distance = distance
+    }
+
     /// On the picked profiles (all of them when none is picked): their outlines' middle, their
     /// plane's normal (from the outline's winding, Newell's method), turned over when `flipped`.
     init?(profiles: [SketchProfile], picked: Set<Int>, distance: Double, flipped: Bool = false) {
