@@ -134,9 +134,8 @@ struct ViewCube: View {
             let size = label.measure(in: CGSize(width: 400, height: 100))
             let width = 2 * (1 - CubeGeometry.chamfer) * 0.84
             let k2 = min(width / max(size.width, 1), 0.42 / max(size.height, 1))
-            // Turned a quarter at a time to read as upright as the view allows.
-            let turns = [(cell.su, cell.sv), (cell.sv, -cell.su), (-cell.su, -cell.sv), (-cell.sv, cell.su)]
-            let (right, down) = turns.max { $0.0.x < $1.0.x } ?? (cell.su, cell.sv)
+            // Fixed to its face, turning with the cube as a printed label would (it never jumps).
+            let (right, down) = (cell.su, cell.sv)
             var on = ctx
             on.concatenate(CGAffineTransform(a: right.x * k2, b: right.y * k2, c: down.x * k2, d: down.y * k2,
                                              tx: cell.origin.x, ty: cell.origin.y))

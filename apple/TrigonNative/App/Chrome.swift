@@ -662,26 +662,77 @@ enum FeatureIcon {
 
 /// The navigation bar at the bottom of the viewport.
 struct NavBar: View {
+    /// What one finger or a mouse drag does: turn, slide or zoom (two fingers always do all three).
+    @Binding var mode: DragMode
     var fit: () -> Void
-    var home: () -> Void
     var view: (String) -> Void
     var body: some View {
-        HStack(spacing: 14) {
-            SCIcon(name: "tg_orbit", size: 20).help("Orbit: one finger, or drag")
-            SCIcon(name: "tg_pan", size: 20).help("Pan: two fingers")
-            SCIcon(name: "tg_zoom", size: 20).help("Zoom: pinch")
-            Button(action: fit) { SCIcon(name: "tg_fit", size: 20) }.help("Fit")
-            Button(action: home) { SCIcon(name: "tg_home", size: 20) }.help("Home view")
+        HStack(spacing: 2) {
+            BarTile(icon: .symbol("rotate.3d"), label: "Orbit", on: mode == .orbit) { mode = .orbit }
+                .help("Orbit: drag to turn the model")
+            BarTile(icon: .symbol("arrow.up.and.down.and.arrow.left.and.right"), label: "Pan", on: mode == .pan) { mode = .pan }
+                .help("Pan: drag to slide the view (two fingers always can)")
+            BarTile(icon: .symbol("plus.magnifyingglass"), label: "Zoom", on: mode == .zoom) { mode = .zoom }
+                .help("Zoom: drag up to zoom in, down to zoom out")
+            BarDivider()
+            BarTile(icon: .symbol("viewfinder"), label: "Fit") { fit() }
+                .help("Fit the design (two-finger double tap)")
             Menu {
                 ForEach(["Front", "Back", "Left", "Right", "Top", "Bottom", "Isometric"], id: \.self) { v in Button(v) { view(v) } }
-            } label: { SCIcon(name: "tg_lookat", size: 20) }
+            } label: {
+                BarTileLabel(icon: .symbol("eye"), on: false)
+            }
             .menuIndicator(.hidden)
-            .help("Views")
+            .help("Standard views")
+            .accessibilityLabel("Views")
         }
         .buttonStyle(.plain)
-        .padding(.horizontal, 16).padding(.vertical, 8)
+        .padding(4)
         .glassPane()
     }
+}
+
+/// What a one-finger (or mouse) drag on the model does.
+enum DragMode { case orbit, pan, zoom }
+
+/// One button of the bars over the model: an icon on a finger-sized tile, lit when on.
+struct BarTile: View {
+    let icon: BarIcon
+    let label: String
+    var on = false
+    var action: () -> Void
+    var body: some View {
+        Button(action: action) { BarTileLabel(icon: icon, on: on) }
+            .buttonStyle(.plain)
+            .accessibilityLabel(label)
+            .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+enum BarIcon {
+    case trigon(String)
+    case symbol(String)
+}
+
+struct BarTileLabel: View {
+    let icon: BarIcon
+    let on: Bool
+    var body: some View {
+        Group {
+            switch icon {
+            case let .trigon(name): SCIcon(name: name, size: 22)
+            case let .symbol(name): Image(systemName: name).font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.text)
+            }
+        }
+        .frame(width: 42, height: 38)
+        .background(on ? Color.white.opacity(0.18) : .clear, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(on ? 0.35 : 0), lineWidth: 1))
+        .contentShape(Rectangle())
+    }
+}
+
+struct BarDivider: View {
+    var body: some View { Rectangle().fill(Theme.border).frame(width: 1, height: 24).padding(.horizontal, 5) }
 }
 
 /// The selection's bar beside the navigation bar: what a tap selects (Auto, Bodies, Faces,
@@ -698,48 +749,31 @@ struct SelectionBar: View {
     var body: some View {
         HStack(spacing: 2) {
             ForEach(SelectionFilter.allCases) { f in
-                Button { filter = f } label: {
-                    Image(systemName: f.symbol)
-                        .font(.system(size: 15, weight: filter == f ? .semibold : .regular))
-                        .foregroundStyle(filter == f ? Theme.graphite : Theme.text)
-                        .frame(width: 40, height: 36)
-                        .background(filter == f ? Theme.accent : .clear, in: RoundedRectangle(cornerRadius: 9))
-                        .contentShape(Rectangle())
-                }
-                .help("Select \(f.rawValue.lowercased())")
-                .accessibilityLabel("Select \(f.rawValue)")
-                .accessibilityAddTraits(filter == f ? .isSelected : [])
+                BarTile(icon: .symbol(f.symbol), label: "Select \(f.rawValue)", on: filter == f) { filter = f }
+                    .help("Select \(f.rawValue.lowercased())")
             }
-            Rectangle().fill(Theme.border).frame(width: 1, height: 22).padding(.horizontal, 4)
-            Button { adding.toggle() } label: {
-                Image(systemName: adding ? "plus.square.fill.on.square.fill" : "plus.square.on.square")
-                    .font(.system(size: 15))
-                    .foregroundStyle(adding ? Theme.graphite : Theme.text)
-                    .frame(width: 40, height: 36)
-                    .background(adding ? Theme.accent : .clear, in: RoundedRectangle(cornerRadius: 9))
-                    .contentShape(Rectangle())
-            }
-            .help("Add to the selection with each tap (⇧ or ⌘ for one)")
-            .accessibilityLabel(adding ? "Adding to selection" : "Add to selection")
-            if count > 0 {
-                Text("\(count)")
+            BarDivider()
+            BarTile(icon: .symbol("plus.square.on.square"), label: adding ? "Adding to selection" : "Add to selection", on: adding) { adding.toggle() }
+                .help("Add to the selection with each tap (⇧ or ⌘ for one)")
+            // How much is selected, and Clear; the slot keeps its width so the bars never shift.
+            HStack(spacing: 0) {
+                Text(count > 0 ? "\(count)" : "")
                     .font(.system(size: 12, weight: .semibold).monospacedDigit())
                     .foregroundStyle(Theme.text)
-                    .padding(.leading, 4)
+                    .frame(width: 22)
                     .accessibilityLabel("\(count) selected")
                 Button(action: clear) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 12, weight: .semibold))
-                        .frame(width: 36, height: 36)
-                        .contentShape(Rectangle())
+                    Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.text)
+                        .frame(width: 30, height: 38).contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .opacity(count > 0 ? 1 : 0)
+                .disabled(count == 0)
                 .help("Clear the selection (Esc)")
                 .accessibilityLabel("Clear selection")
             }
         }
-        .buttonStyle(.plain)
-        .foregroundStyle(Theme.text)
-        .padding(.horizontal, 6).padding(.vertical, 4)
+        .padding(4)
         .glassPane()
         .background {
             // Esc clears, ⌘A selects every body (hidden buttons, so the shortcuts work anywhere).

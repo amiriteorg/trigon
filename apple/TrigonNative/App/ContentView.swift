@@ -124,8 +124,7 @@ struct ContentView: View {
                                          clear: { viewport.clearSelection() },
                                          selectAll: { viewport.selectBodies(document.scene.bodies.map(\.id)) },
                                          escapeClears: dialog == nil && !viewport.isSketching)
-                            NavBar(fit: { viewport.fit(document.scene) }, home: { viewport.setView("Isometric", scene: document.scene) },
-                                   view: { viewport.setView($0, scene: document.scene) })
+                            NavBar(mode: $viewport.dragMode, fit: { viewport.fit(document.scene) }, view: { viewport.setView($0, scene: document.scene) })
                         }
                         if workspace == .design { HStack {
                             HistoryBar(features: document.timeline, select: { f in dialog = nil; feature = f.id },

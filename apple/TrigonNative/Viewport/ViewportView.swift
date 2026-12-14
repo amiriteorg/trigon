@@ -96,9 +96,9 @@ final class TouchViewport: MTKView {
         }
         if !moved, simd_length(p - start) > Self.slop {
             moved = true
-            model.beginOrbit(start)
+            model.beginDrag(start)
         }
-        if moved { model.moveOrbit(p) }
+        if moved { model.moveDrag(p) }
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -141,7 +141,7 @@ final class TouchViewport: MTKView {
         if fingers.isEmpty {
             // ⇧ or ⌘ on a keyboard adds the tap to the selection, as a click does on the Mac.
             let extend = event.map { !$0.modifierFlags.intersection([.shift, .command]).isEmpty } ?? false
-            if moved { model.endOrbit() } else if let p = downAt { model.tap(p, extend: extend) }
+            if moved { model.endDrag() } else if let p = downAt { model.tap(p, extend: extend) }
             downAt = nil
             moved = false
         }
@@ -226,9 +226,9 @@ final class PointerViewport: MTKView {
         }
         if !dragging, simd_length(p - start) > 3 {
             dragging = true
-            model.beginOrbit(start)
+            model.beginDrag(start)
         }
-        if dragging { model.moveOrbit(p) }
+        if dragging { model.moveDrag(p) }
     }
     override func mouseUp(with e: NSEvent) {
         if model?.isSketching == true {
@@ -239,7 +239,7 @@ final class PointerViewport: MTKView {
         }
         // ⇧ or ⌘ adds the click to the selection (or takes it out), as in Fusion and SolidCraft.
         let extend = !e.modifierFlags.intersection([.shift, .command]).isEmpty
-        if dragging { model?.endOrbit() } else if let p = downAt { model?.tap(p, extend: extend) }
+        if dragging { model?.endDrag() } else if let p = downAt { model?.tap(p, extend: extend) }
         downAt = nil
         dragging = false
     }

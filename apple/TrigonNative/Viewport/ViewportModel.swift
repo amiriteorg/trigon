@@ -12,6 +12,10 @@ final class ViewportModel: ObservableObject {
     var selection: Pick? { selections.last }
     /// What a tap on the model selects.
     @Published var filter = SelectionFilter.auto
+    /// What a one-finger or mouse drag on the model does (two fingers always turn, slide and zoom).
+    @Published var dragMode = DragMode.orbit
+    /// Where a one-finger pan or zoom began.
+    private var dragStart: SIMD2<Double>?
     /// Taps add to the selection (or take out what is in it) instead of replacing it: the
     /// Add button for fingers alone; ⇧ or ⌘ with a click or a tap does it for one pick.
     @Published var adding = false
@@ -551,6 +555,34 @@ final class ViewportModel: ObservableObject {
         guard let renderer, let cam = navigation.moveGrab(a, b, size: size, time: ProcessInfo.processInfo.systemUptime) else { return }
         renderer.camera = cam
         redraw()
+    }
+
+    // MARK: One finger or the mouse, by the drag mode
+
+    /// Starts a one-finger (or mouse) drag at `p`: it turns, slides or zooms by `dragMode`.
+    func beginDrag(_ p: SIMD2<Double>) {
+        switch dragMode {
+        case .orbit: beginOrbit(p)
+        case .pan, .zoom:
+            dragStart = p
+            beginGrab(p - SIMD2(60, 0), p + SIMD2(60, 0))
+        }
+    }
+
+    func moveDrag(_ p: SIMD2<Double>) {
+        guard let start = dragStart else { moveOrbit(p); return }
+        if dragMode == .pan {
+            let d = p - start
+            moveGrab(start - SIMD2(60, 0) + d, start + SIMD2(60, 0) + d)
+        } else {
+            // Up zooms in, down out: twice as close for every 150 points.
+            let k = pow(2, -(p.y - start.y) / 150)
+            moveGrab(start - SIMD2(60 * k, 0), start + SIMD2(60 * k, 0))
+        }
+    }
+
+    func endDrag() {
+        if dragStart != nil { dragStart = nil; endGrab() } else { endOrbit() }
     }
 
     // MARK: The orientation cube
