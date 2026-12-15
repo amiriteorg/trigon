@@ -1743,19 +1743,21 @@ struct FeatureInspector: View {
             }
         }
         .padding(14)
-        .task(id: "\(feature.id)-\(document.scene.revision)") { await load() }
+        .task(id: "\(feature.id)-\(document.scene.revision)-\(document.units.symbol)") { await load() }
     }
 
     private func load() async {
         guard let info = try? await document.engine.execute("timeline.inspect", ["feature": feature.name]) as? [String: Any] else { inputs = []; return }
         inputs = (info["inputs"] as? [[String: Any]] ?? []).compactMap { i in
             guard let param = i["param"] as? String else { return nil }
-            return Input(id: param, label: i["label"] as? String ?? param, expression: i["expression"] as? String ?? "", unit: i["unit"] as? String ?? "")
+            let shown = document.units.inspected(i["expression"] as? String ?? "", unit: i["unit"] as? String ?? "")
+            return Input(id: param, label: i["label"] as? String ?? param, expression: shown.expression, unit: shown.unit)
         }
     }
 
     private func apply(_ input: Input) {
-        Task { await document.run("parameters.change", ["name": input.id, "expression": input.expression], undo: undo) }
+        let expression = input.unit == document.units.symbol ? document.units.typed(input.expression, unit: "mm") : input.expression
+        Task { await document.run("parameters.change", ["name": input.id, "expression": expression], undo: undo) }
     }
 }
 

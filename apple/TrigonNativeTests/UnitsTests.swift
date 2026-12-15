@@ -60,4 +60,29 @@ final class UnitsTests: XCTestCase {
         XCTAssertEqual(body.first { $0.0 == "Body1 area" }?.1, "6.0 cm²")
         XCTAssertEqual(Measurement.rows(["distance_mm": 25.0], unit: .mm).first?.1, "25.000 mm", "mm reads as before")
     }
+
+    /// The feature inspector shows a plain length in the unit shown, and a bare number typed
+    /// there is in that unit; an expression with parameters, or another kind of value, is left as
+    /// the engine wrote it.
+    func testTheInspectorShowsAndTakesTheUnitShown() {
+        XCTAssertEqual(LengthUnit.inch.inspected("25.4", unit: "mm").expression, "1")
+        XCTAssertEqual(LengthUnit.inch.inspected("25.4", unit: "mm").unit, "in")
+        XCTAssertEqual(LengthUnit.cm.inspected("12 mm", unit: "mm").expression, "1.2")
+        XCTAssertEqual(LengthUnit.mm.inspected("2 in", unit: "mm").expression, "50.8", "a length typed in another unit")
+        XCTAssertEqual(LengthUnit.mm.inspected("10", unit: "mm").expression, "10", "mm reads as before")
+        let formula = LengthUnit.inch.inspected("width * 2", unit: "mm")
+        XCTAssertEqual(formula.expression, "width * 2")
+        XCTAssertEqual(formula.unit, "mm", "a formula's value is still in mm")
+        XCTAssertEqual(LengthUnit.inch.inspected("30", unit: "deg").expression, "30")
+        XCTAssertEqual(LengthUnit.inch.typed("2", unit: "mm"), "2 in")
+        XCTAssertEqual(LengthUnit.inch.typed("width * 2", unit: "mm"), "width * 2")
+        XCTAssertEqual(LengthUnit.inch.typed("45", unit: "deg"), "45")
+        XCTAssertEqual(LengthUnit.mm.typed("5", unit: "mm"), "5 mm")
+    }
+
+    /// A study's displacement reads in the unit shown.
+    func testDisplacementReadsInTheUnitShown() {
+        XCTAssertEqual(LengthUnit.inch.figures(0.254), "0.0100 in")
+        XCTAssertEqual(LengthUnit.mm.figures(0.0123), "0.0123 mm")
+    }
 }

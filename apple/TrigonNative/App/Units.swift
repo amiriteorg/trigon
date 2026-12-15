@@ -62,6 +62,40 @@ enum LengthUnit: String, CaseIterable, Identifiable, Sendable {
         return (mm / step).rounded() * step
     }
 
+    /// A length written as a number with an optional unit ("12", "12 mm", "2 in"), in
+    /// millimetres; nil for a formula or anything else.
+    static func millimetres(in text: String) -> Double? {
+        let t = text.trimmingCharacters(in: .whitespaces)
+        guard let m = t.wholeMatch(of: /(-?(?:\d+\.?\d*|\.\d+)(?:e-?\d+)?)\s*(mm|cm|in|m)?/),
+              let v = Double(m.1) else { return nil }
+        return (m.2.map { LengthUnit(rawValue: String($0)) ?? .mm } ?? .mm).millimetres(v)
+    }
+
+    /// An engine input (`expression` and `unit`, as `timeline.inspect` gives them) as the
+    /// inspector shows it: a plain length in this unit, without the unit (the label says it);
+    /// a formula, or anything not a length, as the engine wrote it.
+    func inspected(_ expression: String, unit: String) -> (expression: String, unit: String) {
+        guard unit == "mm", let mm = Self.millimetres(in: expression) else { return (expression, unit) }
+        let digits: Double = switch self {
+        case .mm: 1000
+        case .cm, .inch: 10000
+        case .m: 100000
+        }
+        let v = (shown(mm) * digits).rounded() / digits
+        return (String(format: "%g", v == 0 ? 0 : v), symbol)
+    }
+
+    /// What the inspector sends for `text` typed against an input in `unit`: a bare number
+    /// for a length is in this unit ("2" → "2 in"); anything else as typed.
+    func typed(_ text: String, unit: String) -> String {
+        let t = text.trimmingCharacters(in: .whitespaces)
+        guard unit == "mm", Double(t) != nil else { return t }
+        return "\(t) \(symbol)"
+    }
+
+    /// A small length (a study's displacement) to three significant figures in this unit.
+    func figures(_ mm: Double) -> String { StressResult.figures(shown(mm), symbol) }
+
     /// The engine's name; millimetres for anything else.
     init(engine: String?) { self = LengthUnit(rawValue: engine ?? "") ?? .mm }
 

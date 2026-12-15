@@ -168,5 +168,7 @@ exposure and background only reach the path tracer. In Render, the viewport beco
 - [x] Units per document (File ▸ Units: mm, cm, m, in; metric first, mm by default): saved in
       the `.trigon` file, the design itself always in mm. Dialog lengths, typed sketch
       dimensions and their badges, live sketch sizes and Measure read in them.
-- [ ] Units also in the feature inspector, drawings' dimension text and simulation readouts.
+- [x] Units in the feature inspector (a bare number typed there is in the unit shown) and in the
+  study's displacement readouts.
+- [ ] Units in drawings' dimension text.
 - [ ] Export drawings and renders straight to Files and the share sheet from every workspace.

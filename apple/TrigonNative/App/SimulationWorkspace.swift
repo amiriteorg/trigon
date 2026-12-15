@@ -410,7 +410,7 @@ struct StressPanel: View {
         } else {
             VStack(alignment: .leading, spacing: 6) {
                 number("Largest stress", StressResult.figures(r.maxStress, "MPa"))
-                number("Largest displacement", StressResult.figures(r.maxDisplacement, "mm"))
+                number("Largest displacement", LengthUnit.shown.figures(r.maxDisplacement))
                 if let s = r.safetyFactor { number("Safety factor", StressResult.figures(s), strong: true) }
                 Text(String(format: "%d elements, %.1f s", r.elements, r.seconds)).font(.system(size: 11)).foregroundStyle(Theme.dim)
             }
@@ -430,7 +430,7 @@ struct StressPanel: View {
                     HStack {
                         Text("0").font(.system(size: 11))
                         Spacer()
-                        Text(field == "displacement" ? StressResult.figures(r.maxDisplacement, "mm") : StressResult.figures(r.maxStress, "MPa"))
+                        Text(field == "displacement" ? LengthUnit.shown.figures(r.maxDisplacement) : StressResult.figures(r.maxStress, "MPa"))
                             .font(.system(size: 11))
                     }
                     .foregroundStyle(Theme.dim)
