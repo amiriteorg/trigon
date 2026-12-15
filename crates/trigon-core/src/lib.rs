@@ -384,21 +384,26 @@ impl Core {
     }
 
     /// The construction geometry, to draw: `[{name, kind: plane, origin, x, y} | {name, kind:
-    /// axis, origin, dir} | {name, kind: point, at}]`, in the world.
+    /// axis, origin, dir} | {name, kind: point, at}]`, in the world, each with `visible` (not
+    /// hidden by its eye, its folder or its component's placement).
     fn construction(&self) -> Value {
         let v = |p: cad_values::Vec3| [p.x, p.y, p.z];
         let list: Vec<Value> = self
             .world()
             .construct
             .iter()
-            .map(|c| match &c.geom {
-                solidcraft_engine::doc::construct::ConstructGeom::Plane(p) => {
-                    json!({ "name": c.name, "kind": "plane", "origin": v(p.origin), "x": v(p.x), "y": v(p.y) })
-                }
-                solidcraft_engine::doc::construct::ConstructGeom::Axis { origin, dir } => {
-                    json!({ "name": c.name, "kind": "axis", "origin": v(*origin), "dir": v(*dir) })
-                }
-                solidcraft_engine::doc::construct::ConstructGeom::Point(p) => json!({ "name": c.name, "kind": "point", "at": v(*p) }),
+            .map(|c| {
+                let mut item = match &c.geom {
+                    solidcraft_engine::doc::construct::ConstructGeom::Plane(p) => {
+                        json!({ "name": c.name, "kind": "plane", "origin": v(p.origin), "x": v(p.x), "y": v(p.y) })
+                    }
+                    solidcraft_engine::doc::construct::ConstructGeom::Axis { origin, dir } => {
+                        json!({ "name": c.name, "kind": "axis", "origin": v(*origin), "dir": v(*dir) })
+                    }
+                    solidcraft_engine::doc::construct::ConstructGeom::Point(p) => json!({ "name": c.name, "kind": "point", "at": v(*p) }),
+                };
+                item["visible"] = json!(self.session.construction_visible(&c.name));
+                item
             })
             .collect();
         json!(list)
@@ -4804,6 +4809,36 @@ mod tests {
             return Err(format!("the axis is not upright: {axis}"));
         }
         if (z(&point["at"]) - 10.0).abs() > 1e-6 { Err(format!("the centre is not on top: {point}")) } else { Ok(()) }
+    }
+
+    /// The Browser's eye on construction geometry: an item hidden by name, or by its folder,
+    /// comes back not visible (the app does not draw it); shown again, it is.
+    #[test]
+    fn hidden_construction_comes_back_not_visible() -> Result<(), String> {
+        let mut core = Core::default();
+        let r = core.execute("construct.plane.offset", &json!({ "base": "XY", "offset": 5 }))?;
+        let name = r["name"].as_str().ok_or(format!("unnamed: {r}"))?.to_string();
+        let visible = |core: &mut Core| -> Result<bool, String> {
+            let list = core.execute("trigon.construction", &json!({}))?;
+            list.as_array()
+                .and_then(|a| a.iter().find(|i| i["name"] == name.as_str()))
+                .and_then(|i| i["visible"].as_bool())
+                .ok_or(format!("no visible flag: {list}"))
+        };
+        if !visible(&mut core)? {
+            return Err("a new plane is hidden".into());
+        }
+        core.execute("browser.visibility", &json!({ "visible": false, "items": [name] }))?;
+        if visible(&mut core)? {
+            return Err("hidden by its eye, it still shows".into());
+        }
+        core.execute("browser.visibility", &json!({ "visible": true, "items": [name] }))?;
+        core.execute("browser.visibility", &json!({ "visible": false, "folder": "construction" }))?;
+        if visible(&mut core)? {
+            return Err("hidden by its folder, it still shows".into());
+        }
+        core.execute("browser.visibility", &json!({ "visible": true, "folder": "construction" }))?;
+        if visible(&mut core)? { Ok(()) } else { Err("shown again, it stays hidden".into()) }
     }
 
     /// A construction axis by name turns a Revolve and a circular Pattern.

@@ -501,7 +501,7 @@ final class ViewportModel: ObservableObject {
             (segments(all.filter { !isLit($0.0, $0.1) }.map(\.1.points)), SIMD4(0.80, 0.82, 0.86, sketch == nil ? 0.95 : 0.6), 1.5),
             (segments(all.filter { isLit($0.0, $0.1) }.map(\.1.points)), SIMD4(1, 1, 1, 1), 3.5),
             (segments(markers), SIMD4(1, 1, 1, 1), 2.5),
-            (segments(construction.flatMap { $0.lines(size: constructionSize) }), SIMD4(0.95, 0.62, 0.25, 0.9), 1.5),
+            (segments(ConstructionItem.drawn(construction, size: constructionSize)), SIMD4(0.95, 0.62, 0.25, 0.9), 1.5),
         ]
         guard let s = sketch else {
             // Outside a sketch: the profiles offered for Extrude, picked ones bright.

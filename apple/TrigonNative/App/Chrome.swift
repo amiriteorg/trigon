@@ -449,6 +449,8 @@ struct BrowserPanel: View {
     let bodies: [BodyState]
     let sketches: [Feature]
     let features: [Feature]
+    /// The construction planes, axes and points, each with its eye.
+    var construction: [ConstructionItem] = []
     var select: (Feature) -> Void
     /// Shows or hides: `browser.visibility`'s parameters.
     var setVisible: ([String: Any]) -> Void
@@ -541,6 +543,24 @@ struct BrowserPanel: View {
                             }
                         }
                     }
+                    if !construction.isEmpty {
+                        folder("Construction", count: construction.count, visible: construction.contains(where: \.visible),
+                               toggle: { setVisible(["visible": $0, "folder": "construction"]) }) {
+                            ForEach(construction, id: \.name) { c in
+                                let f = timeline.first { $0.name == c.name }
+                                row(c.name, icon: FeatureIcon.of(f?.kind ?? Self.kindName(c.shape)), depth: 2, dim: !c.visible,
+                                    eye: (c.visible, { setVisible(["visible": !c.visible, "items": [c.name]]) }),
+                                    lit: f.map { selectedFeature == $0.id } == true ? .selected : nil)
+                                    .onTapGesture { if let f { select(f) } }
+                                    .contextMenu {
+                                        Button(c.visible ? "Hide" : "Show", systemImage: c.visible ? "eye.slash" : "eye") {
+                                            setVisible(["visible": !c.visible, "items": [c.name]])
+                                        }
+                                        if let f { Divider(); featureMenu(f) }
+                                    }
+                            }
+                        }
+                    }
                     folder("Features", count: features.count) {
                         ForEach(features) { f in
                             row(f.name, icon: FeatureIcon.of(f.kind), depth: 2, dim: f.rolledBack || f.suppressed, strike: f.suppressed,
@@ -573,6 +593,15 @@ struct BrowserPanel: View {
                 .foregroundStyle(f.error != nil ? Theme.danger : Theme.dim)
                 .padding(.trailing, 12)
                 .accessibilityLabel(f.error != nil ? "Fails to build" : "Warning")
+        }
+    }
+
+    /// A construction item's kind, for its icon when its feature is not in the history.
+    static func kindName(_ shape: ConstructionItem.Shape) -> String {
+        switch shape {
+        case .plane: "Plane"
+        case .axis: "Axis"
+        case .point: "Point"
         }
     }
 

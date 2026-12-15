@@ -108,8 +108,9 @@ exposure and background only reach the path tracer. In Render, the viewport beco
       outline, axes as a long line, points as a small cross, sized to the model.
 - [x] Construction axes to turn about: Revolve, Surface Revolve and a circular Pattern offer
       the design's axes after X, Y and Z (planes were already offered in every plane menu).
-- [ ] Construction geometry to tap in the 3D view (rather than choose by name) and to hide
-      from the Browser.
+- [x] Construction geometry in the Browser: a Construction folder lists each plane, axis and
+      point with its eye (and the folder's own), saved with the design; hidden ones are not drawn.
+- [ ] Construction geometry to tap in the 3D view (rather than choose by name).
 - [ ] Construction: 3-point plane, plane along a path, point along a path (need vertex picks).
 - [ ] Patterns along a path; pattern of features (not only bodies).
 - [ ] Variable-radius fillet, setback fillet.

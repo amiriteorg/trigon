@@ -1040,6 +1040,13 @@ struct ConstructionItem: Equatable, Sendable {
 
     var name: String
     var shape: Shape
+    /// Shown, not hidden by its eye or its folder in the Browser.
+    var visible = true
+
+    /// The lines of the items shown, for a model about `size` across.
+    static func drawn(_ items: [ConstructionItem], size: Double) -> [[SIMD3<Double>]] {
+        items.filter(\.visible).flatMap { $0.lines(size: size) }
+    }
 
     /// The engine's list (`trigon.construction`); kinds it does not know are left out.
     static func list(_ json: Any?) -> [ConstructionItem] {
@@ -1048,20 +1055,24 @@ struct ConstructionItem: Equatable, Sendable {
             let d = a.compactMap { ($0 as? NSNumber)?.doubleValue }
             return d.count == 3 ? SIMD3(d[0], d[1], d[2]) : nil
         }
-        return (json as? [[String: Any]] ?? []).compactMap { c in
+        return (json as? [[String: Any]] ?? []).compactMap { c -> ConstructionItem? in
             let name = c["name"] as? String ?? ""
-            switch c["kind"] as? String {
+            var item: ConstructionItem? = switch c["kind"] as? String {
             case "plane":
-                guard let o = v(c["origin"]), let x = v(c["x"]), let y = v(c["y"]) else { return nil }
-                return ConstructionItem(name: name, shape: .plane(origin: o, x: simd_normalize(x), y: simd_normalize(y)))
+                v(c["origin"]).flatMap { o in v(c["x"]).flatMap { x in v(c["y"]).map { y in
+                    ConstructionItem(name: name, shape: .plane(origin: o, x: simd_normalize(x), y: simd_normalize(y)))
+                } } }
             case "axis":
-                guard let o = v(c["origin"]), let d = v(c["dir"]), simd_length(d) > 0 else { return nil }
-                return ConstructionItem(name: name, shape: .axis(origin: o, dir: simd_normalize(d)))
+                v(c["origin"]).flatMap { o in v(c["dir"]).flatMap { d in
+                    simd_length(d) > 0 ? ConstructionItem(name: name, shape: .axis(origin: o, dir: simd_normalize(d))) : nil
+                } }
             case "point":
-                return v(c["at"]).map { ConstructionItem(name: name, shape: .point($0)) }
+                v(c["at"]).map { ConstructionItem(name: name, shape: .point($0)) }
             default:
-                return nil
+                nil
             }
+            item?.visible = c["visible"] as? Bool ?? true
+            return item
         }
     }
 

@@ -1429,6 +1429,7 @@ struct ContentView: View {
         BrowserPanel(name: title, bodies: document.bodies,
                      sketches: document.timeline.filter { $0.kind == "Sketch" },
                      features: document.timeline.filter { $0.kind != "Sketch" },
+                     construction: document.construction,
                      select: { f in dialog = nil; feature = f.id },
                      // Showing and hiding is an undo step (Undo Hide), and saved with the design.
                      setVisible: { params in Task { await document.setVisibility(params, undo: undo) } },
