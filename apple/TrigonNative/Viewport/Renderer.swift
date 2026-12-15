@@ -495,9 +495,11 @@ final class Renderer: NSObject, MTKViewDelegate {
         var u = uniforms(size: size)
         u.edgeWidth = Float(1.25 * scale)
         drawStudio(enc, u)
+        // The ground grid first, writing no depth: the model always covers it, as a ground
+        // under it should, even where a part dips below the grid's plane.
+        if studio == nil { drawLines(enc, gridLines, buffers: gridBuffers, state: gridState, viewProj: u.viewProj, size: size) }
         encode(enc, u, pick: false)
         drawPictures(enc, u)
-        if studio == nil { drawLines(enc, gridLines, buffers: gridBuffers, state: gridState, viewProj: u.viewProj, size: size) }
         drawOverlays(enc, viewProj: u.viewProj, size: size)
         enc.endEncoding()
         cmd.present(drawable)
