@@ -1554,7 +1554,8 @@ struct ContentView: View {
         let decal = RibbonItem(id: "decal", icon: "tg_decal", label: "Decal") { placeDecal() }
         return [
             .solid: [("Inspect", inspect)],
-            .sheetMetal: [("Export", [RibbonItem(id: "flatdxf", icon: "tg_dxf", label: "Flat Pattern DXF") { exportFlatPattern() }])],
+            .sheetMetal: [("Export", [RibbonItem(id: "flatdxf", icon: "tg_dxf", label: "Flat Pattern DXF") { exportFlatPattern() },
+                                      RibbonItem(id: "bendtable", icon: "tg_bend_table", label: "Bend Table") { exportBendTable() }])],
             .mesh: [("Insert", [RibbonItem(id: "insert-mesh", icon: "tg_import", label: "Insert Mesh") { decalFace = nil; importing = true }]),
                     ("Export", exports.filter { $0.id != "export-step" })],
             .utilities: [("Design", [RibbonItem(id: "params", icon: "tg_params", label: "Parameters") { open(.parameters) },
@@ -1571,6 +1572,15 @@ struct ContentView: View {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let path = folder.appendingPathComponent("\(title) flat.dxf").path
         Task { if let url = await document.export("sheet.export_dxf", ["path": path]) { shareSheet = url } }
+    }
+
+    /// Writes the sheet's bend table (each bend's angle, radius and place on the flat, for the
+    /// press brake) as CSV and offers it.
+    private func exportBendTable() {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("export-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let path = folder.appendingPathComponent("\(title) bends.csv").path
+        Task { if let url = await document.export("sheet.export_bend_table", ["format": "csv", "path": path]) { shareSheet = url } }
     }
 
     /// Exports the design as `ext` and offers the file to share or save.

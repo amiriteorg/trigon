@@ -5794,6 +5794,53 @@ mod tests {
         Ok(())
     }
 
+    /// A path (contour) flange as the app sends it: a 40 x 30 sheet, 2 mm thick (bend radius 2),
+    /// and a chain of two lines drawn across its front edge (up 10, then out 10) makes two flanges
+    /// with a bend at each corner. The lines' lengths run to the virtual sharps, and each 90° bend
+    /// takes back about 2 x 4 - pi/2 (2 + 0.4 x 2) = 3.6 mm of flat: (20 - 7.2) x 2 x 40, about
+    /// 1020 mm³ more. Its bend table lists the bends.
+    #[test]
+    fn a_path_flange_follows_its_lines_and_lists_its_bends() -> Result<(), String> {
+        let mut core = Core::default();
+        let rule = core.execute("sheet.rules", &json!({}))?["active"].as_str().ok_or("no active rule")?.to_string();
+        core.execute("sheet.manage_rules", &json!({ "name": rule, "thickness": "2 mm", "bend_radius": "2 mm" }))?;
+        core.execute("sketch.create", &json!({ "plane": "XY", "name": "Base" }))?;
+        core.execute("sketch.rectangle.two_point", &json!({ "p0": [0.0, 0.0], "p1": [40.0, 30.0] }))?;
+        core.execute("sketch.finish", &json!({}))?;
+        core.execute("sheet.flange", &json!({ "base": { "sketch": "Base" } }))?;
+        let volume = |core: &mut Core| -> f64 {
+            core.execute("inspect.measure", &json!({})).ok().and_then(|m| m["bodies"][0]["volume_mm3"].as_f64()).unwrap_or(0.0)
+        };
+        let before = volume(&mut core);
+        // A plane across the front edge (y = 0): its x runs along -y (out), its y up.
+        core.execute(
+            "sketch.create",
+            &json!({ "plane": { "origin": [20.0, 0.0, 0.0], "x_dir": [0.0, -1.0, 0.0], "y_dir": [0.0, 0.0, 1.0] }, "name": "Contour" }),
+        )?;
+        core.execute("sketch.line", &json!({ "points": [[0.0, 2.0], [0.0, 12.0], [10.0, 12.0]] }))?;
+        core.execute("sketch.finish", &json!({}))?;
+        let shown = core.shown_sketches();
+        let ids = shown["sketches"]
+            .as_array()
+            .and_then(|s| s.iter().find(|s| s["name"] == "Contour"))
+            .map(|s| s["ids"].clone())
+            .ok_or("no contour shown")?;
+        core.execute("sheet.path_flange", &json!({ "edge": [20.0, 0.0, 2.0], "sketch": "Contour", "curves": ids }))?;
+        let added = volume(&mut core) - before;
+        if !(900.0..1200.0).contains(&added) {
+            return Err(format!("the path flange added {added:.0} mm³, not about 1020"));
+        }
+        let dir = std::env::temp_dir().join(format!("trigon-bends-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let csv = dir.join("bends.csv");
+        let body = core.bodies()["bodies"][0]["name"].as_str().ok_or("no body")?.to_string();
+        core.execute("sheet.export_bend_table", &json!({ "body": body, "format": "csv", "path": csv.to_string_lossy() }))?;
+        let text = std::fs::read_to_string(&csv).map_err(|e| e.to_string())?;
+        std::fs::remove_dir_all(&dir).map_err(|e| e.to_string())?;
+        let rows = text.lines().filter(|l| !l.trim().is_empty()).count();
+        if rows < 3 { Err(format!("the bend table has {rows} lines: {text}")) } else { Ok(()) }
+    }
+
     /// A study with a force and the body's own weight: the applied load is both together, with
     /// the weight from the material's density (60 × 10 × 10 mm of steel is 0.462 N).
     #[test]

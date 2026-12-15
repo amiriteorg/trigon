@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Path flange</title>
+  <polygon points="29.50,27.80 54.26,42.10 27.25,57.70 2.48,43.40" fill="#d9dbe0" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="54.26,42.10 27.25,57.70 27.25,36.90 54.26,21.30" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="54.26,21.30 27.25,36.90 43.01,46.00 70.03,30.40" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+</svg>

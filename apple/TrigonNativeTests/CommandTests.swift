@@ -219,6 +219,23 @@ final class CommandTests: XCTestCase {
         XCTAssertNotNil(bare.engineCommand(bodies: [:], profilePoints: []), "a feature needs no body picked")
     }
 
+    /// Path Flange: a sheet edge (one tap), then a sketch's lines drawn across it, in order; it
+    /// sends what trigon-core's test runs.
+    func testAPathFlangeTakesAnEdgeAndItsLines() throws {
+        var d = CommandDialog(.pathFlange)
+        XCTAssertTrue(ModelCommand.sheetCreate.contains(.pathFlange))
+        XCTAssertNil(d.engineCommand(bodies: bodies, profilePoints: []))
+        d.toggle(edge(4))
+        XCTAssertEqual(d.active, "lines", "one edge, then on to the lines")
+        d.toggle(curve("Contour", "l1"))
+        d.toggle(curve("Contour", "l2"))
+        let (command, params) = try XCTUnwrap(d.engineCommand(bodies: bodies, profilePoints: []))
+        XCTAssertEqual(command, "sheet.path_flange")
+        XCTAssertEqual(params["edge"] as? [Double], [4, 0, 0])
+        XCTAssertEqual(params["sketch"] as? String, "Contour")
+        XCTAssertEqual(params["curves"] as? [String], ["l1", "l2"])
+    }
+
     /// Mirror, Pattern and Move take bodies: any face or edge of one picks it, picking it again
     /// leaves it out, and OK names the bodies.
     func testBodyCommandsPickWholeBodies() throws {
@@ -881,7 +898,7 @@ final class CommandTests: XCTestCase {
         XCTAssertEqual(name, "sheet.refold")
         (name, p) = try send(.convertSheet) { $0.toggle(face(5)) }
         XCTAssertEqual(name, "sheet.convert"); XCTAssertEqual(p["body"] as? String, "Body1"); XCTAssertEqual(p["face"] as? [Double], [0, 0, 5])
-        XCTAssertEqual(ModelCommand.sheetCreate + ModelCommand.sheetModify, [.baseFlange, .edgeFlange, .hem, .fold, .unfold, .refold, .convertSheet, .sheetRules])
+        XCTAssertEqual(ModelCommand.sheetCreate + ModelCommand.sheetModify, [.baseFlange, .edgeFlange, .pathFlange, .hem, .fold, .unfold, .refold, .convertSheet, .sheetRules])
     }
 
     /// Assembly: bodies become components; a joint ties a face of one occurrence to a face of

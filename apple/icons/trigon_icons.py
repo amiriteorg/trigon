@@ -913,6 +913,21 @@ def i_flange():
             poly([P(10, -12, 0), P(10, 12, 0), P(10, 12, 22), P(10, -12, 22)], HOT)]
 
 
+def i_path_flange():
+    # A sheet, then a flange up from its front edge that turns out again: a chain of flanges.
+    s, oy = 1.3, 46
+    P = lambda x, y, z: iso(x, y, z, s, 34, oy)
+    return [poly([P(-16, -12, 0), P(6, -12, 0), P(6, 12, 0), P(-16, 12, 0)], TOP),
+            poly([P(6, -12, 0), P(6, 12, 0), P(6, 12, 16), P(6, -12, 16)], HOT),
+            poly([P(6, -12, 16), P(6, 12, 16), P(20, 12, 16), P(20, -12, 16)], HOT)]
+
+
+def i_bend_table():
+    # A table of rows with a bend drawn in its corner.
+    return [poly([(10, 14), (54, 14), (54, 54), (10, 54)], TOP), line([(10, 26), (54, 26)], INK, 2.4), line([(10, 36), (54, 36)], INK, 2.4),
+            line([(10, 46), (54, 46)], INK, 2.4), line([(26, 14), (26, 54)], INK, 2.4), path("M14,22 H19 A3,3 0 0 0 22,19 V17", stroke=INK, w=2.4)]
+
+
 def i_hem():
     d = "M4,50 H44 A11,11 0 0 0 44,28 H20"
     return [path(d, stroke=INK, w=10), path(d, stroke=HOT, w=6)]

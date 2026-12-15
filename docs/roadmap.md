@@ -124,7 +124,9 @@ exposure and background only reach the path tracer. In Render, the viewport beco
       takes out 148.8 mm³, as (1 - pi/4) L (r1² + r1 r2 + r2²) / 3 gives.
 - [ ] Corner setback fillets (they need a corner, a vertex, picked).
 - [ ] Nested components and inserting other designs and library parts.
-- [ ] Sheet metal: contour flange, bend tables.
+- [x] Sheet metal: Path Flange (a contour flange from a sheet edge along a sketch's lines) and
+      the bend table out as CSV beside the flat pattern's DXF.
+- [ ] Sheet metal: jog, bead, tab, corner joins and perforations (the engine has them).
 
 ## 5. Drawings, simulation, animation
 

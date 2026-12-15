@@ -206,7 +206,7 @@ enum ModelCommand: String, CaseIterable, Identifiable {
     case offsetSurface = "Offset Surface"
     case surfaceTrim = "Trim", untrim = "Untrim", surfaceExtend = "Extend", blendSurface = "Blend Surface"
     case ruledSurface = "Ruled Surface", reverseNormal = "Reverse Normal", unstitch = "Unstitch"
-    case baseFlange = "Base Flange", edgeFlange = "Edge Flange", hem = "Hem", fold = "Fold"
+    case baseFlange = "Base Flange", edgeFlange = "Edge Flange", pathFlange = "Path Flange", hem = "Hem", fold = "Fold"
     case unfold = "Unfold", refold = "Refold", convertSheet = "Convert to Sheet Metal", sheetRules = "Sheet Metal Rule"
     case componentsFromBodies = "Components from Bodies", joint = "Joint", driveJoint = "Drive Joint"
     case asBuiltJoint = "As-Built Joint", jointLimits = "Joint Limits", rigidGroup = "Rigid Group"
@@ -223,7 +223,7 @@ enum ModelCommand: String, CaseIterable, Identifiable {
                                                 .gear, .rackPinion, .screw, .cam, .motionLink, .contactSet, .explode]
 
     /// The Sheet Metal tab's groups.
-    static let sheetCreate: [ModelCommand] = [.baseFlange, .edgeFlange, .hem, .fold]
+    static let sheetCreate: [ModelCommand] = [.baseFlange, .edgeFlange, .pathFlange, .hem, .fold]
     static let sheetModify: [ModelCommand] = [.unfold, .refold, .convertSheet, .sheetRules]
 
     /// The Surface tab, in its order.
@@ -519,6 +519,16 @@ enum ModelCommand: String, CaseIterable, Identifiable {
                 guard !edges.isEmpty else { return nil }
                 return flange ? ("sheet.flange", ["edges": edges, "height": i.v("Height"), "angle": "\(i.v("Angle")) deg"])
                               : ("sheet.hem", ["edges": edges, "length": i.v("Length")])
+            }
+        case .pathFlange:
+            // A contour flange: from a sheet edge, a chain of a sketch's lines drawn across it,
+            // each line a flange and each corner a bend.
+            return CommandSpec(icon: "tg_path_flange",
+                               picks: [PickField(key: "edge", label: "Edge", accepts: .edges, single: true, empty: "Tap the sheet edge"),
+                                       PickField(key: "lines", label: "Lines", accepts: .curves, empty: "Tap the lines across it, in order")]) { i in
+                let lines = i.picks("lines")
+                guard let edge = i.picks("edge").first, let sketch = lines.first?.sketch else { return nil }
+                return ("sheet.path_flange", ["edge": CommandInputs.point(edge), "sketch": sketch, "curves": lines.compactMap(\.curve)])
             }
         case .fold:
             return CommandSpec(icon: "tg_fold", picks: [PickField(key: "line", label: "Bend line", accepts: .curves, single: true, empty: "Tap a sketch line")],
