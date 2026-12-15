@@ -236,6 +236,31 @@ final class CommandTests: XCTestCase {
         XCTAssertEqual(params["curves"] as? [String], ["l1", "l2"])
     }
 
+    /// Jog (a step along a line across the sheet), Bead (a rib along lines) and Perforate (a field of
+    /// holes, drawn or cut): what they send is what trigon-core's test runs.
+    func testJogBeadAndPerforateSendWhatTheEngineRuns() throws {
+        var jog = CommandDialog(.jog)
+        jog.toggle(curve("Lines", "l5"))
+        jog.values["Offset"] = 12
+        var (name, p) = try XCTUnwrap(jog.engineCommand(bodies: bodies, profilePoints: []))
+        XCTAssertEqual(name, "sheet.jog")
+        XCTAssertEqual(p["sketch"] as? String, "Lines"); XCTAssertEqual(p["curve"] as? String, "l5")
+        XCTAssertEqual(p["offset"] as? Double, 12)
+        var bead = CommandDialog(.bead)
+        bead.toggle(curve("Rib", "l5")); bead.toggle(curve("Rib", "l6"))
+        (name, p) = try XCTUnwrap(bead.engineCommand(bodies: bodies, profilePoints: []))
+        XCTAssertEqual(name, "sheet.bead")
+        XCTAssertEqual(p["curves"] as? [String], ["l5", "l6"])
+        XCTAssertNotNil(p["depth"]); XCTAssertNotNil(p["width"])
+        var holes = CommandDialog(.perforate)
+        holes.choices["cut"] = "model"
+        (name, p) = try XCTUnwrap(holes.engineCommand(bodies: bodies, profilePoints: []), "the whole sheet, no pick needed")
+        XCTAssertEqual(name, "sheet.perforate")
+        XCTAssertEqual(p["cut"] as? String, "model")
+        XCTAssertEqual(p["pattern"] as? String, "staggered")
+        XCTAssertTrue(ModelCommand.sheetModify.contains(.jog) && ModelCommand.sheetModify.contains(.bead) && ModelCommand.sheetModify.contains(.perforate))
+    }
+
     /// Mirror, Pattern and Move take bodies: any face or edge of one picks it, picking it again
     /// leaves it out, and OK names the bodies.
     func testBodyCommandsPickWholeBodies() throws {
@@ -898,7 +923,7 @@ final class CommandTests: XCTestCase {
         XCTAssertEqual(name, "sheet.refold")
         (name, p) = try send(.convertSheet) { $0.toggle(face(5)) }
         XCTAssertEqual(name, "sheet.convert"); XCTAssertEqual(p["body"] as? String, "Body1"); XCTAssertEqual(p["face"] as? [Double], [0, 0, 5])
-        XCTAssertEqual(ModelCommand.sheetCreate + ModelCommand.sheetModify, [.baseFlange, .edgeFlange, .pathFlange, .hem, .fold, .unfold, .refold, .convertSheet, .sheetRules])
+        XCTAssertEqual(ModelCommand.sheetCreate + ModelCommand.sheetModify, [.baseFlange, .edgeFlange, .pathFlange, .hem, .fold, .jog, .bead, .perforate, .unfold, .refold, .convertSheet, .sheetRules])
     }
 
     /// Assembly: bodies become components; a joint ties a face of one occurrence to a face of

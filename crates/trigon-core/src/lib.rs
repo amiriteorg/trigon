@@ -5841,6 +5841,69 @@ mod tests {
         if rows < 3 { Err(format!("the bend table has {rows} lines: {text}")) } else { Ok(()) }
     }
 
+    /// Jog, bead and perforation as the app sends them, on a 60 x 40 sheet 2 mm thick: a jog along
+    /// a line across it steps the sheet up by its offset; a bead along a line raises a rib (the
+    /// sheet's top higher); a perforation cut into the model takes out holes.
+    #[test]
+    fn a_sheet_jogs_beads_and_perforates() -> Result<(), String> {
+        let sheet = |core: &mut Core| -> Result<String, String> {
+            let rule = core.execute("sheet.rules", &json!({}))?["active"].as_str().ok_or("no active rule")?.to_string();
+            core.execute("sheet.manage_rules", &json!({ "name": rule, "thickness": "2 mm", "bend_radius": "2 mm" }))?;
+            core.execute("sketch.create", &json!({ "plane": "XY", "name": "Base" }))?;
+            core.execute("sketch.rectangle.two_point", &json!({ "p0": [0.0, 0.0], "p1": [60.0, 40.0] }))?;
+            core.execute("sketch.finish", &json!({}))?;
+            core.execute("sheet.flange", &json!({ "base": { "sketch": "Base" } }))?;
+            core.execute("sketch.create", &json!({ "plane": { "face": [30.0, 20.0, 2.0] }, "name": "Lines" }))?;
+            // Across the panel from edge to edge, on its face (a jog's line lies on the face).
+            core.execute("sketch.line", &json!({ "points": [[30.0, 0.0], [30.0, 40.0]] }))?;
+            core.execute("sketch.finish", &json!({}))?;
+            let shown = core.shown_sketches();
+            // The sketch on the face also has the face's outline projected into it: the line drawn
+            // is the last curve (the app sends the one tapped).
+            let id = shown["sketches"]
+                .as_array()
+                .and_then(|s| s.iter().find(|s| s["name"] == "Lines"))
+                .and_then(|s| s["ids"].as_array()?.last()?.as_str().map(str::to_owned))
+                .ok_or("no line")?;
+            Ok(id)
+        };
+        let mut core = Core::default();
+        let line = sheet(&mut core)?;
+        // An offset above the 8 mm two 90° bends of radius 2 need.
+        core.execute("sheet.jog", &json!({ "sketch": "Lines", "curve": line, "offset": 12.0 })).map_err(|e| format!("jog: {e}"))?;
+        // Measured outside to outside, the 12 mm step lifts the 2 mm sheet's top from 2 to 12.
+        if (core.scene().max[2] - 12.0).abs() > 0.01 {
+            return Err(format!("the jog did not step the sheet up: top at {}", core.scene().max[2]));
+        }
+
+        let mut core = Core::default();
+        let line = sheet(&mut core)?;
+        // A bead needs room at its ends: a line short of the edges.
+        core.execute("sketch.create", &json!({ "plane": { "face": [30.0, 20.0, 2.0] }, "name": "Rib" }))?;
+        core.execute("sketch.line", &json!({ "points": [[10.0, 20.0], [50.0, 20.0]] }))?;
+        core.execute("sketch.finish", &json!({}))?;
+        let shown = core.shown_sketches();
+        let rib = shown["sketches"]
+            .as_array()
+            .and_then(|s| s.iter().find(|s| s["name"] == "Rib"))
+            .and_then(|s| s["ids"].as_array()?.last().cloned())
+            .ok_or("no rib")?;
+        let _ = line;
+        core.execute("sheet.bead", &json!({ "sketch": "Rib", "curves": [rib], "depth": 3.0, "width": 12.0 })).map_err(|e| format!("bead: {e}"))?;
+        if core.scene().max[2] < 4.0 {
+            return Err(format!("the bead raised nothing: top at {}", core.scene().max[2]));
+        }
+
+        let mut core = Core::default();
+        sheet(&mut core)?;
+        let volume =
+            |core: &mut Core| core.execute("inspect.measure", &json!({})).ok().and_then(|m| m["bodies"][0]["volume_mm3"].as_f64()).unwrap_or(0.0);
+        let before = volume(&mut core);
+        core.execute("sheet.perforate", &json!({ "diameter": 3.0, "pitch": 8.0, "cut": "model" })).map_err(|e| format!("perforate: {e}"))?;
+        let holes = (before - volume(&mut core)) / (std::f64::consts::PI * 2.25 * 2.0);
+        if holes < 10.0 { Err(format!("the perforation cut {holes:.1} holes' worth")) } else { Ok(()) }
+    }
+
     /// A study with a force and the body's own weight: the applied load is both together, with
     /// the weight from the material's density (60 × 10 × 10 mm of steel is 0.462 N).
     #[test]

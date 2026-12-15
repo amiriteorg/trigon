@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Perforate</title>
+  <polygon points="8.00,12.00 56.00,12.00 56.00,56.00 8.00,56.00" fill="#d9dbe0" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <circle cx="16.00" cy="20.00" r="3.20" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
+  <circle cx="28.00" cy="20.00" r="3.20" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
+  <circle cx="40.00" cy="20.00" r="3.20" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
+  <circle cx="22.00" cy="31.00" r="3.20" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
+  <circle cx="34.00" cy="31.00" r="3.20" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
+  <circle cx="46.00" cy="31.00" r="3.20" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
+  <circle cx="16.00" cy="42.00" r="3.20" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
+  <circle cx="28.00" cy="42.00" r="3.20" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
+  <circle cx="40.00" cy="42.00" r="3.20" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
+  <circle cx="22.00" cy="53.00" r="3.20" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
+  <circle cx="34.00" cy="53.00" r="3.20" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
+  <circle cx="46.00" cy="53.00" r="3.20" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
+</svg>

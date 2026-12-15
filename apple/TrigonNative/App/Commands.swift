@@ -207,6 +207,7 @@ enum ModelCommand: String, CaseIterable, Identifiable {
     case surfaceTrim = "Trim", untrim = "Untrim", surfaceExtend = "Extend", blendSurface = "Blend Surface"
     case ruledSurface = "Ruled Surface", reverseNormal = "Reverse Normal", unstitch = "Unstitch"
     case baseFlange = "Base Flange", edgeFlange = "Edge Flange", pathFlange = "Path Flange", hem = "Hem", fold = "Fold"
+    case jog = "Jog", bead = "Bead", perforate = "Perforate"
     case unfold = "Unfold", refold = "Refold", convertSheet = "Convert to Sheet Metal", sheetRules = "Sheet Metal Rule"
     case componentsFromBodies = "Components from Bodies", joint = "Joint", driveJoint = "Drive Joint"
     case asBuiltJoint = "As-Built Joint", jointLimits = "Joint Limits", rigidGroup = "Rigid Group"
@@ -224,7 +225,7 @@ enum ModelCommand: String, CaseIterable, Identifiable {
 
     /// The Sheet Metal tab's groups.
     static let sheetCreate: [ModelCommand] = [.baseFlange, .edgeFlange, .pathFlange, .hem, .fold]
-    static let sheetModify: [ModelCommand] = [.unfold, .refold, .convertSheet, .sheetRules]
+    static let sheetModify: [ModelCommand] = [.jog, .bead, .perforate, .unfold, .refold, .convertSheet, .sheetRules]
 
     /// The Surface tab, in its order.
     static let surfaceTools: [ModelCommand] = [.surfaceExtrude, .surfaceRevolve, .surfaceSweep, .surfaceLoft, .patch, .offsetSurface, .thicken, .stitch]
@@ -519,6 +520,32 @@ enum ModelCommand: String, CaseIterable, Identifiable {
                 guard !edges.isEmpty else { return nil }
                 return flange ? ("sheet.flange", ["edges": edges, "height": i.v("Height"), "angle": "\(i.v("Angle")) deg"])
                               : ("sheet.hem", ["edges": edges, "length": i.v("Length")])
+            }
+        case .jog:
+            // A step in the sheet: two bends and a wall along a line drawn across a flat panel,
+            // the offset measured outside to outside.
+            return CommandSpec(icon: "tg_jog", picks: [PickField(key: "line", label: "Line", accepts: .curves, single: true, empty: "Tap a line across the sheet")],
+                               values: [("Offset", 10, "mm"), ("Angle", 90, "deg")]) { i in
+                guard let line = i.picks("line").first, let sketch = line.sketch, let curve = line.curve else { return nil }
+                return ("sheet.jog", ["sketch": sketch, "curve": curve, "offset": i.v("Offset"), "angle": "\(i.v("Angle")) deg"])
+            }
+        case .bead:
+            // Stiffening ribs pressed along lines drawn on a flat panel.
+            return CommandSpec(icon: "tg_bead", picks: [PickField(key: "lines", label: "Lines", accepts: .curves, empty: "Tap lines on the sheet")],
+                               values: [("Depth", 2, "mm"), ("Width", 10, "mm")]) { i in
+                let lines = i.picks("lines")
+                guard let sketch = lines.first?.sketch else { return nil }
+                return ("sheet.bead", ["sketch": sketch, "curves": lines.compactMap(\.curve), "depth": i.v("Depth"), "width": i.v("Width")])
+            }
+        case .perforate:
+            // A field of holes over the whole flat sheet: drawn on the flat pattern, or cut too.
+            return CommandSpec(icon: "tg_perforate", picks: [Self.bodies("Sheet (optional)")],
+                               values: [("Diameter", 3, "mm"), ("Pitch", 8, "mm")],
+                               choices: [("pattern", "Pattern", [("staggered", "Staggered"), ("square", "Square")]),
+                                         ("cut", "Holes", [("annotate", "Drawn"), ("model", "Cut")])]) { i in
+                var p: [String: Any] = ["diameter": i.v("Diameter"), "pitch": i.v("Pitch"), "pattern": i.choice("pattern"), "cut": i.choice("cut")]
+                if let body = i.names("bodies").first { p["body"] = body }
+                return ("sheet.perforate", p)
             }
         case .pathFlange:
             // A contour flange: from a sheet edge, a chain of a sketch's lines drawn across it,

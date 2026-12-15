@@ -928,6 +928,30 @@ def i_bend_table():
             line([(10, 46), (54, 46)], INK, 2.4), line([(26, 14), (26, 54)], INK, 2.4), path("M14,22 H19 A3,3 0 0 0 22,19 V17", stroke=INK, w=2.4)]
 
 
+def i_jog():
+    # A sheet that steps up: low panel, a wall, a high panel.
+    s, oy = 1.2, 46
+    P = lambda x, y, z: iso(x, y, z, s, 32, oy)
+    return [poly([P(-18, -12, 0), P(-2, -12, 0), P(-2, 12, 0), P(-18, 12, 0)], TOP),
+            poly([P(-2, -12, 0), P(-2, 12, 0), P(4, 12, 12), P(4, -12, 12)], HOT),
+            poly([P(4, -12, 12), P(4, 12, 12), P(20, 12, 12), P(20, -12, 12)], TOP)]
+
+
+def i_bead():
+    # A flat panel with a raised rib along it.
+    s, oy = 1.25, 44
+    P = lambda x, y, z: iso(x, y, z, s, 32, oy)
+    return [poly([P(-18, -14, 0), P(18, -14, 0), P(18, 14, 0), P(-18, 14, 0)], TOP),
+            poly([P(-12, -4, 0), P(12, -4, 0), P(10, -2, 5), P(-10, -2, 5)], RIGHT),
+            poly([P(-10, -2, 5), P(10, -2, 5), P(10, 2, 5), P(-10, 2, 5)], HOT)]
+
+
+def i_perforate():
+    # A plate with a staggered field of holes.
+    holes = [circle(x + (6 if r % 2 else 0), 20 + r * 11, 3.2, stroke=INK, w=2.2, fill=HOT) for r in range(4) for x in (16, 28, 40)]
+    return [poly([(8, 12), (56, 12), (56, 56), (8, 56)], TOP), *holes]
+
+
 def i_hem():
     d = "M4,50 H44 A11,11 0 0 0 44,28 H20"
     return [path(d, stroke=INK, w=10), path(d, stroke=HOT, w=6)]

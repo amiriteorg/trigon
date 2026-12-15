@@ -126,7 +126,9 @@ exposure and background only reach the path tracer. In Render, the viewport beco
 - [ ] Nested components and inserting other designs and library parts.
 - [x] Sheet metal: Path Flange (a contour flange from a sheet edge along a sketch's lines) and
       the bend table out as CSV beside the flat pattern's DXF.
-- [ ] Sheet metal: jog, bead, tab, corner joins and perforations (the engine has them).
+- [x] Sheet metal: Jog (a step along a line), Bead (ribs along lines) and Perforate (a hole field,
+      drawn or cut) in the Modify group.
+- [ ] Sheet metal: tab and corner joins (the engine has them).
 
 ## 5. Drawings, simulation, animation
 

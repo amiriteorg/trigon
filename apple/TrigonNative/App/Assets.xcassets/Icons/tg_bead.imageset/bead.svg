@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Bead</title>
+  <polygon points="27.67,24.00 66.64,46.50 36.33,64.00 -2.64,41.50" fill="#d9dbe0" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="23.34,34.00 49.32,49.00 44.99,42.75 23.34,30.25" fill="#7c8089" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="23.34,30.25 44.99,42.75 40.66,45.25 19.01,32.75" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+</svg>
