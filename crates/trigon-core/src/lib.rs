@@ -1172,10 +1172,64 @@ impl Core {
             .iter()
             .map(|wire| json!({ "id": wire.id, "reference": wire.link.is_some(), "points": wire.pts.iter().map(|p| v(*p)).collect::<Vec<_>>() }))
             .collect();
+        // Its constraints and dimensions, to draw on it: each one's kind, where to mark it (the
+        // middle of each curve it holds, or the point; between two points for a distance) and a
+        // dimension's value (mm, or degrees for an angle).
+        let curve_mid = |c: usize| -> Option<[f64; 3]> {
+            let line = ss.sketch.polyline(c);
+            if line.is_empty() {
+                return None;
+            }
+            let (a, b) = (line[(line.len() - 1) / 2], line[line.len() / 2]);
+            Some(w(cad_values::Vec2::new((a.x + b.x) / 2.0, (a.y + b.y) / 2.0)))
+        };
+        let point = |p: usize| ss.sketch.points.get(p).map(|q| w(q.pos));
+        let between = |a: Option<[f64; 3]>, b: Option<[f64; 3]>| -> Option<[f64; 3]> {
+            let (a, b) = (a?, b?);
+            Some([(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0, (a[2] + b[2]) / 2.0])
+        };
+        let constraints: Vec<Value> = ss
+            .sketch
+            .constraints
+            .iter()
+            .filter_map(|c| {
+                use solidcraft_engine::sketch::ConstraintKind as K;
+                let (kind, anchors, value): (&str, Vec<Option<[f64; 3]>>, Option<f64>) = match &c.kind {
+                    K::Horizontal { l } => ("horizontal", vec![curve_mid(*l)], None),
+                    K::Vertical { l } => ("vertical", vec![curve_mid(*l)], None),
+                    K::HorizontalPoints { p, q } => ("horizontal", vec![between(point(*p), point(*q))], None),
+                    K::VerticalPoints { p, q } => ("vertical", vec![between(point(*p), point(*q))], None),
+                    K::Parallel { a, b } => ("parallel", vec![curve_mid(*a), curve_mid(*b)], None),
+                    K::Perpendicular { a, b } => ("perpendicular", vec![curve_mid(*a), curve_mid(*b)], None),
+                    K::Collinear { a, b } => ("collinear", vec![curve_mid(*a), curve_mid(*b)], None),
+                    K::Tangent { a, b } => ("tangent", vec![curve_mid(*a), curve_mid(*b)], None),
+                    K::Equal { a, b } => ("equal", vec![curve_mid(*a), curve_mid(*b)], None),
+                    K::Concentric { a, b } => ("concentric", vec![curve_mid(*a), curve_mid(*b)], None),
+                    K::Midpoint { p, .. } => ("midpoint", vec![point(*p)], None),
+                    K::Symmetric { p, q, .. } => ("symmetric", vec![point(*p), point(*q)], None),
+                    K::Fix { p } => ("fix", vec![point(*p)], None),
+                    K::Distance { p, q, value } | K::DistanceX { p, q, value } | K::DistanceY { p, q, value } => {
+                        ("distance", vec![between(point(*p), point(*q))], Some(*value))
+                    }
+                    K::PointLineDistance { p, l, value } => ("distance", vec![between(point(*p), curve_mid(*l))], Some(*value)),
+                    K::Length { l, value } => ("distance", vec![curve_mid(*l)], Some(*value)),
+                    K::Radius { c: r, value } => ("radius", vec![curve_mid(*r)], Some(*value)),
+                    K::Diameter { c: r, value } => ("diameter", vec![curve_mid(*r)], Some(*value)),
+                    K::Angle { a, b, value, .. } => ("angle", vec![between(curve_mid(*a), curve_mid(*b))], Some(value.to_degrees())),
+                    _ => return None,
+                };
+                let anchors: Vec<[f64; 3]> = anchors.into_iter().flatten().collect();
+                if anchors.is_empty() {
+                    return None;
+                }
+                Some(json!({ "id": c.id, "kind": kind, "anchors": anchors, "value": value, "driven": c.driven }))
+            })
+            .collect();
         json!({
             "active": true,
             "id": id,
             "name": ss.name,
+            "constraints": constraints,
             "plane": { "origin": v(ss.plane.origin), "x": v(ss.plane.x), "y": v(ss.plane.y) },
             "curves": curves,
             "points": points,
@@ -2044,6 +2098,30 @@ mod tests {
         // The plate (8000 mm³) and the raised square (1000), not the ring around it too (16000).
         let volume = core.execute("inspect.measure", &json!({}))?["total"]["volume_mm3"].as_f64().ok_or("no volume")?;
         if (volume - 9000.0).abs() > 1.0 { Err(format!("{volume} mm³")) } else { Ok(()) }
+    }
+
+    /// A sketch's constraints and dimensions come with it, to draw on it: a rectangle's sides
+    /// held horizontal and vertical, each marked at its middle; a length dimension with its
+    /// value at the middle of the side it sizes.
+    #[test]
+    fn a_sketch_lists_its_constraints_to_draw() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("sketch.create", &json!({ "plane": "XY" }))?;
+        let reply = core.execute("sketch.rectangle.two_point", &json!({ "p0": [0, 0], "p1": [18.3, 7.1] }))?;
+        let bottom = reply["sides"]["bottom"].as_str().ok_or("no sides")?.to_owned();
+        core.execute("sketch.dimension", &json!({ "entities": [bottom], "type": "length", "value": "25 mm" }))?;
+        let s = core.sketch();
+        let list = s["constraints"].as_array().ok_or(format!("no constraints in {s}"))?;
+        let count = |k: &str| list.iter().filter(|c| c["kind"] == k).count();
+        if count("horizontal") < 2 || count("vertical") < 2 {
+            return Err(format!("{} horizontal, {} vertical: {list:?}", count("horizontal"), count("vertical")));
+        }
+        let dim = list.iter().find(|c| c["kind"] == "distance").ok_or(format!("no dimension: {list:?}"))?;
+        let at: Vec<f64> = dim["anchors"][0].as_array().ok_or("no anchor")?.iter().filter_map(Value::as_f64).collect();
+        if (dim["value"].as_f64().unwrap_or(0.0) - 25.0).abs() > 1e-6 || at.len() != 3 || (at[0] - 12.5).abs() > 1e-6 || at[1].abs() > 1e-6 {
+            return Err(format!("dimension {dim}"));
+        }
+        Ok(())
     }
 
     /// What the inspector does with a size typed after drawing: the rectangle's reply names its

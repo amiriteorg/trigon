@@ -43,6 +43,29 @@ final class ViewportModel: ObservableObject {
     private var snapped: SketchSnap?
     /// The size of the shape being drawn and where the finger is (view points), to show by it.
     let liveLabel = LiveLabel()
+    let constraintMarks = ConstraintMarks()
+
+    /// The sketch's constraint marks projected to the screen; marks that fall on one spot (a
+    /// side held level and sized) stand side by side.
+    private func placeConstraintMarks() {
+        guard let renderer, let s = sketch, !s.constraints.isEmpty else {
+            if !constraintMarks.placed.isEmpty { constraintMarks.placed = [] }
+            return
+        }
+        let cam = renderer.camera
+        var taken: [SIMD2<Int>: Int] = [:]
+        var placed: [ConstraintMarks.Placed] = []
+        for c in s.constraints {
+            for (k, a) in c.anchors.enumerated() {
+                guard let p = cam.project(a, size: size) else { continue }
+                let cell = SIMD2(Int((p.x / 24).rounded()), Int((p.y / 24).rounded()))
+                let n = taken[cell, default: 0]
+                taken[cell] = n + 1
+                placed.append(.init(id: "\(c.id)-\(k)", text: c.badge, at: p + SIMD2(Double(n) * 26 + 14, -14), dimension: c.isDimension))
+            }
+        }
+        if placed != constraintMarks.placed { constraintMarks.placed = placed }
+    }
     private var live: (text: String, at: SIMD2<Double>)? {
         get { liveLabel.value }
         set { liveLabel.value = newValue }
@@ -437,6 +460,7 @@ final class ViewportModel: ObservableObject {
 
     private func updateOverlays() {
         guard let renderer else { return }
+        placeConstraintMarks()
         // Each segment's two ends, flat, into one array made once: this runs every frame of an
         // orbit, and an array per segment was four times slower (1.19 ms against 0.29 for
         // 50,000 points, measured).
@@ -997,4 +1021,17 @@ final class CubePose: ObservableObject {
 @MainActor
 final class LiveLabel: ObservableObject {
     @Published var value: (text: String, at: SIMD2<Double>)?
+}
+
+/// The sketch's constraint marks where they fall on screen, published on their own: they move
+/// with every frame of an orbit, and only their layer redraws for it.
+final class ConstraintMarks: ObservableObject {
+    struct Placed: Identifiable, Equatable {
+        let id: String
+        let text: String
+        let at: SIMD2<Double>
+        let dimension: Bool
+    }
+
+    @Published var placed: [Placed] = []
 }

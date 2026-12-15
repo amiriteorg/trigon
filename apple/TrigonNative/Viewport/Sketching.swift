@@ -25,6 +25,8 @@ struct SketchInfo: Equatable, Sendable {
     var wires: [Wire] = []
     /// Its curves may leave its plane (3D Sketch).
     var threeD = false
+    /// Its constraints and dimensions, to draw on it.
+    var constraints: [ConstraintMark] = []
     /// Each sketch point: where it is in the world, and in the sketch's own coordinates.
     var points: [(world: SIMD3<Double>, local: SIMD2<Double>)] = []
     var profiles = 0
@@ -60,6 +62,7 @@ struct SketchInfo: Equatable, Sendable {
             Wire(id: w["id"] as? String ?? "", points: (w["points"] as? [Any] ?? []).compactMap(v3), reference: w["reference"] as? Bool ?? false)
         }
         threeD = json["three_d"] as? Bool ?? false
+        constraints = ConstraintMark.list(json["constraints"])
     }
 
     init() {}
@@ -878,6 +881,50 @@ extension SketchDrawing {
             return "R \(mm(simd_length(d))) mm"
         default:
             return through.isEmpty ? "\(mm(simd_length(d))) mm" : nil
+        }
+    }
+}
+
+/// A constraint or dimension of the sketch being edited, as it is drawn on the sketch: a mark
+/// (or a dimension's value) at each place it holds, as Fusion shows them.
+struct ConstraintMark: Equatable, Sendable {
+    var id: String
+    var kind: String
+    /// Where to draw it: the middle of each curve it holds, or its point (world mm).
+    var anchors: [SIMD3<Double>]
+    /// A dimension's value: mm, or degrees for an angle.
+    var value: Double?
+    /// A driven (reference) dimension: it measures, it does not hold.
+    var driven = false
+
+    static let kinds: [String: String] = [
+        "horizontal": "H", "vertical": "V", "parallel": "∥", "perpendicular": "⊥", "collinear": "⫽", "tangent": "◠",
+        "equal": "=", "concentric": "◎", "midpoint": "△", "symmetric": "⇋", "fix": "⚲",
+        "distance": "", "radius": "R", "diameter": "⌀", "angle": "",
+    ]
+
+    var isDimension: Bool { value != nil }
+
+    /// What is drawn: the relation's mark, or the dimension's value (bracketed when driven).
+    var badge: String {
+        guard let value else { return Self.kinds[kind] ?? "" }
+        let number = value.formatted(.number.precision(.fractionLength(0...2)).grouping(.never))
+        let text = (Self.kinds[kind] ?? "") + number + (kind == "angle" ? "°" : "")
+        return driven ? "(\(text))" : text
+    }
+
+    /// The engine's list (`sketch()["constraints"]`), leaving out kinds it has no mark for and
+    /// ones with nowhere to draw.
+    static func list(_ json: Any?) -> [ConstraintMark] {
+        (json as? [[String: Any]] ?? []).compactMap { c in
+            guard let id = c["id"] as? String, let kind = c["kind"] as? String, kinds[kind] != nil else { return nil }
+            let anchors = (c["anchors"] as? [[Any]] ?? []).compactMap { a -> SIMD3<Double>? in
+                let v = a.compactMap { ($0 as? NSNumber)?.doubleValue }
+                return v.count == 3 ? SIMD3(v[0], v[1], v[2]) : nil
+            }
+            guard !anchors.isEmpty else { return nil }
+            return ConstraintMark(id: id, kind: kind, anchors: anchors, value: (c["value"] as? NSNumber)?.doubleValue,
+                                  driven: c["driven"] as? Bool ?? false)
         }
     }
 }

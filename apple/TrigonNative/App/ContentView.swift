@@ -94,6 +94,8 @@ struct ContentView: View {
                 // The shape's size while it is drawn, by the finger (above and right of it, clear
                 // of a fingertip).
                 .overlay(alignment: .topLeading) { LiveSize(label: viewport.liveLabel) }
+                // The sketch's constraints and dimensions, marked on it.
+                .overlay(alignment: .topLeading) { ConstraintLayer(marks: viewport.constraintMarks) }
                 // A material dragged from the library goes on the body it is dropped on; a
                 // picture dragged in (Photos, Files) becomes a decal on the face under it.
                 .onDrop(of: [.utf8PlainText, .image], isTargeted: nil) { providers, at in
@@ -1988,5 +1990,27 @@ struct CommandRing: View {
         }
         .animation(Theme.spring, value: viewport.ring)
         .foregroundStyle(Theme.text)
+    }
+}
+
+/// A sketch's constraints marked on it (H, V, ∥, ⊥, =…) and its dimensions' values, as Fusion
+/// draws them; they follow the view. Touches pass through to the sketch.
+struct ConstraintLayer: View {
+    @ObservedObject var marks: ConstraintMarks
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(marks.placed) { m in
+                Text(m.text)
+                    .font(m.dimension ? .system(size: 12, weight: .semibold).monospacedDigit() : .system(size: 10, weight: .bold))
+                    .foregroundStyle(m.dimension ? Theme.text : Theme.graphite)
+                    .padding(.horizontal, m.dimension ? 6 : 4).frame(minWidth: 18, minHeight: 18)
+                    .background(m.dimension ? AnyShapeStyle(Theme.field) : AnyShapeStyle(Theme.text.opacity(0.85)),
+                                in: RoundedRectangle(cornerRadius: 5))
+                    .fixedSize()
+                    .position(x: m.at.x, y: m.at.y)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }

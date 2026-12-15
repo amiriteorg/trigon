@@ -70,7 +70,10 @@ exposure and background only reach the path tracer. In Render, the viewport beco
       Combine, Box and Hole round the finger, kept on screen; a tap opens one.
 - [ ] The ring's commands chosen by what is used most. (On the Mac a right-click on empty space
       calls the same hold, so the ring should open there; not yet tried by hand.)
-- [ ] Sketch constraints and dimensions drawn on the sketch, editable by tap.
+- [x] Sketch constraints and dimensions drawn on the sketch: H, V, ∥, ⊥, =, tangent,
+      concentric, collinear, midpoint, symmetric and fix marked at the curves they hold;
+      distances, lengths, radii, diameters and angles with their values; they follow the view.
+- [ ] A dimension edited by tapping its value; a constraint removed by tapping its mark.
 - [ ] Undo and redo shown in the history with what each step was.
 - [ ] Command search that runs the command and explains what it needs.
 - [ ] Reorder features by dragging in the timeline.
