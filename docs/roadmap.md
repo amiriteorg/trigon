@@ -18,7 +18,9 @@ exposure and background only reach the path tracer. In Render, the viewport beco
 - [x] The background as set: the environment itself, a colour (with a colour well), or a
       checker for transparent.
 - [x] A ground under the model with a soft contact shadow.
-- [ ] Switching the ground shadow off; a shadow cast from the environment's brightest light.
+- [x] Switching the ground shadow off (Scene panel, saved with the scene; older scenes keep it on).
+- [ ] A shadow cast from the environment's brightest light, and a ground in the path tracer
+      (renders have none yet, so the viewport's contact shadow is a viewport-only cue).
 - [ ] Rough metals as bright as the path tracer makes them: the viewport blurs reflections
       by roughness from a box-filtered map; a GGX-prefiltered map would match (bead-blasted
       aluminium's sides still read darker than in a render).

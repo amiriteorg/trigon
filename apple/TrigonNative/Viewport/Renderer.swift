@@ -400,7 +400,7 @@ final class Renderer: NSObject, MTKViewDelegate {
     }
 
     /// The studio's backdrop (the environment, a colour or a checker) and the soft shadow the
-    /// model lays on the floor, behind and under everything else.
+    /// model lays on the floor (unless switched off), behind and under everything else.
     private func drawStudio(_ enc: MTLRenderCommandEncoder, _ u: Uniforms) {
         guard let s = studio else { return }
         let env = environment ?? blankEnvironment
@@ -416,7 +416,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         enc.setFragmentBytes(&b, length: MemoryLayout<BackdropUniforms>.stride, index: 0)
         enc.setFragmentTexture(env, index: 0)
         enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
-        guard let (lo, hi) = bounds else { return }
+        guard s.groundShadow, let (lo, hi) = bounds else { return }
         let half = SIMD2<Float>(Float(hi.x - lo.x), Float(hi.y - lo.y)) * 0.5
         var g = GroundUniforms(viewProj: u.viewProj,
                                centre: SIMD4(Float((lo.x + hi.x) / 2), Float((lo.y + hi.y) / 2), Float(lo.z), 0),

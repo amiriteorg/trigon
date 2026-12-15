@@ -53,6 +53,8 @@ struct LookScene: Equatable, Sendable {
     var background = "color"
     /// Linear RGB, for a `color` background.
     var backgroundColor = SIMD3<Double>(0.84, 0.87, 0.91)
+    /// A soft shadow on the ground under the model.
+    var groundShadow = true
     /// The scene's clip, if it has one.
     var clip: Clip?
 }
@@ -109,6 +111,7 @@ struct Looks: Equatable, Sendable {
             scene.intensity = d(s["intensity"]) ?? scene.intensity
             scene.rotation = d(s["rotation_deg"]) ?? scene.rotation
             scene.exposure = d(s["exposure_ev"]) ?? scene.exposure
+            scene.groundShadow = s["ground_shadow"] as? Bool ?? true
             if let a = s["animation"] as? [String: Any] {
                 scene.clip = Clip(frames: (a["frames"] as? NSNumber)?.intValue ?? 72, fps: (a["fps"] as? NSNumber)?.intValue ?? 24,
                                   turn: d(a["turn_degrees"]) ?? 360)
@@ -221,8 +224,11 @@ struct Studio: Equatable {
     /// 2 to the exposure in stops.
     var exposureScale: Double
     var background: Background
+    /// The soft shadow under the model.
+    var groundShadow: Bool
 
     init(_ scene: LookScene) {
+        groundShadow = scene.groundShadow
         preset = scene.preset
         intensity = scene.intensity
         rotation = scene.rotation * .pi / 180

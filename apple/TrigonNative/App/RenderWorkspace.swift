@@ -202,6 +202,13 @@ struct ScenePanel: View {
                     .labelsHidden()
                 }
             }
+            row("Shadow") {
+                // The row says what it is; the switch alone, at the left like the colour well.
+                Toggle("", isOn: Binding(get: { looks.scene.groundShadow }, set: { set(["ground_shadow": $0]) }))
+                    .labelsHidden().fixedSize().tint(Theme.accent)
+                    .accessibilityLabel("Ground shadow")
+                Spacer(minLength: 0)
+            }
             row("Quality") {
                 Picker("Quality", selection: $quality) {
                     ForEach(RenderQuality.allCases) { Text($0.label).tag($0) }

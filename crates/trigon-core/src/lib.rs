@@ -1037,6 +1037,7 @@ impl Core {
                 "preset": scene.lighting.preset, "intensity": scene.lighting.intensity,
                 "rotation_deg": scene.lighting.rotation_deg, "exposure_ev": scene.exposure_ev,
                 "background": scene.background,
+                "ground_shadow": scene.ground_shadow,
                 "animation": scene.animation,
             },
             "presets": trigon_render::env::Environment::PRESETS,
@@ -1055,7 +1056,7 @@ impl Core {
     }
 
     /// Changes the looks: `{"assign": {body, face?, material}}` (a library material's id, on
-    /// the body or one of its faces), `{"unassign": body | {body, face}}`, or `{"scene": {preset?, intensity?, rotation_deg?, exposure_ev?,
+    /// the body or one of its faces), `{"unassign": body | {body, face}}`, or `{"scene": {preset?, intensity?, rotation_deg?, exposure_ev?, ground_shadow?,
     /// background?}}`. Checked before anything changes.
     pub fn set_look(&mut self, change: &Value) -> Result<Value, String> {
         let mut studio = self.studio.clone().unwrap_or_default();
@@ -1100,6 +1101,9 @@ impl Core {
             }
             if let Some(v) = sc.get("exposure_ev").and_then(Value::as_f64) {
                 scene.exposure_ev = v as f32;
+            }
+            if let Some(on) = sc.get("ground_shadow").and_then(Value::as_bool) {
+                scene.ground_shadow = on;
             }
             if let Some(b) = sc.get("background") {
                 scene.background = serde_json::from_value(b.clone()).map_err(|e| format!("background: {e}"))?;
@@ -2674,6 +2678,10 @@ mod tests {
         if core.looks()["scene"]["preset"] != json!("sunset") {
             return Err("the lighting did not change".into());
         }
+        if core.looks()["scene"]["ground_shadow"] != json!(true) {
+            return Err(format!("a scene's ground shadow is not on to begin with: {}", core.looks()["scene"]));
+        }
+        core.set_look(&json!({ "scene": { "ground_shadow": false } }))?;
         if core.set_look(&json!({ "scene": { "preset": "nowhere" } })).is_ok() || core.looks()["scene"]["preset"] != json!("sunset") {
             return Err("an unknown preset was taken".into());
         }
@@ -2689,6 +2697,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         if again.looks()["assignments"][&name] != json!("gold") {
             return Err("not saved".into());
+        }
+        if again.looks()["scene"]["ground_shadow"] != json!(false) {
+            return Err(format!("the ground shadow switched off was not saved: {}", again.looks()["scene"]));
         }
         again.set_look(&json!({ "unassign": name }))?;
         if again.scene().bodies[0].metallic > 0.01 { Err("unassigned body kept its metal".into()) } else { Ok(()) }

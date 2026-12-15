@@ -47,4 +47,13 @@ final class StudioTests: XCTestCase {
         XCTAssertEqual(scene.with("nonsense", 9), scene)
         XCTAssertEqual(Studio(scene.with("exposure_ev", 1)).exposureScale, 2, accuracy: 1e-9)
     }
+
+    /// The ground shadow follows the scene's switch: on when the engine says nothing (a scene
+    /// from before the switch), off when it says off.
+    func testTheGroundShadowFollowsTheScenesSwitch() {
+        XCTAssertTrue(Studio(Looks(json: ["scene": ["preset": "studio"]]).scene).groundShadow)
+        let off = Looks(json: ["scene": ["preset": "studio", "ground_shadow": false]]).scene
+        XCTAssertFalse(off.groundShadow)
+        XCTAssertFalse(Studio(off).groundShadow)
+    }
 }

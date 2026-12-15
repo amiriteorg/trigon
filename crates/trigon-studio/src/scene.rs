@@ -47,12 +47,20 @@ pub struct Scene {
     #[serde(default)]
     pub exposure_ev: f32,
     pub background: Background,
+    /// A soft shadow on the ground under the model (on unless switched off; scenes saved before
+    /// it existed have it on).
+    #[serde(default = "on")]
+    pub ground_shadow: bool,
     /// `None`: the view at render time.
     #[serde(default)]
     pub camera: Option<Camera>,
     /// The scene's clip, rendered frame by frame with its look.
     #[serde(default)]
     pub animation: Option<crate::Animation>,
+}
+
+fn on() -> bool {
+    true
 }
 
 impl Default for Scene {
@@ -62,6 +70,7 @@ impl Default for Scene {
             lighting: Lighting { preset: "studio".into(), intensity: 1.0, rotation_deg: 0.0 },
             exposure_ev: 0.0,
             background: Background::Color { color: [0.84, 0.87, 0.91] },
+            ground_shadow: true,
             camera: None,
             animation: None,
         }
@@ -103,6 +112,15 @@ impl Scene {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A scene saved before the ground shadow could be switched off opens with it on.
+    #[test]
+    fn an_older_scene_has_its_ground_shadow_on() -> std::result::Result<(), String> {
+        let mut old = serde_json::to_value(Scene::default()).map_err(|e| e.to_string())?;
+        old.as_object_mut().ok_or("a scene is an object")?.remove("ground_shadow");
+        let scene: Scene = serde_json::from_value(old).map_err(|e| e.to_string())?;
+        if scene.ground_shadow { Ok(()) } else { Err("an older scene opened with its ground shadow off".into()) }
+    }
 
     #[test]
     fn the_default_scene_checks_out_and_bad_values_are_refused() {
