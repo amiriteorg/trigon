@@ -4806,6 +4806,51 @@ mod tests {
         if (z(&point["at"]) - 10.0).abs() > 1e-6 { Err(format!("the centre is not on top: {point}")) } else { Ok(()) }
     }
 
+    /// A construction axis by name turns a Revolve and a circular Pattern.
+    #[test]
+    fn construction_axis_by_name_turns_revolve_and_pattern() -> Result<(), String> {
+        let mut core = Core::default();
+        // An upright axis at x = 100, where an offset plane meets XZ.
+        let at = core.execute("construct.plane.offset", &json!({ "base": "YZ", "offset": 100 }))?;
+        let at = at["name"].as_str().ok_or(format!("unnamed plane: {at}"))?.to_string();
+        core.execute("construct.axis.two_planes", &json!({ "a": at, "b": "XZ" }))?;
+        let axis = core
+            .execute("trigon.construction", &json!({}))?
+            .as_array()
+            .and_then(|a| a.iter().find(|i| i["kind"] == "axis").cloned())
+            .ok_or("no axis")?;
+        if (axis["origin"][0].as_f64().unwrap_or(0.0) - 100.0).abs() > 1e-6 {
+            return Err(format!("the axis is not at x = 100: {axis}"));
+        }
+        let name = axis["name"].as_str().ok_or("unnamed axis")?.to_string();
+        let volume = |core: &mut Core, body: &str| -> Result<f64, String> {
+            let m = core.execute("inspect.measure", &json!({}))?;
+            Ok(m["bodies"].as_array().into_iter().flatten().filter(|b| b["name"] == body).filter_map(|b| b["volume_mm3"].as_f64()).sum())
+        };
+        let r = core.execute("sketch.create", &json!({ "plane": "XZ" }))?;
+        let sketch = r["name"].as_str().ok_or("no sketch")?.to_string();
+        core.execute("sketch.rectangle.two_point", &json!({ "p0": [110.0, 0.0], "p1": [120.0, 10.0] }))?;
+        core.execute("sketch.finish", &json!({}))?;
+        core.execute("solid.revolve", &json!({ "sketch": sketch, "axis": name, "operation": "new", "body_name": "Ring" }))
+            .map_err(|e| format!("revolve about {name}: {e}"))?;
+        // Radii 10 to 20 about the axis, 10 tall: pi (400 - 100) 10.
+        let ring = volume(&mut core, "Ring")?;
+        let want = std::f64::consts::PI * 300.0 * 10.0;
+        if (ring - want).abs() > want * 0.02 {
+            return Err(format!("the ring is {ring:.0} mm3, not {want:.0}: not turned about {name}"));
+        }
+        core.execute("solid.box", &json!({ "length": 2, "width": 2, "height": 2, "corner": [130, 0, 30], "operation": "new", "body_name": "Tab" }))?;
+        let before = core.execute("inspect.measure", &json!({}))?["bodies"].as_array().map_or(0, Vec::len);
+        core.execute("solid.pattern.circular", &json!({ "bodies": ["Tab"], "axis": name, "count": 4, "angle": "360 deg" }))
+            .map_err(|e| format!("pattern about {name}: {e}"))?;
+        let m = core.execute("inspect.measure", &json!({}))?;
+        let after = m["bodies"].as_array().map_or(0, Vec::len);
+        if after != before + 3 {
+            return Err(format!("the pattern made {} bodies, not 3: {m}", after - before));
+        }
+        Ok(())
+    }
+
     /// Fills undo to the engine's limit with cheap steps (a parameter each).
     fn fill_undo(core: &mut Core) -> Result<(), String> {
         for i in 0..210 {

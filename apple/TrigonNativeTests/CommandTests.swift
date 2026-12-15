@@ -62,6 +62,26 @@ final class CommandTests: XCTestCase {
         XCTAssertEqual(CommandDialog(.revolve).options(for: "axis").count, 5, "other menus keep their options")
     }
 
+    /// An axis menu that turns something (Revolve, Surface Revolve, a circular Pattern) also
+    /// offers the design's construction axes, and sends the one chosen by name; a linear
+    /// Pattern's direction keeps to the world axes.
+    func testTurningMenusOfferConstructionAxes() throws {
+        var revolve = CommandDialog(.revolve, sketch: "Sketch1")
+        revolve.axes = ["Axis1"]
+        XCTAssertEqual(revolve.options(for: "axis").map(\.0), ["x", "y", "X", "Y", "Z", "Axis1"])
+        revolve.choices["axis"] = "Axis1"
+        XCTAssertEqual(try XCTUnwrap(revolve.engineCommand(bodies: bodies, profilePoints: [])).1["axis"] as? String, "Axis1")
+        var surface = CommandDialog(.surfaceRevolve, sketch: "Sketch1")
+        surface.axes = ["Axis1"]
+        XCTAssertEqual(surface.options(for: "axis").last?.0, "Axis1")
+        var pattern = CommandDialog(.pattern)
+        pattern.axes = ["Axis1"]
+        XCTAssertEqual(pattern.options(for: "axis").map(\.0), ["X", "Y", "Z"], "a linear pattern runs along a world axis")
+        pattern.choices["type"] = "circular"
+        XCTAssertEqual(pattern.options(for: "axis").map(\.0), ["X", "Y", "Z", "Axis1"])
+        XCTAssertEqual(CommandDialog(.sketch).options(for: "on").count, 3, "plane menus take no axes")
+    }
+
     /// Emboss takes the sketch's profiles and, optionally, the face to wrap onto; it sends
     /// the depth and whether it raises or cuts.
     func testEmbossWrapsTheSketchOntoAFace() throws {

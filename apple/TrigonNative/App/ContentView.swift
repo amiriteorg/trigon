@@ -589,6 +589,7 @@ struct ContentView: View {
         }
         var d = CommandDialog(command, sketch: offeredSketch ?? document.timeline.last(where: { $0.kind == "Sketch" })?.name)
         d.planes = document.timeline.filter { $0.kind.contains("Plane") && !$0.rolledBack && !$0.suppressed }.map(\.name)
+        d.axes = document.construction.compactMap { if case .axis = $0.shape { $0.name } else { nil } }
         for key in command.spec.jointMenus { d.dynamicOptions[key] = document.joints }
         // Everything selected that its fields take goes in, in the order it was picked.
         for pick in viewport.selections where d.takes(pick) { d.toggle(pick) }

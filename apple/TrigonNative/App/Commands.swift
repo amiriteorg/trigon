@@ -897,6 +897,8 @@ struct CommandDialog: Equatable {
     var sketch: String?
     /// The design's construction planes, offered wherever the origin planes are.
     var planes: [String] = []
+    /// The design's construction axes, offered wherever something turns about an axis.
+    var axes: [String] = []
     /// Options a menu takes from the design (Drive's joints), after its own.
     var dynamicOptions: [String: [String]] = [:]
 
@@ -909,11 +911,15 @@ struct CommandDialog: Equatable {
         active = spec.picks.first(where: { $0.accepts != .profiles })?.key
     }
 
-    /// A choice's options: a menu of the origin planes also offers the construction planes.
+    /// A choice's options: a menu of the origin planes also offers the construction planes, and
+    /// a turning axis menu the construction axes.
     func options(for key: String) -> [(String, String)] {
         guard let options = command.choices.first(where: { $0.0 == key })?.2 else { return [] }
         let extra = (dynamicOptions[key] ?? []).map { ($0, $0) }
-        return (options.map(\.0) == ["XY", "XZ", "YZ"] ? options + planes.map { ($0, $0) } : options) + extra
+        let ids = options.map(\.0)
+        if ids == ["XY", "XZ", "YZ"] { return options + planes.map { ($0, $0) } + extra }
+        let turns = key == "axis" && ids.suffix(3) == ["X", "Y", "Z"] && (command != .pattern || choices["type"] == "circular")
+        return options + (turns ? axes.map { ($0, $0) } : []) + extra
     }
 
     /// Every pick of every field (what the viewport highlights).

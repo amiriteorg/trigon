@@ -106,8 +106,10 @@ exposure and background only reach the path tracer. In Render, the viewport beco
       and where two edges meet (beside offset, angled and mid planes).
 - [x] Construction geometry drawn in the 3D view, in construction amber: planes as a square
       outline, axes as a long line, points as a small cross, sized to the model.
-- [ ] Construction geometry to pick (a plane as a sketch's or a mirror's plane, an axis to
-      revolve about) and to hide from the Browser.
+- [x] Construction axes to turn about: Revolve, Surface Revolve and a circular Pattern offer
+      the design's axes after X, Y and Z (planes were already offered in every plane menu).
+- [ ] Construction geometry to tap in the 3D view (rather than choose by name) and to hide
+      from the Browser.
 - [ ] Construction: 3-point plane, plane along a path, point along a path (need vertex picks).
 - [ ] Patterns along a path; pattern of features (not only bodies).
 - [ ] Variable-radius fillet, setback fillet.
