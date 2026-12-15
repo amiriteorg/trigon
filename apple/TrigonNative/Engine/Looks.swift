@@ -244,3 +244,18 @@ struct Studio: Equatable {
         return SIMD2(u, acos(max(-1, min(1, e.z))) / .pi)
     }
 }
+
+/// The 3D view's line colours in the light appearance: greys flip their lightness (white ink
+/// dark, the dark grid a soft grey on the pale ground); colours and alpha are kept.
+enum ViewInk {
+    /// The pale ground the light view is drawn on.
+    static let lightGround = SIMD3<Double>(0.90, 0.91, 0.93)
+
+    static func line(_ c: SIMD4<Float>, light: Bool) -> SIMD4<Float> {
+        guard light else { return c }
+        let rgb = SIMD3(c.x, c.y, c.z)
+        guard rgb.max() - rgb.min() < 0.08 else { return c }
+        let v = min(max(1.05 - rgb, SIMD3(repeating: 0)), SIMD3(repeating: 1))
+        return SIMD4(v.x, v.y, v.z, c.w)
+    }
+}

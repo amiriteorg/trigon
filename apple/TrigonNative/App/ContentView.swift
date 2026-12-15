@@ -249,6 +249,8 @@ struct ContentView: View {
         // The Info.plist locks the app dark (so the document browser is dark before a design
         // opens); the setting reaches every window, the browser's too, past that.
         .onChange(of: appearanceRaw, initial: true) { appearance.applyToWindows() }
+        // The 3D view follows: a pale ground and ink lines in the light appearance.
+        .onChange(of: colorScheme, initial: true) { viewport.setLightView(colorScheme == .light) }
         #if os(iOS)
         // DocumentGroup's bar (Back and the title, whose tap renames the file) would sit above
         // the ribbon, which has Home and the document's controls; SwiftUI's toolbar modifiers
@@ -1129,6 +1131,7 @@ struct ContentView: View {
     private var selectedFace: Int? { viewport.selection.flatMap { $0.kind == .face ? $0.index : nil } }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
 
     /// What was dropped on the model at `at` (view points): a library material onto the body
     /// there (selected too, so the Appearance panel shows it), or a picture as a decal on the

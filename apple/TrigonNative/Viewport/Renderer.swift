@@ -153,6 +153,9 @@ final class Renderer: NSObject, MTKViewDelegate {
     /// The model's bounds, for the studio's ground.
     private var bounds: (min: SIMD3<Double>, max: SIMD3<Double>)?
 
+    /// The light appearance's 3D view: a pale ground, lines in ink (see `ViewInk`).
+    var lightView = false
+
     var camera = Camera.looking(at: .zero, distance: 300)
     /// Everything highlighted as selected (a dialog's picks, or the one picked).
     var selection: [Pick] = []
@@ -484,6 +487,8 @@ final class Renderer: NSObject, MTKViewDelegate {
     }
 
     func draw(in view: MTKView) {
+        let ground = lightView ? ViewInk.lightGround : SIMD3(40.0 / 255, 40.0 / 255, 45.0 / 255)
+        view.clearColor = MTLClearColor(red: ground.x, green: ground.y, blue: ground.z, alpha: 1)
         guard let pass = view.currentRenderPassDescriptor, let drawable = view.currentDrawable,
               let cmd = queue.makeCommandBuffer(), let enc = cmd.makeRenderCommandEncoder(descriptor: pass) else { return }
         let size = SIMD2<Double>(Double(view.drawableSize.width), Double(view.drawableSize.height))
@@ -517,7 +522,8 @@ final class Renderer: NSObject, MTKViewDelegate {
         enc.setDepthStencilState(state)
         enc.setRenderPipelineState(linePipeline)
         for (i, o) in sets.enumerated() where o.points.count >= 6 {
-            var lu = LineUniforms(viewProj: viewProj, viewport: SIMD2<Float>(size), width: o.width * Float(scale), color: o.color)
+            var lu = LineUniforms(viewProj: viewProj, viewport: SIMD2<Float>(size), width: o.width * Float(scale),
+                                  color: ViewInk.line(o.color, light: lightView))
             if o.points.count * 4 <= 4096 {
                 enc.setVertexBytes(o.points, length: o.points.count * 4, index: 0)
             } else if let b = (i < buffers.count ? buffers[i] : nil) ?? device.makeBuffer(bytes: o.points, length: o.points.count * 4, options: .storageModeShared) {

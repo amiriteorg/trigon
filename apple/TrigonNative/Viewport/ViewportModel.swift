@@ -665,6 +665,13 @@ final class ViewportModel: ObservableObject {
 
     // MARK: Input, in view points
 
+    /// The light appearance's 3D view (a pale ground, lines in ink), or the graphite one.
+    func setLightView(_ light: Bool) {
+        guard let renderer, renderer.lightView != light else { return }
+        renderer.lightView = light
+        redraw()
+    }
+
     /// The Render workspace's live studio (nil: the modelling look). The model is lit by the
     /// scene's environment, on its backdrop, with a shadow on the floor.
     func setStudio(_ studio: Studio?) {
