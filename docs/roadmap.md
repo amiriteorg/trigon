@@ -142,7 +142,10 @@ exposure and background only reach the path tracer. In Render, the viewport beco
       grows 0.1218 mm (alpha dT L = 0.12) and, clamped at both ends, carries 254.7 MPa (252).
 - [x] Heat lost by radiation (an emissivity with the air): a copper cube radiating 1 W reads
       75.25 C where Stefan-Boltzmann gives 75.25.
-- [ ] Simulation: transient heat; contact between bodies; nonlinear materials.
+- [x] Heat over time (Over time in the Heat study): implicit Euler with each material's heat
+      capacity, the hottest temperature charted against time. A copper cube in air after one
+      time constant reads 46.30 C where the lumped solution gives 46.34.
+- [ ] Simulation: contact between bodies; nonlinear materials.
 - [ ] Wind tunnel: streamlines, a chosen slice plane.
 - [ ] Animation: several keyed joints, camera moves, explode in the clip; a storyboard.
 

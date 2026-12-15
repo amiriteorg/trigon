@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use trigon_sim::{
     Convection, FaceHeat, FaceTemperature, Load, Material, Mesh, Resolution, SimError, Stage, StrainTemperature, Study, ThermalStrain, ThermalStudy,
-    buckling, heat, natural_frequencies, solve,
+    Transient, buckling, heat, natural_frequencies, solve,
 };
 
 trait Got<T> {
@@ -667,4 +667,32 @@ fn a_cube_radiates_as_stefan_boltzmann_says() -> Result<(), String> {
     let want = (ta.powi(4) + 1.0 / (5.670_374e-8 * 2.4e-3)).powf(0.25) - 273.15;
     println!("radiating cube: mean {mean:.2} C (want {want:.2})");
     if (mean - want).abs() > 0.01 * (want - 20.0) { Err(format!("the cube is {mean:.2} C, not {want:.2}")) } else { Ok(()) }
+}
+
+/// Heat over time: the copper cube (8960 kg/m³, 385 J/kg K) starting at 20 C, 1 W in, cooled by
+/// air at 20 C (h = 10): copper evens it out, so it warms as one lump, T = Ta + P/(hA) (1 -
+/// e^(-t/tau)), tau = m c / (h A) = 1150 s; after one tau, 46.3 C.
+#[test]
+fn a_cube_warms_as_one_lump() -> Result<(), String> {
+    let mesh = box_mesh([20.0, 20.0, 20.0], 4);
+    let mut study = ThermalStudy::new(390.0, vec![], vec![FaceHeat { faces: vec![PLUS_Z], watts: 1.0 }]);
+    study.convection = Some(Convection { coefficient: 10.0, air_celsius: 20.0, faces: vec![], emissivity: 0.0 });
+    study.resolution = Resolution::VoxelSize(2.0);
+    let (rho, c, ha) = (8960.0, 385.0, 10.0e-6 * 2400.0);
+    let tau = rho * 8.0e-6 * c / ha;
+    study.transient = Some(Transient { seconds: tau, steps: 200, initial_celsius: 20.0, density: rho, specific_heat: c });
+    let start = Instant::now();
+    let r = heat(&mesh, &study, &AtomicBool::new(false), &mut |_| {}).got()?;
+    let mean = r.vertex_temperature.iter().sum::<f64>() / r.vertex_temperature.len() as f64;
+    let want = 20.0 + 1.0 / ha * (1.0 - (-1.0f64).exp());
+    println!("cube after one tau ({tau:.0} s): mean {mean:.2} C (want {want:.2}), {} steps, {:?}", r.history.len(), start.elapsed());
+    if (mean - want).abs() > 0.01 * (want - 20.0) || r.history.len() != 200 {
+        return Err(format!("after one tau the cube is {mean:.2} C, not {want:.2} ({} steps kept)", r.history.len()));
+    }
+    let (t_end, hot) = r.history[199];
+    if (t_end - tau).abs() > 1e-6 || hot < want || r.history[0].1 > r.history[199].1 {
+        Err(format!("history ends {t_end:.0} s, {hot:.2} C"))
+    } else {
+        Ok(())
+    }
 }

@@ -1645,6 +1645,7 @@ impl Core {
             "body": name, "conductivity": conductivity,
             "min_temperature": r.min_temperature, "max_temperature": r.max_temperature, "max_at": r.max_at,
             "heat_in": r.heat_in, "elements": r.element_count, "voxel_size": r.voxel_size,
+            "history": r.history,
         }))
     }
 
@@ -1677,6 +1678,25 @@ impl Core {
                 air_celsius: c.get("air_celsius").and_then(Value::as_f64).unwrap_or(20.0),
                 faces: faces(c.get("faces").unwrap_or(&Value::Null)),
                 emissivity: c.get("emissivity").and_then(Value::as_f64).unwrap_or(0.0),
+            });
+        }
+        // Over time: `transient: {seconds, steps? (50), initial_celsius? (the air's, else 20),
+        // density?, specific_heat?}` (the material's own unless given).
+        if let Some(tr) = p["transient"].as_object() {
+            let named = material.as_str().unwrap_or("steel");
+            let number = |k: &str| tr.get(k).and_then(Value::as_f64).or_else(|| material[k].as_f64());
+            study.transient = Some(trigon_sim::Transient {
+                seconds: tr.get("seconds").and_then(Value::as_f64).ok_or("over time needs `seconds`")?,
+                steps: usize::try_from(tr.get("steps").and_then(Value::as_u64).unwrap_or(50)).unwrap_or(50),
+                initial_celsius: tr
+                    .get("initial_celsius")
+                    .and_then(Value::as_f64)
+                    .or_else(|| study.convection.as_ref().map(|c| c.air_celsius))
+                    .unwrap_or(20.0),
+                density: number("density").or_else(|| trigon_sim::Material::density(named)).ok_or("over time needs the material's density")?,
+                specific_heat: number("specific_heat")
+                    .or_else(|| trigon_sim::Material::specific_heat(named))
+                    .ok_or("over time needs the material's specific heat (J/kg K)")?,
             });
         }
         if let Some(n) = p["elements"].as_u64() {
@@ -3358,6 +3378,33 @@ mod tests {
         let grows = heated["max_displacement"].as_f64().unwrap_or(0.0);
         // 0 to 60 K along it, linearly: the mean 30 K over 60 mm, 12e-6 /K: 0.0216 mm.
         if (grows - 0.0216).abs() > 0.0216 * 0.05 { Err(format!("heated it grows {grows:.4} mm, not about 0.0216")) } else { Ok(()) }
+    }
+
+    /// Heat over time: the copper bar cooled by the air, 5 W in from 20 C, warms towards its
+    /// steady state; the answer carries the hottest temperature at each step, rising, and the
+    /// material's own density and specific heat are used.
+    #[test]
+    fn a_bar_warms_over_time() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 60, "width": 10, "height": 10 }))?;
+        let name = core.bodies()["bodies"][0]["name"].as_str().ok_or("no body")?.to_string();
+        let r = core.execute(
+            "trigon.heat",
+            &json!({ "body": name, "material": "copper", "temperatures": [], "heat": [{ "faces": [0], "watts": 5.0 }],
+                     "convection": { "coefficient": 25.0, "air_celsius": 20.0 },
+                     "transient": { "seconds": 600.0, "steps": 30, "initial_celsius": 20.0 }, "elements": 2000 }),
+        )?;
+        let history = r["history"].as_array().ok_or(format!("no history: {r}"))?;
+        let hot: Vec<f64> = history.iter().filter_map(|h| h[1].as_f64()).collect();
+        if hot.len() != 30 || hot.windows(2).any(|w| w[1] < w[0] - 1e-9) || hot[0] <= 20.0 {
+            return Err(format!("not 30 rising steps: {hot:?}"));
+        }
+        // Copper's m c = 8960 * 6e-6 * 385 = 20.7 J/K; h A = 0.065 W/K: tau 318 s. After 600 s the
+        // lump is 1 - e^(-1.89) = 85% of the way to its 77 K rise.
+        let steady = 20.0 + 5.0 / 0.065;
+        let lump = 20.0 + (steady - 20.0) * (1.0 - (-600.0 / (8960.0 * 6.0e-6 * 385.0 / 0.065f64)).exp());
+        let end = *hot.last().unwrap_or(&0.0);
+        if (end - lump).abs() > 0.05 * (lump - 20.0) { Err(format!("after 600 s the hottest is {end:.1} C, the lump {lump:.1}")) } else { Ok(()) }
     }
 
     /// The Drawing workspace's sheet options: given ones replace the defaults (an A4 portrait

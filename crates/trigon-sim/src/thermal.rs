@@ -52,6 +52,19 @@ pub struct Convection {
     pub emissivity: f64,
 }
 
+/// A heat study followed over time: the body starts at `initial_celsius` and warms (or cools)
+/// for `seconds`, in `steps` equal steps (implicit Euler, which stays stable at any step).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Transient {
+    pub seconds: f64,
+    pub steps: usize,
+    pub initial_celsius: f64,
+    /// kg/m³.
+    pub density: f64,
+    /// Specific heat, J/(kg K).
+    pub specific_heat: f64,
+}
+
 /// A steady heat-conduction study.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ThermalStudy {
@@ -62,6 +75,9 @@ pub struct ThermalStudy {
     /// Heat lost to the air, if any.
     #[serde(default)]
     pub convection: Option<Convection>,
+    /// Over time from a start temperature, rather than the steady state.
+    #[serde(default)]
+    pub transient: Option<Transient>,
     pub resolution: Resolution,
     pub tolerance: f64,
     pub max_iterations: usize,
@@ -77,6 +93,7 @@ impl ThermalStudy {
             temperatures,
             heat,
             convection: None,
+            transient: None,
             resolution: d.resolution,
             tolerance: d.tolerance,
             max_iterations: d.max_iterations,
@@ -99,11 +116,12 @@ pub struct ThermalResults {
     pub node_count: usize,
     pub removed_elements: usize,
     pub iterations: usize,
-    /// The temperature at each input mesh vertex, °C.
+    /// The temperature at each input mesh vertex, °C (at the end, over time).
     pub vertex_temperature: Vec<f64>,
+    /// Over time: each step's time (s) and the hottest temperature then (°C); empty when steady.
+    pub history: Vec<(f64, f64)>,
 }
 
-/// Solves a steady heat-conduction study on `mesh`. `cancel` and `progress` as in [`crate::solve`].
 /// A heat study solved: its voxel model and each node's temperature (°C), with the solver's
 /// iterations and the heat put in (W).
 pub(crate) struct Temperatures {
@@ -111,6 +129,7 @@ pub(crate) struct Temperatures {
     pub(crate) t: Vec<f64>,
     pub(crate) iterations: usize,
     pub(crate) heat_in: f64,
+    pub(crate) history: Vec<(f64, f64)>,
 }
 
 /// Solves a heat study to its node temperatures.
@@ -132,7 +151,7 @@ pub(crate) fn temperatures(
     {
         return Err(SimError::InvalidStudy("the air needs a film coefficient or an emissivity (0 to 1), and a finite temperature".into()));
     }
-    if study.temperatures.is_empty() && study.convection.is_none() {
+    if study.temperatures.is_empty() && study.convection.is_none() && study.transient.is_none() {
         return Err(SimError::NoSupports("hold a face at a temperature or let the air cool the body: with neither there is no steady state".into()));
     }
     if study.temperatures.iter().any(|t| !t.celsius.is_finite() || t.faces.is_empty())
@@ -213,33 +232,85 @@ pub(crate) fn temperatures(
 
     // W/(m K) is 1e-3 W/(mm K).
     let ke = conduction(grid.h, study.conductivity * 1e-3);
-    // Radiation makes the loss go as T^4: each pass takes each piece's radiation as a film
-    // coefficient e sigma (T^2 + Ta^2)(T + Ta) at its temperature from the pass before (exact
-    // once they agree), and passes repeat until no temperature moves by a ten-thousandth of a
-    // kelvin. Without it, one pass is the answer.
     let (h, air, emissivity) = study.convection.as_ref().map_or((0.0, 0.0, 0.0), |c| (c.coefficient * 1e-6, c.air_celsius, c.emissivity));
     let ta = air + 273.15;
-    let held_t = t.clone();
-    let mut iterations = 0;
-    for pass in 0..60 {
-        check(cancel)?;
-        let mut qn = q.clone();
+    // Each piece of film's conductance to the air at temperatures `t` (radiation's taken as a
+    // film coefficient e sigma (T^2 + Ta^2)(T + Ta) at the piece's temperature), and the heat
+    // the air then puts in at its own temperature, added to `q`.
+    let set_film = |film: &mut [FilmPiece], t: Option<&[f64]>, q: &mut [f64]| {
         for (piece, &a) in film.iter_mut().zip(&areas) {
-            let at = if pass == 0 { air } else { piece.weights.iter().map(|&(n, w)| w * t[n as usize]).sum::<f64>() };
+            let at = t.map_or(air, |t| piece.weights.iter().map(|&(n, w)| w * t[n as usize]).sum::<f64>());
             let tk = at + 273.15;
             // W/(m² K) is 1e-6 W/(mm² K); sigma in W/(m² K^4).
             let radiating = emissivity * 5.670_374e-8 * 1e-6 * (tk * tk + ta * ta) * (tk + ta);
             piece.conductance = (h + radiating) * a;
             for &(n, w) in &piece.weights {
-                qn[n as usize] += piece.conductance * air * w;
+                q[n as usize] += piece.conductance * air * w;
             }
         }
+    };
+    let held_t = t.clone();
+    let mut iterations = 0;
+
+    if let Some(tr) = &study.transient {
+        if !(tr.seconds.is_finite() && tr.seconds > 0.0)
+            || !(1..=10_000).contains(&tr.steps)
+            || !(tr.density.is_finite() && tr.density > 0.0)
+            || !(tr.specific_heat.is_finite() && tr.specific_heat > 0.0)
+            || !tr.initial_celsius.is_finite()
+        {
+            return Err(SimError::InvalidStudy("over time needs a positive time, 1 to 10 000 steps, a density and a specific heat".into()));
+        }
+        // Implicit Euler: (K + C/dt) T_new = q + C/dt T_old, with each voxel's heat capacity
+        // (density x specific heat x volume, kg/m³ to kg/mm³) an eighth to each corner. The
+        // film (and radiation) is taken at the step before's temperatures.
+        let dt = tr.seconds / tr.steps as f64;
+        let each = tr.density * 1e-9 * tr.specific_heat * grid.h[0] * grid.h[1] * grid.h[2] / 8.0 / dt;
+        let mut capacity = vec![0.0; nn];
+        for nodes in &topo.elem_nodes {
+            for &n in nodes {
+                capacity[n as usize] += each;
+            }
+        }
+        for n in 0..nn {
+            if !held[n] {
+                t[n] = tr.initial_celsius;
+            }
+        }
+        let mut history = Vec::with_capacity(tr.steps);
+        for step in 1..=tr.steps {
+            check(cancel)?;
+            progress(Progress { stage: Stage::Solve, fraction: step as f64 / tr.steps as f64 });
+            let mut qn = q.clone();
+            set_film(&mut film, Some(&t), &mut qn);
+            let mut kt = vec![0.0; nn];
+            apply(topo, &ke, &film, &[], None, &held_t, &mut kt);
+            let f: Vec<f64> = (0..nn).map(|n| if held[n] { 0.0 } else { qn[n] + capacity[n] * t[n] - kt[n] }).collect();
+            let mut free = vec![0.0; nn];
+            iterations += pcg(topo, &ke, &film, &capacity, &held, &f, &mut free, study.tolerance, study.max_iterations, cancel)?;
+            for n in 0..nn {
+                if !held[n] {
+                    t[n] = free[n];
+                }
+            }
+            history.push((step as f64 * dt, t.iter().copied().fold(f64::NEG_INFINITY, f64::max)));
+        }
+        return Ok(Temperatures { model, t, iterations, heat_in, history });
+    }
+
+    // Steady. Radiation makes the loss go as T^4: each pass takes the film at the temperatures
+    // of the pass before (exact once they agree), and passes repeat until no temperature moves
+    // by a ten-thousandth of a kelvin. Without it, one pass is the answer.
+    for pass in 0..60 {
+        check(cancel)?;
+        let mut qn = q.clone();
+        set_film(&mut film, (pass > 0).then_some(&t[..]), &mut qn);
         // Right-hand side: the heat in, less what the held temperatures drive.
         let mut kt = vec![0.0; nn];
-        apply(topo, &ke, &film, None, &held_t, &mut kt);
+        apply(topo, &ke, &film, &[], None, &held_t, &mut kt);
         let f: Vec<f64> = (0..nn).map(|n| if held[n] { 0.0 } else { qn[n] - kt[n] }).collect();
         let mut free = vec![0.0; nn];
-        iterations += pcg(topo, &ke, &film, &held, &f, &mut free, study.tolerance, study.max_iterations, cancel)?;
+        iterations += pcg(topo, &ke, &film, &[], &held, &f, &mut free, study.tolerance, study.max_iterations, cancel)?;
         let mut moved: f64 = 0.0;
         for n in 0..nn {
             if !held[n] {
@@ -248,14 +319,16 @@ pub(crate) fn temperatures(
             }
         }
         if emissivity == 0.0 || (pass > 0 && moved < 1e-4) {
-            return Ok(Temperatures { model, t, iterations, heat_in });
+            return Ok(Temperatures { model, t, iterations, heat_in, history: Vec::new() });
         }
     }
     Err(SimError::NotConverged { iterations, relative_residual: f64::NAN })
 }
 
+/// Solves a heat study on `mesh`: the steady state, or over time when `transient` is set.
+/// `cancel` and `progress` as in [`crate::solve`].
 pub fn heat(mesh: &Mesh, study: &ThermalStudy, cancel: &AtomicBool, progress: &mut dyn FnMut(Progress)) -> Result<ThermalResults, SimError> {
-    let Temperatures { model, t, iterations, heat_in } = temperatures(mesh, study, cancel, progress)?;
+    let Temperatures { model, t, iterations, heat_in, history } = temperatures(mesh, study, cancel, progress)?;
     let (grid, topo) = (&model.grid, &model.topo);
     let nn = topo.node_grid.len();
     progress(Progress { stage: Stage::Recover, fraction: 0.0 });
@@ -282,6 +355,7 @@ pub fn heat(mesh: &Mesh, study: &ThermalStudy, cancel: &AtomicBool, progress: &m
         removed_elements: model.removed,
         iterations,
         vertex_temperature,
+        history,
     })
 }
 
@@ -315,9 +389,10 @@ struct FilmPiece {
     weights: Vec<(u32, f64)>,
 }
 
-/// `y = K x` over the voxel model and its film to the air, matrix free; rows of `held` nodes
-/// are zero when given.
-fn apply(topo: &Topology, ke: &[[f64; 8]; 8], film: &[FilmPiece], held: Option<&[bool]>, x: &[f64], y: &mut [f64]) {
+/// `y = K x` over the voxel model, its film to the air and (over time) each node's heat
+/// capacity per step (`capacity`, empty when steady), matrix free; rows of `held` nodes are
+/// zero when given.
+fn apply(topo: &Topology, ke: &[[f64; 8]; 8], film: &[FilmPiece], capacity: &[f64], held: Option<&[bool]>, x: &[f64], y: &mut [f64]) {
     let per_element: Vec<[f64; 8]> = topo
         .elem_nodes
         .par_iter()
@@ -345,6 +420,11 @@ fn apply(topo: &Topology, ke: &[[f64; 8]; 8], film: &[FilmPiece], held: Option<&
             }
         }
     }
+    for (n, c) in capacity.iter().enumerate() {
+        if !held.is_some_and(|h| h[n]) {
+            y[n] += c * x[n];
+        }
+    }
 }
 
 /// Solves `K x = f` on the nodes not held (Jacobi-preconditioned conjugate gradient); the
@@ -354,6 +434,7 @@ fn pcg(
     topo: &Topology,
     ke: &[[f64; 8]; 8],
     film: &[FilmPiece],
+    capacity: &[f64],
     held: &[bool],
     f: &[f64],
     x: &mut [f64],
@@ -376,6 +457,9 @@ fn pcg(
             diag[node as usize] += piece.conductance * w * w;
         }
     }
+    for (d, c) in diag.iter_mut().zip(capacity) {
+        *d += c;
+    }
     let inv: Vec<f64> = (0..n).map(|i| if held[i] || diag[i] <= 0.0 { 0.0 } else { 1.0 / diag[i] }).collect();
     x.fill(0.0);
     let mut r = f.to_vec();
@@ -390,7 +474,7 @@ fn pcg(
     let mut rel = 1.0;
     for it in 1..=max_iterations {
         check(cancel)?;
-        apply(topo, ke, film, Some(held), &p, &mut kp);
+        apply(topo, ke, film, capacity, Some(held), &p, &mut kp);
         let pkp = dot(&p, &kp);
         if !(pkp.is_finite() && pkp > 0.0) {
             return Err(SimError::NotConverged { iterations: it, relative_residual: rel });

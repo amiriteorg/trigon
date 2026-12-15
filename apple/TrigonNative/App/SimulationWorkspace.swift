@@ -79,6 +79,16 @@ struct StressPanel: View {
                     // Radiating too: 0 not at all, 1 a black body (painted or anodised about 0.85).
                     row("Radiates") { unitField("Emissivity", $study.emissivity, "ε") }
                 }
+                row("Over time") {
+                    Toggle("", isOn: $study.overTime).labelsHidden().fixedSize().tint(Theme.accent).accessibilityLabel("Over time")
+                    Spacer(minLength: 0)
+                }
+                if study.overTime {
+                    HStack(spacing: 6) {
+                        unitField("Duration", $study.overSeconds, "s")
+                        unitField("Starting at", $study.startCelsius, "°C")
+                    }
+                }
             } else {
             pickField("Fixed", .fixed, count: study.fixed.count)
             }
@@ -256,6 +266,30 @@ struct StressPanel: View {
         }
     }
 
+    /// Over time: the hottest temperature against time, from the start to the end.
+    private func historyChart(_ r: ThermalResult) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            GeometryReader { g in
+                let points = ThermalResult.chart(r.history, from: study.startCelsius, size: g.size)
+                Path { p in
+                    p.move(to: CGPoint(x: 0, y: g.size.height))
+                    points.forEach { p.addLine(to: $0) }
+                }
+                .stroke(Theme.text, style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
+            }
+            .frame(height: 70)
+            .padding(6)
+            .background(Theme.field, in: RoundedRectangle(cornerRadius: 6))
+            .accessibilityLabel("The hottest temperature over time")
+            HStack {
+                Text("0 s").font(.system(size: 11))
+                Spacer()
+                Text(String(format: "%.0f s", r.history.last?.0 ?? 0)).font(.system(size: 11))
+            }
+            .foregroundStyle(Theme.dim)
+        }
+    }
+
     /// The heat study's answer: the coolest and hottest, and the colours between.
     @ViewBuilder private func heat(_ r: ThermalResult) -> some View {
         Rectangle().fill(Theme.border).frame(height: 1)
@@ -263,7 +297,8 @@ struct StressPanel: View {
             Text(e).font(.system(size: 11)).foregroundStyle(Theme.dim)
         } else {
             VStack(alignment: .leading, spacing: 6) {
-                number("Hottest", ThermalResult.celsius(r.hottest), strong: true)
+                number(r.history.isEmpty ? "Hottest" : "Hottest at the end", ThermalResult.celsius(r.hottest), strong: true)
+                if !r.history.isEmpty { historyChart(r) }
                 number("Coolest", ThermalResult.celsius(r.coolest))
                 Text(String(format: "%d elements, %.1f s", r.elements, r.seconds)).font(.system(size: 11)).foregroundStyle(Theme.dim)
                 VStack(spacing: 2) {

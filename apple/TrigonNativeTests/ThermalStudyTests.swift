@@ -84,4 +84,25 @@ final class ThermalStudyTests: XCTestCase {
         s.kind = .stress
         XCTAssertEqual(s.picking, .fixed)
     }
+
+    /// Over time, the study sends its duration and start, and its answer carries the hottest
+    /// temperature at each step, which the chart scales to fit.
+    func testOverTimeSendsItsDurationAndReadsItsHistory() throws {
+        var s = StressStudy()
+        s.kind = .heat
+        s.toggle(Pick(kind: .face, body: 0, index: 1, point: .zero))
+        s.overTime = true
+        s.overSeconds = 600
+        s.startCelsius = 25
+        let tr = try XCTUnwrap(s.heatJSON(bodies: [0: "Fin"])?["transient"] as? [String: Double])
+        XCTAssertEqual(tr["seconds"], 600)
+        XCTAssertEqual(tr["initial_celsius"], 25)
+        let r = ThermalResult(json: ["min_temperature": 25.0, "max_temperature": 60.0, "history": [[12.0, 30.0], [24.0, 41.0], [36.0, 47.5]]], seconds: 1)
+        XCTAssertEqual(r.history.map(\.0), [12, 24, 36])
+        XCTAssertEqual(r.history.last?.1, 47.5)
+        let points = ThermalResult.chart(r.history, from: 25, size: CGSize(width: 100, height: 50))
+        XCTAssertEqual(points.first?.x ?? -1, 100.0 / 3, accuracy: 1e-9, "time across from 0")
+        XCTAssertEqual(points.last?.x ?? -1, 100, accuracy: 1e-9)
+        XCTAssertEqual(points.last?.y ?? -1, 0, accuracy: 1e-9, "the hottest at the top")
+    }
 }

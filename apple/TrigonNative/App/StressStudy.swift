@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import simd
 
@@ -96,6 +97,10 @@ struct StressStudy: Equatable {
     var airCelsius = 20.0
     /// How well the faces radiate to surroundings at the air's temperature (0 to 1; 0: not).
     var emissivity = 0.0
+    /// The heat study followed over time: for `overSeconds`, from `startCelsius` all through.
+    var overTime = false
+    var overSeconds = 600.0
+    var startCelsius = 20.0
 
     var material = "steel"
     /// The numbers of the Custom material.
@@ -214,10 +219,11 @@ struct StressStudy: Equatable {
 
     /// The heat study's own set-up (its faces, temperatures, heat and air), without the body.
     private var heatSetUp: [String: Any]? {
-        guard !heldFaces.isEmpty || airCooled else { return nil }
+        guard !heldFaces.isEmpty || airCooled || overTime else { return nil }
         let heated: [[String: Any]] = heatedFaces.isEmpty || watts == 0 ? [] : [["faces": heatedFaces.map(\.index), "watts": watts]]
         let held: [[String: Any]] = heldFaces.isEmpty ? [] : [["faces": heldFaces.map(\.index), "celsius": heldCelsius]]
         var json: [String: Any] = ["temperatures": held, "heat": heated]
+        if overTime { json["transient"] = ["seconds": overSeconds, "initial_celsius": startCelsius, "steps": 50.0] }
         if airCooled { json["convection"] = ["coefficient": filmCoefficient, "air_celsius": airCelsius, "emissivity": emissivity] }
         return json
     }
@@ -269,14 +275,35 @@ struct ThermalResult: Equatable {
     var elements = 0
     var seconds = 0.0
     var error: String?
+    /// Over time: each step's time (s) and the hottest temperature then (°C).
+    var history: [(Double, Double)] = []
 
     init(error: String) { self.error = error }
+
+    static func == (a: ThermalResult, b: ThermalResult) -> Bool {
+        a.coolest == b.coolest && a.hottest == b.hottest && a.heatIn == b.heatIn && a.elements == b.elements && a.seconds == b.seconds
+            && a.error == b.error && a.history.elementsEqual(b.history, by: ==)
+    }
+
+    /// The history as points of a chart `size` large: time across from 0, the temperature up
+    /// from `from` to the hottest.
+    static func chart(_ history: [(Double, Double)], from: Double, size: CGSize) -> [CGPoint] {
+        guard let end = history.last?.0, end > 0 else { return [] }
+        let top = max(history.map(\.1).max() ?? from, from + 1e-9)
+        return history.map { t, v in
+            CGPoint(x: t / end * size.width, y: size.height * (1 - (v - from) / (top - from)))
+        }
+    }
 
     init(json: [String: Any], seconds: Double) {
         func d(_ k: String) -> Double { (json[k] as? NSNumber)?.doubleValue ?? 0 }
         coolest = d("min_temperature")
         hottest = d("max_temperature")
         heatIn = d("heat_in")
+        history = (json["history"] as? [[Any]] ?? []).compactMap { p in
+            guard p.count == 2, let t = (p[0] as? NSNumber)?.doubleValue, let v = (p[1] as? NSNumber)?.doubleValue else { return nil }
+            return (t, v)
+        }
         elements = (json["elements"] as? NSNumber)?.intValue ?? 0
         self.seconds = seconds
     }

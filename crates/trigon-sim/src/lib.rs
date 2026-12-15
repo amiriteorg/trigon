@@ -83,7 +83,7 @@ use crate::voxel::{Grid, NONE, Topology};
 
 pub use crate::buckling::{BucklingMode, BucklingResults, buckling};
 pub use crate::modal::{MAX_MODES, ModalResults, Mode, natural_frequencies};
-pub use crate::thermal::{Convection, FaceHeat, FaceTemperature, ThermalResults, ThermalStudy, heat};
+pub use crate::thermal::{Convection, FaceHeat, FaceTemperature, ThermalResults, ThermalStudy, Transient, heat};
 
 /// A closed, watertight triangle mesh of the body. Each triangle is tagged with its CAD face id.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -145,6 +145,24 @@ const CONDUCTIVITY: [(&str, f64); 14] = [
     ("acetal", 0.31),
 ];
 
+/// Specific heat, J/(kg K), of the materials above, at room temperature.
+const SPECIFIC_HEAT: [(&str, f64); 14] = [
+    ("steel", 490.0),
+    ("stainless", 500.0),
+    ("aluminium", 897.0),
+    ("aluminium_7075", 960.0),
+    ("titanium", 526.0),
+    ("brass", 380.0),
+    ("copper", 385.0),
+    ("cast_iron", 460.0),
+    ("abs", 1400.0),
+    ("pla", 1800.0),
+    ("petg", 1200.0),
+    ("nylon", 1700.0),
+    ("polycarbonate", 1200.0),
+    ("acetal", 1460.0),
+];
+
 /// Linear thermal expansion, per kelvin, of the materials above, at room temperature.
 const EXPANSION: [(&str, f64); 14] = [
     ("steel", 12e-6),
@@ -191,6 +209,13 @@ impl Material {
     pub fn expansion(name: &str) -> Option<f64> {
         let name = if name == "aluminum" { "aluminium" } else { name };
         EXPANSION.iter().find(|c| c.0 == name).map(|c| c.1)
+    }
+
+    /// The specific heat, J/(kg K), of a material [`Material::named`] knows (handbook values
+    /// at room temperature).
+    pub fn specific_heat(name: &str) -> Option<f64> {
+        let name = if name == "aluminum" { "aluminium" } else { name };
+        SPECIFIC_HEAT.iter().find(|c| c.0 == name).map(|c| c.1)
     }
 
     /// The density, kg/m³, of a material [`Material::named`] knows.
