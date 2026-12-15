@@ -27,4 +27,13 @@ final class ModalStudyTests: XCTestCase {
         XCTAssertEqual(ModalResult.hertz(12_345), "12.3 kHz")
         XCTAssertEqual(ModalResult.hertz(4.567), "4.57 Hz")
     }
+
+    /// A mode swings a sixteenth of the model's size each way, once every 1.6 s: at rest at
+    /// the start and half way, furthest a quarter of the way.
+    func testAModeSwingsAboutRest() {
+        XCTAssertEqual(ModeSwing.amplitude(time: 0, modelSize: 160), 0, accuracy: 1e-5)
+        XCTAssertEqual(ModeSwing.amplitude(time: ModeSwing.period / 4, modelSize: 160), 10, accuracy: 1e-4)
+        XCTAssertEqual(ModeSwing.amplitude(time: ModeSwing.period / 2, modelSize: 160), 0, accuracy: 1e-4)
+        XCTAssertEqual(ModeSwing.amplitude(time: ModeSwing.period * 3 / 4, modelSize: 160), -10, accuracy: 1e-4)
+    }
 }

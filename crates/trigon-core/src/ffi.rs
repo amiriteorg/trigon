@@ -31,6 +31,9 @@ pub struct TcBody {
     /// A study's result per vertex (0 to 1 of its largest), `vertex_count` of them; null when
     /// none is shown.
     pub values: *const f32,
+    /// A shown natural mode's movement per vertex (x, y, z, the largest 1), `vertex_count`
+    /// of them; null when the body does not swing.
+    pub motion: *const f32,
 }
 
 /// A scene and the C strings of its body names.
@@ -319,6 +322,7 @@ pub extern "C" fn tc_scene_body(scene: *const TcScene, index: u32, body: *mut Tc
         metallic: b.metallic,
         roughness: b.roughness,
         values: if b.values.is_empty() { std::ptr::null() } else { b.values.as_ptr() },
+        motion: if b.motion.is_empty() { std::ptr::null() } else { b.motion.as_ptr() },
     };
     // SAFETY: checked non-null above.
     unsafe { body.write(view) };

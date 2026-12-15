@@ -99,14 +99,19 @@ struct VOut {
     float value;
 };
 
+// `swing`: how far along a natural mode's movement (`motion`, x, y, z per vertex) the body is
+// now; 0 when it does not swing.
 vertex VOut mesh_vertex(VIn in [[stage_in]], uint vid [[vertex_id]], constant Uniforms &u [[buffer(1)]],
-                        device const float *values [[buffer(4)]]) {
+                        device const float *values [[buffer(4)]], device const float *motion [[buffer(5)]],
+                        constant float &swing [[buffer(6)]]) {
     VOut o;
     o.value = u.hasValues != 0 ? values[vid] : 0.0;
-    o.position = u.viewProj * float4(in.position, 1);
-    o.world = in.position;
+    float3 p = in.position;
+    if (swing != 0.0) p += float3(motion[3 * vid], motion[3 * vid + 1], motion[3 * vid + 2]) * swing;
+    o.position = u.viewProj * float4(p, 1);
+    o.world = p;
     o.normal = in.normal;
-    o.viewDepth = -(u.view * float4(in.position, 1)).z;
+    o.viewDepth = -(u.view * float4(p, 1)).z;
     return o;
 }
 

@@ -127,7 +127,8 @@ exposure and background only reach the path tracer. In Render, the viewport beco
       body held by its fixed faces, each mode's movement coloured on the body. Subspace
       iteration on the stress study's own voxel model; a steel cantilever's first mode is within
       0.2% of beam theory (`trigon-sim/tests/acceptance.rs`).
-- [ ] Mode shapes animated (the body swinging in its mode), not only coloured.
+- [x] Mode shapes animated: the body shown swings in its mode (on the GPU, a sixteenth of its size
+      each way every 1.6 s), its edges hidden while it does.
 - [ ] Simulation: thermal, buckling.
 - [ ] Wind tunnel: streamlines, a chosen slice plane.
 - [ ] Animation: several keyed joints, camera moves, explode in the clip; a storyboard.

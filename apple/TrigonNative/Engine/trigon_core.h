@@ -23,6 +23,7 @@ typedef struct {
     float metallic;           // 0 plastic, 1 metal
     float roughness;          // 0 mirror, 1 matte
     const float *values;
+    const float *motion;      // a shown mode's movement, x, y, z per vertex; null if none
 } TcBody;
 
 typedef struct {

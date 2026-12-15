@@ -213,7 +213,8 @@ actor Engine {
                 color: SIMD3(b.color.0, b.color.1, b.color.2),
                 metallic: b.metallic,
                 roughness: b.roughness,
-                values: b.values == nil ? [] : copy(b.values, v)))
+                values: b.values == nil ? [] : copy(b.values, v),
+                motion: b.motion == nil ? [] : copy(b.motion, v * 3)))
         }
         for i in 0..<tc_scene_image_count(scene) {
             var m = TcImage()

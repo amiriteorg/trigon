@@ -26,6 +26,10 @@ pub struct Core {
     /// The last modal study's mode shapes (each one's movement at every scene vertex), for
     /// showing another mode without solving again.
     mode_shapes: Vec<Vec<f32>>,
+    /// The same modes' movement vectors at every scene vertex (x, y, z each).
+    mode_vectors: Vec<Vec<f32>>,
+    /// The mode shown, while a modal study's results are.
+    shown_mode: Option<usize>,
     /// The last wind-tunnel run's results.
     flow: Option<FlowResults>,
     /// While a motion study is posed: the design as it was, and how far back undo went and
@@ -200,6 +204,9 @@ pub struct SceneBody {
     pub normals: Vec<f32>,
     /// A result per vertex, 0 to 1 of its largest (a stress study's), or empty.
     pub values: Vec<f32>,
+    /// While a mode of a natural-frequency study is shown: each vertex's movement in it (x, y,
+    /// z, the largest 1), for the viewport to swing the body; else empty.
+    pub motion: Vec<f32>,
     /// Three per triangle, counter-clockwise seen from outside.
     pub indices: Vec<u32>,
     /// The B-rep face index of each triangle.
@@ -1549,6 +1556,15 @@ impl Core {
                 }
                 _ => None,
             };
+            if field == Some("displacement")
+                && let (Some(i), Some(sim)) = (self.shown_mode, &self.sim)
+                && sim.body == body.name
+                && sim.revision == self.session.revision
+                && let Some(v) = self.mode_vectors.get(i)
+                && v.len() == out.positions.len()
+            {
+                out.motion = v.clone();
+            }
             if let Some(radius) = self.curvature {
                 out.values = curvature_values(&out.positions, &out.normals, &out.indices, radius);
             } else if let Some(v) = shown
@@ -1601,6 +1617,12 @@ impl Core {
                 map.iter().map(|i| m.vertex_shape.get(*i as usize).map_or(0.0, |d| (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()) as f32).collect()
             })
             .collect();
+        self.mode_vectors = r
+            .modes
+            .iter()
+            .map(|m| map.iter().flat_map(|i| m.vertex_shape.get(*i as usize).copied().unwrap_or([0.0; 3]).map(|v| v as f32)).collect())
+            .collect();
+        self.shown_mode = Some(0);
         let first = self.mode_shapes.first().cloned().unwrap_or_default();
         self.sim = Some(SimResults { body: name.to_owned(), revision: self.session.revision, stress: first.clone(), displacement: first });
         self.sim_field = Some("displacement".into());
@@ -1619,6 +1641,7 @@ impl Core {
         let sim = self.sim.as_mut().ok_or("no modal study yet")?;
         sim.stress = shape.clone();
         sim.displacement = shape;
+        self.shown_mode = Some(i);
         self.sim_field = Some("displacement".into());
         self.looks_revision += 1;
         Ok(json!({ "mode": i }))
@@ -1694,6 +1717,8 @@ impl Core {
         let cancel = std::sync::atomic::AtomicBool::new(false);
         let r = trigon_sim::solve(&sim_mesh, &study, &cancel, &mut |_| {}).map_err(|e| e.to_string())?;
         self.mode_shapes.clear();
+        self.mode_vectors.clear();
+        self.shown_mode = None;
         let at = |v: &[f64], i: &u32| v.get(*i as usize).copied().unwrap_or(0.0) as f32;
         let magnitude: Vec<f64> = r.vertex_displacement.iter().map(|d| (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()).collect();
         self.sim = Some(SimResults {
@@ -3044,7 +3069,28 @@ mod tests {
         if shown(&core) == first {
             return Err("showing the third mode changed nothing".into());
         }
-        if core.execute("trigon.show_mode", &json!({ "mode": 3 })).is_ok() { Err("a mode that was not found was shown".into()) } else { Ok(()) }
+        if core.execute("trigon.show_mode", &json!({ "mode": 3 })).is_ok() {
+            return Err("a mode that was not found was shown".into());
+        }
+        // The mode shown swings: each vertex's movement in it goes with the scene, largest 1,
+        // none at the clamp.
+        let body = &core.scene().bodies[0];
+        if body.motion.len() != body.positions.len() {
+            return Err(format!("{} motion floats for {} position floats", body.motion.len(), body.positions.len()));
+        }
+        let largest = body.motion.chunks(3).map(|m| (m[0] * m[0] + m[1] * m[1] + m[2] * m[2]).sqrt()).fold(0.0_f32, f32::max);
+        let at_clamp = body
+            .positions
+            .chunks(3)
+            .zip(body.motion.chunks(3))
+            .filter(|(p, _)| p[0].abs() < 1e-4)
+            .map(|(_, m)| (m[0] * m[0] + m[1] * m[1] + m[2] * m[2]).sqrt())
+            .fold(0.0_f32, f32::max);
+        if (largest - 1.0).abs() > 0.05 || at_clamp > 1e-4 {
+            return Err(format!("the swing is {largest} at most and {at_clamp} at the clamp"));
+        }
+        core.set_sim_field(Some("stress"))?;
+        if core.scene().bodies[0].motion.is_empty() { Ok(()) } else { Err("a body swings with stress shown".into()) }
     }
 
     /// The Drawing workspace's sheet options: given ones replace the defaults (an A4 portrait

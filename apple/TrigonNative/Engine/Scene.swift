@@ -16,6 +16,9 @@ struct SceneBody: Identifiable, Sendable {
     let roughness: Float
     /// A study's result per vertex, 0 to 1 of its largest; empty when none is shown.
     var values: [Float] = []
+    /// A shown natural mode's movement per vertex (x, y, z, the largest 1): the body swings in
+    /// it. Empty when it does not.
+    var motion: [Float] = []
     /// Faces with a material of their own, drawn over the body's.
     var faceLooks: [FaceLook] = []
 
@@ -26,6 +29,16 @@ struct SceneBody: Identifiable, Sendable {
             out += indices[t * 3...t * 3 + 2]
         }
         return out
+    }
+}
+
+/// How far a body swings in its mode at a moment: a sixteenth of the model's size each way,
+/// once every 1.6 seconds, so a mode reads clearly at any scale.
+enum ModeSwing {
+    static let period = 1.6
+
+    static func amplitude(time: Double, modelSize: Double) -> Float {
+        Float(modelSize / 16 * sin(2 * .pi * time / period))
     }
 }
 

@@ -110,6 +110,8 @@ final class Renderer: NSObject, MTKViewDelegate {
         let metallic: Float
         let roughness: Float
         let values: MTLBuffer?
+        /// A shown mode's movement per vertex, while the body swings in it.
+        var motion: MTLBuffer?
         /// Faces with their own material: their triangles, drawn again over the body's.
         var faces: [(indices: MTLBuffer, count: Int, look: FaceLook)] = []
     }
@@ -150,6 +152,8 @@ final class Renderer: NSObject, MTKViewDelegate {
     private let blankEnvironment: MTLTexture
     private let backdropPipeline: MTLRenderPipelineState
     private let groundPipeline: MTLRenderPipelineState
+    /// Where a swinging body is in its swing now (mm along its mode's largest movement).
+    private var swing: Float = 0
     /// The model's bounds, for the studio's ground.
     private var bounds: (min: SIMD3<Double>, max: SIMD3<Double>)?
 
@@ -296,6 +300,9 @@ final class Renderer: NSObject, MTKViewDelegate {
             let values = b.values.isEmpty ? nil : device.makeBuffer(bytes: b.values, length: b.values.count * 4, options: .storageModeShared)
             var gpu = GPUBody(vertices: v, indices: ix, indexCount: b.indices.count, triFace: tf, edges: e, edgeIDs: ei,
                               segments: b.edgeIDs.count, color: b.color, metallic: b.metallic, roughness: b.roughness, values: values)
+            if b.motion.count == b.positions.count, !b.motion.isEmpty {
+                gpu.motion = device.makeBuffer(bytes: b.motion, length: b.motion.count * 4, options: .storageModeShared)
+            }
             gpu.faces = b.faceLooks.compactMap { look in
                 let face = b.indices(ofFace: look.face)
                 guard !face.isEmpty, let buffer = device.makeBuffer(bytes: face, length: face.count * 4, options: .storageModeShared) else { return nil }
@@ -456,6 +463,10 @@ final class Renderer: NSObject, MTKViewDelegate {
             enc.setVertexBuffer(b.vertices, offset: 0, index: 0)
             // A result per vertex, or the vertices again as a stand-in the shader ignores.
             enc.setVertexBuffer(b.values ?? b.vertices, offset: 0, index: 4)
+            // A swinging body's movement, scaled by where the swing is now (none: not moved).
+            var sway: Float = b.motion == nil ? 0 : swing
+            enc.setVertexBuffer(b.motion ?? b.vertices, offset: 0, index: 5)
+            enc.setVertexBytes(&sway, length: 4, index: 6)
             enc.setVertexBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 1)
             enc.setFragmentBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 1)
             enc.setFragmentBuffer(b.triFace, offset: 0, index: 2)
@@ -473,7 +484,8 @@ final class Renderer: NSObject, MTKViewDelegate {
             }
         }
         // The studio shows the model as a render does: no edges drawn (picking still finds them).
-        for (i, b) in bodies.enumerated() where pick || studio == nil {
+        // A swinging body's edges would stay behind at rest: not drawn while it swings.
+        for (i, b) in bodies.enumerated() where (pick || studio == nil) && b.motion == nil {
             guard let edges = b.edges, let ids = b.edgeIDs, b.segments > 0 else { continue }
             var u = base
             u.body = UInt32(i)
@@ -494,6 +506,17 @@ final class Renderer: NSObject, MTKViewDelegate {
         let size = SIMD2<Double>(Double(view.drawableSize.width), Double(view.drawableSize.height))
         var u = uniforms(size: size)
         u.edgeWidth = Float(1.25 * scale)
+        // A body swinging in a natural mode draws continuously; otherwise only when asked.
+        let swinging = bodies.contains { $0.motion != nil }
+        if swinging, let (lo, hi) = bounds {
+            swing = ModeSwing.amplitude(time: ProcessInfo.processInfo.systemUptime, modelSize: simd_length(hi - lo))
+        } else {
+            swing = 0
+        }
+        if view.isPaused == swinging {
+            view.enableSetNeedsDisplay = !swinging
+            view.isPaused = !swinging
+        }
         drawStudio(enc, u)
         // The ground grid first, writing no depth: the model always covers it, as a ground
         // under it should, even where a part dips below the grid's plane.
