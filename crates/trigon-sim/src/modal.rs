@@ -206,7 +206,7 @@ fn dot(a: &[f64], b: &[f64]) -> f64 {
 /// `K v = lambda M v` for small symmetric `K` and positive definite `M`: eigenvalues ascending,
 /// eigenvectors as columns (`vectors[i][j]` is entry i of vector j), M-orthonormal. None when
 /// `M` is not positive definite.
-fn generalised_eigen(k: &[Vec<f64>], m: &[Vec<f64>]) -> Option<(Vec<f64>, Vec<Vec<f64>>)> {
+pub(crate) fn generalised_eigen(k: &[Vec<f64>], m: &[Vec<f64>]) -> Option<(Vec<f64>, Vec<Vec<f64>>)> {
     let q = k.len();
     // M = L L^T.
     let mut l = vec![vec![0.0; q]; q];

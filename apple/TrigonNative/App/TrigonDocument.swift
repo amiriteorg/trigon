@@ -217,6 +217,14 @@ final class TrigonDocument: ReferenceFileDocument {
         return answer
     }
 
+    /// Runs a buckling study (`trigon.buckling`) and shows the first buckled shape. Not an undo
+    /// step.
+    func buckling(_ study: [String: Any]) async throws -> [String: Any] {
+        let answer = try await engine.execute("trigon.buckling", study) as? [String: Any] ?? [:]
+        scene = await engine.scene().dressed(looks.faceLooks)
+        return answer
+    }
+
     /// Shows mode `i` (0 the lowest) of the last natural-frequency study.
     func showMode(_ i: Int) async {
         _ = try? await engine.execute("trigon.show_mode", ["mode": i])

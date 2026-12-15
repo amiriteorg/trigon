@@ -356,6 +356,7 @@ impl Core {
             "trigon.modes" => self.modes(params),
             "trigon.show_mode" => self.show_mode(params),
             "trigon.heat" => self.heat(params),
+            "trigon.buckling" => self.buckling(params),
             "trigon.explode" => self.explode(params),
             "trigon.wind_tunnel" => self.wind_tunnel(params),
             "trigon.curvature_map" => self.curvature_map(params),
@@ -1617,23 +1618,8 @@ impl Core {
         let sim_mesh = trigon_sim::Mesh { positions: mesh.positions.clone(), triangles: mesh.triangles.clone(), tri_face: mesh.tri_face.clone() };
         let cancel = std::sync::atomic::AtomicBool::new(false);
         let r = trigon_sim::natural_frequencies(&sim_mesh, &study, density, count, &cancel, &mut |_| {}).map_err(|e| e.to_string())?;
-        self.mode_shapes = r
-            .modes
-            .iter()
-            .map(|m| {
-                map.iter().map(|i| m.vertex_shape.get(*i as usize).map_or(0.0, |d| (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()) as f32).collect()
-            })
-            .collect();
-        self.mode_vectors = r
-            .modes
-            .iter()
-            .map(|m| map.iter().flat_map(|i| m.vertex_shape.get(*i as usize).copied().unwrap_or([0.0; 3]).map(|v| v as f32)).collect())
-            .collect();
-        self.shown_mode = Some(0);
-        let first = self.mode_shapes.first().cloned().unwrap_or_default();
-        self.sim = Some(SimResults { body: name.to_owned(), revision: self.session.revision, stress: first.clone(), displacement: first });
-        self.sim_field = Some("displacement".into());
-        self.looks_revision += 1;
+        let shapes: Vec<&Vec<[f64; 3]>> = r.modes.iter().map(|m| &m.vertex_shape).collect();
+        self.show_shapes(name, &shapes, &map);
         Ok(json!({
             "body": name, "material": material_name,
             "frequencies_hz": r.modes.iter().map(|m| m.frequency_hz).collect::<Vec<_>>(),
@@ -1701,6 +1687,45 @@ impl Core {
         }))
     }
 
+    /// Linear buckling under a stress study's loads (its parameters, as `tc_simulate` takes
+    /// them, with `modes`? (3)) → `{factors}`: the loads times each factor buckle the body,
+    /// lowest first. The first buckled shape shows on the body (and swings, as a mode does);
+    /// `trigon.show_mode` shows another.
+    fn buckling(&mut self, p: &Value) -> Result<Value, String> {
+        let (name, material_name, _, mut study) = Self::stress_study(p)?;
+        if p["elements"].as_u64().is_none() {
+            study.resolution = trigon_sim::Resolution::TargetElements(4000);
+        }
+        let count = usize::try_from(p["modes"].as_u64().unwrap_or(3)).unwrap_or(3).clamp(1, trigon_sim::MAX_MODES);
+        let (mesh, map) = self.sim_mesh(name)?;
+        let sim_mesh = trigon_sim::Mesh { positions: mesh.positions.clone(), triangles: mesh.triangles.clone(), tri_face: mesh.tri_face.clone() };
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let r = trigon_sim::buckling(&sim_mesh, &study, count, &cancel, &mut |_| {}).map_err(|e| e.to_string())?;
+        let shapes: Vec<&Vec<[f64; 3]>> = r.modes.iter().map(|m| &m.vertex_shape).collect();
+        self.show_shapes(name, &shapes, &map);
+        Ok(json!({
+            "body": name, "material": material_name,
+            "factors": r.modes.iter().map(|m| m.factor).collect::<Vec<_>>(),
+            "elements": r.element_count, "voxel_size": r.voxel_size,
+        }))
+    }
+
+    /// Keeps mode shapes (natural or buckled) at every scene vertex and shows the first on
+    /// body `name`, coloured by how far each place moves, and swinging.
+    fn show_shapes(&mut self, name: &str, shapes: &[&Vec<[f64; 3]>], map: &[u32]) {
+        self.mode_shapes = shapes
+            .iter()
+            .map(|s| map.iter().map(|i| s.get(*i as usize).map_or(0.0, |d| (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()) as f32).collect())
+            .collect();
+        self.mode_vectors =
+            shapes.iter().map(|s| map.iter().flat_map(|i| s.get(*i as usize).copied().unwrap_or([0.0; 3]).map(|v| v as f32)).collect()).collect();
+        self.shown_mode = Some(0);
+        let first = self.mode_shapes.first().cloned().unwrap_or_default();
+        self.sim = Some(SimResults { body: name.to_owned(), revision: self.session.revision, stress: first.clone(), displacement: first });
+        self.sim_field = Some("displacement".into());
+        self.looks_revision += 1;
+    }
+
     /// Shows mode `{mode}` (0 the lowest) of the last modal study on its body.
     fn show_mode(&mut self, p: &Value) -> Result<Value, String> {
         let i = p["mode"].as_u64().and_then(|i| usize::try_from(i).ok()).ok_or("which `mode`?")?;
@@ -1747,7 +1772,9 @@ impl Core {
     /// {gravity: [x, y, z] m/s²}, the body's own weight from its material's density],
     /// elements?}`. Answers the numbers (largest stress and displacement, safety factor,
     /// reaction and applied force); the field shows on the body (see [`Core::set_sim_field`]).
-    pub fn simulate(&mut self, p: &Value) -> Result<Value, String> {
+    /// A stress study's parameters read: the body's name, the material's name and numbers, and
+    /// the study (fixed faces, loads, resolution).
+    fn stress_study(p: &Value) -> Result<(&str, String, trigon_sim::Material, trigon_sim::Study), String> {
         let name = p["body"].as_str().ok_or("a study needs `body`")?;
         let (material_name, material, density) = Self::study_material(&p["material"])?;
         let faces =
@@ -1779,6 +1806,11 @@ impl Core {
         if let Some(n) = p["elements"].as_u64() {
             study.resolution = trigon_sim::Resolution::TargetElements(usize::try_from(n).unwrap_or(20_000).clamp(500, 200_000));
         }
+        Ok((name, material_name, material, study))
+    }
+
+    pub fn simulate(&mut self, p: &Value) -> Result<Value, String> {
+        let (name, material_name, material, study) = Self::stress_study(p)?;
         let (mesh, map) = self.sim_mesh(name)?;
         let sim_mesh = trigon_sim::Mesh { positions: mesh.positions.clone(), triangles: mesh.triangles.clone(), tri_face: mesh.tri_face.clone() };
         let cancel = std::sync::atomic::AtomicBool::new(false);
@@ -3210,6 +3242,43 @@ mod tests {
         if !(min < want && want < max && max - min < 0.1 * (want - 20.0)) {
             return Err(format!("cooled by the air it runs {min:.1} to {max:.1} C, not about {want:.1}: {r}"));
         }
+        Ok(())
+    }
+
+    /// Buckling: a steel column 10 x 10 mm, 60 tall, clamped at its foot with 1 kN down on its
+    /// top buckles at about Euler's pi^2 E I / (4 L^2) = 120 kN: a load factor near 120. The
+    /// buckled shape shows (and swings) on the body as a mode does.
+    #[test]
+    fn a_column_has_its_buckling_factor() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 10, "width": 10, "height": 60 }))?;
+        let name = core.bodies()["bodies"][0]["name"].as_str().ok_or("no body")?.to_string();
+        let faces = core.sim_faces(&name)?;
+        let facing = |z: f64| {
+            faces["faces"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|f| f["normal"][2].as_f64().is_some_and(|n| (n - z).abs() < 1e-6))
+                .and_then(|f| f["face"].as_u64())
+                .ok_or(format!("no face facing z = {z}"))
+        };
+        let (foot, top) = (facing(-1.0)?, facing(1.0)?);
+        let r = core.execute(
+            "trigon.buckling",
+            &json!({ "body": name, "material": "steel", "fixed": [foot],
+                     "loads": [{ "faces": [top], "force": [0.0, 0.0, -1000.0] }], "modes": 2, "elements": 3000 }),
+        )?;
+        let f: Vec<f64> = r["factors"].as_array().ok_or(format!("no factors: {r}"))?.iter().filter_map(Value::as_f64).collect();
+        let euler = std::f64::consts::PI.powi(2) * 210_000.0 * 10f64.powi(4) / 12.0 / (4.0 * 60.0 * 60.0) / 1000.0;
+        if f.len() != 2 || ((f[0] - euler) / euler).abs() > 0.08 {
+            return Err(format!("load factors {f:?}, Euler {euler:.1}"));
+        }
+        let body = &core.scene().bodies[0];
+        if body.values.is_empty() || body.motion.len() != body.positions.len() {
+            return Err("the buckled shape is not shown".into());
+        }
+        core.execute("trigon.show_mode", &json!({ "mode": 1 }))?;
         Ok(())
     }
 

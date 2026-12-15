@@ -17,6 +17,8 @@ struct StressPanel: View {
     var showMode: (Int) -> Void = { _ in }
     /// The last heat study.
     var thermal: ThermalResult? = nil
+    /// The last buckling study.
+    var buckled: BucklingResult? = nil
     var solve: () -> Void
     var close: () -> Void
 
@@ -25,8 +27,9 @@ struct StressPanel: View {
             PanelHeader(icon: "tg_compute", title: title, close: close)
             Picker("Study", selection: $study.kind) {
                 Text("Stress").tag(StressStudy.Kind.stress)
-                Text("Frequencies").tag(StressStudy.Kind.modes)
+                Text("Modes").tag(StressStudy.Kind.modes)
                 Text("Heat").tag(StressStudy.Kind.heat)
+                Text("Buckling").tag(StressStudy.Kind.buckling)
             }
             .labelsHidden().pickerStyle(.segmented)
             Text(bodyName.map { "On \($0)" } ?? hint)
@@ -119,6 +122,13 @@ struct StressPanel: View {
                 Toggle("Own weight", isOn: $study.gravity)
                     .font(.system(size: 12)).tint(Theme.accent)
             }
+            if study.kind == .buckling {
+                row("Shapes") {
+                    Stepper(value: $study.modeCount, in: 1...20) {
+                        Text("\(study.modeCount)").font(.system(size: 12).monospacedDigit())
+                    }
+                }
+            }
             }
             Button(action: solve) {
                 HStack(spacing: 6) {
@@ -135,6 +145,8 @@ struct StressPanel: View {
                 if let modal { modes(modal) }
             } else if study.kind == .heat {
                 if let thermal { heat(thermal) }
+            } else if study.kind == .buckling {
+                if let buckled { buckling(buckled) }
             } else {
                 if let r = results[study.shown.name] { self.results(r) }
                 if results.count > 1 { caseTable }
@@ -151,6 +163,7 @@ struct StressPanel: View {
         case .stress: "Static Stress"
         case .modes: "Natural Frequencies"
         case .heat: "Thermal"
+        case .buckling: "Buckling"
         }
     }
 
@@ -159,6 +172,7 @@ struct StressPanel: View {
         case .stress: "Tap the faces to hold fixed, then the faces to load."
         case .modes: "Tap the faces to hold fixed."
         case .heat: "Tap the faces held at a temperature, then the faces heated."
+        case .buckling: "Tap the faces to hold fixed, then the faces to load: by how much the load could grow before the body buckles."
         }
     }
 
@@ -174,6 +188,34 @@ struct StressPanel: View {
         }
         .padding(.horizontal, 8).padding(.vertical, 5)
         .background(Theme.field, in: RoundedRectangle(cornerRadius: 5))
+    }
+
+    /// The buckling factors, lowest first; a tap shows that buckled shape on the body.
+    @ViewBuilder private func buckling(_ r: BucklingResult) -> some View {
+        Rectangle().fill(Theme.border).frame(height: 1)
+        if let e = r.error {
+            Text(e).font(.system(size: 11)).foregroundStyle(Theme.dim)
+        } else {
+            VStack(alignment: .leading, spacing: 4) {
+                SectionCaption("BUCKLES AT THE LOAD")
+                ForEach(r.factors.indices, id: \.self) { i in
+                    Button { showMode(i) } label: {
+                        HStack {
+                            Text("Shape \(i + 1)").font(.system(size: 12, weight: i == shownMode ? .semibold : .regular))
+                            Spacer()
+                            Text(BucklingResult.factor(r.factors[i])).font(.system(size: 12, weight: i == shownMode ? .semibold : .regular).monospacedDigit())
+                        }
+                        .padding(.horizontal, 6).padding(.vertical, 3)
+                        .background(i == shownMode ? Theme.field : .clear, in: RoundedRectangle(cornerRadius: 5))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(i == shownMode ? [.isSelected] : [])
+                }
+                Text(String(format: "%d elements, %.1f s. For a perfect body: real parts, with their flaws, buckle sooner.", r.elements, r.seconds))
+                    .font(.system(size: 11)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 
     /// The heat study's answer: the coolest and hottest, and the colours between.
@@ -220,6 +262,7 @@ struct StressPanel: View {
         let json = switch study.kind {
         case .modes: study.modesJSON(bodies: bodies)
         case .heat: study.heatJSON(bodies: bodies)
+        case .buckling: study.bucklingJSON(bodies: bodies)
         case .stress: study.json(bodies: bodies)
         }
         return !solving && json != nil

@@ -62,6 +62,7 @@
 //!   singularity. With 5 mm voxels (80 elements, two through the depth) the deflection is still
 //!   within 0.3%.
 
+mod buckling;
 mod element;
 mod mapping;
 mod modal;
@@ -80,6 +81,7 @@ use crate::element::{HexElement, von_mises};
 use crate::mapping::{cross, dot3, sub};
 use crate::voxel::{Grid, NONE, Topology};
 
+pub use crate::buckling::{BucklingMode, BucklingResults, buckling};
 pub use crate::modal::{MAX_MODES, ModalResults, Mode, natural_frequencies};
 pub use crate::thermal::{Convection, FaceHeat, FaceTemperature, ThermalResults, ThermalStudy, heat};
 
@@ -541,12 +543,27 @@ pub(crate) fn build_model(mesh: &Mesh, study: &Study, cancel: &AtomicBool, progr
     Ok(Model { info, grid, topo, fixed, removed })
 }
 
-/// Runs a static stress study on `mesh`.
-///
-/// `cancel` is polled throughout; raising it makes the call return [`SimError::Cancelled`].
-/// `progress` is called from the calling thread as the study advances.
-pub fn solve(mesh: &Mesh, study: &Study, cancel: &AtomicBool, progress: &mut dyn FnMut(Progress)) -> Result<Results, SimError> {
-    let Model { info, grid, topo, fixed, removed } = build_model(mesh, study, cancel, progress)?;
+/// A static study solved: its model, element, displacements, nodal loads, the load applied
+/// and the solver's figures.
+pub(crate) struct StaticSolution {
+    pub(crate) model: Model,
+    pub(crate) el: HexElement,
+    pub(crate) u: Vec<f64>,
+    pub(crate) f: Vec<f64>,
+    pub(crate) applied: [f64; 3],
+    pub(crate) stats: solver::SolveStats,
+}
+
+/// Builds the model, maps the loads and solves `K u = f`.
+pub(crate) fn static_solution(
+    mesh: &Mesh,
+    study: &Study,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(Progress),
+) -> Result<StaticSolution, SimError> {
+    let model = build_model(mesh, study, cancel, progress)?;
+    let Model { info, grid, topo, fixed, .. } = &model;
+    let (info, grid, topo, fixed) = (info, grid, topo, fixed.as_slice());
     let nn = topo.node_grid.len();
     progress(Progress { stage: Stage::Setup, fraction: 0.5 });
 
@@ -598,7 +615,7 @@ pub fn solve(mesh: &Mesh, study: &Study, cancel: &AtomicBool, progress: &mut dyn
                     Ok(total) => total.map(|v| v * area / total_area),
                     Err(pressure) => normal.map(|v| -pressure * area * v),
                 };
-                let weights = mapping::point_weights(p, &grid, &topo);
+                let weights = mapping::point_weights(p, grid, topo);
                 if weights.is_empty() {
                     err = Some(SimError::Degenerate("a load lies far from the voxel model".into()));
                 }
@@ -622,7 +639,18 @@ pub fn solve(mesh: &Mesh, study: &Study, cancel: &AtomicBool, progress: &mut dyn
     let el = HexElement::new(grid.h, study.material.youngs_modulus, study.material.poisson_ratio)
         .ok_or_else(|| SimError::Degenerate("singular element stiffness".into()))?;
     let mut u = vec![0.0; 3 * nn];
-    let stats = solver::pcg(&topo, &el, &fixed, &f, &mut u, study.tolerance, study.max_iterations, cancel, progress)?;
+    let stats = solver::pcg(topo, &el, fixed, &f, &mut u, study.tolerance, study.max_iterations, cancel, progress)?;
+    Ok(StaticSolution { el, u, f, applied, stats, model })
+}
+
+/// Runs a static stress study on `mesh`.
+///
+/// `cancel` is polled throughout; raising it makes the call return [`SimError::Cancelled`].
+/// `progress` is called from the calling thread as the study advances.
+pub fn solve(mesh: &Mesh, study: &Study, cancel: &AtomicBool, progress: &mut dyn FnMut(Progress)) -> Result<Results, SimError> {
+    let StaticSolution { model: Model { grid, topo, fixed, removed, .. }, el, u, f, applied, stats } =
+        static_solution(mesh, study, cancel, progress)?;
+    let nn = topo.node_grid.len();
     check(cancel)?;
     progress(Progress { stage: Stage::Recover, fraction: 0.0 });
 

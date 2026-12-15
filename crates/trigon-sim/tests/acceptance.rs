@@ -4,7 +4,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use trigon_sim::{
-    Convection, FaceHeat, FaceTemperature, Load, Material, Mesh, Resolution, SimError, Stage, Study, ThermalStudy, heat, natural_frequencies, solve,
+    Convection, FaceHeat, FaceTemperature, Load, Material, Mesh, Resolution, SimError, Stage, Study, ThermalStudy, buckling, heat,
+    natural_frequencies, solve,
 };
 
 trait Got<T> {
@@ -573,4 +574,30 @@ fn a_cube_cools_in_the_air() -> Result<(), String> {
         return Err(format!("the cube is {:.2} to {:.2} C (mean {mean:.2}), not about {want:.2}", r.min_temperature, r.max_temperature));
     }
     Ok(())
+}
+
+/// Linear buckling of a steel column 100 x 10 x 10 mm, clamped at its foot and pushed down on
+/// its free top with 1 kN: Euler's fixed-free load is pi^2 E I / (4 L^2) = 43.2 kN, so the
+/// load factor is about 43; the square section buckles alike both ways. Pulled instead of
+/// pushed, it does not buckle.
+#[test]
+fn a_column_buckles_where_euler_says() -> Result<(), String> {
+    let (l, h) = (100.0, 10.0);
+    let mesh = box_mesh([h, h, l], 4);
+    let mut study = Study::new(steel(), vec![MINUS_Z], vec![Load::Force { faces: vec![PLUS_Z], force: [0.0, 0.0, -1000.0] }]);
+    study.resolution = Resolution::VoxelSize(2.5);
+    let start = Instant::now();
+    let r = buckling(&mesh, &study, 2, &AtomicBool::new(false), &mut |_| {}).got()?;
+    let euler = std::f64::consts::PI.powi(2) * 210_000.0 * h.powi(4) / 12.0 / (4.0 * l * l) / 1000.0;
+    let f: Vec<f64> = r.modes.iter().map(|m| m.factor).collect();
+    println!("column load factors {f:.2?}, Euler {euler:.2}, {} elements, {:?}", r.element_count, start.elapsed());
+    if f.len() != 2 || ((f[0] - euler) / euler).abs() > 0.05 || ((f[1] - f[0]) / f[0]).abs() > 0.01 {
+        return Err(format!("load factors {f:?}, Euler {euler:.2}"));
+    }
+    let mut pulled = study.clone();
+    pulled.loads = vec![Load::Force { faces: vec![PLUS_Z], force: [0.0, 0.0, 1000.0] }];
+    match buckling(&mesh, &pulled, 1, &AtomicBool::new(false), &mut |_| {}) {
+        Err(SimError::InvalidStudy(_)) => Ok(()),
+        other => Err(format!("a column pulled should not buckle: {:?}", other.map(|r| r.modes.iter().map(|m| m.factor).collect::<Vec<_>>()))),
+    }
 }

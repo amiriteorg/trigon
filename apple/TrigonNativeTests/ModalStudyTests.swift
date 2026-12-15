@@ -36,4 +36,23 @@ final class ModalStudyTests: XCTestCase {
         XCTAssertEqual(ModeSwing.amplitude(time: ModeSwing.period / 2, modelSize: 160), 0, accuracy: 1e-4)
         XCTAssertEqual(ModeSwing.amplitude(time: ModeSwing.period * 3 / 4, modelSize: 160), -10, accuracy: 1e-4)
     }
+
+    /// Buckling takes the stress study's own set-up (the case shown) and how many shapes to
+    /// find; its answer reads as load factors.
+    func testABucklingStudyIsTheStressStudyWithModes() throws {
+        var s = StressStudy()
+        s.kind = .buckling
+        s.toggle(Pick(kind: .face, body: 0, index: 4, point: .zero))
+        XCTAssertNil(s.bucklingJSON(bodies: [0: "Column"]), "nothing loaded yet")
+        s.picking = .load
+        s.toggle(Pick(kind: .face, body: 0, index: 5, point: .zero))
+        s.modeCount = 2
+        let json = try XCTUnwrap(s.bucklingJSON(bodies: [0: "Column"]))
+        XCTAssertEqual(json["fixed"] as? [Int], [4])
+        XCTAssertEqual(json["modes"] as? Int, 2)
+        XCTAssertNotNil(json["loads"])
+        let r = BucklingResult(json: ["factors": [43.11, 43.12], "elements": 640], seconds: 0.8)
+        XCTAssertEqual(r.factors, [43.11, 43.12])
+        XCTAssertEqual(BucklingResult.factor(43.114), "× 43.1")
+    }
 }

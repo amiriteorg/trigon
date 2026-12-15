@@ -64,7 +64,7 @@ struct StressStudy: Equatable {
     enum Field: String { case fixed, load }
     /// Static stress under the load cases, the natural frequencies (no loads), or steady heat
     /// (the fixed faces held at a temperature, the loaded faces heated).
-    enum Kind: String { case stress, modes, heat }
+    enum Kind: String { case stress, modes, heat, buckling }
 
     var kind = Kind.stress
     /// How many natural modes to find.
@@ -173,6 +173,15 @@ struct StressStudy: Equatable {
         return ["body": name, "material": m, "fixed": fixed.map(\.index), "modes": modeCount, "elements": min(elements, 4000)]
     }
 
+    /// The buckling study as `trigon.buckling` takes it: the stress study of the case shown,
+    /// with how many buckled shapes to find; nil while it cannot run.
+    func bucklingJSON(bodies: [Int: String]) -> [String: Any]? {
+        guard var json = json(bodies: bodies) else { return nil }
+        json["modes"] = modeCount
+        json["elements"] = min(elements, 4000)
+        return json
+    }
+
     /// The heat study as `trigon.heat` takes it, or nil while nothing is held: the fixed faces
     /// at `heldCelsius`, the loaded faces (the case shown) heated with `watts`.
     func heatJSON(bodies: [Int: String]) -> [String: Any]? {
@@ -190,6 +199,25 @@ struct StressStudy: Equatable {
         let m: Any = material == Self.custom ? customMaterial.json : material
         return ["body": name, "material": m, "fixed": fixed.map(\.index), "loads": loads, "elements": elements]
     }
+}
+
+/// A finished buckling study: the load factors, lowest first (the loads times one buckle the
+/// body).
+struct BucklingResult: Equatable {
+    var factors: [Double] = []
+    var elements = 0
+    var seconds = 0.0
+    var error: String?
+
+    init(error: String) { self.error = error }
+
+    init(json: [String: Any], seconds: Double) {
+        factors = (json["factors"] as? [Any] ?? []).compactMap { ($0 as? NSNumber)?.doubleValue }
+        elements = (json["elements"] as? NSNumber)?.intValue ?? 0
+        self.seconds = seconds
+    }
+
+    static func factor(_ f: Double) -> String { "× " + StressResult.figures(f) }
 }
 
 /// A finished heat study: the coolest and hottest temperatures (°C).
