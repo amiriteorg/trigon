@@ -277,24 +277,41 @@ enum ModelCommand: String, CaseIterable, Identifiable {
         case .loft, .surfaceLoft:
             // Sections are whole sketches, from the first to the last.
             let solid = self == .loft
-            return CommandSpec(icon: "tg_loft", picks: [PickField(key: "sections", label: "Sections", accepts: .sketches, empty: "Tap each sketch, in order")],
+            return CommandSpec(icon: "tg_loft", picks: [PickField(key: "sections", label: "Sections", accepts: .sketches, empty: "Tap each sketch, in order"),
+                                                        PickField(key: "rails", label: "Rail", accepts: .curves, empty: "Optional: a guide curve"),
+                                                        PickField(key: "centerline", label: "Centre line", accepts: .curves, empty: "Optional: a spine")],
                                operation: solid) { i in
                 let sections = i.picks("sections").compactMap(\.sketch)
                 guard sections.count >= 2 else { return nil }
                 var p: [String: Any] = ["sections": sections.map { ["sketch": $0] }]
+                // A centre line, else a guide rail (the engine takes one or the other).
+                let spine = i.picks("centerline"), rail = i.picks("rails")
+                if let sketch = spine.first?.sketch {
+                    p["centerline"] = ["sketch": sketch, "curves": spine.compactMap(\.curve)]
+                } else if let sketch = rail.first?.sketch {
+                    p["rails"] = [["sketch": sketch, "curves": rail.compactMap(\.curve)]]
+                }
                 if solid { p["operation"] = i.dialog.operation }
                 return (solid ? "solid.loft" : "surface.loft", p)
             }
         case .sweep, .surfaceSweep:
             let solid = self == .sweep
             return CommandSpec(icon: "tg_sweep", picks: [PickField(key: "profile", label: "Profile", accepts: .sketches, single: true, empty: "Tap a sketch"),
-                                                         PickField(key: "path", label: "Path", accepts: .curves, empty: "Tap its curves, in order")],
-                               values: [("Twist", 0, "deg")], operation: solid) { i in
+                                                         PickField(key: "path", label: "Path", accepts: .curves, empty: "Tap its curves, in order"),
+                                                         PickField(key: "rail", label: "Rail", accepts: .curves, empty: "Optional: a guide curve")],
+                               values: [("Twist", 0, "deg"), ("Scale", 1, "×")], operation: solid) { i in
                 let path = i.picks("path")
                 guard let profile = i.picks("profile").first?.sketch, let pathSketch = path.first?.sketch else { return nil }
                 var p: [String: Any] = ["sketch": profile, "path_sketch": pathSketch, "path": path.compactMap(\.curve)]
                 if solid { p["operation"] = i.dialog.operation }
-                if i.v("Twist") != 0 { p["twist"] = "\(i.v("Twist")) deg" }
+                let rail = i.picks("rail")
+                if let railSketch = rail.first?.sketch {
+                    // A guide rail rules how the profile turns and grows along the path.
+                    p["rails"] = [["sketch": railSketch, "curves": rail.compactMap(\.curve)]]
+                } else {
+                    if i.v("Twist") != 0 { p["twist"] = "\(i.v("Twist")) deg" }
+                    if i.v("Scale") != 1, i.v("Scale") > 0 { p["scale"] = i.v("Scale") }
+                }
                 return (solid ? "solid.sweep" : "surface.sweep", p)
             }
         case .surfaceExtrude, .patch:

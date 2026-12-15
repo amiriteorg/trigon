@@ -597,6 +597,19 @@ final class CommandTests: XCTestCase {
         XCTAssertEqual(p["operation"] as? String, "new")
         loft.toggle(curve("Bottom", "c2"))
         XCTAssertEqual(loft.picks.compactMap(\.sketch), ["Top"], "another curve of a picked sketch takes it out")
+        // A guide rail, or a centre line (which wins: the engine takes one or the other).
+        var guided = CommandDialog(.loft)
+        guided.toggle(curve("Bottom", "c1"))
+        guided.toggle(curve("Top", "c9"))
+        guided.active = "rails"
+        guided.toggle(curve("Guide", "g1"))
+        let loftRailed = try XCTUnwrap(guided.engineCommand(bodies: bodies, profilePoints: [])).1
+        XCTAssertEqual((loftRailed["rails"] as? [[String: Any]])?.first?["curves"] as? [String], ["g1"])
+        guided.active = "centerline"
+        guided.toggle(curve("Spine", "s1"))
+        let centred = try XCTUnwrap(guided.engineCommand(bodies: bodies, profilePoints: [])).1
+        XCTAssertEqual((centred["centerline"] as? [String: Any])?["sketch"] as? String, "Spine")
+        XCTAssertNil(centred["rails"], "not with rails")
 
         var sweep = CommandDialog(.sweep)
         sweep.toggle(curve("Profile", "p1"))
@@ -612,6 +625,18 @@ final class CommandTests: XCTestCase {
         XCTAssertNil(p["twist"])
         sweep.values["Twist"] = 90
         XCTAssertEqual(sweep.engineCommand(bodies: bodies, profilePoints: [])?.1["twist"] as? String, "90.0 deg")
+        XCTAssertNil(p["scale"], "the same size to the end unless asked")
+        sweep.values["Scale"] = 2
+        XCTAssertEqual(sweep.engineCommand(bodies: bodies, profilePoints: [])?.1["scale"] as? Double, 2)
+        // A guide rail: its curves go with their sketch, and the rail rules the size and turn.
+        sweep.active = "rail"
+        sweep.toggle(curve("Rail", "r1"))
+        let railed = try XCTUnwrap(sweep.engineCommand(bodies: bodies, profilePoints: [])).1
+        let rails = try XCTUnwrap(railed["rails"] as? [[String: Any]])
+        XCTAssertEqual(rails.first?["sketch"] as? String, "Rail")
+        XCTAssertEqual(rails.first?["curves"] as? [String], ["r1"])
+        XCTAssertNil(railed["twist"], "a rail rules the turn")
+        XCTAssertNil(railed["scale"], "and the size")
     }
 
     /// A tap picks the nearest curve of the sketches shown, within reach.

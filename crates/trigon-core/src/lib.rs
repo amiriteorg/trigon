@@ -5633,6 +5633,98 @@ mod tests {
         Ok(())
     }
 
+    /// Sweep with an end scale, and with a guide rail: a 4 x 4 square along a straight 50 mm path
+    /// grows to 8 x 8 with scale 2 (a frustum of 50 (16 + 32 + 64) / 3 = 1867 mm³), and to 12 x 12
+    /// following a rail from its edge out to x = 6 (50 (16 + 48 + 144) / 3 = 3467 mm³).
+    #[test]
+    fn a_sweep_scales_and_follows_a_rail() -> Result<(), String> {
+        let volume = |scale: Option<f64>, rail: bool| -> Result<f64, String> {
+            let mut core = Core::default();
+            core.execute("sketch.create", &json!({ "plane": "XY", "name": "Path" }))?;
+            core.execute("sketch.line", &json!({ "points": [[0.0, 0.0], [0.0, 50.0]] }))?;
+            core.execute("sketch.finish", &json!({}))?;
+            core.execute("sketch.create", &json!({ "plane": "XY", "name": "Rail" }))?;
+            core.execute("sketch.line", &json!({ "points": [[2.0, 0.0], [6.0, 50.0]] }))?;
+            core.execute("sketch.finish", &json!({}))?;
+            core.execute("sketch.create", &json!({ "plane": "XZ", "name": "Profile" }))?;
+            core.execute("sketch.rectangle.center", &json!({ "center": [0.0, 0.0], "corner": [2.0, 2.0] }))?;
+            core.execute("sketch.finish", &json!({}))?;
+            let shown = core.shown_sketches();
+            let ids = |name: &str| -> Result<Value, String> {
+                shown["sketches"]
+                    .as_array()
+                    .and_then(|s| s.iter().find(|s| s["name"] == name))
+                    .map(|s| s["ids"].clone())
+                    .ok_or(format!("{name} not shown"))
+            };
+            let mut p = json!({ "sketch": "Profile", "path_sketch": "Path", "path": ids("Path")?, "operation": "new" });
+            if let Some(k) = scale {
+                p["scale"] = json!(k);
+            }
+            if rail {
+                p["rails"] = json!([{ "sketch": "Rail", "curves": ids("Rail")? }]);
+            }
+            core.execute("solid.sweep", &p)?;
+            let m = core.execute("inspect.measure", &json!({}))?;
+            m["bodies"][0]["volume_mm3"].as_f64().ok_or(format!("no volume: {m}"))
+        };
+        let plain = volume(None, false)?;
+        let scaled = volume(Some(2.0), false)?;
+        let railed = volume(None, true)?;
+        for (what, got, want) in [("plain", plain, 800.0), ("scaled", scaled, 50.0 * 112.0 / 3.0), ("railed", railed, 50.0 * 208.0 / 3.0)] {
+            if (got - want).abs() > want * 0.01 {
+                return Err(format!("{what}: {got:.1} mm³, not {want:.1}"));
+            }
+        }
+        Ok(())
+    }
+
+    /// Loft with a guide rail, and along a centre line, as the app sends them: a 4 x 4 square at
+    /// the floor to an 8 x 8 one 40 up lofts plainly to a frustum (40 (16 + 32 + 64) / 3 = 1493
+    /// mm³); along a straight rail on both squares' edges it is the same solid. A centre line is
+    /// taken (the sections stay where their sketches put them, so a slanted line through both
+    /// builds the same frustum here; how it bends the walls between is the engine's own test).
+    #[test]
+    fn a_loft_follows_a_rail_and_a_centre_line() -> Result<(), String> {
+        let loft = |extra: &str| -> Result<(f64, [f32; 3]), String> {
+            let mut core = Core::default();
+            core.execute("sketch.create", &json!({ "plane": "XY", "name": "Low" }))?;
+            core.execute("sketch.rectangle.center", &json!({ "center": [0.0, 0.0], "corner": [2.0, 2.0] }))?;
+            core.execute("sketch.finish", &json!({}))?;
+            core.execute("sketch.create", &json!({ "plane": "XY", "offset": 40.0, "name": "High" }))?;
+            core.execute("sketch.rectangle.center", &json!({ "center": [0.0, 0.0], "corner": [4.0, 4.0] }))?;
+            core.execute("sketch.finish", &json!({}))?;
+            core.execute("sketch.create", &json!({ "plane": "XZ", "name": "Guide" }))?;
+            // An XZ sketch's y runs down world Z: up is negative.
+            let line = if extra == "centerline" { [[0.0, 0.0], [10.0, -40.0]] } else { [[2.0, 0.0], [4.0, -40.0]] };
+            core.execute("sketch.line", &json!({ "points": line }))?;
+            core.execute("sketch.finish", &json!({}))?;
+            let shown = core.shown_sketches();
+            let ids = shown["sketches"]
+                .as_array()
+                .and_then(|s| s.iter().find(|s| s["name"] == "Guide"))
+                .map(|s| s["ids"].clone())
+                .ok_or("no guide shown")?;
+            let mut p = json!({ "sections": [{ "sketch": "Low" }, { "sketch": "High" }], "operation": "new" });
+            match extra {
+                "rails" => p["rails"] = json!([{ "sketch": "Guide", "curves": ids }]),
+                "centerline" => p["centerline"] = json!({ "sketch": "Guide", "curves": ids }),
+                _ => {}
+            }
+            core.execute("solid.loft", &p).map_err(|e| format!("{extra}: {e}"))?;
+            let m = core.execute("inspect.measure", &json!({}))?;
+            Ok((m["bodies"][0]["volume_mm3"].as_f64().ok_or(format!("no volume: {m}"))?, core.scene().max))
+        };
+        let want = 40.0 * 112.0 / 3.0;
+        let (plain, _) = loft("")?;
+        let (railed, _) = loft("rails")?;
+        let (along, _) = loft("centerline")?;
+        if (plain - want).abs() > want * 0.01 || (railed - want).abs() > want * 0.02 {
+            return Err(format!("plain {plain:.1}, railed {railed:.1} mm³, not {want:.1}"));
+        }
+        if (along - want).abs() > want * 0.05 { Err(format!("along the centre line: {along:.1} mm³, not about {want:.1}")) } else { Ok(()) }
+    }
+
     /// A study with a force and the body's own weight: the applied load is both together, with
     /// the weight from the material's density (60 × 10 × 10 mm of steel is 0.462 N).
     #[test]

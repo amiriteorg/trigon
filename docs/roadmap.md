@@ -101,7 +101,9 @@ exposure and background only reach the path tracer. In Render, the viewport beco
 
 ## 4. Modelling depth
 
-- [ ] Sweep with rails and twist; loft with rails and centre line.
+- [x] Sweep with a twist, an end scale or a guide rail; loft with a guide rail or a centre line
+      (the engine had them; the dialogs now offer them). A 4 x 4 square swept 50 mm grows to
+      1867 mm³ at scale 2 and 3467 mm³ along a rail, as the frustum gives.
 - [ ] Split face, replace face, delete face (direct editing).
 - [x] Construction from taps: planes through two edges and tangent to a curved face; axes
       through a cylinder, on an edge and through two planes; points at a round edge's centre
