@@ -764,8 +764,8 @@ struct BarTileLabel: View {
             }
         }
         .frame(width: 42, height: 38)
-        .background(on ? Color.white.opacity(0.18) : .clear, in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(on ? 0.35 : 0), lineWidth: 1))
+        .background(on ? Theme.selected : .clear, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.border.opacity(on ? 1 : 0), lineWidth: 1))
         .contentShape(Rectangle())
     }
 }

@@ -47,7 +47,11 @@ exposure and background only reach the path tracer. In Render, the viewport beco
       panel, dialog and bar using only it; a check that fails on raw sizes outside it.
 - [ ] One panel anatomy everywhere: header, sections with captions, fields, actions at the foot.
 - [ ] Icons: one family, one stroke weight, one optical size, for every command.
-- [ ] Light appearance as well as dark.
+- [x] Light appearance as well as dark (File ▸ Appearance: Dark, Light or System; Dark by
+      default): every theme colour has both, the view cube follows, the setting reaches every
+      window including the document browser.
+- [ ] A light 3D view in the light appearance (a pale ground, grid and sketch lines drawn dark);
+      today the 3D view stays graphite in both.
 - [ ] Motion: panels, menus and selection all on the shared spring; Reduce Motion honoured.
 - [ ] Empty states that say what to do next (empty design, no selection, no results).
 

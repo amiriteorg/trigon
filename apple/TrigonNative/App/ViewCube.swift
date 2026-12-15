@@ -6,6 +6,11 @@ import simd
 /// the part a click would pick. Home (the isometric view, fitted) sits at its corner. Graphite
 /// and silver, as the rest of the chrome.
 struct ViewCube: View {
+    /// The light appearance draws the cube in ink on a pale glass; the dark one in white.
+    @Environment(\.colorScheme) private var scheme
+    /// What the cube's shine, edges and names are drawn in.
+    private var rim: Color { scheme == .dark ? .white : .black }
+
     /// The world axes as the camera sees them (`ViewportModel.triad`).
     let axes: CubeGeometry.Axes
     var pick: (SIMD3<Int>) -> Void
@@ -121,15 +126,15 @@ struct ViewCube: View {
             ctx.fill(outline, with: .color(Theme.graphite.opacity(0.92)))
             // Shine fades as a facet turns edge-on, so the far edges at the outline stay dark.
             let sheen = (isFace ? 0.07 + 0.20 * shade : 0.22 + 0.42 * shade) * min(1, max(0, facing) / 0.35)
-            ctx.fill(outline, with: .color(.white.opacity(lit ? (cell.part == pressed ? 0.78 : 0.55) : sheen)))
+            ctx.fill(outline, with: .color(rim.opacity(lit ? (cell.part == pressed ? 0.78 : 0.55) : sheen)))
             if facing > 0.22 {
-                ctx.stroke(outline, with: .color(.white.opacity(isFace ? 0.22 : 0.38)), lineWidth: 0.7)
+                ctx.stroke(outline, with: .color(rim.opacity(isFace ? 0.22 : 0.38)), lineWidth: 0.7)
             }
             guard let k = cell.face else { continue }
             // The face's name, upright on it and sized to fit it.
             let face = CubeGeometry.faces[k]
             guard facing > 0.3 else { continue }
-            let ink = lit ? Color(white: 0.08) : Color.white.opacity(0.9)
+            let ink = lit ? (scheme == .dark ? Color(white: 0.08) : .white) : rim.opacity(0.9)
             let label = ctx.resolve(Text(face.label).font(.system(size: 20, weight: .semibold)).foregroundColor(ink))
             let size = label.measure(in: CGSize(width: 400, height: 100))
             let width = 2 * (1 - CubeGeometry.chamfer) * 0.84
@@ -148,8 +153,8 @@ struct ViewCube: View {
         shine.clip(to: path(hull))
         let r = radius * 1.8
         shine.fill(Path(ellipseIn: CGRect(x: centre.x - r * 1.05, y: centre.y - r * 1.15, width: r * 1.3, height: r * 1.0)),
-                   with: .radialGradient(Gradient(colors: [.white.opacity(0.16), .white.opacity(0)]),
+                   with: .radialGradient(Gradient(colors: [rim.opacity(0.16), rim.opacity(0)]),
                                          center: CGPoint(x: centre.x - r * 0.45, y: centre.y - r * 0.7), startRadius: 0, endRadius: r * 0.75))
-        ctx.stroke(path(hull), with: .color(.white.opacity(0.35)), lineWidth: 0.9)
+        ctx.stroke(path(hull), with: .color(rim.opacity(0.35)), lineWidth: 0.9)
     }
 }

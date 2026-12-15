@@ -63,7 +63,7 @@ struct ConfigurationsPanel: View {
                         Spacer(minLength: 0)
                     }
                     .padding(.horizontal, 10).frame(height: 34)
-                    .background(active ? Color.white.opacity(0.12) : Theme.field, in: RoundedRectangle(cornerRadius: 7))
+                    .background(active ? Theme.selected : Theme.field, in: RoundedRectangle(cornerRadius: 7))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

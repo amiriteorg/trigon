@@ -86,6 +86,9 @@ struct ContentView: View {
     @State private var sketchPattern = SketchPattern()
     @State private var sketchTransform = SketchTransform()
     @State private var sketchSelectionMode = SketchSelectionMode.constrain
+    /// Dark (as Trigon has been), light, or as the system is: kept across launches.
+    @AppStorage("trigon.appearance") private var appearanceRaw = TrigonAppearance.dark.rawValue
+    private var appearance: TrigonAppearance { TrigonAppearance(rawValue: appearanceRaw) ?? .dark }
     /// How a dimension between two points measures: aligned, horizontal or vertical.
     @State private var pointAxis = "distance"
     /// What is typed for the Select tool's dimension: a number, a parameter or a formula.
@@ -242,7 +245,10 @@ struct ContentView: View {
         .background(Theme.bar)
         // One switch style everywhere: on and off read at a glance.
         .toggleStyle(TrigonToggleStyle())
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(appearance.scheme)
+        // The Info.plist locks the app dark (so the document browser is dark before a design
+        // opens); the setting reaches every window, the browser's too, past that.
+        .onChange(of: appearanceRaw, initial: true) { appearance.applyToWindows() }
         #if os(iOS)
         // DocumentGroup's bar (Back and the title, whose tap renames the file) would sit above
         // the ribbon, which has Home and the document's controls; SwiftUI's toolbar modifiers
@@ -1349,6 +1355,15 @@ struct ContentView: View {
             Menu("Export", systemImage: "square.and.arrow.up") {
                 ForEach(Interchange.exports, id: \.0) { ext, label in Button(label) { export(ext) } }
             }
+            Divider()
+            // A plain submenu (a menu-style picker nested in a menu drew its rows greyed out).
+            Menu("Appearance", systemImage: "circle.lefthalf.filled") {
+                ForEach(TrigonAppearance.allCases) { a in
+                    Button { appearanceRaw = a.rawValue } label: {
+                        if a == appearance { Label(a.title, systemImage: "checkmark") } else { Text(a.title) }
+                    }
+                }
+            }
         } label: {
             HStack(spacing: 3) {
                 Text("File").font(.system(size: 13))
@@ -1685,6 +1700,7 @@ struct TopBarGlass: View {
 /// A sheet as the app's panels are: graphite, a compact header with its title, what it
 /// offers (Share) and Done, then its content.
 struct SheetFrame<Actions: View, Content: View>: View {
+    @AppStorage("trigon.appearance") private var appearanceRaw = TrigonAppearance.dark.rawValue
     let title: String
     var detail: String?
     @ViewBuilder var actions: () -> Actions
@@ -1713,7 +1729,7 @@ struct SheetFrame<Actions: View, Content: View>: View {
         }
         .foregroundStyle(Theme.text)
         .background(Theme.graphite)
-        .preferredColorScheme(.dark)
+        .preferredColorScheme((TrigonAppearance(rawValue: appearanceRaw) ?? .dark).scheme)
     }
 }
 

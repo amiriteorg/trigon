@@ -1,20 +1,71 @@
 import SwiftUI
 import simd
+#if canImport(UIKit)
+import UIKit
+#else
+import AppKit
+#endif
+
+/// Trigon dark (as it has always been), light, or as the system is set.
+enum TrigonAppearance: String, CaseIterable, Identifiable {
+    case dark, light, system
+    var id: String { rawValue }
+    var title: String { rawValue.capitalized }
+    /// The colour scheme to ask for; nil: the system's own.
+    var scheme: ColorScheme? {
+        switch self {
+        case .dark: .dark
+        case .light: .light
+        case .system: nil
+        }
+    }
+}
+
+extension TrigonAppearance {
+    /// Sets every window of the app (the document browser's too) to this appearance.
+    @MainActor func applyToWindows() {
+        #if canImport(UIKit)
+        let style: UIUserInterfaceStyle = switch self { case .dark: .dark; case .light: .light; case .system: .unspecified }
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            for window in scene.windows { window.overrideUserInterfaceStyle = style }
+        }
+        #else
+        NSApp.appearance = switch self { case .dark: NSAppearance(named: .darkAqua); case .light: NSAppearance(named: .aqua); case .system: nil }
+        #endif
+    }
+}
+
+extension Color {
+    /// `light` in the light appearance, `dark` in the dark, resolved as the system draws.
+    static func adaptive(light: Color, dark: Color) -> Color {
+        #if canImport(UIKit)
+        Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(dark) : UIColor(light) })
+        #else
+        Color(NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(dark) : NSColor(light) })
+        #endif
+    }
+}
 
 /// Graphite and liquid glass, as trigon.sh: neutral greys with no colour cast, the chrome
 /// as glass panes over the model, and a silver accent instead of a hue.
 enum Theme {
     /// The graphite of Trigon's icon tile, #28282D.
-    static let graphite = Color(red: 40 / 255, green: 40 / 255, blue: 45 / 255)
+    // Each colour in both appearances: the dark ones as Trigon has been, the light ones their
+    // mirror (a pale graphite ground, near-black ink).
+    static let graphite = Color.adaptive(light: Color(red: 0.95, green: 0.95, blue: 0.96), dark: Color(red: 40 / 255, green: 40 / 255, blue: 45 / 255))
     static let bar = graphite
     static let ribbon = Color.clear
     static let panel = Color.clear
-    static let field = Color.white.opacity(0.08)
-    static let border = Color.white.opacity(0.12)
-    static let text = Color(white: 0.93)
-    static let dim = Color(white: 0.60)
-    static let accent = Color(white: 0.82)
-    static let ok = Color(white: 0.88)
+    static let field = Color.adaptive(light: .black.opacity(0.06), dark: .white.opacity(0.08))
+    static let border = Color.adaptive(light: .black.opacity(0.12), dark: .white.opacity(0.12))
+    static let text = Color.adaptive(light: Color(white: 0.10), dark: Color(white: 0.93))
+    static let dim = Color.adaptive(light: Color(white: 0.40), dark: Color(white: 0.60))
+    static let accent = Color.adaptive(light: Color(white: 0.20), dark: Color(white: 0.82))
+    static let ok = Color.adaptive(light: Color(white: 0.16), dark: Color(white: 0.88))
+    /// What is on (a selected ribbon button, the active row): a step stronger than a field.
+    static let selected = Color.adaptive(light: .black.opacity(0.10), dark: .white.opacity(0.18))
+    /// A switch's knob.
+    static let knob = Color.adaptive(light: .white, dark: Color(white: 0.92))
     /// Errors and destructive actions, the one colour that is not grey (a muted red).
     static let danger = Color(red: 0.898, green: 0.404, blue: 0.373)
 
@@ -46,8 +97,8 @@ struct TrigonToggleStyle: ToggleStyle {
             configuration.label
             Spacer(minLength: 8)
             ZStack(alignment: configuration.isOn ? .trailing : .leading) {
-                Capsule().fill(configuration.isOn ? Theme.accent : Color.white.opacity(0.16)).frame(width: 46, height: 28)
-                Circle().fill(configuration.isOn ? Theme.graphite : Color(white: 0.92)).frame(width: 22, height: 22).padding(3)
+                Capsule().fill(configuration.isOn ? Theme.accent : Theme.selected).frame(width: 46, height: 28)
+                Circle().fill(configuration.isOn ? Theme.graphite : Theme.knob).frame(width: 22, height: 22).padding(3)
                     .shadow(color: .black.opacity(0.25), radius: 1.5, y: 1)
             }
             .animation(Theme.spring, value: configuration.isOn)
@@ -68,7 +119,7 @@ extension View {
         } else {
             self.background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: radius))
                 .background(Theme.graphite.opacity(0.75), in: RoundedRectangle(cornerRadius: radius))
-                .overlay(RoundedRectangle(cornerRadius: radius).stroke(Color.white.opacity(0.12)))
+                .overlay(RoundedRectangle(cornerRadius: radius).stroke(Theme.border))
         }
     }
 }
