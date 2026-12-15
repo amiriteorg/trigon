@@ -83,7 +83,8 @@ struct ContentView: View {
     @State private var sketchPattern = SketchPattern()
     @State private var sketchTransform = SketchTransform()
     @State private var sketchSelectionMode = SketchSelectionMode.constrain
-    @State private var sketchDimension = 10.0
+    /// What is typed for the Select tool's dimension: a number, a parameter or a formula.
+    @State private var sketchDimension = "10"
     @State private var drawing: DrawingResult?
 
     var body: some View {
@@ -471,12 +472,16 @@ struct ContentView: View {
                 if let (label, unit) = SketchConstraint.dimensionLabel(picked, parallel: parallel) {
                     HStack(spacing: 6) {
                         Text(label).font(.system(size: 12)).foregroundStyle(Theme.dim)
-                        TextField(unit, value: $sketchDimension, format: .number)
+                        TextField("10 or width / 2", text: $sketchDimension)
+                            .autocorrectionDisabled()
+                            #if os(iOS)
+                            .textInputAutocapitalization(.never)
+                            #endif
                             .textFieldStyle(.plain).font(.system(size: 12).monospacedDigit())
                             .padding(.horizontal, 8).padding(.vertical, 5)
                             .background(Theme.field, in: RoundedRectangle(cornerRadius: 5))
                             .onSubmit {
-                                if let (name, params) = SketchConstraint.dimension(picked, value: sketchDimension, parallel: parallel) { applyToSketch(name, params) }
+                                if let (name, params) = SketchConstraint.dimension(picked, expression: sketchDimension, parallel: parallel) { applyToSketch(name, params) }
                             }
                         Text(unit).font(.system(size: 11)).foregroundStyle(Theme.dim)
                     }

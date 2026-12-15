@@ -618,6 +618,19 @@ enum SketchConstraint: String, CaseIterable, Identifiable {
         return ("sketch.dimension", ["entities": picked.map(\.id), "type": "auto", "value": text])
     }
 
+    /// The same dimension from what was typed: a number gets the unit (a decimal comma read as
+    /// a point), anything else (a parameter, a formula) passes through for the engine to work
+    /// out, as the Parameters table's expressions do; nothing typed makes none.
+    static func dimension(_ picked: [(id: String, kind: String)], expression: String, parallel: Bool = false) -> (String, [String: Any])? {
+        let typed = expression.trimmingCharacters(in: .whitespaces)
+        guard !typed.isEmpty, let (_, unit) = dimensionLabel(picked, parallel: parallel),
+              let (command, params) = dimension(picked, value: 1, parallel: parallel) else { return nil }
+        let number = typed.replacingOccurrences(of: ",", with: ".")
+        var p = params
+        p["value"] = Double(number) != nil ? "\(number) \(unit == "°" ? "deg" : "mm")" : typed
+        return (command, p)
+    }
+
     /// What the dimension of these curves measures, and its unit, or nil when they take none.
     static func dimensionLabel(_ picked: [(id: String, kind: String)], parallel: Bool = false) -> (String, String)? {
         let round = { (k: String) in k == "circle" || k == "arc" }

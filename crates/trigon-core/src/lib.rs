@@ -2124,6 +2124,28 @@ mod tests {
         Ok(())
     }
 
+    /// A sketch dimension takes an expression with the design's parameters, as the
+    /// Parameters table does: `width / 2` with width 40 makes the side 20 mm, and changing
+    /// width changes it.
+    #[test]
+    fn a_sketch_dimension_takes_an_expression() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("parameters.add", &json!({ "name": "width", "expression": "40 mm" }))?;
+        core.execute("sketch.create", &json!({ "plane": "XY" }))?;
+        let reply = core.execute("sketch.rectangle.two_point", &json!({ "p0": [0, 0], "p1": [18.3, 7.1] }))?;
+        let bottom = reply["sides"]["bottom"].as_str().ok_or("no sides")?.to_owned();
+        core.execute("sketch.dimension", &json!({ "entities": [bottom], "type": "length", "value": "width / 2" }))?;
+        let wide = |core: &Core| {
+            let xs: Vec<f64> = core.sketch()["points"].as_array().into_iter().flatten().filter_map(|p| p["local"][0].as_f64()).collect();
+            xs.iter().cloned().fold(f64::NEG_INFINITY, f64::max) - xs.iter().cloned().fold(f64::INFINITY, f64::min)
+        };
+        if (wide(&core) - 20.0).abs() > 1e-6 {
+            return Err(format!("{} mm wide", wide(&core)));
+        }
+        core.execute("parameters.change", &json!({ "name": "width", "expression": "60 mm" }))?;
+        if (wide(&core) - 30.0).abs() < 1e-6 { Ok(()) } else { Err(format!("after width 60: {} mm", wide(&core))) }
+    }
+
     /// What the inspector does with a size typed after drawing: the rectangle's reply names its
     /// sides, and a length dimension on the bottom one makes it exactly 25 mm wide.
     #[test]

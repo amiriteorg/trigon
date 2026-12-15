@@ -417,4 +417,15 @@ final class SketchingTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(p.command(["c1"])).1["center"] as? [Double], [10, 10])
         XCTAssertEqual(SketchTransform().pivot, .zero, "the origin by default")
     }
+
+    /// The Select tool's dimension takes an expression as the Parameters table does: a
+    /// parameter or a formula passes through as written, a bare number gets the unit, nothing
+    /// typed makes no dimension.
+    func testASelectedDimensionTakesAnExpression() throws {
+        let line = [(id: "l1", kind: "line")]
+        XCTAssertEqual(SketchConstraint.dimension(line, expression: "width / 2")?.1["value"] as? String, "width / 2")
+        XCTAssertEqual(SketchConstraint.dimension(line, expression: "12")?.1["value"] as? String, "12 mm")
+        XCTAssertEqual(SketchConstraint.dimension([("a", "line"), ("b", "line")], expression: "30", parallel: false)?.1["value"] as? String, "30 deg")
+        XCTAssertNil(SketchConstraint.dimension(line, expression: "  "))
+    }
 }

@@ -74,8 +74,8 @@ exposure and background only reach the path tracer. In Render, the viewport beco
       concentric, collinear, midpoint, symmetric and fix marked at the curves they hold;
       distances, lengths, radii, diameters and angles with their values; they follow the view.
 - [ ] A dimension edited by tapping its value; a constraint removed by tapping its mark.
-- [ ] Sketch dimensions that take expressions and parameter names (`width / 2`), as the
-      Parameters table and feature inputs do; today a sketch dimension takes a number.
+- [x] Sketch dimensions that take expressions and parameter names (`width / 2`), as the
+      Parameters table and feature inputs do; the sketch follows when the parameter changes.
 - [ ] Dimensions between points (and point to line, horizontal and vertical distances) from
       the Select tool; today it dimensions curves (lengths, radii, diameters, distances
       between parallel lines, angles, centre to centre, line to circle).
