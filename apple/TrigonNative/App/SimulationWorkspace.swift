@@ -23,8 +23,23 @@ struct StressPanel: View {
     var close: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 11) {
+        VStack(alignment: .leading, spacing: 0) {
             PanelHeader(icon: "tg_compute", title: title, close: close)
+                .padding([.horizontal, .top], 14).padding(.bottom, 11)
+            // The rest scrolls when a study's set-up and answer outgrow the screen.
+            // The panel sits below the view cube, so 520 points keep it on a 13-inch iPad's screen.
+            ScrollView { form.padding([.horizontal, .bottom], 14) }
+                .frame(maxHeight: 520)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(width: Theme.panelWidth)
+        .foregroundStyle(Theme.text)
+        .glassPane()
+    }
+
+    /// The study's set-up, Solve, and its answer.
+    private var form: some View {
+        VStack(alignment: .leading, spacing: 11) {
             Picker("Study", selection: $study.kind) {
                 Text("Stress").tag(StressStudy.Kind.stress)
                 Text("Modes").tag(StressStudy.Kind.modes)
@@ -152,10 +167,6 @@ struct StressPanel: View {
                 if results.count > 1 { caseTable }
             }
         }
-        .padding(14)
-        .frame(width: Theme.panelWidth)
-        .foregroundStyle(Theme.text)
-        .glassPane()
     }
 
     private var title: String {
@@ -211,6 +222,10 @@ struct StressPanel: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(i == shownMode ? [.isSelected] : [])
+                }
+                if r.factors.count < study.modeCount {
+                    Text("The other shapes lie too close together to part; ask for fewer, or a finer study.")
+                        .font(.system(size: 11)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
                 }
                 Text(String(format: "%d elements, %.1f s. For a perfect body: real parts, with their flaws, buckle sooner.", r.elements, r.seconds))
                     .font(.system(size: 11)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)

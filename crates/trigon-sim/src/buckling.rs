@@ -50,7 +50,8 @@ pub struct BucklingResults {
 const MAX_PASSES: usize = 60;
 const SOLVE_TOLERANCE: f64 = 1e-6;
 
-/// The lowest `count` buckling load factors of `study` (its loads as the reference) on `mesh`.
+/// The lowest `count` buckling load factors of `study` (its loads as the reference) on `mesh`;
+/// fewer when the higher shapes lie too close together to settle.
 pub fn buckling(
     mesh: &crate::Mesh,
     study: &Study,
@@ -100,6 +101,7 @@ pub fn buckling(
     let mut x: Vec<Vec<f64>> = (0..q).map(|_| (0..ndof).map(|i| if fixed[i / 3] { 0.0 } else { random() }).collect()).collect();
     let mut mu = vec![0.0; q];
     let mut passes = 0;
+    let mut change = vec![f64::INFINITY; q];
     for pass in 1..=MAX_PASSES {
         check(cancel)?;
         passes = pass;
@@ -142,14 +144,19 @@ pub fn buckling(
             })
             .collect();
         let values: Vec<f64> = order.iter().map(|&j| values[j]).collect();
-        let settled = pass > 1 && (0..count).all(|i| (values[i] - mu[i]).abs() <= 1e-8 * values[0].abs().max(f64::MIN_POSITIVE));
+        let scale = values[0].abs().max(f64::MIN_POSITIVE);
+        change = (0..q).map(|i| if pass > 1 { (values[i] - mu[i]).abs() / scale } else { f64::INFINITY }).collect();
         mu = values;
-        if settled {
+        if change.iter().take(count).all(|c| *c <= 1e-8) {
             break;
         }
     }
-    if passes == MAX_PASSES {
-        return Err(SimError::NotConverged { iterations: passes, relative_residual: f64::NAN });
+    // Shapes in a tight cluster can take many passes to part: out of passes, the leading ones
+    // that have settled (to a millionth) are the answer, and only an unsettled lowest is a
+    // failure.
+    let found = change.iter().take(count).take_while(|c| **c <= 1e-6).count();
+    if found == 0 {
+        return Err(SimError::NotConverged { iterations: passes, relative_residual: change[0] });
     }
     // The largest mu must be clearly above zero (a NaN counts as not).
     let scale = mu.iter().map(|m| m.abs()).fold(0.0, f64::max).max(f64::MIN_POSITIVE);
@@ -157,7 +164,7 @@ pub fn buckling(
         return Err(SimError::InvalidStudy("the loads do not compress the body anywhere it could buckle".into()));
     }
     progress(Progress { stage: Stage::Recover, fraction: 0.0 });
-    let modes = (0..count)
+    let modes = (0..found)
         .filter(|&i| mu[i] > 0.0)
         .map(|i| {
             let shape: Vec<[f64; 3]> = mesh

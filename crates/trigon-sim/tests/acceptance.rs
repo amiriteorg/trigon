@@ -601,3 +601,20 @@ fn a_column_buckles_where_euler_says() -> Result<(), String> {
         other => Err(format!("a column pulled should not buckle: {:?}", other.map(|r| r.modes.iter().map(|m| m.factor).collect::<Vec<_>>()))),
     }
 }
+
+/// A stubby block held at one side and pressed on top (bending, little compression) settles on
+/// its buckling factors, or says it does not buckle; it does not run out of passes.
+#[test]
+fn a_block_in_bending_settles() -> Result<(), String> {
+    let mesh = box_mesh([40.0, 30.0, 20.0], 4);
+    let mut study = Study::new(steel(), vec![MINUS_X], vec![Load::Force { faces: vec![PLUS_Z], force: [0.0, 0.0, -1000.0] }]);
+    study.resolution = Resolution::VoxelSize(2.5);
+    let start = Instant::now();
+    let r = buckling(&mesh, &study, 6, &AtomicBool::new(false), &mut |_| {});
+    println!("block in bending: {:?} in {:?}", r.as_ref().map(|r| r.modes.iter().map(|m| m.factor).collect::<Vec<_>>()), start.elapsed());
+    match r {
+        Ok(r) if r.modes.iter().all(|m| m.factor > 0.0) => Ok(()),
+        Err(SimError::InvalidStudy(_)) => Ok(()),
+        other => Err(format!("{:?}", other.map(|r| r.modes.len()))),
+    }
+}
