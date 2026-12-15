@@ -867,6 +867,8 @@ struct HistoryBar: View {
     /// the marker was when the drag began.
     @State private var scrubTo: Int?
     @State private var dragFrom: Int?
+    /// A feature being moved by taps: chosen Move To…, then the chip where it goes is tapped.
+    @State private var moving: Feature?
 
     /// One feature's width in the strip (icon, padding and spacing): a drag this far is a step.
     private static let itemWidth: CGFloat = 32
@@ -878,7 +880,12 @@ struct HistoryBar: View {
         let active = features.filter { !$0.rolledBack }.count
         let shown = scrubTo ?? active
         HStack(spacing: 10) {
-            SectionCaption("HISTORY")
+            if let m = moving {
+                Text("Tap where \(m.name) goes").font(.system(size: 12, weight: .semibold)).fixedSize()
+                Button("Cancel") { moving = nil }.font(.system(size: 12)).foregroundStyle(Theme.dim)
+            } else {
+                SectionCaption("HISTORY")
+            }
             HStack(spacing: 0) {
                 step("backward.end.fill", "To the start") { roll(0) }
                 step("backward.fill", "Step back") { roll(max(0, active - 1)) }
@@ -889,11 +896,23 @@ struct HistoryBar: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: Self.gap) {
                         ForEach(Array(features.enumerated()), id: \.element.id) { i, f in
-                            Button { select(f) } label: {
+                            Button {
+                                // Moving a feature: this chip is where it goes.
+                                if let m = moving, let from = features.firstIndex(of: m) {
+                                    if let (c, p) = FeatureAction.reorder(dropped: FeatureAction.dragPayload(m.name), onto: i, from: from, count: features.count) {
+                                        reorder(c, p)
+                                    }
+                                    moving = nil
+                                } else {
+                                    select(f)
+                                }
+                            } label: {
                                 SCIcon(name: FeatureIcon.of(f.kind), size: 22)
                                     .padding(5)
                                     .background(f.error != nil ? Theme.danger.opacity(0.35) : Theme.field, in: RoundedRectangle(cornerRadius: Theme.chipRadius))
                                     .opacity(i >= shown || f.suppressed ? 0.35 : 1)
+                                    .overlay(RoundedRectangle(cornerRadius: Theme.chipRadius)
+                                        .stroke(Theme.text, lineWidth: moving?.id == f.id ? 2 : 0))
                                     .animation(.easeOut(duration: 0.12), value: shown)
                             }
                             .help(f.name)
@@ -911,6 +930,7 @@ struct HistoryBar: View {
                             .contextMenu {
                                 FeatureMenu(feature: f, timeline: features, select: select, editSketch: editSketch, act: act, rename: rename)
                                 Button("Roll History Here", systemImage: "arrow.uturn.backward") { roll(i + 1) }
+                                Button("Move To…", systemImage: "arrow.left.arrow.right") { moving = f }
                             }
                             .id(i)
                         }
