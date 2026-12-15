@@ -39,6 +39,8 @@ struct SketchInfo: Equatable, Sendable {
     }
     /// Each sketch point: where it is in the world, and in the sketch's own coordinates.
     var points: [(world: SIMD3<Double>, local: SIMD2<Double>)] = []
+    /// Each point's id, in the order of `points` (empty when the engine gave none).
+    var pointIDs: [String] = []
     var profiles = 0
 
     var normal: SIMD3<Double> { simd_normalize(simd_cross(xAxis, yAxis)) }
@@ -66,10 +68,12 @@ struct SketchInfo: Equatable, Sendable {
                   reference: c["reference"] as? Bool ?? false, id: c["id"] as? String ?? "", kind: c["kind"] as? String ?? "line",
                   determined: c["determined"] as? Bool ?? false)
         }
-        points = (json["points"] as? [[String: Any]] ?? []).compactMap { p in
+        let rawPoints = (json["points"] as? [[String: Any]] ?? []).compactMap { p -> (SIMD3<Double>, SIMD2<Double>, String)? in
             guard let w = v3(p["at"]), let l = p["local"] as? [NSNumber], l.count == 2 else { return nil }
-            return (w, SIMD2(l[0].doubleValue, l[1].doubleValue))
+            return (w, SIMD2(l[0].doubleValue, l[1].doubleValue), p["id"] as? String ?? "")
         }
+        points = rawPoints.map { ($0.0, $0.1) }
+        pointIDs = rawPoints.map(\.2)
         profiles = json["profiles"] as? Int ?? 0
         wires = (json["wires"] as? [[String: Any]] ?? []).map { w in
             Wire(id: w["id"] as? String ?? "", points: (w["points"] as? [Any] ?? []).compactMap(v3), reference: w["reference"] as? Bool ?? false)
@@ -502,6 +506,17 @@ struct SketchDrawing {
 
 extension SketchInfo {
     /// The curve nearest screen point `s` within `radius` points, by its id.
+    /// The sketch point nearest screen point `s` within `radius` points, by id; nil when none is.
+    func point(near s: SIMD2<Double>, radius: Double, project: (SIMD3<Double>) -> SIMD2<Double>?) -> String? {
+        var best: (String, Double)?
+        for (i, p) in points.enumerated() where i < pointIDs.count && !pointIDs[i].isEmpty {
+            guard let q = project(p.world) else { continue }
+            let d = simd_distance(q, s)
+            if d <= radius, d < (best?.1 ?? .infinity) { best = (pointIDs[i], d) }
+        }
+        return best?.0
+    }
+
     func curve(near s: SIMD2<Double>, radius: Double, project: (SIMD3<Double>) -> SIMD2<Double>?) -> String? {
         var best: (String, Double)?
         for c in curves where !c.id.isEmpty && !c.reference {
@@ -626,6 +641,10 @@ enum SketchConstraint: String, CaseIterable, Identifiable {
             let type = switch picked[0].kind { case "line": "length"; case "circle": "diameter"; default: "radius" }
             return ("sketch.dimension", ["entities": [picked[0].id], "type": type, "value": text])
         }
+        // Two points: their distance, aligned (`axis` may make it horizontal or vertical).
+        if picked.allSatisfy({ $0.kind == "point" }) {
+            return ("sketch.dimension", ["entities": picked.map(\.id), "type": "distance", "value": text])
+        }
         if picked.allSatisfy({ round($0.kind) }) {
             return ("sketch.dimension", ["entities": picked.map { "\($0.id).center" }, "type": "distance", "value": text])
         }
@@ -635,13 +654,16 @@ enum SketchConstraint: String, CaseIterable, Identifiable {
     /// The same dimension from what was typed: a number gets the unit (a decimal comma read as
     /// a point), anything else (a parameter, a formula) passes through for the engine to work
     /// out, as the Parameters table's expressions do; nothing typed makes none.
-    static func dimension(_ picked: [(id: String, kind: String)], expression: String, parallel: Bool = false) -> (String, [String: Any])? {
+    static func dimension(_ picked: [(id: String, kind: String)], expression: String, parallel: Bool = false,
+                          axis: String = "distance") -> (String, [String: Any])? {
         let typed = expression.trimmingCharacters(in: .whitespaces)
         guard !typed.isEmpty, let (_, unit) = dimensionLabel(picked, parallel: parallel),
               let (command, params) = dimension(picked, value: 1, parallel: parallel) else { return nil }
         let number = typed.replacingOccurrences(of: ",", with: ".")
         var p = params
         p["value"] = Double(number) != nil ? "\(number) \(unit == "°" ? "deg" : "mm")" : typed
+        // Between two points: along the sketch's horizontal or vertical when asked.
+        if picked.allSatisfy({ $0.kind == "point" }), ["horizontal", "vertical"].contains(axis) { p["type"] = axis }
         return (command, p)
     }
 
@@ -653,6 +675,8 @@ enum SketchConstraint: String, CaseIterable, Identifiable {
         case ["circle"]: return ("Diameter", "mm")
         case ["arc"]: return ("Radius", "mm")
         case ["line", "line"]: return parallel ? ("Distance", "mm") : ("Angle", "°")
+        case ["point", "point"]: return ("Distance", "mm")
+        case let k where k.count == 2 && k.contains("point"): return ("Distance", "mm")
         case let k where k.count == 2 && k.allSatisfy(round): return ("Centres", "mm")
         case let k where k.count == 2 && k.contains("line") && k.contains(where: round): return ("Gap", "mm")
         default: return nil

@@ -2202,6 +2202,38 @@ mod tests {
         if list(&core).iter().any(|c| c["id"] == id.as_str()) { Err(format!("{id} still there")) } else { Ok(()) }
     }
 
+    /// Points dimension as curves do: a horizontal distance between two opposite corners of a
+    /// rectangle sets its width; an aligned one between the same corners its diagonal.
+    #[test]
+    fn points_take_dimensions() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("sketch.create", &json!({ "plane": "XY" }))?;
+        core.execute("sketch.rectangle.two_point", &json!({ "p0": [0, 0], "p1": [18.3, 7.1] }))?;
+        let points = core.sketch()["points"].as_array().cloned().unwrap_or_default();
+        let corner = |x: f64, y: f64| {
+            points
+                .iter()
+                .find(|p| {
+                    (p["local"][0].as_f64().unwrap_or(f64::NAN) - x).abs() < 1e-6 && (p["local"][1].as_f64().unwrap_or(f64::NAN) - y).abs() < 1e-6
+                })
+                .and_then(|p| p["id"].as_str().map(str::to_owned))
+                .ok_or(format!("no corner at {x}, {y} in {points:?}"))
+        };
+        let (a, b) = (corner(0.0, 0.0)?, corner(18.3, 7.1)?);
+        core.execute("sketch.dimension", &json!({ "entities": [a.clone(), b.clone()], "type": "horizontal", "value": "30 mm" }))?;
+        let xs: Vec<f64> = core.sketch()["points"].as_array().into_iter().flatten().filter_map(|p| p["local"][0].as_f64()).collect();
+        let width = xs.iter().cloned().fold(f64::NEG_INFINITY, f64::max) - xs.iter().cloned().fold(f64::INFINITY, f64::min);
+        if (width - 30.0).abs() > 1e-6 {
+            return Err(format!("{width} mm wide"));
+        }
+        let marks = core.sketch()["constraints"].as_array().cloned().unwrap_or_default();
+        if marks.iter().any(|c| c["kind"] == "distance" && (c["value"].as_f64().unwrap_or(0.0) - 30.0).abs() < 1e-6) {
+            Ok(())
+        } else {
+            Err(format!("no 30 mm dimension drawn: {marks:?}"))
+        }
+    }
+
     /// What the inspector does with a size typed after drawing: the rectangle's reply names its
     /// sides, and a length dimension on the bottom one makes it exactly 25 mm wide.
     #[test]

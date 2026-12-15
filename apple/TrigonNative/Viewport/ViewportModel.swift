@@ -381,9 +381,11 @@ final class ViewportModel: ObservableObject {
             return
         }
         if drawing.tool == .select {
-            // A tap picks the curve under it, or takes it out again; a tap on nothing clears.
+            // A tap picks the point under it (a corner, an end, a centre), else the curve, or
+            // takes it out again; a tap on nothing clears.
             guard !dragged, let s = sketch, let cam = renderer?.camera else { return }
-            if let id = s.curve(near: p, radius: 16, project: { cam.project($0, size: size) }) {
+            let project = { (q: SIMD3<Double>) in cam.project(q, size: self.size) }
+            if let id = s.point(near: p, radius: 14, project: project) ?? s.curve(near: p, radius: 16, project: project) {
                 if let i = drawing.selected.firstIndex(of: id) { drawing.selected.remove(at: i) } else { drawing.selected.append(id) }
             } else {
                 drawing.selected = []
@@ -577,6 +579,13 @@ final class ViewportModel: ObservableObject {
             (segments(s.wires.filter(\.reference).map(\.points)), SIMD4(0.55, 0.58, 0.62, 0.7), 1),
             (segments(drawing.preview(on: s)), SIMD4(0.97, 0.98, 1.0, 1), 2),
             (segments(s.curves.filter { drawing.selected.contains($0.id) }.map(\.points)), SIMD4(1.0, 1.0, 1.0, 1), 5),
+            // Picked points: a square round each, at screen size.
+            (segments(s.points.indices.filter { $0 < s.pointIDs.count && drawing.selected.contains(s.pointIDs[$0]) }.map { i -> [SIMD3<Double>] in
+                let c = s.points[i].world
+                let k = renderer.camera.scale(atDepth: max(renderer.camera.depth(of: c), 1e-6), height: size.y) * 6
+                let (x, y) = (s.xAxis * k, s.yAxis * k)
+                return [c - x - y, c + x - y, c + x + y, c - x + y, c - x - y]
+            }), SIMD4(1.0, 1.0, 1.0, 1), 2.5),
             (segments(pointMarkers), SIMD4(1, 1, 1, 1), 3),
         ]
     }

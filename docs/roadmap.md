@@ -77,9 +77,9 @@ exposure and background only reach the path tracer. In Render, the viewport beco
       a constraint removed by tapping its mark.
 - [x] Sketch dimensions that take expressions and parameter names (`width / 2`), as the
       Parameters table and feature inputs do; the sketch follows when the parameter changes.
-- [ ] Dimensions between points (and point to line, horizontal and vertical distances) from
-      the Select tool; today it dimensions curves (lengths, radii, diameters, distances
-      between parallel lines, angles, centre to centre, line to circle).
+- [x] Dimensions between points from the Select tool: a tap takes a point (a corner, an end, a
+      centre) before a curve; two points dimension aligned, horizontal or vertical, a point and
+      a curve their distance apart.
 - [x] How constrained the sketch is: curves still free drawn bright, held ones muted, and the
       freedoms left (or "Fully constrained") in the sketch panel, from the solver's analysis.
 - [ ] Undo and redo shown in the history with what each step was.

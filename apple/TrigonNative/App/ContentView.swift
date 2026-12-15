@@ -86,6 +86,8 @@ struct ContentView: View {
     @State private var sketchPattern = SketchPattern()
     @State private var sketchTransform = SketchTransform()
     @State private var sketchSelectionMode = SketchSelectionMode.constrain
+    /// How a dimension between two points measures: aligned, horizontal or vertical.
+    @State private var pointAxis = "distance"
     /// What is typed for the Select tool's dimension: a number, a parameter or a formula.
     @State private var sketchDimension = "10"
     @State private var drawing: DrawingResult?
@@ -465,9 +467,9 @@ struct ContentView: View {
 
     @ViewBuilder private func sketchSelectionControls(_ s: SketchInfo) -> some View {
         let picked: [(id: String, kind: String)] = viewport.drawing.selected.compactMap { id in
-            s.curves.first { $0.id == id }.map { (id, $0.kind) }
+            s.curves.first { $0.id == id }.map { (id, $0.kind) } ?? (s.pointIDs.contains(id) ? (id, "point") : nil)
         }
-        Text(picked.isEmpty ? "Tap curves to constrain or dimension them." : "\(picked.count) selected")
+        Text(picked.isEmpty ? "Tap curves or points to constrain or dimension them." : "\(picked.count) selected")
             .font(.system(size: 12, weight: .semibold))
         if !picked.isEmpty {
             // One thing at a time, so the panel stays clear of the model and the History.
@@ -494,6 +496,13 @@ struct ContentView: View {
                     }
                 }
                 let parallel = picked.count == 2 && (viewport.sketch?.parallel(picked[0].id, picked[1].id) ?? false)
+                if picked.count == 2, picked.allSatisfy({ $0.kind == "point" }) {
+                    // Between two points: straight across, or along the sketch's X or Y.
+                    Picker("Measured", selection: $pointAxis) {
+                        Text("Aligned").tag("distance"); Text("Horizontal").tag("horizontal"); Text("Vertical").tag("vertical")
+                    }
+                    .labelsHidden().pickerStyle(.segmented)
+                }
                 if let (label, unit) = SketchConstraint.dimensionLabel(picked, parallel: parallel) {
                     HStack(spacing: 6) {
                         Text(label).font(.system(size: 12)).foregroundStyle(Theme.dim)
@@ -506,7 +515,9 @@ struct ContentView: View {
                             .padding(.horizontal, 8).padding(.vertical, 5)
                             .background(Theme.field, in: RoundedRectangle(cornerRadius: 5))
                             .onSubmit {
-                                if let (name, params) = SketchConstraint.dimension(picked, expression: sketchDimension, parallel: parallel) { applyToSketch(name, params) }
+                                if let (name, params) = SketchConstraint.dimension(picked, expression: sketchDimension, parallel: parallel, axis: pointAxis) {
+                                    applyToSketch(name, params)
+                                }
                             }
                         Text(unit).font(.system(size: 11)).foregroundStyle(Theme.dim)
                     }
@@ -536,7 +547,7 @@ struct ContentView: View {
     /// What to do next with the sketch tool: tap its next point.
     private var sketchPrompt: String {
         let d = viewport.drawing, steps = d.tool.steps
-        if d.tool == .select { return "Tap a curve to pick it, again to let it go." }
+        if d.tool == .select { return "Tap a curve or point to pick it, again to let it go." }
         let next = d.tool.modifies ? d.selected.count : d.anchor == nil ? 0 : 1 + d.through.count
         let what = steps[min(next, steps.count - 1)]
         return next == 0 ? "\(d.tool.rawValue): tap \(what)\(d.tool.clicks == 2 ? ", or drag" : "")." : "Tap \(what)."

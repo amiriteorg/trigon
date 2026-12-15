@@ -428,4 +428,23 @@ final class SketchingTests: XCTestCase {
         XCTAssertEqual(SketchConstraint.dimension([("a", "line"), ("b", "line")], expression: "30", parallel: false)?.1["value"] as? String, "30 deg")
         XCTAssertNil(SketchConstraint.dimension(line, expression: "  "))
     }
+
+    /// The Select tool takes points as well as curves: a tap near a corner picks the corner, and
+    /// two points dimension as an aligned, horizontal or vertical distance; a point and a line
+    /// their distance apart.
+    func testPointsArePickedAndDimensioned() throws {
+        let json: [String: Any] = ["active": true, "plane": ["origin": [0, 0, 0], "x": [1, 0, 0], "y": [0, 1, 0]],
+                                   "curves": [["id": "l1", "kind": "line", "points": [[0, 0, 0], [10, 0, 0]]]],
+                                   "points": [["id": "p1", "at": [0, 0, 0], "local": [0, 0]], ["id": "p2", "at": [10, 0, 0], "local": [10, 0]]]]
+        let s = try XCTUnwrap(SketchInfo(json: json))
+        let flat = { (q: SIMD3<Double>) -> SIMD2<Double>? in SIMD2(q.x * 10, q.y * 10) }
+        XCTAssertEqual(s.point(near: SIMD2(98, 3), radius: 14, project: flat), "p2")
+        XCTAssertNil(s.point(near: SIMD2(50, 0), radius: 14, project: flat), "the line's middle is no point")
+        XCTAssertEqual(SketchConstraint.dimensionLabel([("p1", "point"), ("p2", "point")])?.0, "Distance")
+        let h = try XCTUnwrap(SketchConstraint.dimension([("p1", "point"), ("p2", "point")], expression: "30", axis: "horizontal"))
+        XCTAssertEqual(h.1["type"] as? String, "horizontal")
+        XCTAssertEqual(h.1["entities"] as? [String], ["p1", "p2"])
+        XCTAssertEqual(SketchConstraint.dimension([("p1", "point"), ("p2", "point")], expression: "30")?.1["type"] as? String, "distance")
+        XCTAssertEqual(SketchConstraint.dimension([("p1", "point"), ("l1", "line")], expression: "5")?.1["type"] as? String, "auto")
+    }
 }
