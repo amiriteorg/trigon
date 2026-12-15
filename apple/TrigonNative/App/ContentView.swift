@@ -595,6 +595,10 @@ struct ContentView: View {
         d.planes = document.timeline.filter { $0.kind.contains("Plane") && !$0.rolledBack && !$0.suppressed }.map(\.name)
         d.axes = document.construction.compactMap { if case .axis = $0.shape { $0.name } else { nil } }
         for key in command.spec.jointMenus { d.dynamicOptions[key] = document.joints }
+        // A pattern may repeat a feature of the design (not a sketch, nor one rolled back).
+        if command == .pattern {
+            d.dynamicOptions["of"] = document.timeline.filter { $0.kind != "Sketch" && !$0.rolledBack && !$0.suppressed }.map(\.name)
+        }
         // Everything selected that its fields take goes in, in the order it was picked.
         for pick in viewport.selections where d.takes(pick) { d.toggle(pick) }
         dialog = d

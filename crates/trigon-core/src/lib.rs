@@ -5725,6 +5725,48 @@ mod tests {
         if (along - want).abs() > want * 0.05 { Err(format!("along the centre line: {along:.1} mm³, not about {want:.1}")) } else { Ok(()) }
     }
 
+    /// Patterns as the app sends them: a 4 mm cube patterned 5 times along a 100 mm line makes 5
+    /// cubes (320 mm³); a hole (a cylinder cut through a plate) patterned as a feature, 4 in a
+    /// row, takes out 4 holes.
+    #[test]
+    fn patterns_run_along_a_path_and_repeat_features() -> Result<(), String> {
+        let total = |core: &mut Core| -> Result<(usize, f64), String> {
+            let m = core.execute("inspect.measure", &json!({}))?;
+            let b = m["bodies"].as_array().ok_or(format!("{m}"))?;
+            Ok((b.len(), b.iter().filter_map(|b| b["volume_mm3"].as_f64()).sum()))
+        };
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 4, "width": 4, "height": 4, "operation": "new", "body_name": "Cube" }))?;
+        core.execute("sketch.create", &json!({ "plane": "XY", "name": "Path" }))?;
+        core.execute("sketch.line", &json!({ "points": [[0.0, 0.0], [100.0, 0.0]] }))?;
+        core.execute("sketch.finish", &json!({}))?;
+        let shown = core.shown_sketches();
+        let ids = shown["sketches"].as_array().and_then(|s| s.iter().find(|s| s["name"] == "Path")).map(|s| s["ids"].clone()).ok_or("no path")?;
+        core.execute("solid.pattern.path", &json!({ "bodies": ["Cube"], "path_sketch": "Path", "path": ids, "count": 5, "distance": 80.0 }))?;
+        let (n, v) = total(&mut core)?;
+        if n != 5 || (v - 320.0).abs() > 1e-6 {
+            return Err(format!("along the path: {n} bodies, {v} mm³"));
+        }
+
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 100, "width": 20, "height": 10, "operation": "new", "body_name": "Plate" }))?;
+        let cut = core.execute("solid.cylinder", &json!({ "radius": 2, "height": 10, "base": [10, 10, 0], "operation": "cut" }))?;
+        let hole = cut["feature"]
+            .as_str()
+            .or_else(|| cut["name"].as_str())
+            .map(str::to_owned)
+            .or_else(|| core.timeline()["features"].as_array().and_then(|f| f.last()).and_then(|f| f["name"].as_str()).map(str::to_owned))
+            .ok_or(format!("no feature named: {cut}"))?;
+        let (_, one) = total(&mut core)?;
+        core.execute("solid.pattern.rectangular", &json!({ "features": [hole], "dir1": [1.0, 0.0, 0.0], "count1": 4, "spacing1": 20.0 }))?;
+        let (_, four) = total(&mut core)?;
+        let hole_volume = std::f64::consts::PI * 4.0 * 10.0;
+        if ((one - four) - 3.0 * hole_volume).abs() > hole_volume * 0.05 {
+            return Err(format!("4 holes took out {:.1} mm³ more than 1, not {:.1}", one - four, 3.0 * hole_volume));
+        }
+        Ok(())
+    }
+
     /// A study with a force and the body's own weight: the applied load is both together, with
     /// the weight from the material's density (60 × 10 × 10 mm of steel is 0.462 N).
     #[test]

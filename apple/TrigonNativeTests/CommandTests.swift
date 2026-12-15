@@ -177,6 +177,36 @@ final class CommandTests: XCTestCase {
         XCTAssertNil(CommandDialog(.parameters).engineCommand(bodies: bodies, profilePoints: []))
     }
 
+    /// A pattern along a path (a sketch's curves), and a pattern of a feature (a hole) rather than
+    /// of bodies: the features come from the design, after Bodies in the Of menu.
+    func testAPatternRunsAlongAPathAndRepeatsAFeature() throws {
+        var d = CommandDialog(.pattern)
+        d.dynamicOptions["of"] = ["Hole1", "Extrude2"]
+        XCTAssertEqual(d.options(for: "of").map(\.0), ["bodies", "Hole1", "Extrude2"])
+        d.toggle(face(1))
+        d.choices["type"] = "path"
+        XCTAssertNil(d.engineCommand(bodies: bodies, profilePoints: []), "a path pattern needs its path")
+        d.active = "path"
+        d.toggle(curve("Rail", "a"))
+        d.toggle(curve("Rail", "b"))
+        var (command, params) = try XCTUnwrap(d.engineCommand(bodies: bodies, profilePoints: []))
+        XCTAssertEqual(command, "solid.pattern.path")
+        XCTAssertEqual(params["path_sketch"] as? String, "Rail")
+        XCTAssertEqual(params["path"] as? [String], ["a", "b"])
+        XCTAssertEqual(params["bodies"] as? [String], ["Body1"])
+        XCTAssertEqual(params["count"] as? Int, 4)
+        d.choices["of"] = "Hole1"
+        d.choices["type"] = "rectangular"
+        (command, params) = try XCTUnwrap(d.engineCommand(bodies: bodies, profilePoints: []))
+        XCTAssertEqual(command, "solid.pattern.rectangular")
+        XCTAssertEqual(params["features"] as? [String], ["Hole1"])
+        XCTAssertNil(params["bodies"], "a feature's pattern repeats the feature, not the body")
+        var bare = CommandDialog(.pattern)
+        bare.dynamicOptions["of"] = ["Hole1"]
+        bare.choices["of"] = "Hole1"
+        XCTAssertNotNil(bare.engineCommand(bodies: [:], profilePoints: []), "a feature needs no body picked")
+    }
+
     /// Mirror, Pattern and Move take bodies: any face or edge of one picks it, picking it again
     /// leaves it out, and OK names the bodies.
     func testBodyCommandsPickWholeBodies() throws {

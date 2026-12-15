@@ -858,16 +858,35 @@ enum ModelCommand: String, CaseIterable, Identifiable {
                 return ("solid.mirror", ["bodies": names, "plane": i.choice("plane")])
             }
         case .pattern:
-            return CommandSpec(icon: "tg_pattern", picks: [Self.bodies()],
+            // Of: the bodies picked, or a feature of the design (a hole, a boss) by name, the
+            // features following Bodies in the menu (from the design, as Drive's joints are).
+            return CommandSpec(icon: "tg_pattern", picks: [Self.bodies(), PickField(key: "path", label: "Path", accepts: .curves, empty: "For Path: its curves, in order")],
                                values: [("Count", 4, ""), ("Spacing", 20, "mm"), ("Angle", 360, "deg")],
-                               choices: [("type", "Type", [("rectangular", "Linear"), ("circular", "Circular")]), ("axis", "Axis", Self.world)]) { i in
-                let names = i.names("bodies"), count = Int(i.v("Count").rounded())
-                guard !names.isEmpty, count >= 2 else { return nil }
-                if i.choice("type") == "circular" {
-                    return ("solid.pattern.circular", ["bodies": names, "axis": i.choice("axis"), "count": count, "angle": "\(i.v("Angle")) deg"])
+                               choices: [("of", "Of", [("bodies", "Bodies")]),
+                                         ("type", "Type", [("rectangular", "Linear"), ("circular", "Circular"), ("path", "Path")]), ("axis", "Axis", Self.world)]) { i in
+                let count = Int(i.v("Count").rounded())
+                let of = i.choice("of")
+                var what: [String: Any]
+                if of == "bodies" {
+                    let names = i.names("bodies")
+                    guard !names.isEmpty else { return nil }
+                    what = ["bodies": names]
+                } else {
+                    what = ["features": [of]]
                 }
-                let dir: [Double] = switch i.choice("axis") { case "Y": [0, 1, 0]; case "Z": [0, 0, 1]; default: [1, 0, 0] }
-                return ("solid.pattern.rectangular", ["bodies": names, "dir1": dir, "count1": count, "spacing1": i.v("Spacing")])
+                guard count >= 2 else { return nil }
+                switch i.choice("type") {
+                case "circular":
+                    return ("solid.pattern.circular", what.merging(["axis": i.choice("axis"), "count": count, "angle": "\(i.v("Angle")) deg"]) { a, _ in a })
+                case "path":
+                    let path = i.picks("path")
+                    guard let sketch = path.first?.sketch else { return nil }
+                    return ("solid.pattern.path", what.merging(["path_sketch": sketch, "path": path.compactMap(\.curve), "count": count,
+                                                                 "spacing": i.v("Spacing")]) { a, _ in a })
+                default:
+                    let dir: [Double] = switch i.choice("axis") { case "Y": [0, 1, 0]; case "Z": [0, 0, 1]; default: [1, 0, 0] }
+                    return ("solid.pattern.rectangular", what.merging(["dir1": dir, "count1": count, "spacing1": i.v("Spacing")]) { a, _ in a })
+                }
             }
         case .move:
             return CommandSpec(icon: "tg_move", picks: [Self.bodies()],

@@ -116,7 +116,9 @@ exposure and background only reach the path tracer. In Render, the viewport beco
       point with its eye (and the folder's own), saved with the design; hidden ones are not drawn.
 - [ ] Construction geometry to tap in the 3D view (rather than choose by name).
 - [ ] Construction: 3-point plane, plane along a path, point along a path (need vertex picks).
-- [ ] Patterns along a path; pattern of features (not only bodies).
+- [x] Patterns along a path (a sketch's curves), and of a feature of the design (a hole, a
+      boss) as well as of bodies: Pattern's Of and Type. Four of a hole cut through a plate take
+      out four holes; a cube along a line makes five cubes.
 - [ ] Variable-radius fillet, setback fillet.
 - [ ] Nested components and inserting other designs and library parts.
 - [ ] Sheet metal: contour flange, bend tables.
