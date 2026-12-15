@@ -1159,6 +1159,8 @@ impl Core {
                     "construction": c.construction || c.centerline,
                     // Projected from the model (a face's edges): reference only, drawn dimmer.
                     "reference": c.link.is_some(),
+                    // Held entirely by constraints and dimensions (else it can still move).
+                    "determined": ss.report.curve_determined.get(i).copied().unwrap_or(false),
                     "points": ss.sketch.polyline(i).into_iter().map(w).collect::<Vec<_>>(),
                 })
             })
@@ -1230,6 +1232,8 @@ impl Core {
             "id": id,
             "name": ss.name,
             "constraints": constraints,
+            // The freedoms left (0: fully constrained), as the solver shows them.
+            "dof": ss.report.shown_dof(),
             "plane": { "origin": v(ss.plane.origin), "x": v(ss.plane.x), "y": v(ss.plane.y) },
             "curves": curves,
             "points": points,
@@ -2144,6 +2148,34 @@ mod tests {
         }
         core.execute("parameters.change", &json!({ "name": "width", "expression": "60 mm" }))?;
         if (wide(&core) - 30.0).abs() < 1e-6 { Ok(()) } else { Err(format!("after width 60: {} mm", wide(&core))) }
+    }
+
+    /// How constrained a sketch is comes with it: a rectangle just drawn has freedoms left and
+    /// its sides free; sized and its bottom side fixed, every side is held and none are left.
+    #[test]
+    fn a_sketch_says_how_constrained_it_is() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("sketch.create", &json!({ "plane": "XY" }))?;
+        let reply = core.execute("sketch.rectangle.two_point", &json!({ "p0": [0, 0], "p1": [18.3, 7.1] }))?;
+        let side = |k: &str| reply["sides"][k].as_str().map(str::to_owned).ok_or(format!("no {k} side in {reply}"));
+        let (bottom, left) = (side("bottom")?, side("left")?);
+        let held = |core: &Core| -> (u64, Vec<bool>) {
+            let s = core.sketch();
+            (s["dof"].as_u64().unwrap_or(u64::MAX), s["curves"].as_array().into_iter().flatten().map(|c| c["determined"] == true).collect())
+        };
+        let (dof, curves) = held(&core);
+        if dof == 0 || dof == u64::MAX || curves.iter().any(|d| *d) {
+            return Err(format!("just drawn: {dof} freedoms, held {curves:?}"));
+        }
+        core.execute("sketch.dimension", &json!({ "entities": [bottom.clone()], "type": "length", "value": "25 mm" }))?;
+        core.execute("sketch.dimension", &json!({ "entities": [left], "type": "length", "value": "10 mm" }))?;
+        core.execute("sketch.constraint.fix", &json!({ "entities": [bottom] }))?;
+        let (dof, curves) = held(&core);
+        if dof == 0 && curves.len() == 4 && curves.iter().all(|d| *d) {
+            Ok(())
+        } else {
+            Err(format!("sized and fixed: {dof} freedoms, held {curves:?}"))
+        }
     }
 
     /// What the inspector does with a size typed after drawing: the rectangle's reply names its

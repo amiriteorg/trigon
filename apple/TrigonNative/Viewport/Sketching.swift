@@ -10,6 +10,8 @@ struct SketchInfo: Equatable, Sendable {
         var id = ""
         /// line, circle, arc, ellipse, spline.
         var kind = "line"
+        /// Held entirely by constraints and dimensions (else it can still move).
+        var determined = false
     }
     var name = ""
     var origin = SIMD3<Double>()
@@ -27,6 +29,14 @@ struct SketchInfo: Equatable, Sendable {
     var threeD = false
     /// Its constraints and dimensions, to draw on it.
     var constraints: [ConstraintMark] = []
+    /// The freedoms left (0: fully constrained); nil when the engine did not say.
+    var dof: Int?
+
+    /// How constrained it is, as the sketch panel says it.
+    var constraintStatus: String? {
+        guard let dof else { return nil }
+        return dof == 0 ? "Fully constrained" : "\(dof) freedom\(dof == 1 ? "" : "s") left"
+    }
     /// Each sketch point: where it is in the world, and in the sketch's own coordinates.
     var points: [(world: SIMD3<Double>, local: SIMD2<Double>)] = []
     var profiles = 0
@@ -51,7 +61,8 @@ struct SketchInfo: Equatable, Sendable {
         yAxis = v3(plane["y"]) ?? SIMD3(0, 1, 0)
         curves = (json["curves"] as? [[String: Any]] ?? []).map { c in
             Curve(points: (c["points"] as? [Any] ?? []).compactMap(v3), construction: c["construction"] as? Bool ?? false,
-                  reference: c["reference"] as? Bool ?? false, id: c["id"] as? String ?? "", kind: c["kind"] as? String ?? "line")
+                  reference: c["reference"] as? Bool ?? false, id: c["id"] as? String ?? "", kind: c["kind"] as? String ?? "line",
+                  determined: c["determined"] as? Bool ?? false)
         }
         points = (json["points"] as? [[String: Any]] ?? []).compactMap { p in
             guard let w = v3(p["at"]), let l = p["local"] as? [NSNumber], l.count == 2 else { return nil }
@@ -63,6 +74,7 @@ struct SketchInfo: Equatable, Sendable {
         }
         threeD = json["three_d"] as? Bool ?? false
         constraints = ConstraintMark.list(json["constraints"])
+        dof = (json["dof"] as? NSNumber)?.intValue
     }
 
     init() {}

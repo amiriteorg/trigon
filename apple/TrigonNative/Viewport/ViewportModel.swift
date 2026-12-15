@@ -568,7 +568,10 @@ final class ViewportModel: ObservableObject {
             (segments(mark), SIMD4(1, 1, 1, 1), 2),
             (segments(s.curves.filter(\.reference).map(\.points)), SIMD4(0.55, 0.58, 0.62, 0.7), 1),
             (segments(s.curves.filter { $0.construction && !$0.reference }.map(\.points)), SIMD4(0.95, 0.62, 0.25, 1), 1.25),
-            (segments(s.curves.filter { !$0.construction && !$0.reference }.map(\.points)), SIMD4(0.93, 0.95, 0.97, 1), 2),
+            // What can still move bright, what constraints hold muted (as Fusion shows free curves
+            // apart from held ones): the eye goes to what is left to constrain.
+            (segments(s.curves.filter { !$0.construction && !$0.reference && !$0.determined }.map(\.points)), SIMD4(0.97, 0.98, 1.0, 1), 2),
+            (segments(s.curves.filter { !$0.construction && !$0.reference && $0.determined }.map(\.points)), SIMD4(0.62, 0.66, 0.72, 1), 2),
             // The 3D curves: drawn ones bright, those taken from the model dim.
             (segments(s.wires.filter { !$0.reference }.map(\.points)), SIMD4(0.97, 0.98, 1.0, 1), 2.25),
             (segments(s.wires.filter(\.reference).map(\.points)), SIMD4(0.55, 0.58, 0.62, 0.7), 1),

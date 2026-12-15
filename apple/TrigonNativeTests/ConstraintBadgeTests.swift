@@ -22,4 +22,22 @@ final class ConstraintBadgeTests: XCTestCase {
         XCTAssertFalse(list[0].isDimension)
         XCTAssertTrue(list[2].isDimension)
     }
+
+    /// How constrained the sketch is, read from the engine: each curve held or free, and the
+    /// freedoms left, said as the panel says it.
+    func testTheSketchSaysHowConstrainedItIs() throws {
+        let json: [String: Any] = ["active": true, "dof": 2, "plane": ["origin": [0, 0, 0], "x": [1, 0, 0], "y": [0, 1, 0]],
+                                   "curves": [["id": "l1", "points": [[0, 0, 0], [1, 0, 0]], "determined": true],
+                                              ["id": "l2", "points": [[0, 0, 0], [0, 1, 0]]]]]
+        let s = try XCTUnwrap(SketchInfo(json: json))
+        XCTAssertEqual(s.curves.map(\.determined), [true, false])
+        XCTAssertEqual(s.constraintStatus, "2 freedoms left")
+        var full = s
+        full.dof = 0
+        XCTAssertEqual(full.constraintStatus, "Fully constrained")
+        full.dof = 1
+        XCTAssertEqual(full.constraintStatus, "1 freedom left")
+        full.dof = nil
+        XCTAssertNil(full.constraintStatus)
+    }
 }

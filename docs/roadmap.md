@@ -79,8 +79,8 @@ exposure and background only reach the path tracer. In Render, the viewport beco
 - [ ] Dimensions between points (and point to line, horizontal and vertical distances) from
       the Select tool; today it dimensions curves (lengths, radii, diameters, distances
       between parallel lines, angles, centre to centre, line to circle).
-- [ ] How constrained the sketch is: curves still free drawn in another colour, and the
-      degrees of freedom left, as Fusion and Inventor show.
+- [x] How constrained the sketch is: curves still free drawn bright, held ones muted, and the
+      freedoms left (or "Fully constrained") in the sketch panel, from the solver's analysis.
 - [ ] Undo and redo shown in the history with what each step was.
 - [ ] Command search that runs the command and explains what it needs.
 - [ ] Reorder features by dragging in the timeline.

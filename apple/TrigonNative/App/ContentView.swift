@@ -1218,7 +1218,8 @@ struct ContentView: View {
                     })) { Text("3D sketch").font(.system(size: 12)) }
                     .tint(Theme.accent)
                     HStack {
-                        Text("Closed profiles: \(s.profiles)").font(.system(size: 11)).foregroundStyle(Theme.dim)
+                        Text("Closed profiles: \(s.profiles)" + (s.constraintStatus.map { " · \($0)" } ?? ""))
+                            .font(.system(size: 11)).foregroundStyle(Theme.dim)
                         Spacer()
                         // What Copy took, from this sketch or another.
                         Button("Paste") { applyToSketch("sketch.paste", [:]) }
