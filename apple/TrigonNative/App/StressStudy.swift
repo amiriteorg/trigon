@@ -47,10 +47,13 @@ struct CustomMaterial: Equatable {
     var poisson = 0.3
     var yieldMPa = 250.0
     var density = 7850.0
+    /// Thermal conductivity, W/(m K).
+    var conductivity = 50.0
 
     /// As the solver takes it (stiffness in MPa).
     var json: [String: Double] {
-        ["youngs_modulus": stiffnessGPa * 1000, "poisson_ratio": poisson, "yield_strength": yieldMPa, "density": density]
+        ["youngs_modulus": stiffnessGPa * 1000, "poisson_ratio": poisson, "yield_strength": yieldMPa, "density": density,
+         "conductivity": conductivity]
     }
 }
 
@@ -59,12 +62,17 @@ struct CustomMaterial: Equatable {
 /// below are that case's).
 struct StressStudy: Equatable {
     enum Field: String { case fixed, load }
-    /// Static stress under the load cases, or the natural frequencies (no loads).
-    enum Kind: String { case stress, modes }
+    /// Static stress under the load cases, the natural frequencies (no loads), or steady heat
+    /// (the fixed faces held at a temperature, the loaded faces heated).
+    enum Kind: String { case stress, modes, heat }
 
     var kind = Kind.stress
     /// How many natural modes to find.
     var modeCount = 6
+    /// A heat study's held faces' temperature (°C) and the power put in through its heated
+    /// faces (W).
+    var heldCelsius = 20.0
+    var watts = 10.0
 
     var material = "steel"
     /// The numbers of the Custom material.
@@ -160,11 +168,44 @@ struct StressStudy: Equatable {
         return ["body": name, "material": m, "fixed": fixed.map(\.index), "modes": modeCount, "elements": min(elements, 4000)]
     }
 
+    /// The heat study as `trigon.heat` takes it, or nil while nothing is held: the fixed faces
+    /// at `heldCelsius`, the loaded faces (the case shown) heated with `watts`.
+    func heatJSON(bodies: [Int: String]) -> [String: Any]? {
+        guard let b = body, let name = bodies[b], !fixed.isEmpty else { return nil }
+        let m: Any = material == Self.custom ? customMaterial.json : material
+        let heated: [[String: Any]] = loaded.isEmpty || watts == 0 ? [] : [["faces": loaded.map(\.index), "watts": watts]]
+        return ["body": name, "material": m, "temperatures": [["faces": fixed.map(\.index), "celsius": heldCelsius]],
+                "heat": heated, "elements": elements]
+    }
+
     private func json(of c: LoadCase, bodies: [Int: String]) -> [String: Any]? {
         guard let b = body, let name = bodies[b], !fixed.isEmpty, let loads = c.loads else { return nil }
         let m: Any = material == Self.custom ? customMaterial.json : material
         return ["body": name, "material": m, "fixed": fixed.map(\.index), "loads": loads, "elements": elements]
     }
+}
+
+/// A finished heat study: the coolest and hottest temperatures (°C).
+struct ThermalResult: Equatable {
+    var coolest = 0.0
+    var hottest = 0.0
+    var heatIn = 0.0
+    var elements = 0
+    var seconds = 0.0
+    var error: String?
+
+    init(error: String) { self.error = error }
+
+    init(json: [String: Any], seconds: Double) {
+        func d(_ k: String) -> Double { (json[k] as? NSNumber)?.doubleValue ?? 0 }
+        coolest = d("min_temperature")
+        hottest = d("max_temperature")
+        heatIn = d("heat_in")
+        elements = (json["elements"] as? NSNumber)?.intValue ?? 0
+        self.seconds = seconds
+    }
+
+    static func celsius(_ t: Double) -> String { String(format: "%.1f °C", t) }
 }
 
 /// A finished natural-frequency study: its modes, lowest first.

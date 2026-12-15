@@ -355,6 +355,7 @@ impl Core {
             "trigon.units" => self.units(params),
             "trigon.modes" => self.modes(params),
             "trigon.show_mode" => self.show_mode(params),
+            "trigon.heat" => self.heat(params),
             "trigon.explode" => self.explode(params),
             "trigon.wind_tunnel" => self.wind_tunnel(params),
             "trigon.curvature_map" => self.curvature_map(params),
@@ -1551,7 +1552,9 @@ impl Core {
             let field = self.sim_field.as_deref();
             let shown: Option<&Vec<f32>> = match (field, &self.sim, &self.flow) {
                 (Some("pressure"), _, Some(flow)) if flow.revision == self.session.revision => flow.pressure.get(&body.name),
-                (Some(f @ ("stress" | "displacement")), Some(sim), _) if sim.body == body.name && sim.revision == self.session.revision => {
+                (Some(f @ ("stress" | "displacement" | "temperature")), Some(sim), _)
+                    if sim.body == body.name && sim.revision == self.session.revision =>
+                {
                     Some(if f == "displacement" { &sim.displacement } else { &sim.stress })
                 }
                 _ => None,
@@ -1572,7 +1575,11 @@ impl Core {
             {
                 // Pressure is on one scale over every body in the tunnel already; a study's
                 // numbers go 0 to 1 of their largest.
-                let max = if field == Some("pressure") { 1.0 } else { v.iter().copied().fold(0.0_f32, f32::max).max(f32::MIN_POSITIVE) };
+                let max = if matches!(field, Some("pressure" | "temperature")) {
+                    1.0
+                } else {
+                    v.iter().copied().fold(0.0_f32, f32::max).max(f32::MIN_POSITIVE)
+                };
                 out.values = v.iter().map(|x| (x / max).clamp(0.0, 1.0)).collect();
             }
             scene.bodies.push(out);
@@ -1631,6 +1638,58 @@ impl Core {
             "body": name, "material": material_name,
             "frequencies_hz": r.modes.iter().map(|m| m.frequency_hz).collect::<Vec<_>>(),
             "elements": r.element_count, "voxel_size": r.voxel_size,
+        }))
+    }
+
+    /// Steady heat conduction through a body: `{body, material (a name, or {conductivity}
+    /// W/(m K)), temperatures: [{faces, celsius}], heat: [{faces, watts}], elements? (20000)}` →
+    /// `{min_temperature, max_temperature, max_at, heat_in, elements}`. The body shows its
+    /// temperatures, coolest to hottest.
+    fn heat(&mut self, p: &Value) -> Result<Value, String> {
+        let name = p["body"].as_str().ok_or("a study needs `body`")?;
+        let conductivity = match &p["material"] {
+            Value::Object(m) => m.get("conductivity").and_then(Value::as_f64),
+            v => trigon_sim::Material::conductivity(v.as_str().unwrap_or("steel")),
+        }
+        .filter(|k| *k > 0.0 && k.is_finite())
+        .ok_or("the material needs its thermal conductivity (W/m K)")?;
+        let faces =
+            |v: &Value| -> Vec<u32> { v.as_array().into_iter().flatten().filter_map(Value::as_u64).filter_map(|f| u32::try_from(f).ok()).collect() };
+        let temperatures: Vec<trigon_sim::FaceTemperature> = p["temperatures"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|t| Some(trigon_sim::FaceTemperature { faces: faces(&t["faces"]), celsius: t["celsius"].as_f64()? }))
+            .collect();
+        let heat: Vec<trigon_sim::FaceHeat> = p["heat"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|h| Some(trigon_sim::FaceHeat { faces: faces(&h["faces"]), watts: h["watts"].as_f64()? }))
+            .collect();
+        let mut study = trigon_sim::ThermalStudy::new(conductivity, temperatures, heat);
+        if let Some(n) = p["elements"].as_u64() {
+            study.resolution = trigon_sim::Resolution::TargetElements(usize::try_from(n).unwrap_or(20_000).clamp(500, 200_000));
+        }
+        let (mesh, map) = self.sim_mesh(name)?;
+        let sim_mesh = trigon_sim::Mesh { positions: mesh.positions.clone(), triangles: mesh.triangles.clone(), tri_face: mesh.tri_face.clone() };
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let r = trigon_sim::heat(&sim_mesh, &study, &cancel, &mut |_| {}).map_err(|e| e.to_string())?;
+        let span = (r.max_temperature - r.min_temperature).max(1e-12);
+        let shown: Vec<f32> = map
+            .iter()
+            .map(|i| ((r.vertex_temperature.get(*i as usize).copied().unwrap_or(r.min_temperature) - r.min_temperature) / span) as f32)
+            .collect();
+        self.mode_shapes.clear();
+        self.mode_vectors.clear();
+        self.shown_mode = None;
+        self.sim = Some(SimResults { body: name.to_owned(), revision: self.session.revision, stress: shown.clone(), displacement: shown });
+        self.sim_field = Some("temperature".into());
+        self.looks_revision += 1;
+        Ok(json!({
+            "body": name, "conductivity": conductivity,
+            "min_temperature": r.min_temperature, "max_temperature": r.max_temperature, "max_at": r.max_at,
+            "heat_in": r.heat_in, "elements": r.element_count, "voxel_size": r.voxel_size,
         }))
     }
 
@@ -1871,9 +1930,9 @@ impl Core {
     /// What the viewport shows of the last study: `stress`, `displacement`, or none.
     pub fn set_sim_field(&mut self, field: Option<&str>) -> Result<Value, String> {
         if let Some(f) = field
-            && !["stress", "displacement", "pressure"].contains(&f)
+            && !["stress", "displacement", "pressure", "temperature"].contains(&f)
         {
-            return Err(format!("no result `{f}` (stress, displacement, pressure)"));
+            return Err(format!("no result `{f}` (stress, displacement, pressure, temperature)"));
         }
         self.sim_field = field.map(str::to_owned);
         self.looks_revision += 1;
@@ -3091,6 +3150,43 @@ mod tests {
         }
         core.set_sim_field(Some("stress"))?;
         if core.scene().bodies[0].motion.is_empty() { Ok(()) } else { Err("a body swings with stress shown".into()) }
+    }
+
+    /// Steady heat: a steel bar 60 x 10 x 10 mm held at 20 C at one end with 5 W put in at the
+    /// other runs P L / (k A) = 60 K hotter there (k = 50 W/m K): 80 C. The body shows its
+    /// temperatures, coolest to hottest; an unknown conductivity is refused.
+    #[test]
+    fn a_heated_bar_has_its_temperatures() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 60, "width": 10, "height": 10 }))?;
+        let name = core.bodies()["bodies"][0]["name"].as_str().ok_or("no body")?.to_string();
+        let faces = core.sim_faces(&name)?;
+        let facing = |x: f64| {
+            faces["faces"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|f| f["normal"][0].as_f64().is_some_and(|n| (n - x).abs() < 1e-6))
+                .and_then(|f| f["face"].as_u64())
+                .ok_or(format!("no face facing x = {x}"))
+        };
+        let (cold, hot) = (facing(-1.0)?, facing(1.0)?);
+        let r = core.execute(
+            "trigon.heat",
+            &json!({ "body": name, "material": "steel", "temperatures": [{ "faces": [cold], "celsius": 20.0 }],
+                     "heat": [{ "faces": [hot], "watts": 5.0 }], "elements": 3000 }),
+        )?;
+        let max = r["max_temperature"].as_f64().ok_or(format!("no temperature: {r}"))?;
+        if (max - 80.0).abs() > 1.0 || (r["min_temperature"].as_f64().unwrap_or(0.0) - 20.0).abs() > 1e-6 {
+            return Err(format!("not 20 to 80 C: {r}"));
+        }
+        let values = core.scene().bodies[0].values.clone();
+        if !values.iter().any(|v| *v > 0.99) || !values.iter().any(|v| *v < 0.01) {
+            return Err("the temperatures are not shown coolest to hottest".into());
+        }
+        let custom = json!({ "body": name, "material": { "youngs_modulus": 1000.0, "poisson_ratio": 0.3 },
+                             "temperatures": [{ "faces": [cold], "celsius": 0.0 }], "heat": [] });
+        if core.execute("trigon.heat", &custom).is_ok() { Err("a material with no conductivity ran".into()) } else { Ok(()) }
     }
 
     /// The Drawing workspace's sheet options: given ones replace the defaults (an A4 portrait

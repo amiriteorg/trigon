@@ -129,7 +129,10 @@ exposure and background only reach the path tracer. In Render, the viewport beco
       0.2% of beam theory (`trigon-sim/tests/acceptance.rs`).
 - [x] Mode shapes animated: the body shown swings in its mode (on the GPU, a sixteenth of its size
       each way every 1.6 s), its edges hidden while it does.
-- [ ] Simulation: thermal, buckling.
+- [x] Simulation: steady heat (Heat in the study panel): faces held at a temperature, faces
+      heated with a power, the temperatures coloured on the body. A steel bar reads 20.00 and
+      220.00 C at its ends where Fourier's law gives 20 and 220.
+- [ ] Simulation: buckling; heat lost by convection to the air; thermal stress.
 - [ ] Wind tunnel: streamlines, a chosen slice plane.
 - [ ] Animation: several keyed joints, camera moves, explode in the clip; a storyboard.
 

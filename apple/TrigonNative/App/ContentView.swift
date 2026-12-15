@@ -29,6 +29,7 @@ struct ContentView: View {
     @State private var stressResult: StressResult?
     @State private var stressResults: [String: StressResult] = [:]
     @State private var modalResult: ModalResult?
+    @State private var thermalResult: ThermalResult?
     @State private var shownMode = 0
     @State private var solving = false
     @State private var simField: String? = "stress"
@@ -308,7 +309,7 @@ struct ContentView: View {
             if workspace == .drawing { makeSheet() }
             if workspace != .animation, preview != nil { togglePreview() }
             // Results colour the body in Simulation only.
-            Task { await document.setSimField(workspace == .simulation && (stressResult != nil || windResult != nil) ? simField : nil) }
+            Task { await document.setSimField(workspace == .simulation && (stressResult != nil || windResult != nil || modalResult != nil || thermalResult != nil) ? simField : nil) }
             syncDialog()
         }
         .onChange(of: study) { syncDialog() }
@@ -1024,6 +1025,7 @@ struct ContentView: View {
     /// Solves every load case, the one shown last so the viewport shows its field.
     private func solve() {
         if study.kind == .modes { return solveModes() }
+        if study.kind == .heat { return solveHeat() }
         let all = study.allJSON(bodies: bodyNames)
         let shown = study.shown.name
         let ordered = all.filter { $0.name != shown } + all.filter { $0.name == shown }
@@ -1044,6 +1046,24 @@ struct ContentView: View {
             }
             stressResult = stressResults[shown]
             if simField == nil, stressResult?.error == nil { simField = "stress" }
+        }
+    }
+
+    /// Runs the heat study on its body; the viewport shows the temperatures.
+    private func solveHeat() {
+        guard let json = study.heatJSON(bodies: bodyNames) else { return }
+        solving = true
+        thermalResult = nil
+        let started = Date()
+        Task {
+            defer { solving = false }
+            do {
+                let r = try await document.heat(json)
+                thermalResult = ThermalResult(json: r, seconds: Date().timeIntervalSince(started))
+                simField = "temperature"
+            } catch {
+                thermalResult = ThermalResult(error: error.localizedDescription)
+            }
         }
     }
 
@@ -1248,6 +1268,7 @@ struct ContentView: View {
                             showCase: showCase,
                             field: $simField, modal: modalResult, shownMode: shownMode,
                             showMode: { i in shownMode = i; Task { await document.showMode(i) } },
+                            thermal: thermalResult,
                             solve: solve, close: { stressPanel = false })
             }
         } else if workspace == .render {

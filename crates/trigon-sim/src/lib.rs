@@ -66,6 +66,7 @@ mod element;
 mod mapping;
 mod modal;
 mod solver;
+mod thermal;
 mod voxel;
 
 use std::collections::{BTreeSet, HashSet};
@@ -80,6 +81,7 @@ use crate::mapping::{cross, dot3, sub};
 use crate::voxel::{Grid, NONE, Topology};
 
 pub use crate::modal::{MAX_MODES, ModalResults, Mode, natural_frequencies};
+pub use crate::thermal::{FaceHeat, FaceTemperature, ThermalResults, ThermalStudy, heat};
 
 /// A closed, watertight triangle mesh of the body. Each triangle is tagged with its CAD face id.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -123,6 +125,24 @@ const MATERIALS: [(&str, f64, f64, f64, f64); 14] = [
     ("acetal", 2_900.0, 0.35, 65.0, 1410.0),
 ];
 
+/// Thermal conductivity, W/(m K), of the materials above, at room temperature.
+const CONDUCTIVITY: [(&str, f64); 14] = [
+    ("steel", 50.0),
+    ("stainless", 16.0),
+    ("aluminium", 167.0),
+    ("aluminium_7075", 130.0),
+    ("titanium", 7.0),
+    ("brass", 109.0),
+    ("copper", 390.0),
+    ("cast_iron", 52.0),
+    ("abs", 0.17),
+    ("pla", 0.13),
+    ("petg", 0.2),
+    ("nylon", 0.25),
+    ("polycarbonate", 0.2),
+    ("acetal", 0.31),
+];
+
 impl Material {
     /// The engineering materials a study can name, as [`Material::named`] takes them.
     pub fn names() -> Vec<&'static str> {
@@ -137,6 +157,13 @@ impl Material {
     /// A typical engineering material by name (handbook modulus, Poisson ratio and yield).
     pub fn named(name: &str) -> Option<Material> {
         Self::entry(name).map(|&(_, e, nu, y, _)| Material { youngs_modulus: e, poisson_ratio: nu, yield_strength: Some(y) })
+    }
+
+    /// The thermal conductivity, W/(m K), of a material [`Material::named`] knows (handbook
+    /// values at room temperature).
+    pub fn conductivity(name: &str) -> Option<f64> {
+        let name = if name == "aluminum" { "aluminium" } else { name };
+        CONDUCTIVITY.iter().find(|c| c.0 == name).map(|c| c.1)
     }
 
     /// The density, kg/m³, of a material [`Material::named`] knows.

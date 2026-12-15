@@ -3,7 +3,9 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
-use trigon_sim::{Load, Material, Mesh, Resolution, SimError, Stage, Study, natural_frequencies, solve};
+use trigon_sim::{
+    FaceHeat, FaceTemperature, Load, Material, Mesh, Resolution, SimError, Stage, Study, ThermalStudy, heat, natural_frequencies, solve,
+};
 
 trait Got<T> {
     fn got(self) -> Result<T, String>;
@@ -482,4 +484,66 @@ fn cantilever_natural_frequencies_match_beam_theory() -> Result<(), String> {
         return Err(format!("the first shape is {:.3} at the free end and {:.3} at the clamp", at(l), at(0.0)));
     }
     Ok(())
+}
+
+/// Steady heat flow along a steel bar 100 x 10 x 10 mm (k = 50 W/m K): one end held at 20 C
+/// and 10 W put in at the other, the far end runs P L / (k A) = 200 K hotter, 220 C, and the
+/// middle half way; held at 0 C and 100 C at its ends instead, it is 50 C in the middle.
+#[test]
+fn a_bar_conducts_as_fourier_says() -> Result<(), String> {
+    let mesh = box_mesh([100.0, 10.0, 10.0], 4);
+    let mut study =
+        ThermalStudy::new(50.0, vec![FaceTemperature { faces: vec![MINUS_X], celsius: 20.0 }], vec![FaceHeat { faces: vec![PLUS_X], watts: 10.0 }]);
+    study.resolution = Resolution::VoxelSize(2.5);
+    let start = Instant::now();
+    let r = heat(&mesh, &study, &AtomicBool::new(false), &mut |_| {}).got()?;
+    let at = |x: f64| -> f64 {
+        let (sum, n) = mesh
+            .positions
+            .iter()
+            .zip(&r.vertex_temperature)
+            .filter(|(p, _)| (p[0] - x).abs() < 1e-9)
+            .fold((0.0, 0.0), |(s, n), (_, t)| (s + t, n + 1.0));
+        sum / n
+    };
+    println!(
+        "bar ends {:.2} C and {:.2} C, largest {:.2} C, {} elements, {:?}",
+        at(0.0),
+        at(100.0),
+        r.max_temperature,
+        r.element_count,
+        start.elapsed()
+    );
+    if (at(100.0) - 220.0).abs() > 2.2 || (at(0.0) - 20.0).abs() > 1e-9 {
+        return Err(format!("the ends are {:.2} C and {:.2} C, not 20 and 220", at(0.0), at(100.0)));
+    }
+    if (at(50.0) - 120.0).abs() > 1.2 {
+        return Err(format!("the middle is {:.2} C, not 120", at(50.0)));
+    }
+    let mut held = ThermalStudy::new(
+        50.0,
+        vec![FaceTemperature { faces: vec![MINUS_X], celsius: 0.0 }, FaceTemperature { faces: vec![PLUS_X], celsius: 100.0 }],
+        vec![],
+    );
+    held.resolution = Resolution::VoxelSize(2.5);
+    let r = heat(&mesh, &held, &AtomicBool::new(false), &mut |_| {}).got()?;
+    if (at_of(&mesh, &r.vertex_temperature, 50.0) - 50.0).abs() > 0.5 || (r.max_temperature - 100.0).abs() > 1e-6 || r.min_temperature.abs() > 1e-6 {
+        return Err(format!(
+            "held at 0 and 100: middle {:.2}, range {:.2} to {:.2}",
+            at_of(&mesh, &r.vertex_temperature, 50.0),
+            r.min_temperature,
+            r.max_temperature
+        ));
+    }
+    // Nothing held: no steady state.
+    if heat(&mesh, &ThermalStudy::new(50.0, vec![], vec![FaceHeat { faces: vec![PLUS_X], watts: 1.0 }]), &AtomicBool::new(false), &mut |_| {}).is_ok()
+    {
+        return Err("a study with no face held at a temperature ran".into());
+    }
+    Ok(())
+}
+
+fn at_of(mesh: &Mesh, t: &[f64], x: f64) -> f64 {
+    let (sum, n) = mesh.positions.iter().zip(t).filter(|(p, _)| (p[0] - x).abs() < 1e-9).fold((0.0, 0.0), |(s, n), (_, t)| (s + t, n + 1.0));
+    sum / n
 }

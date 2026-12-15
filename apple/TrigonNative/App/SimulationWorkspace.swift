@@ -15,18 +15,21 @@ struct StressPanel: View {
     var modal: ModalResult? = nil
     var shownMode = 0
     var showMode: (Int) -> Void = { _ in }
+    /// The last heat study.
+    var thermal: ThermalResult? = nil
     var solve: () -> Void
     var close: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 11) {
-            PanelHeader(icon: "tg_compute", title: study.kind == .modes ? "Natural Frequencies" : "Static Stress", close: close)
+            PanelHeader(icon: "tg_compute", title: title, close: close)
             Picker("Study", selection: $study.kind) {
                 Text("Stress").tag(StressStudy.Kind.stress)
                 Text("Frequencies").tag(StressStudy.Kind.modes)
+                Text("Heat").tag(StressStudy.Kind.heat)
             }
             .labelsHidden().pickerStyle(.segmented)
-            Text(bodyName.map { "On \($0)" } ?? (study.kind == .modes ? "Tap the faces to hold fixed." : "Tap the faces to hold fixed, then the faces to load."))
+            Text(bodyName.map { "On \($0)" } ?? hint)
                 .font(.system(size: 11)).foregroundStyle(Theme.dim)
             row("Material") {
                 ChoiceMenu(title: "Material", selection: $study.material, options: StressStudy.menu.map { ($0, StressStudy.title($0)) })
@@ -40,9 +43,14 @@ struct StressPanel: View {
                     numberField("Yield MPa", $study.customMaterial.yieldMPa)
                     numberField("kg/m³", $study.customMaterial.density)
                 }
+                if study.kind == .heat { numberField("W/m·K", $study.customMaterial.conductivity) }
             }
-            pickField("Fixed", .fixed, count: study.fixed.count)
-            if study.kind == .modes {
+            pickField(study.kind == .heat ? "Held" : "Fixed", .fixed, count: study.fixed.count)
+            if study.kind == .heat {
+                row("At") { unitField("Temperature", $study.heldCelsius, "°C") }
+                pickField("Heated", .load, count: study.loaded.count)
+                row("Power") { unitField("Power", $study.watts, "W") }
+            } else if study.kind == .modes {
                 row("Modes") {
                     Stepper(value: $study.modeCount, in: 1...20) {
                         Text("\(study.modeCount)").font(.system(size: 12).monospacedDigit())
@@ -116,6 +124,8 @@ struct StressPanel: View {
             .disabled(!canSolve)
             if study.kind == .modes {
                 if let modal { modes(modal) }
+            } else if study.kind == .heat {
+                if let thermal { heat(thermal) }
             } else {
                 if let r = results[study.shown.name] { self.results(r) }
                 if results.count > 1 { caseTable }
@@ -125,6 +135,62 @@ struct StressPanel: View {
         .frame(width: Theme.panelWidth)
         .foregroundStyle(Theme.text)
         .glassPane()
+    }
+
+    private var title: String {
+        switch study.kind {
+        case .stress: "Static Stress"
+        case .modes: "Natural Frequencies"
+        case .heat: "Thermal"
+        }
+    }
+
+    private var hint: String {
+        switch study.kind {
+        case .stress: "Tap the faces to hold fixed, then the faces to load."
+        case .modes: "Tap the faces to hold fixed."
+        case .heat: "Tap the faces held at a temperature, then the faces heated."
+        }
+    }
+
+    /// A number with its unit after it, as the load's fields are.
+    private func unitField(_ label: String, _ value: Binding<Double>, _ unit: String) -> some View {
+        HStack(spacing: 4) {
+            TextField(label, value: value, format: .number)
+                .textFieldStyle(.plain).font(.system(size: 12).monospacedDigit())
+                #if os(iOS)
+                .keyboardType(.numbersAndPunctuation)
+                #endif
+            Text(unit).font(.system(size: 11)).foregroundStyle(Theme.dim)
+        }
+        .padding(.horizontal, 8).padding(.vertical, 5)
+        .background(Theme.field, in: RoundedRectangle(cornerRadius: 5))
+    }
+
+    /// The heat study's answer: the coolest and hottest, and the colours between.
+    @ViewBuilder private func heat(_ r: ThermalResult) -> some View {
+        Rectangle().fill(Theme.border).frame(height: 1)
+        if let e = r.error {
+            Text(e).font(.system(size: 11)).foregroundStyle(Theme.dim)
+        } else {
+            VStack(alignment: .leading, spacing: 6) {
+                number("Hottest", ThermalResult.celsius(r.hottest), strong: true)
+                number("Coolest", ThermalResult.celsius(r.coolest))
+                Text(String(format: "%d elements, %.1f s", r.elements, r.seconds)).font(.system(size: 11)).foregroundStyle(Theme.dim)
+                VStack(spacing: 2) {
+                    LinearGradient(colors: [Color(red: 0.10, green: 0.25, blue: 0.90), Color(red: 0.05, green: 0.75, blue: 0.95),
+                                            Color(red: 0.20, green: 0.85, blue: 0.30), Color(red: 0.98, green: 0.85, blue: 0.15),
+                                            Color(red: 0.90, green: 0.15, blue: 0.10)], startPoint: .leading, endPoint: .trailing)
+                        .frame(height: 8).clipShape(Capsule())
+                    HStack {
+                        Text(ThermalResult.celsius(r.coolest)).font(.system(size: 11))
+                        Spacer()
+                        Text(ThermalResult.celsius(r.hottest)).font(.system(size: 11))
+                    }
+                    .foregroundStyle(Theme.dim)
+                }
+            }
+        }
     }
 
     private func numberField(_ label: String, _ value: Binding<Double>) -> some View {
@@ -142,7 +208,12 @@ struct StressPanel: View {
 
     private var canSolve: Bool {
         let bodies = [study.body ?? -1: "body"]
-        return !solving && (study.kind == .modes ? study.modesJSON(bodies: bodies) : study.json(bodies: bodies)) != nil
+        let json = switch study.kind {
+        case .modes: study.modesJSON(bodies: bodies)
+        case .heat: study.heatJSON(bodies: bodies)
+        case .stress: study.json(bodies: bodies)
+        }
+        return !solving && json != nil
     }
 
     /// The modes found, lowest first; a tap shows that mode's movement on the body.

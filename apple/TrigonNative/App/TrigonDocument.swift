@@ -210,6 +210,13 @@ final class TrigonDocument: ReferenceFileDocument {
         return answer
     }
 
+    /// Runs a steady heat study (`trigon.heat`) and shows the temperatures. Not an undo step.
+    func heat(_ study: [String: Any]) async throws -> [String: Any] {
+        let answer = try await engine.execute("trigon.heat", study) as? [String: Any] ?? [:]
+        scene = await engine.scene().dressed(looks.faceLooks)
+        return answer
+    }
+
     /// Shows mode `i` (0 the lowest) of the last natural-frequency study.
     func showMode(_ i: Int) async {
         _ = try? await engine.execute("trigon.show_mode", ["mode": i])
