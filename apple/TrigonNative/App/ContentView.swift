@@ -1342,7 +1342,9 @@ struct ContentView: View {
                                 features: document.timeline.filter { $0.kind != "Sketch" }.map(\.name),
                                 run: run, close: { showingConfigurations = false })
         } else if let id = feature, let f = document.timeline.first(where: { $0.id == id }) {
-            panel { Form { FeatureInspector(document: document, feature: f) { feature = nil } }.formStyle(.grouped).scrollContentBackground(.hidden) }
+            // Not a Form: one scrolls itself, so in the keyboard's scroll view it measured
+            // nothing tall and the inspector never showed.
+            panel(fits: true) { FeatureInspector(document: document, feature: f) { feature = nil } }
         } else if let s = document.sketch {
             panel(fits: true) {
                 VStack(alignment: .leading, spacing: 8) {
@@ -1712,33 +1714,35 @@ struct FeatureInspector: View {
     @State private var problem: String?
 
     var body: some View {
-        Section {
+        VStack(alignment: .leading, spacing: 10) {
+            PanelHeader(icon: FeatureIcon.of(feature.kind), title: feature.name, close: close)
             if inputs.isEmpty {
-                Text("No values to change.").foregroundStyle(.secondary)
+                Text("No values to change.").font(.system(size: 12)).foregroundStyle(Theme.dim)
             }
             ForEach($inputs) { $input in
-                LabeledContent(input.label) {
-                    HStack(spacing: 4) {
-                        TextField(input.label, text: $input.expression)
-                            .multilineTextAlignment(.trailing)
-                            .onSubmit { apply(input) }
-                            #if os(iOS)
-                            .keyboardType(.numbersAndPunctuation)
-                            #endif
-                        Text(input.unit).foregroundStyle(.secondary)
-                    }
+                HStack(spacing: 6) {
+                    Text(input.label).font(.system(size: 12))
+                    Spacer(minLength: 8)
+                    TextField(input.label, text: $input.expression)
+                        .textFieldStyle(.plain).font(.system(size: 12).monospacedDigit())
+                        .multilineTextAlignment(.trailing)
+                        .autocorrectionDisabled()
+                        .onSubmit { apply(input) }
+                        #if os(iOS)
+                        .keyboardType(.numbersAndPunctuation)
+                        .textInputAutocapitalization(.never)
+                        #endif
+                        .padding(.horizontal, 7).padding(.vertical, 5)
+                        .frame(width: 110)
+                        .background(Theme.field, in: RoundedRectangle(cornerRadius: 5))
+                    Text(input.unit).font(.system(size: 11)).foregroundStyle(Theme.dim).frame(width: 28, alignment: .leading)
                 }
             }
             if let problem = feature.error ?? feature.warning ?? problem {
-                Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(Theme.danger).font(.callout)
-            }
-        } header: {
-            HStack {
-                Text(feature.name)
-                Spacer()
-                Button("Done", action: close).font(.callout)
+                Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(Theme.danger).font(.system(size: 12))
             }
         }
+        .padding(14)
         .task(id: "\(feature.id)-\(document.scene.revision)") { await load() }
     }
 
