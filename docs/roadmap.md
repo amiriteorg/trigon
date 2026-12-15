@@ -65,7 +65,8 @@ exposure and background only reach the path tracer. In Render, the viewport beco
       dragged to set that axis's offset, the move previewed live.
 - [x] A turn ring on the gizmo: dragged round, it turns the bodies about their middle in 5°
       steps (the move now pivots there, not at the world origin).
-- [ ] A drag handle for Revolve's angle.
+- [x] Revolve's angle ring: about the revolve axis (the sketch's X or Y, or a world axis), level
+      with the profiles; dragged round, it sets the angle (1° to 360°), the revolve previewed live.
 - [x] A command ring (press and hold empty space): New Sketch, Extrude, Fillet, Shell, Move,
       Combine, Box and Hole round the finger, kept on screen; a tap opens one.
 - [ ] The ring's commands chosen by what is used most. (On the Mac a right-click on empty space

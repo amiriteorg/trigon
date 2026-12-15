@@ -102,6 +102,8 @@ final class ViewportModel: ObservableObject {
     struct GizmoTurn: Equatable {
         var centre: SIMD3<Double>
         var value: Double
+        /// The axis it turns about (Move's is Z; Revolve's its revolve axis).
+        var axis = SIMD3<Double>(0, 0, 1)
     }
 
     var gizmoTurn: GizmoTurn? { didSet { if gizmoTurn != oldValue { updateOverlays(); redraw() } } }
@@ -115,9 +117,12 @@ final class ViewportModel: ObservableObject {
     private func turnRing(_ t: GizmoTurn) -> [SIMD3<Double>] {
         guard let cam = renderer?.camera else { return [] }
         let r = 95 * cam.scale(atDepth: max(cam.depth(of: t.centre), 1e-6), height: size.y)
+        let n = simd_normalize(t.axis)
+        let u = simd_normalize(simd_cross(n, abs(n.z) < 0.9 ? SIMD3(0, 0, 1) : SIMD3(1, 0, 0)))
+        let v = simd_cross(n, u)
         return (0...48).map { i in
             let a = Double(i) / 48 * 2 * .pi
-            return t.centre + SIMD3(cos(a), sin(a), 0) * r
+            return t.centre + (u * cos(a) + v * sin(a)) * r
         }
     }
 
@@ -905,7 +910,7 @@ final class ViewportModel: ObservableObject {
             let ring = turnRing(t).compactMap { cam.project($0, size: size) }
             if let nearest = ring.map({ simd_distance($0, p) }).min(), nearest <= 22 {
                 // Seen from below, a turn round +Z goes the other way on screen.
-                let sign = simd_dot(cam.back, SIMD3(0, 0, 1)) >= 0 ? -1.0 : 1.0
+                let sign = simd_dot(cam.back, simd_normalize(t.axis)) >= 0 ? -1.0 : 1.0
                 turnDrag = (c, atan2(p.y - c.y, p.x - c.x), t.value, sign)
                 return
             }

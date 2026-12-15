@@ -82,4 +82,19 @@ final class PullHandleTests: XCTestCase {
         XCTAssertEqual(wall.normal, SIMD3(0, -1, 0), "into the body")
         XCTAssertNil(PullHandle(face: Pick(kind: .face, body: 0, index: 9, point: .zero), in: body, distance: 1, inward: false))
     }
+
+    /// Revolve's angle ring turns about the revolve axis (the sketch's X or Y, or a world axis),
+    /// standing on the axis level with the profiles' middle.
+    func testTheRevolveRingStandsOnTheAxis() throws {
+        let json: [String: Any] = ["outline": [[5, 0, 0], [15, 0, 0], [15, 0, 10], [5, 0, 10]], "holes": [], "point": [10, 5], "area": 100,
+                                   "plane": ["origin": [0, 0, 0], "x": [1, 0, 0], "y": [0, 0, 1]]]
+        let profile = try XCTUnwrap(SketchProfile(json: json))
+        let sketchY = try XCTUnwrap(RevolveAxis.ring(axis: "y", profiles: [profile]))
+        XCTAssertEqual(sketchY.axis, SIMD3(0, 0, 1))
+        XCTAssertEqual(sketchY.centre, SIMD3(0, 0, 5), "on the axis, level with the middle")
+        let worldX = try XCTUnwrap(RevolveAxis.ring(axis: "X", profiles: [profile]))
+        XCTAssertEqual(worldX.axis, SIMD3(1, 0, 0))
+        XCTAssertEqual(worldX.centre, SIMD3(10, 0, 0))
+        XCTAssertNil(RevolveAxis.ring(axis: "y", profiles: []))
+    }
 }

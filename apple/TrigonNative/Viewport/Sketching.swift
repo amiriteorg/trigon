@@ -715,6 +715,12 @@ struct SketchProfile: Equatable, Sendable {
     var holes: [[SIMD3<Double>]]
     var point: SIMD2<Double>
     var area: Double
+    /// The sketch's plane (origin, x, y) when the engine said it.
+    var plane: (origin: SIMD3<Double>, x: SIMD3<Double>, y: SIMD3<Double>)?
+
+    static func == (a: SketchProfile, b: SketchProfile) -> Bool {
+        a.outline == b.outline && a.holes == b.holes && a.point == b.point && a.area == b.area
+    }
 
     init?(json: [String: Any]) {
         func v3(_ any: Any?) -> SIMD3<Double>? {
@@ -726,6 +732,9 @@ struct SketchProfile: Equatable, Sendable {
         holes = (json["holes"] as? [[Any]] ?? []).map { $0.compactMap(v3) }
         point = SIMD2(p[0].doubleValue, p[1].doubleValue)
         area = (json["area"] as? NSNumber)?.doubleValue ?? 0
+        if let pl = json["plane"] as? [String: Any], let o = v3(pl["origin"]), let x = v3(pl["x"]), let y = v3(pl["y"]) {
+            plane = (o, x, y)
+        }
         guard outline.count >= 3 else { return nil }
     }
 
@@ -995,5 +1004,28 @@ struct ConstraintMark: Equatable, Sendable {
             return ConstraintMark(id: id, kind: kind, anchors: anchors, value: (c["value"] as? NSNumber)?.doubleValue,
                                   driven: c["driven"] as? Bool ?? false, param: c["param"] as? String)
         }
+    }
+}
+
+/// Revolve's axis and its angle ring: about the sketch's X or Y (through the sketch's origin)
+/// or a world axis (through the world's), the ring standing on the axis level with the
+/// profiles' middle.
+enum RevolveAxis {
+    static func ring(axis: String, profiles: [SketchProfile]) -> (centre: SIMD3<Double>, axis: SIMD3<Double>)? {
+        let points = profiles.flatMap(\.outline)
+        guard !points.isEmpty else { return nil }
+        let middle = points.reduce(.zero, +) / Double(points.count)
+        let line: (SIMD3<Double>, SIMD3<Double>)
+        switch axis {
+        case "x", "y":
+            guard let pl = profiles.first?.plane else { return nil }
+            line = (pl.origin, simd_normalize(axis == "x" ? pl.x : pl.y))
+        case "X": line = (.zero, SIMD3(1, 0, 0))
+        case "Y": line = (.zero, SIMD3(0, 1, 0))
+        case "Z": line = (.zero, SIMD3(0, 0, 1))
+        default: return nil
+        }
+        let along = simd_dot(middle - line.0, line.1)
+        return (line.0 + line.1 * along, line.1)
     }
 }

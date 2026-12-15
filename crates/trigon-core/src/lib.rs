@@ -1269,6 +1269,9 @@ impl Core {
                     "holes": pr.region.holes.iter().map(ring).collect::<Vec<_>>(),
                     "point": [inside.x, inside.y],
                     "area": pr.area,
+                    // The sketch's plane: Revolve's sketch axes, and where the profile lies.
+                    "plane": { "origin": [ss.plane.origin.x, ss.plane.origin.y, ss.plane.origin.z],
+                               "x": [ss.plane.x.x, ss.plane.x.y, ss.plane.x.z], "y": [ss.plane.y.x, ss.plane.y.y, ss.plane.y.z] },
                 })
             })
             .collect();
@@ -2232,6 +2235,33 @@ mod tests {
         } else {
             Err(format!("no 30 mm dimension drawn: {marks:?}"))
         }
+    }
+
+    /// A finished sketch's profiles say the sketch's plane (origin, x, y), so Revolve can turn
+    /// about the sketch's own axes: a rectangle on XZ lies in that plane.
+    #[test]
+    fn profiles_carry_their_sketch_plane() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("sketch.create", &json!({ "plane": "XZ" }))?;
+        core.execute("sketch.rectangle.two_point", &json!({ "p0": [5, 0], "p1": [15, 10] }))?;
+        let name = core.sketch()["name"].as_str().ok_or("no sketch")?.to_owned();
+        core.execute("sketch.finish", &json!({}))?;
+        let list = core.profiles(&name);
+        let first = list.as_array().and_then(|l| l.first()).ok_or(format!("no profiles: {list}"))?;
+        let v = |k: &str| -> Option<[f64; 3]> {
+            let a: Vec<f64> = first["plane"][k].as_array()?.iter().filter_map(Value::as_f64).collect();
+            Some([*a.first()?, *a.get(1)?, *a.get(2)?])
+        };
+        let (o, x, y) = (v("origin").ok_or("no origin")?, v("x").ok_or("no x")?, v("y").ok_or("no y")?);
+        let n = [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]];
+        for p in first["outline"].as_array().into_iter().flatten() {
+            let q: Vec<f64> = p.as_array().into_iter().flatten().filter_map(Value::as_f64).collect();
+            let off = (q[0] - o[0]) * n[0] + (q[1] - o[1]) * n[1] + (q[2] - o[2]) * n[2];
+            if off.abs() > 1e-6 {
+                return Err(format!("{q:?} is {off} off the plane {o:?} {x:?} {y:?}"));
+            }
+        }
+        Ok(())
     }
 
     /// What the inspector does with a size typed after drawing: the rectangle's reply names its

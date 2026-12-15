@@ -618,6 +618,20 @@ struct ContentView: View {
     /// Move's gizmo: an arrow per axis from the picked bodies' middle (at rest), moved by the
     /// dialog's X, Y and Z; dragging one sets that value, which the live preview shows.
     private func syncGizmo() {
+        // Revolve: a ring about its axis, round the profiles, dragged to set the angle.
+        if workspace == .design, let d = dialog, d.command == .revolve, (d.choices["extent"] ?? "angle") == "angle" {
+            viewport.gizmo = []
+            viewport.onGizmo = nil
+            let chosen = viewport.pickedProfiles.isEmpty ? viewport.profiles
+                : viewport.pickedProfiles.sorted().filter { $0 < viewport.profiles.count }.map { viewport.profiles[$0] }
+            if let ring = RevolveAxis.ring(axis: d.choices["axis"] ?? "x", profiles: chosen) {
+                viewport.gizmoTurn = ViewportModel.GizmoTurn(centre: ring.centre, value: d.values["Angle"] ?? 360, axis: ring.axis)
+                viewport.onGizmoTurn = { v in dialog?.values["Angle"] = min(max(v, 1), 360) }
+            } else {
+                viewport.gizmoTurn = nil
+            }
+            return
+        }
         guard workspace == .design, let d = dialog, d.command == .move else {
             gizmoCentre = nil
             viewport.gizmo = []
