@@ -96,7 +96,7 @@ mod sheet;
 mod svg;
 mod view;
 
-pub use drawing::{Anchor, DetailSpec, Drawing, DrawingOptions, Entity, Layer, PartsRow, PlacedView, make_drawing};
+pub use drawing::{Anchor, DetailSpec, Drawing, DrawingOptions, Entity, Layer, LengthUnit, PartsRow, PlacedView, make_drawing};
 pub use geom::Rect;
 pub use hlr::{Circle2, Segment2, ViewProjection, project_view};
 pub use mesh::{EdgeOptions, Mesh, WELD_MM};

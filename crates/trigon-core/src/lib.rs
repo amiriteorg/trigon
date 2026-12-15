@@ -1455,7 +1455,10 @@ impl Core {
             .map(|n| n.to_string_lossy().into_owned())
             .filter(|n| !n.is_empty())
             .unwrap_or_else(|| self.session.doc.name.clone());
-        let base = trigon_drawing::DrawingOptions { title: name.clone(), part_name: name, ..Default::default() };
+        // Written in the units the design is shown in (its lengths stay in mm).
+        let units = self.studio.as_ref().and_then(|s| s.units.clone()).unwrap_or_else(|| "mm".into());
+        let units: trigon_drawing::LengthUnit = serde_json::from_value(json!(units)).map_err(|e| format!("drawing units: {e}"))?;
+        let base = trigon_drawing::DrawingOptions { title: name.clone(), part_name: name, units, ..Default::default() };
         let mut merged = serde_json::to_value(&base).map_err(|e| e.to_string())?;
         if let (Some(m), Some(given)) = (merged.as_object_mut(), options.as_object()) {
             for (k, v) in given {
@@ -3434,6 +3437,26 @@ mod tests {
         let lump = 20.0 + (steady - 20.0) * (1.0 - (-600.0 / (8960.0 * 6.0e-6 * 385.0 / 0.065f64)).exp());
         let end = *hot.last().unwrap_or(&0.0);
         if (end - lump).abs() > 0.05 * (lump - 20.0) { Err(format!("after 600 s the hottest is {end:.1} C, the lump {lump:.1}")) } else { Ok(()) }
+    }
+
+    /// A design shown in inches is drawn in inches: its dimensions and the title block's units.
+    #[test]
+    fn a_drawing_is_in_the_units_shown() -> Result<(), String> {
+        let dir = std::env::temp_dir().join(format!("trigon-core-units-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).got()?;
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 50.8, "width": 25.4, "height": 12.7 }))?;
+        core.execute("trigon.units", &json!({ "units": "in" }))?;
+        let out = dir.join("Inches.svg").display().to_string();
+        core.drawing_with(&out, &json!({}))?;
+        let svg = std::fs::read_to_string(&out).got()?;
+        let _ = std::fs::remove_dir_all(&dir);
+        for want in [">2<", ">1<", ">0.5<", ">in<"] {
+            if !svg.contains(want) {
+                return Err(format!("no {want} in the drawing"));
+            }
+        }
+        if svg.contains(">50.8<") { Err("still in millimetres".into()) } else { Ok(()) }
     }
 
     /// The Drawing workspace's sheet options: given ones replace the defaults (an A4 portrait

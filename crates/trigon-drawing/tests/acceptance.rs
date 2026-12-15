@@ -2,8 +2,8 @@
 //! file formats, and hostile input.
 
 use trigon_drawing::{
-    DetailSpec, DrawingError, DrawingOptions, EdgeOptions, Entity, Mesh, Orientation, PartsRow, Projection, Rect, STANDARD_SCALES, Scale, Section,
-    Segment2, SheetSize, Step, ViewKind, make_drawing, project_view, section_view,
+    DetailSpec, DrawingError, DrawingOptions, EdgeOptions, Entity, LengthUnit, Mesh, Orientation, PartsRow, Projection, Rect, STANDARD_SCALES, Scale,
+    Section, Segment2, SheetSize, Step, ViewKind, make_drawing, project_view, section_view,
 };
 
 /// A test's way to take a value or fail with why (the workspace lints forbid unwrap()).
@@ -464,6 +464,24 @@ fn views_are_aligned_in_projection_order() -> Result<(), String> {
 }
 
 // ---------------------------------------------------------------- 4. dimensions
+
+/// A drawing in inches writes its lengths in inches (the meshes stay in mm), says so in the
+/// title block, and lists its holes in inches.
+#[test]
+fn a_drawing_in_inches_writes_inches() -> Result<(), String> {
+    let opts = DrawingOptions { units: LengthUnit::In, hole_table: Some(ViewKind::Top), ..DrawingOptions::default() };
+    let d = make_drawing(&[block_with_hole(50.8, 25.4, 12.7, 3.175, 32)], &opts).got()?;
+    let texts = d.texts();
+    for want in ["2", "1", "0.5", "in", "TAG"] {
+        check(texts.contains(&want), || format!("no {want:?} in {texts:?}"))?;
+    }
+    check(texts.iter().any(|t| t.ends_with("0.25")), || format!("no hole of 0.25 in in {texts:?}"))?;
+    check(!texts.contains(&"50.8") && !texts.contains(&"mm"), || format!("millimetres still written: {texts:?}"))?;
+    // A metric drawing is as it was.
+    let texts = make_drawing(&[block_with_hole(50.8, 25.4, 12.7, 3.175, 32)], &DrawingOptions::default()).got()?.texts().join("|");
+    check(texts.contains("50.8") && texts.contains("|mm|"), || format!("mm drawing changed: {texts}"))?;
+    Ok(())
+}
 
 #[test]
 fn overall_dimensions_read_the_true_sizes() -> Result<(), String> {

@@ -227,6 +227,51 @@ pub struct DrawingOptions {
     /// An area of a principal view drawn again larger in a free part of the sheet.
     #[serde(default)]
     pub detail: Option<DetailSpec>,
+    /// The unit its lengths are written in (the meshes are in mm whatever it is).
+    #[serde(default)]
+    pub units: LengthUnit,
+}
+
+/// A unit a drawing writes its lengths in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LengthUnit {
+    #[default]
+    Mm,
+    Cm,
+    M,
+    In,
+}
+
+impl LengthUnit {
+    /// What the title block calls it.
+    pub fn name(self) -> &'static str {
+        match self {
+            LengthUnit::Mm => "mm",
+            LengthUnit::Cm => "cm",
+            LengthUnit::M => "m",
+            LengthUnit::In => "in",
+        }
+    }
+
+    /// `mm` millimetres written in this unit: two decimals in mm and cm, three in m and
+    /// inches, without trailing zeros (40 mm reads "40", 1.5748 in reads "1.575").
+    pub fn format(self, mm: f64) -> String {
+        let (per, decimals) = match self {
+            LengthUnit::Mm => (1.0, 2),
+            LengthUnit::Cm => (10.0, 2),
+            LengthUnit::M => (1000.0, 3),
+            LengthUnit::In => (25.4, 3),
+        };
+        let step = 10f64.powi(decimals);
+        let r = (mm / per * step).round() / step;
+        if (r - r.round()).abs() < 1e-9 {
+            format!("{}", r.round() as i64)
+        } else {
+            let s = format!("{r:.*}", decimals as usize);
+            s.trim_end_matches('0').trim_end_matches('.').to_string()
+        }
+    }
 }
 
 /// A detail view: the area of `view` within `radius` of `center` (model mm in the view's
@@ -281,6 +326,7 @@ impl Default for DrawingOptions {
             section: None,
             hole_table: None,
             detail: None,
+            units: LengthUnit::Mm,
         }
     }
 }
@@ -424,7 +470,7 @@ pub fn make_drawing(bodies: &[Mesh], opts: &DrawingOptions) -> Result<Drawing, D
             let Some(p) = views.iter().position(|x| *x == v).and_then(|i| projections.get(i)).filter(|_| v.is_principal()) else {
                 return Err(DrawingError::InvalidOption(format!("the hole table's view, {}, is not a principal view on the sheet", v.name())));
             };
-            hole_table_rows(p)
+            hole_table_rows(p, opts.units)
         }
         None => (Vec::new(), Vec::new()),
     };
@@ -844,9 +890,11 @@ fn view_block(
         for d in dims {
             match d {
                 DimDir::Horizontal => {
-                    entities.extend(dim_horizontal(geometry.min[0], geometry.max[0], geometry.min[1], &format_mm(p.bounds.width())))
+                    entities.extend(dim_horizontal(geometry.min[0], geometry.max[0], geometry.min[1], &opts.units.format(p.bounds.width())))
                 }
-                DimDir::Vertical => entities.extend(dim_vertical(geometry.min[1], geometry.max[1], geometry.min[0], &format_mm(p.bounds.height()))),
+                DimDir::Vertical => {
+                    entities.extend(dim_vertical(geometry.min[1], geometry.max[1], geometry.min[0], &opts.units.format(p.bounds.height())))
+                }
             }
         }
     }
@@ -861,8 +909,8 @@ fn view_block(
         // tessellations comes out a hair different and still reads the same.
         let mut groups: Vec<(f64, Vec<V2>)> = Vec::new();
         for c in &p.visible_circles {
-            let printed = format_mm(2.0 * c.radius);
-            let same = |r: f64| format_mm(2.0 * r) == printed;
+            let printed = opts.units.format(2.0 * c.radius);
+            let same = |r: f64| opts.units.format(2.0 * r) == printed;
             match groups.iter_mut().find(|(r, _)| same(*r)) {
                 Some((_, centres)) => {
                     if !centres.iter().any(|cc| (cc[0] - c.center[0]).abs() < 1e-9 && (cc[1] - c.center[1]).abs() < 1e-9) {
@@ -906,7 +954,7 @@ fn view_block(
                 })
         };
         for (radius, centres) in &groups {
-            let size = format!("{DIAMETER}{}", format_mm(2.0 * radius));
+            let size = format!("{DIAMETER}{}", opts.units.format(2.0 * radius));
             let text = if centres.len() > 1 { format!("{}× {size}", centres.len()) } else { size };
             let mut holes = centres.clone();
             holes.sort_by(|a, b| (b[0] + b[1]).total_cmp(&(a[0] + a[1])));
@@ -1150,7 +1198,7 @@ fn title_block_entities(tb: &Rect, opts: &DrawingOptions, scale: Scale, date: &s
         (1, 0.0, 50.0, "DRAWN BY", &opts.drawn_by, 3.5),
         (1, 50.0, 90.0, "DATE", date, 3.5),
         (1, 90.0, 120.0, "SCALE", &scale_text, 3.5),
-        (1, 120.0, 150.0, "UNITS", "mm", 3.5),
+        (1, 120.0, 150.0, "UNITS", opts.units.name(), 3.5),
         (1, 150.0, 180.0, "SHEET SIZE", &sheet, 3.5),
         (2, 0.0, 40.0, "PROJECTION", "", 3.5),
         (2, 40.0, 90.0, "METHOD", opts.projection.label(), 3.5),
@@ -1403,7 +1451,7 @@ fn tags_clear(tags: &[HoleTag], k: f64, view: &[Entity], height: f64) -> Vec<Ent
 /// A view's holes for the hole table: the rows (tag, x, y, size) and each hole's tag, centre
 /// and radius on the view (model units). Tagged A1, A2… from the top left, row by row;
 /// positions from the view's lower left corner.
-fn hole_table_rows(p: &ViewProjection) -> (Vec<[String; 4]>, Vec<HoleTag>) {
+fn hole_table_rows(p: &ViewProjection, units: LengthUnit) -> (Vec<[String; 4]>, Vec<HoleTag>) {
     let mut circles = p.visible_circles.clone();
     let tol = p.bounds.width().max(p.bounds.height()) * 1e-6;
     circles.sort_by(
@@ -1419,9 +1467,9 @@ fn hole_table_rows(p: &ViewProjection) -> (Vec<[String; 4]>, Vec<HoleTag>) {
         let tag = format!("A{}", i + 1);
         rows.push([
             tag.clone(),
-            format_mm(c.center[0] - origin[0]),
-            format_mm(c.center[1] - origin[1]),
-            format!("{DIAMETER}{}", format_mm(2.0 * c.radius)),
+            units.format(c.center[0] - origin[0]),
+            units.format(c.center[1] - origin[1]),
+            format!("{DIAMETER}{}", units.format(2.0 * c.radius)),
         ]);
         tags.push((tag, c.center, c.radius));
     }

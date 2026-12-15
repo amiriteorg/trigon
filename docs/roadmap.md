@@ -170,5 +170,5 @@ exposure and background only reach the path tracer. In Render, the viewport beco
       dimensions and their badges, live sketch sizes and Measure read in them.
 - [x] Units in the feature inspector (a bare number typed there is in the unit shown) and in the
   study's displacement readouts.
-- [ ] Units in drawings' dimension text.
+- [x] Drawings in the units shown: dimensions, hole sizes, the hole table and the title block.
 - [ ] Export drawings and renders straight to Files and the share sheet from every workspace.
