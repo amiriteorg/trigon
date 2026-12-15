@@ -44,7 +44,9 @@ struct SketchInfo: Equatable, Sendable {
     var normal: SIMD3<Double> { simd_normalize(simd_cross(xAxis, yAxis)) }
 
     static func == (a: SketchInfo, b: SketchInfo) -> Bool {
+        // Constraints and freedoms too: removing one changes no curve, and the marks must follow.
         a.name == b.name && a.origin == b.origin && a.curves == b.curves && a.profiles == b.profiles && a.wires == b.wires && a.threeD == b.threeD
+            && a.constraints == b.constraints && a.dof == b.dof
             && a.points.map(\.local) == b.points.map(\.local)
     }
 
@@ -921,6 +923,24 @@ struct ConstraintMark: Equatable, Sendable {
     var value: Double?
     /// A driven (reference) dimension: it measures, it does not hold.
     var driven = false
+    /// A dimension's parameter: changing it changes the dimension.
+    var param: String?
+
+    /// What it is, as a menu names it.
+    var title: String { kind == "distance" ? "Dimension" : kind.capitalized }
+
+    /// A new value for a dimension (a number gets its unit; a parameter or formula passes
+    /// through), through its parameter; nil for a relation or nothing typed.
+    func edit(_ typed: String) -> (String, [String: Any])? {
+        let t = typed.trimmingCharacters(in: .whitespaces)
+        guard let param, isDimension, !t.isEmpty else { return nil }
+        let number = t.replacingOccurrences(of: ",", with: ".")
+        let expression = Double(number) != nil ? "\(number) \(kind == "angle" ? "deg" : "mm")" : t
+        return ("parameters.change", ["name": param, "expression": expression])
+    }
+
+    /// Takes it off the sketch.
+    var remove: (String, [String: Any]) { ("sketch.delete", ["entities": [id]]) }
 
     static let kinds: [String: String] = [
         "horizontal": "H", "vertical": "V", "parallel": "∥", "perpendicular": "⊥", "collinear": "⫽", "tangent": "◠",
@@ -949,7 +969,7 @@ struct ConstraintMark: Equatable, Sendable {
             }
             guard !anchors.isEmpty else { return nil }
             return ConstraintMark(id: id, kind: kind, anchors: anchors, value: (c["value"] as? NSNumber)?.doubleValue,
-                                  driven: c["driven"] as? Bool ?? false)
+                                  driven: c["driven"] as? Bool ?? false, param: c["param"] as? String)
         }
     }
 }

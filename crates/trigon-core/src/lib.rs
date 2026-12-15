@@ -1224,7 +1224,8 @@ impl Core {
                 if anchors.is_empty() {
                     return None;
                 }
-                Some(json!({ "id": c.id, "kind": kind, "anchors": anchors, "value": value, "driven": c.driven }))
+                // A dimension's parameter: changing it (`parameters.change`) changes the dimension.
+                Some(json!({ "id": c.id, "kind": kind, "anchors": anchors, "value": value, "driven": c.driven, "param": c.param }))
             })
             .collect();
         json!({
@@ -2176,6 +2177,29 @@ mod tests {
         } else {
             Err(format!("sized and fixed: {dof} freedoms, held {curves:?}"))
         }
+    }
+
+    /// A dimension drawn on the sketch can be changed where it is (through its parameter, as a
+    /// tap on its value does) and a constraint removed (by its id, as a tap on its mark does).
+    #[test]
+    fn a_dimension_changes_and_a_constraint_goes_from_the_sketch() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("sketch.create", &json!({ "plane": "XY" }))?;
+        let reply = core.execute("sketch.rectangle.two_point", &json!({ "p0": [0, 0], "p1": [18.3, 7.1] }))?;
+        let bottom = reply["sides"]["bottom"].as_str().ok_or("no sides")?.to_owned();
+        core.execute("sketch.dimension", &json!({ "entities": [bottom], "type": "length", "value": "25 mm" }))?;
+        let list = |core: &Core| core.sketch()["constraints"].as_array().cloned().unwrap_or_default();
+        let dim = list(&core).into_iter().find(|c| c["kind"] == "distance").ok_or("no dimension")?;
+        let param = dim["param"].as_str().ok_or(format!("no parameter on {dim}"))?.to_owned();
+        core.execute("parameters.change", &json!({ "name": param, "expression": "40 mm" }))?;
+        let now = list(&core).into_iter().find(|c| c["kind"] == "distance").ok_or("dimension gone")?;
+        if (now["value"].as_f64().unwrap_or(0.0) - 40.0).abs() > 1e-6 {
+            return Err(format!("changed to 40, reads {now}"));
+        }
+        let horizontal = list(&core).into_iter().find(|c| c["kind"] == "horizontal").ok_or("no horizontal")?;
+        let id = horizontal["id"].as_str().ok_or("no id")?.to_owned();
+        core.execute("sketch.delete", &json!({ "entities": [id.clone()] }))?;
+        if list(&core).iter().any(|c| c["id"] == id.as_str()) { Err(format!("{id} still there")) } else { Ok(()) }
     }
 
     /// What the inspector does with a size typed after drawing: the rectangle's reply names its

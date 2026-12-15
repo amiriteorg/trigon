@@ -73,7 +73,8 @@ exposure and background only reach the path tracer. In Render, the viewport beco
 - [x] Sketch constraints and dimensions drawn on the sketch: H, V, ∥, ⊥, =, tangent,
       concentric, collinear, midpoint, symmetric and fix marked at the curves they hold;
       distances, lengths, radii, diameters and angles with their values; they follow the view.
-- [ ] A dimension edited by tapping its value; a constraint removed by tapping its mark.
+- [x] A dimension edited by tapping its value (a number, parameter or formula, or removed);
+      a constraint removed by tapping its mark.
 - [x] Sketch dimensions that take expressions and parameter names (`width / 2`), as the
       Parameters table and feature inputs do; the sketch follows when the parameter changes.
 - [ ] Dimensions between points (and point to line, horizontal and vertical distances) from

@@ -61,7 +61,7 @@ final class ViewportModel: ObservableObject {
                 let cell = SIMD2(Int((p.x / 24).rounded()), Int((p.y / 24).rounded()))
                 let n = taken[cell, default: 0]
                 taken[cell] = n + 1
-                placed.append(.init(id: "\(c.id)-\(k)", text: c.badge, at: p + SIMD2(Double(n) * 26 + 14, -14), dimension: c.isDimension))
+                placed.append(.init(id: "\(c.id)-\(k)", text: c.badge, at: p + SIMD2(Double(n) * 26 + 14, -14), dimension: c.isDimension, mark: c))
             }
         }
         if placed != constraintMarks.placed { constraintMarks.placed = placed }
@@ -1034,6 +1034,8 @@ final class ConstraintMarks: ObservableObject {
         let text: String
         let at: SIMD2<Double>
         let dimension: Bool
+        /// The constraint it marks, to change or remove when tapped.
+        let mark: ConstraintMark
     }
 
     @Published var placed: [Placed] = []

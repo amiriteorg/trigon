@@ -50,6 +50,9 @@ struct ContentView: View {
     @State private var preview: Task<Void, Never>?
     /// The dialog's live preview, debounced while its values change.
     @State private var dialogPreview: Task<Void, Never>?
+    /// A constraint mark tapped on the sketch, and the value typed for a dimension's.
+    @State private var markTapped: ConstraintMark?
+    @State private var markValue = ""
     /// The edge a fillet's or chamfer's handle stands on.
     @State private var edgeHandleOn: Pick?
     /// Move's gizmo centre: the picked bodies' middle at rest, for those picks.
@@ -96,7 +99,29 @@ struct ContentView: View {
                 // of a fingertip).
                 .overlay(alignment: .topLeading) { LiveSize(label: viewport.liveLabel) }
                 // The sketch's constraints and dimensions, marked on it.
-                .overlay(alignment: .topLeading) { ConstraintLayer(marks: viewport.constraintMarks) }
+                .overlay(alignment: .topLeading) {
+                    ConstraintLayer(marks: viewport.constraintMarks) { m in
+                        markTapped = m
+                        markValue = m.value.map { $0.formatted(.number.precision(.fractionLength(0...3)).grouping(.never)) } ?? ""
+                    }
+                }
+                // A dimension tapped: its value to change (a number, parameter or formula).
+                .alert(markTapped.map { "\($0.title)" } ?? "", isPresented: Binding(get: { markTapped?.isDimension == true }, set: { if !$0 { markTapped = nil } })) {
+                    TextField("Value or formula", text: $markValue)
+                    Button("Change") {
+                        if let m = markTapped, let (c, p) = m.edit(markValue) { run(c, p) }
+                        markTapped = nil
+                    }
+                    if let m = markTapped { Button("Remove dimension", role: .destructive) { applyToSketch(m.remove.0, m.remove.1); markTapped = nil } }
+                    Button("Cancel", role: .cancel) { markTapped = nil }
+                }
+                // A relation tapped: take it off the sketch.
+                .confirmationDialog(markTapped.map { "\($0.title) constraint" } ?? "",
+                                    isPresented: Binding(get: { markTapped.map { !$0.isDimension } ?? false }, set: { if !$0 { markTapped = nil } }),
+                                    titleVisibility: .visible) {
+                    if let m = markTapped { Button("Remove \(m.title)", role: .destructive) { applyToSketch(m.remove.0, m.remove.1); markTapped = nil } }
+                    Button("Cancel", role: .cancel) { markTapped = nil }
+                }
                 // A material dragged from the library goes on the body it is dropped on; a
                 // picture dragged in (Photos, Files) becomes a decal on the face under it.
                 .onDrop(of: [.utf8PlainText, .image], isTargeted: nil) { providers, at in
@@ -2003,9 +2028,20 @@ struct CommandRing: View {
 /// draws them; they follow the view. Touches pass through to the sketch.
 struct ConstraintLayer: View {
     @ObservedObject var marks: ConstraintMarks
+    /// A mark tapped: a dimension to change, a relation to remove.
+    var tapped: (ConstraintMark) -> Void = { _ in }
     var body: some View {
         ZStack(alignment: .topLeading) {
             ForEach(marks.placed) { m in
+                Button { tapped(m.mark) } label: { badge(m) }
+                    .buttonStyle(.plain)
+                    .position(x: m.at.x, y: m.at.y)
+                    .accessibilityLabel(m.dimension ? "\(m.mark.title) \(m.text)" : "\(m.mark.title) constraint")
+            }
+        }
+    }
+
+    private func badge(_ m: ConstraintMarks.Placed) -> some View {
                 Text(m.text)
                     .font(m.dimension ? .system(size: 12, weight: .semibold).monospacedDigit() : .system(size: 10, weight: .bold))
                     .foregroundStyle(m.dimension ? Theme.text : Theme.graphite)
@@ -2013,10 +2049,8 @@ struct ConstraintLayer: View {
                     .background(m.dimension ? AnyShapeStyle(Theme.field) : AnyShapeStyle(Theme.text.opacity(0.85)),
                                 in: RoundedRectangle(cornerRadius: 5))
                     .fixedSize()
-                    .position(x: m.at.x, y: m.at.y)
-            }
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+                    // A finger-sized target round a small mark.
+                    .padding(8)
+                    .contentShape(Rectangle())
     }
 }

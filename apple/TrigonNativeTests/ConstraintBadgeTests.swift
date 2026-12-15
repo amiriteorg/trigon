@@ -40,4 +40,35 @@ final class ConstraintBadgeTests: XCTestCase {
         full.dof = nil
         XCTAssertNil(full.constraintStatus)
     }
+
+    /// Tapping a mark: a dimension's value changes through its parameter (a number with its
+    /// unit, or an expression as written); a relation is removed by its id.
+    func testAMarkTappedChangesOrRemovesIt() throws {
+        let dim = ConstraintMark(id: "k6", kind: "distance", anchors: [.zero], value: 25, param: "d1")
+        let (c, p) = try XCTUnwrap(dim.edit("40"))
+        XCTAssertEqual(c, "parameters.change")
+        XCTAssertEqual(p["name"] as? String, "d1")
+        XCTAssertEqual(p["expression"] as? String, "40 mm")
+        XCTAssertEqual(dim.edit("width / 2")?.1["expression"] as? String, "width / 2")
+        let angle = ConstraintMark(id: "k7", kind: "angle", anchors: [.zero], value: 30, param: "d2")
+        XCTAssertEqual(angle.edit("45")?.1["expression"] as? String, "45 deg")
+        XCTAssertNil(ConstraintMark(id: "k8", kind: "horizontal", anchors: [.zero]).edit("3"), "a relation has no value")
+        let h = ConstraintMark(id: "k8", kind: "horizontal", anchors: [.zero])
+        XCTAssertEqual(h.remove.0, "sketch.delete")
+        XCTAssertEqual(h.remove.1["entities"] as? [String], ["k8"])
+        XCTAssertEqual(h.title, "Horizontal")
+    }
+
+    /// A constraint removed (or added) is a change to the sketch even when no curve moves, so
+    /// the marks drawn on it follow.
+    func testAConstraintChangeIsASketchChange() throws {
+        let json: [String: Any] = ["active": true, "dof": 3, "plane": ["origin": [0, 0, 0], "x": [1, 0, 0], "y": [0, 1, 0]],
+                                   "curves": [["id": "l1", "points": [[0, 0, 0], [1, 0, 0]]]],
+                                   "constraints": [["id": "k1", "kind": "horizontal", "anchors": [[0.5, 0, 0]]]]]
+        let before = try XCTUnwrap(SketchInfo(json: json))
+        var fewer = json
+        fewer["constraints"] = [[String: Any]]()
+        fewer["dof"] = 4
+        XCTAssertNotEqual(before, try XCTUnwrap(SketchInfo(json: fewer)))
+    }
 }
