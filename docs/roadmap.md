@@ -159,7 +159,8 @@ exposure and background only reach the path tracer. In Render, the viewport beco
       time constant reads 46.30 C where the lumped solution gives 46.34.
 - [ ] Simulation: contact between bodies; nonlinear materials.
 - [ ] Wind tunnel: streamlines, a chosen slice plane.
-- [ ] Animation: several keyed joints, camera moves, explode in the clip; a storyboard.
+- [x] Explode in the clip: a turntable can explode its parts out and back as it turns.
+- [ ] Animation: several keyed joints, camera moves; a storyboard.
 
 ## 6. Files and documents
 

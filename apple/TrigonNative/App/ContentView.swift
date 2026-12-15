@@ -65,6 +65,8 @@ struct ContentView: View {
     /// The Animation clip's kind, and its motion study.
     @State private var clipKind = ClipKind.turntable
     @State private var motion = MotionSetup()
+    /// A turntable clip that explodes the design as it turns.
+    @State private var explodeClip = false
     @State private var clipProgress: (done: Int, total: Int)?
     @State private var clipTask: Task<Void, Never>?
     @State private var movie: URL?
@@ -933,7 +935,7 @@ struct ContentView: View {
     private func renderClip() {
         if preview != nil { togglePreview() }
         guard var start = viewport.camera else { return }
-        let c = clip, kind = clipKind, m = motion
+        let c = clip, kind = clipKind, m = motion, explode = explodeClip && clipKind == .turntable
         let aspect = viewport.size.x / max(viewport.size.y, 1)
         // With the whole design in view, the clip frames it tightly, as a render does: a
         // turntable by everything the design sweeps through as it turns (its points turned about
@@ -962,6 +964,8 @@ struct ContentView: View {
                 guard await document.saveMotion(m, steps: c.motionSteps, undo: undo) else { return }
             }
             defer { if kind == .motion { Task { await document.rest() } } }
+            // An exploding turntable leaves the design assembled again.
+            defer { if explode { Task { _ = try? await document.engine.execute("trigon.clip_pose", ["explode": 0.0]) } } }
             var frames: [URL] = []
             for f in 0..<c.frames {
                 if Task.isCancelled { return }
@@ -970,6 +974,7 @@ struct ContentView: View {
                     await document.pose(f)
                 } else {
                     cam.rotate(by: simd_quatd(angle: c.angle(at: f), axis: Camera.up), about: pivot)
+                    if explode { _ = try? await document.engine.execute("trigon.clip_pose", ["explode": c.explode(at: f)]) }
                 }
                 do {
                     frames.append(try await document.engine.render(camera: cam, width: width, height: max(height, 2), samples: RenderQuality.draft.rawValue).url)
@@ -1274,7 +1279,7 @@ struct ContentView: View {
         if workspace == .animation {
             if animPanel {
                 AnimationPanel(clip: clip, set: { c in setLook(["scene": ["animation": c.json]], name: "Animation") },
-                               kind: $clipKind, motion: $motion, joints: document.joints,
+                               kind: $clipKind, motion: $motion, explode: $explodeClip, joints: document.joints,
                                playing: preview != nil, play: togglePreview,
                                progress: clipProgress, render: renderClip, cancel: { clipTask?.cancel() },
                                movie: movie, error: clipError, close: { animPanel = false })

@@ -16,6 +16,9 @@ struct AnimationPanel: View {
     var set: (Clip) -> Void
     @Binding var kind: ClipKind
     @Binding var motion: MotionSetup
+    /// A turntable that explodes the design as it turns (out and back, to the latest exploded
+    /// view), in the rendered clip.
+    @Binding var explode: Bool
     let joints: [String]
     let playing: Bool
     var play: () -> Void
@@ -51,6 +54,14 @@ struct AnimationPanel: View {
                         Text("90°").tag(90.0); Text("180°").tag(180.0); Text("360°").tag(360.0); Text("720°").tag(720.0)
                     }
                     .labelsHidden().pickerStyle(.segmented)
+                }
+                row("Explode") {
+                    Toggle("", isOn: $explode).labelsHidden().fixedSize().tint(Theme.accent).accessibilityLabel("Explode as it turns")
+                    Spacer(minLength: 0)
+                }
+                if explode {
+                    Text("The parts move out to the latest exploded view and back as it turns (Assemble ▸ Exploded View makes one); in the rendered clip.")
+                        .font(.system(size: 11)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
                 }
             } else if joints.isEmpty {
                 Text("No joints yet: make components and join them (Solid ▸ Assemble), then drive one here.")

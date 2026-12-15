@@ -30,6 +30,9 @@ pub struct Core {
     mode_vectors: Vec<Vec<f32>>,
     /// The mode shown, while a modal study's results are.
     shown_mode: Option<usize>,
+    /// How far (0 to 1) a clip's frame has the parts towards the design's exploded view, for
+    /// `render`; 0, assembled.
+    clip_explode: f64,
     /// The last wind-tunnel run's results.
     flow: Option<FlowResults>,
     /// While a motion study is posed: the design as it was, and how far back undo went and
@@ -357,6 +360,11 @@ impl Core {
             "trigon.show_mode" => self.show_mode(params),
             "trigon.heat" => self.heat(params),
             "trigon.buckling" => self.buckling(params),
+            "trigon.clip_pose" => {
+                let amount = params["explode"].as_f64().filter(|a| a.is_finite()).ok_or("a clip pose needs `explode`: 0 to 1")?;
+                self.clip_explode = amount.clamp(0.0, 1.0);
+                Ok(json!({ "explode": self.clip_explode }))
+            }
             "trigon.explode" => self.explode(params),
             "trigon.wind_tunnel" => self.wind_tunnel(params),
             "trigon.curvature_map" => self.curvature_map(params),
@@ -1343,13 +1351,34 @@ impl Core {
         json!(list)
     }
 
+    /// What a render sees: the design as shown, or (with a clip's `explode` above 0) its parts
+    /// that far from assembled towards the design's latest exploded view, which then shows
+    /// assembled again.
+    pub fn render_scene(&mut self) -> Result<solidcraft_engine::render::ProductScene, String> {
+        let extract = |core: &Core| solidcraft_engine::product_scene::extract(&core.session).map_err(|e| e.to_string());
+        if self.clip_explode <= 0.0 {
+            return extract(self);
+        }
+        let views = self.session.execute("explode.list", &json!({})).map_err(|e| e.to_string())?;
+        let Some(view) = views["views"].as_array().and_then(|v| v.last()).map(|v| v["id"].clone()) else {
+            return extract(self);
+        };
+        self.session.execute("explode.show", &json!({ "view": "none" })).map_err(|e| e.to_string())?;
+        let assembled = extract(self)?;
+        self.session.execute("explode.show", &json!({ "view": view })).map_err(|e| e.to_string())?;
+        let exploded = extract(self);
+        self.session.execute("explode.show", &json!({ "view": "none" })).map_err(|e| e.to_string())?;
+        let offsets = trigon_render::explode::explode_offsets(&assembled, &exploded?);
+        Ok(trigon_render::explode::posed(&assembled, &offsets, self.clip_explode))
+    }
+
     /// Renders what `camera` sees with Trigon's path tracer (the document's materials and
     /// lighting) to the PNG `out`, and says how long it took.
     pub fn render(&mut self, out: &str, width: u32, height: u32, samples: u32, camera: ViewCamera) -> Result<Value, String> {
         use solidcraft_engine::render::job::{CpuHost, ImageRequest, JobId, JobOptions, Phase};
         let started = std::time::Instant::now();
         self.session.execute("render.scene", &json!({})).map_err(|e| e.to_string())?;
-        let scene = solidcraft_engine::product_scene::extract(&self.session).map_err(|e| e.to_string())?;
+        let scene = self.render_scene()?;
         // Trigon's tracer on a host of its own: SolidCraft's executors never stand in for it.
         let looks: trigon_render::executor::Looks = std::sync::Arc::new(std::sync::RwLock::new(self.studio.clone()));
         // Decals are part of the look; reference canvases are a modelling aid and stay out.
@@ -5500,6 +5529,27 @@ mod tests {
         core.execute("joint.list", &json!({}))?;
         let steps = depth(&mut core)?;
         if steps != 205 { Err(format!("{steps} steps counted for 205 changes and a read")) } else { Ok(()) }
+    }
+
+    /// A clip's explode, for its frames: with an exploded view made (and the design shown
+    /// assembled), `trigon.clip_pose` with `explode` 0 renders the parts assembled, 1 as in the
+    /// view and 0.5 half way; the design itself is not changed.
+    #[test]
+    fn a_clip_frame_explodes_part_of_the_way() -> Result<(), String> {
+        let mut core = two_hinges()?;
+        let assembled = core.render_scene()?.bounds;
+        core.execute("trigon.explode", &json!({ "scale": 1.0 }))?;
+        core.execute("explode.show", &json!({ "view": "none" }))?;
+        let span = |b: &solidcraft_engine::geom::Aabb3| (b.max - b.min).length();
+        let at = |core: &mut Core, amount: f64| -> Result<f64, String> {
+            core.execute("trigon.clip_pose", &json!({ "explode": amount }))?;
+            Ok(span(&core.render_scene()?.bounds))
+        };
+        let (none, half, full) = (at(&mut core, 0.0)?, at(&mut core, 0.5)?, at(&mut core, 1.0)?);
+        if (none - span(&assembled)).abs() > 1e-6 || !(none < half && half < full) {
+            return Err(format!("explode 0, 0.5, 1 spans {none:.2}, {half:.2}, {full:.2} (assembled {:.2})", span(&assembled)));
+        }
+        Ok(())
     }
 
     /// The Plastic tab as the app sends it, on a box shelled open at the top: the rule's wall

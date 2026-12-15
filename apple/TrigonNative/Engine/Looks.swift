@@ -73,6 +73,15 @@ struct Clip: Equatable, Sendable {
 
     /// The camera's turn at `frame`, radians; frames are spaced so the clip loops.
     func angle(at frame: Int) -> Double { turn * .pi / 180 * Double(min(frame, frames - 1)) / Double(max(frames, 1)) }
+
+    /// How far the parts are towards the exploded view at `frame` (0 to 1): out over the first
+    /// half of the clip and back over the second, eased at each end, so the clip loops.
+    func explode(at frame: Int) -> Double {
+        guard frames > 1 else { return 0 }
+        let t = Double(min(max(frame, 0), frames - 1)) / Double(frames - 1)
+        let x = 1 - abs(2 * t - 1)
+        return x * x * (3 - 2 * x)
+    }
 }
 
 /// The Render workspace's state (`tc_looks`): the library, each body's material, the scene.

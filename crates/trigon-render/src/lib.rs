@@ -27,6 +27,7 @@ pub mod denoise;
 pub mod env;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod executor;
+pub mod explode;
 pub mod gpu;
 pub mod rng;
 pub mod scene;
