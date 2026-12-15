@@ -104,8 +104,10 @@ exposure and background only reach the path tracer. In Render, the viewport beco
 - [x] Construction from taps: planes through two edges and tangent to a curved face; axes
       through a cylinder, on an edge and through two planes; points at a round edge's centre
       and where two edges meet (beside offset, angled and mid planes).
-- [ ] Construction geometry drawn in the 3D view: planes, axes and points are made (they are
-      in the timeline and can be built on) but not shown yet.
+- [x] Construction geometry drawn in the 3D view, in construction amber: planes as a square
+      outline, axes as a long line, points as a small cross, sized to the model.
+- [ ] Construction geometry to pick (a plane as a sketch's or a mirror's plane, an axis to
+      revolve about) and to hide from the Browser.
 - [ ] Construction: 3-point plane, plane along a path, point along a path (need vertex picks).
 - [ ] Patterns along a path; pattern of features (not only bodies).
 - [ ] Variable-radius fillet, setback fillet.

@@ -77,6 +77,8 @@ final class ViewportModel: ObservableObject {
     var shownSketches: [ShownSketch] = [] { didSet { updateOverlays(); redraw() } }
     /// Lines an inspection draws over the model (Interference's overlap boxes).
     var markers: [[SIMD3<Double>]] = [] { didSet { updateOverlays(); redraw() } }
+    /// The construction planes, axes and points, drawn in construction amber.
+    var construction: [ConstructionItem] = [] { didSet { if construction != oldValue { updateOverlays(); redraw() } } }
     /// Marks drawn over the model, seen through it (the centre of mass, inside the part).
     var pointMarkers: [[SIMD3<Double>]] = [] { didSet { updateOverlays(); redraw() } }
     /// Extrude's pull handle while its dialog is open, and what a drag of it sets (the distance).
@@ -499,6 +501,7 @@ final class ViewportModel: ObservableObject {
             (segments(all.filter { !isLit($0.0, $0.1) }.map(\.1.points)), SIMD4(0.80, 0.82, 0.86, sketch == nil ? 0.95 : 0.6), 1.5),
             (segments(all.filter { isLit($0.0, $0.1) }.map(\.1.points)), SIMD4(1, 1, 1, 1), 3.5),
             (segments(markers), SIMD4(1, 1, 1, 1), 2.5),
+            (segments(construction.flatMap { $0.lines(size: constructionSize) }), SIMD4(0.95, 0.62, 0.25, 0.9), 1.5),
         ]
         guard let s = sketch else {
             // Outside a sketch: the profiles offered for Extrude, picked ones bright.
@@ -678,6 +681,12 @@ final class ViewportModel: ObservableObject {
         guard let renderer, renderer.studio != studio else { return }
         renderer.studio = studio
         redraw()
+    }
+
+    /// How big construction is drawn: about the model's size (60 mm with nothing in the design).
+    private var constructionSize: Double {
+        guard let s = lastScene, !s.isEmpty else { return 60 }
+        return max(simd_length(s.max - s.min) * 0.6, 10)
     }
 
     /// What a finger held on the model offers: everything under it, front to back.

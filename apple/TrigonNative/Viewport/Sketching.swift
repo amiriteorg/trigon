@@ -1029,3 +1029,55 @@ enum RevolveAxis {
         return (line.0 + line.1 * along, line.1)
     }
 }
+
+/// A construction plane, axis or point as the 3D view draws it.
+struct ConstructionItem: Equatable, Sendable {
+    enum Shape: Equatable, Sendable {
+        case plane(origin: SIMD3<Double>, x: SIMD3<Double>, y: SIMD3<Double>)
+        case axis(origin: SIMD3<Double>, dir: SIMD3<Double>)
+        case point(SIMD3<Double>)
+    }
+
+    var name: String
+    var shape: Shape
+
+    /// The engine's list (`trigon.construction`); kinds it does not know are left out.
+    static func list(_ json: Any?) -> [ConstructionItem] {
+        func v(_ any: Any?) -> SIMD3<Double>? {
+            guard let a = any as? [Any], a.count == 3 else { return nil }
+            let d = a.compactMap { ($0 as? NSNumber)?.doubleValue }
+            return d.count == 3 ? SIMD3(d[0], d[1], d[2]) : nil
+        }
+        return (json as? [[String: Any]] ?? []).compactMap { c in
+            let name = c["name"] as? String ?? ""
+            switch c["kind"] as? String {
+            case "plane":
+                guard let o = v(c["origin"]), let x = v(c["x"]), let y = v(c["y"]) else { return nil }
+                return ConstructionItem(name: name, shape: .plane(origin: o, x: simd_normalize(x), y: simd_normalize(y)))
+            case "axis":
+                guard let o = v(c["origin"]), let d = v(c["dir"]), simd_length(d) > 0 else { return nil }
+                return ConstructionItem(name: name, shape: .axis(origin: o, dir: simd_normalize(d)))
+            case "point":
+                return v(c["at"]).map { ConstructionItem(name: name, shape: .point($0)) }
+            default:
+                return nil
+            }
+        }
+    }
+
+    /// Its lines for a model about `size` across: a plane's square outline (size across), an
+    /// axis 1.2 × size each way from its origin, a point's cross (size / 25 each way).
+    func lines(size: Double) -> [[SIMD3<Double>]] {
+        switch shape {
+        case let .plane(o, x, y):
+            let h = size / 2
+            let c = [o - x * h - y * h, o + x * h - y * h, o + x * h + y * h, o - x * h + y * h]
+            return [c + [c[0]]]
+        case let .axis(o, d):
+            return [[o - d * size * 1.2, o + d * size * 1.2]]
+        case let .point(p):
+            let k = size / 25
+            return [SIMD3(1, 0, 0), SIMD3(0, 1, 0), SIMD3(0, 0, 1)].map { [p - $0 * k, p + $0 * k] }
+        }
+    }
+}

@@ -273,6 +273,8 @@ final class TrigonDocument: ReferenceFileDocument {
         await refresh()
     }
 
+    /// The construction planes, axes and points, to draw.
+    @Published private(set) var construction: [ConstructionItem] = []
     /// What each undo and redo step is, latest first (the engine's names: "Fillet", "Box").
     @Published private(set) var undoLabels: [String] = []
     @Published private(set) var redoLabels: [String] = []
@@ -322,6 +324,7 @@ final class TrigonDocument: ReferenceFileDocument {
         joints = await engine.joints()
         occurrences = await engine.occurrences()
         sketch = await engine.sketch()
+        construction = ConstructionItem.list(try? await engine.execute("trigon.construction"))
         if let h = (try? await engine.execute("trigon.history")) as? [String: Any] {
             undoLabels = h["undo_labels"] as? [String] ?? []
             redoLabels = h["redo_labels"] as? [String] ?? []

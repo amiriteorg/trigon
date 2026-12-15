@@ -341,6 +341,7 @@ impl Core {
             "trigon.motion_pose" => self.motion_pose(params),
             "trigon.motion_rest" => Ok(self.motion_rest()),
             "trigon.preview" => self.preview(params),
+            "trigon.construction" => Ok(self.construction()),
             "trigon.explode" => self.explode(params),
             "trigon.wind_tunnel" => self.wind_tunnel(params),
             "trigon.curvature_map" => self.curvature_map(params),
@@ -380,6 +381,27 @@ impl Core {
         let result = self.session.execute("motion.play", &json!({ "study": study, "step": step, "quiet": true }));
         self.settle_pose();
         result.map_err(|e| e.to_string())
+    }
+
+    /// The construction geometry, to draw: `[{name, kind: plane, origin, x, y} | {name, kind:
+    /// axis, origin, dir} | {name, kind: point, at}]`, in the world.
+    fn construction(&self) -> Value {
+        let v = |p: cad_values::Vec3| [p.x, p.y, p.z];
+        let list: Vec<Value> = self
+            .world()
+            .construct
+            .iter()
+            .map(|c| match &c.geom {
+                solidcraft_engine::doc::construct::ConstructGeom::Plane(p) => {
+                    json!({ "name": c.name, "kind": "plane", "origin": v(p.origin), "x": v(p.x), "y": v(p.y) })
+                }
+                solidcraft_engine::doc::construct::ConstructGeom::Axis { origin, dir } => {
+                    json!({ "name": c.name, "kind": "axis", "origin": v(*origin), "dir": v(*dir) })
+                }
+                solidcraft_engine::doc::construct::ConstructGeom::Point(p) => json!({ "name": c.name, "kind": "point", "at": v(*p) }),
+            })
+            .collect();
+        json!(list)
     }
 
     /// A dialog's result shown before OK, `{command, params}`: the command run on the design at
@@ -4760,6 +4782,28 @@ mod tests {
             }
         }
         Ok(())
+    }
+
+    /// The construction geometry, to draw: each plane, axis and point by name with where it is.
+    #[test]
+    fn construction_comes_back_to_draw() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("solid.cylinder", &json!({ "radius": 4, "height": 10, "operation": "new" }))?;
+        core.execute("construct.plane.offset", &json!({ "base": "XY", "offset": 7 }))?;
+        core.execute("construct.axis.through_cylinder", &json!({ "face": { "face": [4.0, 0.0, 5.0] } }))?;
+        core.execute("construct.point.center", &json!({ "of": { "edge": [4.0, 0.0, 10.0] } }))?;
+        let list = core.execute("trigon.construction", &json!({}))?;
+        let items = list.as_array().ok_or(format!("{list}"))?;
+        let kind = |k: &str| items.iter().find(|i| i["kind"] == k).cloned().ok_or(format!("no {k} in {list}"));
+        let (plane, axis, point) = (kind("plane")?, kind("axis")?, kind("point")?);
+        let z = |v: &Value| v[2].as_f64().unwrap_or(f64::NAN);
+        if (z(&plane["origin"]) - 7.0).abs() > 1e-6 {
+            return Err(format!("the plane is not 7 up: {plane}"));
+        }
+        if (z(&axis["dir"]).abs() - 1.0).abs() > 1e-6 {
+            return Err(format!("the axis is not upright: {axis}"));
+        }
+        if (z(&point["at"]) - 10.0).abs() > 1e-6 { Err(format!("the centre is not on top: {point}")) } else { Ok(()) }
     }
 
     /// Fills undo to the engine's limit with cheap steps (a parameter each).

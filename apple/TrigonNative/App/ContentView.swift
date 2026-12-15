@@ -291,6 +291,7 @@ struct ContentView: View {
         .sheet(item: $drawing) { d in DrawingSheet(result: d) }
         .task { await document.load() }
         .onChange(of: document.scene.revision) { viewport.show(document.scene) }
+        .onChange(of: document.construction, initial: true) { viewport.construction = document.construction }
         // In Render the viewport is the studio: the scene's lighting and background, live.
         .onChange(of: workspace, initial: true) { syncStudio() }
         .onChange(of: document.looks.scene) { syncStudio() }
