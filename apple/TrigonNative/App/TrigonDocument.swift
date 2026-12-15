@@ -170,6 +170,18 @@ final class TrigonDocument: ReferenceFileDocument {
         await refresh()
     }
 
+    /// Shows the design's lengths in `unit` (saved with it), one undo step. The design itself
+    /// stays in millimetres.
+    func setUnits(_ unit: LengthUnit, undo: UndoManager?) async {
+        let before = units
+        guard unit != before, await run("trigon.units", ["units": unit.symbol]) != nil else { return }
+        if let undo {
+            UndoStep.register(on: undo, target: self, name: "Units", undo: ["units": before.symbol], redo: ["units": unit.symbol]) { [weak self] c in
+                Task { @MainActor in _ = await self?.run("trigon.units", c) }
+            }
+        }
+    }
+
     /// Changes the looks in the engine; false (and says why) when refused.
     private func changeLooks(_ change: [String: Any]) async -> Bool {
         do {
@@ -275,6 +287,9 @@ final class TrigonDocument: ReferenceFileDocument {
 
     /// The construction planes, axes and points, to draw.
     @Published private(set) var construction: [ConstructionItem] = []
+    /// The units lengths are shown and typed in (the design stays in mm); also the app-wide
+    /// default, so every readout follows the open design.
+    @Published private(set) var units: LengthUnit = .mm { didSet { LengthUnit.shown = units } }
     /// What each undo and redo step is, latest first (the engine's names: "Fillet", "Box").
     @Published private(set) var undoLabels: [String] = []
     @Published private(set) var redoLabels: [String] = []
@@ -325,6 +340,7 @@ final class TrigonDocument: ReferenceFileDocument {
         occurrences = await engine.occurrences()
         sketch = await engine.sketch()
         construction = ConstructionItem.list(try? await engine.execute("trigon.construction"))
+        units = LengthUnit(engine: ((try? await engine.execute("trigon.units")) as? [String: Any])?["units"] as? String)
         if let h = (try? await engine.execute("trigon.history")) as? [String: Any] {
             undoLabels = h["undo_labels"] as? [String] ?? []
             redoLabels = h["redo_labels"] as? [String] ?? []

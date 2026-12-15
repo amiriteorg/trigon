@@ -902,11 +902,12 @@ struct CommandDialog: Equatable {
     /// Options a menu takes from the design (Drive's joints), after its own.
     var dynamicOptions: [String: [String]] = [:]
 
-    init(_ command: ModelCommand, sketch: String? = nil) {
+    /// Lengths start at round values in `unit` (the command's own in mm).
+    init(_ command: ModelCommand, sketch: String? = nil, unit: LengthUnit = .shown) {
         self.command = command
         self.sketch = sketch
         let spec = command.spec
-        values = Dictionary(uniqueKeysWithValues: spec.values.map { ($0.0, $0.1) })
+        values = Dictionary(uniqueKeysWithValues: spec.values.map { ($0.0, $0.2 == "mm" ? unit.round($0.1) : $0.1) })
         choices = Dictionary(uniqueKeysWithValues: spec.choices.compactMap { c in c.2.first.map { (c.0, $0.0) } })
         active = spec.picks.first(where: { $0.accepts != .profiles })?.key
     }
@@ -921,6 +922,22 @@ struct CommandDialog: Equatable {
         let turns = key == "axis" && ids.suffix(3) == ["X", "Y", "Z"] && (command != .pattern || choices["type"] == "circular")
         return options + (turns ? axes.map { ($0, $0) } : []) + extra
     }
+
+    /// A field's value as shown: a length (a field in mm) in `unit`, anything else as kept.
+    func shown(_ key: String, in unit: LengthUnit = .shown) -> Double {
+        let v = values[key] ?? 0
+        return isLength(key) ? unit.shown(v) : v
+    }
+
+    /// Sets a field from what was typed in `unit` (a length is kept in mm).
+    mutating func setShown(_ key: String, _ value: Double, in unit: LengthUnit = .shown) {
+        values[key] = isLength(key) ? unit.millimetres(value) : value
+    }
+
+    /// What a field's unit reads as: mm becomes the units shown.
+    static func unitLabel(_ unit: String, in shown: LengthUnit = .shown) -> String { unit == "mm" ? shown.symbol : unit }
+
+    private func isLength(_ key: String) -> Bool { command.values.first { $0.0 == key }?.2 == "mm" }
 
     /// Every pick of every field (what the viewport highlights).
     var picks: [Pick] { command.spec.picks.flatMap { fields[$0.key] ?? [] } }

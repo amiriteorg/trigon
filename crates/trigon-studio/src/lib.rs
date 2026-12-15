@@ -87,7 +87,14 @@ pub struct Studio {
     /// The scene shown and rendered (its name); the first when unset.
     #[serde(default)]
     pub active_scene: Option<String>,
+    /// The units the design is shown in: `mm`, `cm`, `m` or `in` (mm when unset). Only how
+    /// lengths are shown and typed; the design itself is always in millimetres.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub units: Option<String>,
 }
+
+/// The units a design can be shown in.
+pub const UNITS: [&str; 4] = ["mm", "cm", "m", "in"];
 
 impl Studio {
     /// Every material valid and named once, every assignment's material present, scene names
@@ -104,6 +111,11 @@ impl Studio {
             if !ids.contains(a.material.as_str()) {
                 return Err(Error::Invalid(format!("an assignment uses the missing material `{}`", a.material)));
             }
+        }
+        if let Some(u) = &self.units
+            && !UNITS.contains(&u.as_str())
+        {
+            return Err(Error::Invalid(format!("no unit `{u}`: it is mm, cm, m or in")));
         }
         let mut names = std::collections::BTreeSet::new();
         for s in &self.scenes {

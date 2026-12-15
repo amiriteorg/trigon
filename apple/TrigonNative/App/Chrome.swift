@@ -1113,14 +1113,16 @@ struct DialogPanel: View {
             ForEach(dialog.command.values, id: \.0) { name, _, unit in
                 field(name) {
                     HStack(spacing: 4) {
-                        TextField(name, value: Binding(get: { dialog.values[name] ?? 0 }, set: { dialog.values[name] = $0 }), format: .number)
+                        // A length in the units shown; kept (and sent) in mm.
+                        TextField(name, value: Binding(get: { dialog.shown(name) }, set: { dialog.setShown(name, $0) }),
+                                  format: .number.precision(.fractionLength(0...4)).grouping(.never))
                             .textFieldStyle(.plain)
                             .font(.system(size: 12).monospacedDigit())
                             #if os(iOS)
                             // With a minus key: a taper, an offset or an angle can be negative.
                             .keyboardType(.numbersAndPunctuation)
                             #endif
-                        Text(unit).font(.system(size: 11)).foregroundStyle(Theme.dim)
+                        Text(CommandDialog.unitLabel(unit)).font(.system(size: 11)).foregroundStyle(Theme.dim)
                     }
                     .padding(.horizontal, 8).padding(.vertical, 5)
                     .background(Theme.field, in: RoundedRectangle(cornerRadius: 5))

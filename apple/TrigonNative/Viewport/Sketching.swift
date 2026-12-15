@@ -655,13 +655,13 @@ enum SketchConstraint: String, CaseIterable, Identifiable {
     /// a point), anything else (a parameter, a formula) passes through for the engine to work
     /// out, as the Parameters table's expressions do; nothing typed makes none.
     static func dimension(_ picked: [(id: String, kind: String)], expression: String, parallel: Bool = false,
-                          axis: String = "distance") -> (String, [String: Any])? {
+                          axis: String = "distance", unit: LengthUnit = .shown) -> (String, [String: Any])? {
         let typed = expression.trimmingCharacters(in: .whitespaces)
-        guard !typed.isEmpty, let (_, unit) = dimensionLabel(picked, parallel: parallel),
+        guard !typed.isEmpty, let (_, measures) = dimensionLabel(picked, parallel: parallel),
               let (command, params) = dimension(picked, value: 1, parallel: parallel) else { return nil }
         let number = typed.replacingOccurrences(of: ",", with: ".")
         var p = params
-        p["value"] = Double(number) != nil ? "\(number) \(unit == "°" ? "deg" : "mm")" : typed
+        p["value"] = Double(number) != nil ? "\(number) \(measures == "°" ? "deg" : unit.symbol)" : typed
         // Between two points: along the sketch's horizontal or vertical when asked.
         if picked.allSatisfy({ $0.kind == "point" }), ["horizontal", "vertical"].contains(axis) { p["type"] = axis }
         return (command, p)
@@ -799,8 +799,8 @@ struct DrawnShape: Equatable {
     }
 
     /// The command that fixes one size at `value` millimetres (or an expression).
-    static func dimension(_ size: Size, to value: String) -> (String, [String: Any]) {
-        let v = Double(value).map { "\($0) mm" } ?? value
+    static func dimension(_ size: Size, to value: String, unit: LengthUnit = .shown) -> (String, [String: Any]) {
+        let v = Double(value).map { "\($0) \(unit.symbol)" } ?? value
         return ("sketch.dimension", ["entities": [size.entity], "type": size.type, "value": v])
     }
 }
@@ -921,8 +921,9 @@ extension SketchDrawing {
     /// before the first point or for tools without one.
     func live(to end: SIMD2<Double>) -> String? {
         guard let a = anchor else { return nil }
+        let unit = LengthUnit.shown
         func mm(_ v: Double) -> String {
-            let r = (v * 100).rounded() / 100
+            let r = (unit.shown(v) * 100).rounded() / 100
             return r == r.rounded() ? String(format: "%.0f", r) : String(format: "%g", r)
         }
         let d = end - a
@@ -930,17 +931,17 @@ extension SketchDrawing {
         case .line, .slot, .edgePolygon:
             var angle = atan2(d.y, d.x) * 180 / .pi
             if angle < 0 { angle += 360 }
-            return "\(mm(simd_length(d))) mm  \(String(format: "%.1f", angle))°"
+            return "\(mm(simd_length(d))) \(unit.symbol)  \(String(format: "%.1f", angle))°"
         case .rectangle:
-            return "\(mm(abs(d.x))) × \(mm(abs(d.y))) mm"
+            return "\(mm(abs(d.x))) × \(mm(abs(d.y))) \(unit.symbol)"
         case .centerRectangle:
-            return "\(mm(2 * abs(d.x))) × \(mm(2 * abs(d.y))) mm"
+            return "\(mm(2 * abs(d.x))) × \(mm(2 * abs(d.y))) \(unit.symbol)"
         case .circle:
-            return "Ø \(mm(2 * simd_length(d))) mm"
+            return "Ø \(mm(2 * simd_length(d))) \(unit.symbol)"
         case .polygon, .centerArc:
-            return "R \(mm(simd_length(d))) mm"
+            return "R \(mm(simd_length(d))) \(unit.symbol)"
         default:
-            return through.isEmpty ? "\(mm(simd_length(d))) mm" : nil
+            return through.isEmpty ? "\(mm(simd_length(d))) \(unit.symbol)" : nil
         }
     }
 }
@@ -959,16 +960,21 @@ struct ConstraintMark: Equatable, Sendable {
     /// A dimension's parameter: changing it changes the dimension.
     var param: String?
 
+    /// Its value as shown: a length in `unit`, an angle in degrees.
+    func shownValue(in unit: LengthUnit = .shown) -> Double? {
+        value.map { kind == "angle" ? $0 : unit.shown($0) }
+    }
+
     /// What it is, as a menu names it.
     var title: String { kind == "distance" ? "Dimension" : kind.capitalized }
 
     /// A new value for a dimension (a number gets its unit; a parameter or formula passes
     /// through), through its parameter; nil for a relation or nothing typed.
-    func edit(_ typed: String) -> (String, [String: Any])? {
+    func edit(_ typed: String, unit: LengthUnit = .shown) -> (String, [String: Any])? {
         let t = typed.trimmingCharacters(in: .whitespaces)
         guard let param, isDimension, !t.isEmpty else { return nil }
         let number = t.replacingOccurrences(of: ",", with: ".")
-        let expression = Double(number) != nil ? "\(number) \(kind == "angle" ? "deg" : "mm")" : t
+        let expression = Double(number) != nil ? "\(number) \(kind == "angle" ? "deg" : unit.symbol)" : t
         return ("parameters.change", ["name": param, "expression": expression])
     }
 
@@ -984,8 +990,11 @@ struct ConstraintMark: Equatable, Sendable {
     var isDimension: Bool { value != nil }
 
     /// What is drawn: the relation's mark, or the dimension's value (bracketed when driven).
-    var badge: String {
-        guard let value else { return Self.kinds[kind] ?? "" }
+    var badge: String { badge(in: .shown) }
+
+    /// The badge with a length in `unit` (an angle in degrees).
+    func badge(in unit: LengthUnit) -> String {
+        guard let value = shownValue(in: unit) else { return Self.kinds[kind] ?? "" }
         let number = value.formatted(.number.precision(.fractionLength(0...2)).grouping(.never))
         let text = (Self.kinds[kind] ?? "") + number + (kind == "angle" ? "°" : "")
         return driven ? "(\(text))" : text

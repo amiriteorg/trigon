@@ -107,7 +107,7 @@ struct ContentView: View {
                 .overlay(alignment: .topLeading) {
                     ConstraintLayer(marks: viewport.constraintMarks) { m in
                         markTapped = m
-                        markValue = m.value.map { $0.formatted(.number.precision(.fractionLength(0...3)).grouping(.never)) } ?? ""
+                        markValue = m.shownValue().map { $0.formatted(.number.precision(.fractionLength(0...3)).grouping(.never)) } ?? ""
                     }
                 }
                 // A dimension tapped: its value to change (a number, parameter or formula).
@@ -1294,11 +1294,11 @@ struct ContentView: View {
                         sketchSelectionControls(s)
                     } else if viewport.drawing.tool == .slot {
                         Stepper(value: $viewport.drawing.width, in: 0.5...500, step: 0.5) {
-                            Text(String(format: "Width %.1f mm", viewport.drawing.width)).font(.system(size: 12))
+                            Text("Width " + LengthUnit.shown.format(viewport.drawing.width)).font(.system(size: 12))
                         }
                     } else if [.offset, .fillet, .chamfer].contains(viewport.drawing.tool) {
                         Stepper(value: $viewport.drawing.amount, in: 0.1...500, step: 0.5) {
-                            Text(String(format: "%@ %.1f mm", viewport.drawing.tool == .fillet ? "Radius" : "Distance", viewport.drawing.amount))
+                            Text((viewport.drawing.tool == .fillet ? "Radius " : "Distance ") + LengthUnit.shown.format(viewport.drawing.amount))
                                 .font(.system(size: 12))
                         }
                     } else if viewport.drawing.tool == .spline || viewport.drawing.tool == .spline3d {
@@ -1314,7 +1314,7 @@ struct ContentView: View {
                             .padding(.horizontal, 7).padding(.vertical, 5)
                             .background(Theme.field, in: RoundedRectangle(cornerRadius: 5))
                         Stepper(value: $viewport.drawing.textHeight, in: 0.5...200, step: 0.5) {
-                            Text(String(format: "Height %.1f mm", viewport.drawing.textHeight)).font(.system(size: 12))
+                            Text("Height " + LengthUnit.shown.format(viewport.drawing.textHeight)).font(.system(size: 12))
                         }
                     } else if viewport.drawing.tool == .polygon || viewport.drawing.tool == .edgePolygon {
                         Stepper(value: $viewport.drawing.sides, in: 3...64) {
@@ -1365,6 +1365,14 @@ struct ContentView: View {
                 ForEach(Interchange.exports, id: \.0) { ext, label in Button(label) { export(ext) } }
             }
             Divider()
+            // Lengths shown and typed in these; the design stays in millimetres.
+            Menu("Units", systemImage: "ruler") {
+                ForEach(LengthUnit.allCases) { u in
+                    Button { Task { await document.setUnits(u, undo: undo) } } label: {
+                        if u == document.units { Label(u.title, systemImage: "checkmark") } else { Text(u.title) }
+                    }
+                }
+            }
             // A plain submenu (a menu-style picker nested in a menu drew its rows greyed out).
             Menu("Appearance", systemImage: "circle.lefthalf.filled") {
                 ForEach(TrigonAppearance.allCases) { a in
@@ -1599,10 +1607,10 @@ struct SizeField: View {
                     #if os(iOS)
                     .keyboardType(.numbersAndPunctuation)
                     #endif
-                Text("mm").foregroundStyle(.secondary)
+                Text(LengthUnit.shown.symbol).foregroundStyle(.secondary)
             }
         }
-        .onAppear { text = String(format: "%.2f", size.value) }
+        .onAppear { text = String(format: "%.2f", LengthUnit.shown.shown(size.value)) }
     }
 }
 

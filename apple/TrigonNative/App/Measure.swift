@@ -44,22 +44,25 @@ struct Measurement: Equatable {
     }
 
     /// The answer as label and value rows, the most useful first.
-    static func rows(_ answer: [String: Any]) -> [(String, String)] {
+    static func rows(_ answer: [String: Any], unit: LengthUnit = .shown) -> [(String, String)] {
         func d(_ any: Any?) -> Double? { (any as? NSNumber)?.doubleValue }
-        func mm(_ v: Double) -> String { String(format: "%.3f mm", v) }
+        func mm(_ v: Double) -> String { String(format: "%.3f %@", unit.shown(v), unit.symbol) }
+        let each = unit.millimetresEach
+        func area(_ v: Double, _ f: String) -> String { String(format: "\(f) %@²", v / (each * each), unit.symbol) }
+        func volume(_ v: Double) -> String { String(format: "%.1f %@³", v / (each * each * each), unit.symbol) }
         var rows: [(String, String)] = []
         if answer["items"] == nil, let bodies = answer["bodies"] as? [[String: Any]] {
             // The whole design: each body's volume, area and mass.
             for b in bodies {
                 let name = b["name"] as? String ?? "Body"
-                if let v = d(b["volume_mm3"]) { rows.append(("\(name) volume", String(format: "%.1f mm³", v))) }
-                if let a = d(b["area_mm2"]) { rows.append(("\(name) area", String(format: "%.1f mm²", a))) }
+                if let v = d(b["volume_mm3"]) { rows.append(("\(name) volume", volume(v))) }
+                if let a = d(b["area_mm2"]) { rows.append(("\(name) area", area(a, "%.1f"))) }
                 if let m = d(b["mass_g"]) { rows.append(("\(name) mass", String(format: "%.1f g", m))) }
             }
             if let c = centreOfMass(answer) {
                 // A hair either side of zero reads 0.000, not -0.000.
                 let at = [c.x, c.y, c.z].map { abs($0) < 5e-4 ? 0 : $0 }
-                rows.append(("Centre of mass", String(format: "%.3f, %.3f, %.3f mm", at[0], at[1], at[2])))
+                rows.append(("Centre of mass", String(format: "%.3f, %.3f, %.3f %@", unit.shown(at[0]), unit.shown(at[1]), unit.shown(at[2]), unit.symbol)))
             }
             return rows
         }
@@ -69,7 +72,7 @@ struct Measurement: Equatable {
         if let v = d(answer["max"]) { rows.append(("Largest distance", mm(v))) }
         for (i, item) in (answer["items"] as? [[String: Any]] ?? []).enumerated() {
             let n = (answer["items"] as? [Any])?.count ?? 1 > 1 ? " \(i + 1)" : ""
-            if let v = d(item["area_mm2"]) { rows.append(("Area\(n)", String(format: "%.2f mm²", v))) }
+            if let v = d(item["area_mm2"]) { rows.append(("Area\(n)", area(v, "%.2f"))) }
             if let v = d(item["length_mm"]) { rows.append(("Length\(n)", mm(v))) }
             if let v = d(item["diameter"]) { rows.append(("Diameter\(n)", mm(v))) }
             if let v = d(item["radius"]) { rows.append(("Radius\(n)", mm(v))) }

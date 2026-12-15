@@ -342,6 +342,7 @@ impl Core {
             "trigon.motion_rest" => Ok(self.motion_rest()),
             "trigon.preview" => self.preview(params),
             "trigon.construction" => Ok(self.construction()),
+            "trigon.units" => self.units(params),
             "trigon.explode" => self.explode(params),
             "trigon.wind_tunnel" => self.wind_tunnel(params),
             "trigon.curvature_map" => self.curvature_map(params),
@@ -381,6 +382,19 @@ impl Core {
         let result = self.session.execute("motion.play", &json!({ "study": study, "step": step, "quiet": true }));
         self.settle_pose();
         result.map_err(|e| e.to_string())
+    }
+
+    /// The units the design is shown in, `{units}`; with `units` (mm, cm, m or in), set first.
+    /// Trigon's own (saved in the `.trigon` file): the design stays in millimetres.
+    fn units(&mut self, p: &Value) -> Result<Value, String> {
+        if let Some(u) = p.get("units") {
+            let u = u.as_str().filter(|u| trigon_studio::UNITS.contains(u)).ok_or(format!("no unit {u}: it is mm, cm, m or in"))?;
+            let mut studio = self.studio.clone().unwrap_or_default();
+            studio.units = (u != "mm").then(|| u.to_owned());
+            self.studio = Some(studio);
+        }
+        let units = self.studio.as_ref().and_then(|s| s.units.clone()).unwrap_or_else(|| "mm".into());
+        Ok(json!({ "units": units }))
     }
 
     /// The construction geometry, to draw: `[{name, kind: plane, origin, x, y} | {name, kind:
@@ -4895,6 +4909,40 @@ mod tests {
             return Err(format!("the pattern made {} bodies, not 3: {m}", after - before));
         }
         Ok(())
+    }
+
+    /// The units a design is shown in (mm, cm, m or in) are Trigon's, saved in the `.trigon`
+    /// file: mm when never set, refused when unknown, and the design itself stays in mm (a
+    /// box 10 long is 10 mm whatever is shown).
+    #[test]
+    fn display_units_are_saved_and_the_design_stays_in_mm() -> Result<(), String> {
+        let mut core = Core::default();
+        if core.execute("trigon.units", &json!({}))?["units"] != json!("mm") {
+            return Err("a new design is not shown in mm".into());
+        }
+        if core.execute("trigon.units", &json!({ "units": "furlong" })).is_ok() {
+            return Err("an unknown unit was taken".into());
+        }
+        core.execute("trigon.units", &json!({ "units": "in" }))?;
+        core.execute("solid.box", &json!({ "length": 10, "width": 10, "height": 10, "operation": "new" }))?;
+        let volume = |core: &mut Core| -> Result<f64, String> {
+            let m = core.execute("inspect.measure", &json!({}))?;
+            m["bodies"][0]["volume_mm3"].as_f64().ok_or(format!("no volume: {m}"))
+        };
+        if (volume(&mut core)? - 1000.0).abs() > 1e-6 {
+            return Err("with inches shown, a box 10 long is not 10 mm".into());
+        }
+        let dir = std::env::temp_dir().join(format!("trigon-core-units-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).got()?;
+        let path = dir.join("u.trigon").display().to_string();
+        core.save(&path)?;
+        let mut again = Core::default();
+        again.open(&path)?;
+        let _ = std::fs::remove_dir_all(&dir);
+        if again.execute("trigon.units", &json!({}))?["units"] != json!("in") {
+            return Err("the units were not saved".into());
+        }
+        if (volume(&mut again)? - 1000.0).abs() > 1e-6 { Err("the box changed size on opening".into()) } else { Ok(()) }
     }
 
     /// Fills undo to the engine's limit with cheap steps (a parameter each).
