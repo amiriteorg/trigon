@@ -677,11 +677,23 @@ enum ModelCommand: String, CaseIterable, Identifiable {
             }
         case .fillet, .chamfer:
             let fillet = self == .fillet
+            // A fillet's shape: a round; varying from Radius (at the end nearest the first edge's
+            // tap) to End radius; a smooth (curvature-continuous) section; or one set by its chord.
             return CommandSpec(icon: fillet ? "tg_fillet" : "tg_chamfer", picks: [PickField(key: "edges", label: "Edges", accepts: .edges)],
-                               values: fillet ? [("Radius", 2, "mm")] : [("Distance", 1, "mm")]) { i in
-                let edges = i.picks("edges").compactMap(i.edge)
+                               values: fillet ? [("Radius", 2, "mm"), ("End radius", 4, "mm")] : [("Distance", 1, "mm")],
+                               choices: fillet ? [("type", "Shape", [("constant", "Round"), ("variable", "Varying"), ("curvature", "Smooth"), ("chord", "Chord")])] : []) { i in
+                let picked = i.picks("edges")
+                let edges = picked.compactMap(i.edge)
                 guard !edges.isEmpty else { return nil }
-                return fillet ? ("solid.fillet", ["edges": edges, "radius": i.v("Radius")]) : ("solid.chamfer", ["edges": edges, "distance": i.v("Distance")])
+                guard fillet else { return ("solid.chamfer", ["edges": edges, "distance": i.v("Distance")]) }
+                var p: [String: Any] = ["edges": edges, "radius": i.v("Radius")]
+                let shape = i.choice("type")
+                if shape != "constant" { p["type"] = shape }
+                if shape == "variable", let first = picked.first {
+                    p["radius2"] = i.v("End radius")
+                    p["start"] = CommandInputs.point(first)
+                }
+                return ("solid.fillet", p)
             }
         case .shell:
             return CommandSpec(icon: "tg_shell", picks: [PickField(key: "faces", label: "Faces to remove", accepts: .faces)],

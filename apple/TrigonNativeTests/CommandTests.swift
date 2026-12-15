@@ -22,6 +22,18 @@ final class CommandTests: XCTestCase {
         XCTAssertEqual(command, "solid.fillet")
         XCTAssertEqual((params["edges"] as? [[String: Any]])?.compactMap { $0["index"] as? Int }, [5, 7])
         XCTAssertEqual(params["radius"] as? Double, 1.5)
+        XCTAssertNil(params["type"], "a plain round by default")
+        // Varying: from Radius at the end nearest the first edge's tap to End radius at the other.
+        d.choices["type"] = "variable"
+        d.values["End radius"] = 4
+        let varying = try XCTUnwrap(d.engineCommand(bodies: bodies, profilePoints: [])).1
+        XCTAssertEqual(varying["type"] as? String, "variable")
+        XCTAssertEqual(varying["radius2"] as? Double, 4)
+        XCTAssertEqual(varying["start"] as? [Double], [5, 0, 0], "the first edge's tap")
+        d.choices["type"] = "curvature"
+        let smooth = try XCTUnwrap(d.engineCommand(bodies: bodies, profilePoints: [])).1
+        XCTAssertEqual(smooth["type"] as? String, "curvature")
+        XCTAssertNil(smooth["radius2"])
     }
 
     /// Press Pull holds one face: a second pick replaces the first.

@@ -119,7 +119,10 @@ exposure and background only reach the path tracer. In Render, the viewport beco
 - [x] Patterns along a path (a sketch's curves), and of a feature of the design (a hole, a
       boss) as well as of bodies: Pattern's Of and Type. Four of a hole cut through a plate take
       out four holes; a cube along a line makes five cubes.
-- [ ] Variable-radius fillet, setback fillet.
+- [x] Fillet shapes: Varying (from Radius at the end nearest the tap to End radius), Smooth
+      (curvature-continuous) and Chord, besides Round. Varying 2 to 6 mm along a 40 mm edge
+      takes out 148.8 mm³, as (1 - pi/4) L (r1² + r1 r2 + r2²) / 3 gives.
+- [ ] Corner setback fillets (they need a corner, a vertex, picked).
 - [ ] Nested components and inserting other designs and library parts.
 - [ ] Sheet metal: contour flange, bend tables.
 

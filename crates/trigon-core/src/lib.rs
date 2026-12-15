@@ -5767,6 +5767,33 @@ mod tests {
         Ok(())
     }
 
+    /// Fillets as the app sends them: one 40 mm edge of a box rounded at 4 mm takes out
+    /// (1 - pi/4) r² L = 137.4 mm³; varying from 2 to 6 mm along it (straight between), (1 - pi/4)
+    /// L (r1² + r1 r2 + r2²) / 3 = 148.8 mm³; a smooth (G2) round is also taken.
+    #[test]
+    fn fillets_vary_along_an_edge() -> Result<(), String> {
+        let removed = |extra: Value| -> Result<f64, String> {
+            let mut core = Core::default();
+            core.execute("solid.box", &json!({ "length": 40, "width": 30, "height": 20 }))?;
+            let before = core.execute("inspect.measure", &json!({}))?["bodies"][0]["volume_mm3"].as_f64().unwrap_or(0.0);
+            let mut p = json!({ "edges": [[20.0, 0.0, 20.0]], "radius": 4.0 });
+            for (k, v) in extra.as_object().into_iter().flatten() {
+                p[k] = v.clone();
+            }
+            core.execute("solid.fillet", &p)?;
+            let after = core.execute("inspect.measure", &json!({}))?["bodies"][0]["volume_mm3"].as_f64().unwrap_or(0.0);
+            Ok(before - after)
+        };
+        let k = 1.0 - std::f64::consts::PI / 4.0;
+        let constant = removed(json!({}))?;
+        let varying = removed(json!({ "type": "variable", "radius": 2.0, "radius2": 6.0, "start": [5.0, 0.0, 20.0] }))?;
+        let smooth = removed(json!({ "type": "curvature" }))?;
+        if (constant - k * 16.0 * 40.0).abs() > 1.0 || (varying - k * 40.0 * 52.0 / 3.0).abs() > 2.0 || smooth <= 0.0 {
+            return Err(format!("removed: constant {constant:.1}, varying {varying:.1}, smooth {smooth:.1} mm³"));
+        }
+        Ok(())
+    }
+
     /// A study with a force and the body's own weight: the applied load is both together, with
     /// the weight from the material's density (60 × 10 × 10 mm of steel is 0.462 N).
     #[test]
