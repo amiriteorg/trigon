@@ -743,7 +743,8 @@ struct ContentView: View {
             if workspace == .design { HStack {
                 HistoryBar(features: document.timeline, select: { f in dialog = nil; feature = f.id },
                            roll: { position in run("timeline.rollback", ["position": position]) },
-                           act: act, editSketch: { f in editSketch(f) }, rename: startRename)
+                           act: act, editSketch: { f in editSketch(f) }, rename: startRename,
+                           reorder: { c, p in run(c, p) })
                 Spacer(minLength: 0)
             } }
         }

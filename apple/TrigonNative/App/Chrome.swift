@@ -861,6 +861,8 @@ struct HistoryBar: View {
     var act: (Feature, FeatureAction) -> Void = { _, _ in }
     var editSketch: (Feature) -> Void = { _ in }
     var rename: (Feature) -> Void = { _ in }
+    /// A chip dragged onto another: the engine's command to move the feature there.
+    var reorder: (String, [String: Any]) -> Void = { _, _ in }
     /// Where a drag of the marker has rolled history to while the engine catches up, and where
     /// the marker was when the drag began.
     @State private var scrubTo: Int?
@@ -895,6 +897,17 @@ struct HistoryBar: View {
                                     .animation(.easeOut(duration: 0.12), value: shown)
                             }
                             .help(f.name)
+                            // Held and dragged onto another chip, the feature moves there.
+                            .draggable(FeatureAction.dragPayload(f.name)) {
+                                SCIcon(name: FeatureIcon.of(f.kind), size: 22).padding(5)
+                                    .background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.chipRadius))
+                            }
+                            .dropDestination(for: String.self) { items, _ in
+                                guard let item = items.first, let from = features.firstIndex(where: { FeatureAction.dragPayload($0.name) == item }),
+                                      let (c, p) = FeatureAction.reorder(dropped: item, onto: i, from: from, count: features.count) else { return false }
+                                reorder(c, p)
+                                return true
+                            }
                             .contextMenu {
                                 FeatureMenu(feature: f, timeline: features, select: select, editSketch: editSketch, act: act, rename: rename)
                                 Button("Roll History Here", systemImage: "arrow.uturn.backward") { roll(i + 1) }

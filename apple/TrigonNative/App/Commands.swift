@@ -928,6 +928,20 @@ struct CommandDialog: Equatable {
 
 /// What a feature's menu (in the Browser and the History bar) does to it, as engine commands.
 enum FeatureAction: String, CaseIterable, Identifiable {
+    private static let dragPrefix = "trigon-feature:"
+
+    /// What a history chip carries when dragged.
+    static func dragPayload(_ name: String) -> String { dragPrefix + name }
+
+    /// A chip dropped on the feature at `index`: the dragged feature (from `from`) moved there;
+    /// nil for anything not dragged from the history, a drop back on itself, or past the end.
+    static func reorder(dropped: String, onto index: Int, from: Int, count: Int) -> (String, [String: Any])? {
+        guard dropped.hasPrefix(dragPrefix), index != from, (0..<count).contains(index) else { return nil }
+        let name = String(dropped.dropFirst(dragPrefix.count))
+        guard !name.isEmpty else { return nil }
+        return ("timeline.reorder", ["feature": name, "position": index])
+    }
+
     case suppress = "Suppress", moveEarlier = "Move Earlier", moveLater = "Move Later", rollHere = "Roll History to Here", delete = "Delete"
     var id: String { rawValue }
 

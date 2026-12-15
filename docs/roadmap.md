@@ -89,7 +89,10 @@ exposure and background only reach the path tracer. In Render, the viewport beco
       freedoms left (or "Fully constrained") in the sketch panel, from the solver's analysis.
 - [ ] Undo and redo shown in the history with what each step was.
 - [ ] Command search that runs the command and explains what it needs.
-- [ ] Reorder features by dragging in the timeline.
+- [ ] Reorder features by dragging in the timeline. Built (a chip held and dragged onto another
+      moves its feature there, through `timeline.reorder`; the rule is tested), but a drag in
+      the simulator never reached the drop, so it is unverified: the chip's long-press menu or
+      the strip's scrolling may take the gesture. Move Earlier and Move Later still work.
 - [ ] Selection: window and lasso selection by drag; select tangent chains of edges.
 
 ## 4. Modelling depth
