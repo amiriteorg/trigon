@@ -880,12 +880,7 @@ struct HistoryBar: View {
         let active = features.filter { !$0.rolledBack }.count
         let shown = scrubTo ?? active
         HStack(spacing: 10) {
-            if let m = moving {
-                Text("Tap where \(m.name) goes").font(.system(size: 12, weight: .semibold)).fixedSize()
-                Button("Cancel") { moving = nil }.font(.system(size: 12)).foregroundStyle(Theme.dim)
-            } else {
-                SectionCaption("HISTORY")
-            }
+            SectionCaption("HISTORY")
             HStack(spacing: 0) {
                 step("backward.end.fill", "To the start") { roll(0) }
                 step("backward.fill", "Step back") { roll(max(0, active - 1)) }
@@ -953,6 +948,21 @@ struct HistoryBar: View {
         .foregroundStyle(Theme.text)
         .padding(.horizontal, 12).padding(.vertical, 4)
         .glassPane()
+        // Moving a feature: what to do, above the strip (the strip itself keeps its layout, so
+        // the chips stay where the finger expects them).
+        .overlay(alignment: .topLeading) {
+            if let m = moving {
+                HStack(spacing: 10) {
+                    Text("Tap where \(m.name) goes").font(.system(size: 12, weight: .semibold))
+                    Button("Cancel") { moving = nil }.font(.system(size: 12)).foregroundStyle(Theme.dim)
+                }
+                .fixedSize()
+                .padding(.horizontal, 12).frame(height: 36)
+                .glassPane(Theme.controlRadius)
+                .offset(y: -44)
+                .transition(.opacity)
+            }
+        }
         // The engine has rolled to where the marker was dragged: the marker is history's again.
         .onChange(of: active) { if active == scrubTo, dragFrom == nil { scrubTo = nil } }
     }
