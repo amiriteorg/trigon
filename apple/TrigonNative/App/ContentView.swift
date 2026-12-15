@@ -28,6 +28,8 @@ struct ContentView: View {
     /// The result the viewport shows (the case solved last), and every case's by name.
     @State private var stressResult: StressResult?
     @State private var stressResults: [String: StressResult] = [:]
+    @State private var modalResult: ModalResult?
+    @State private var shownMode = 0
     @State private var solving = false
     @State private var simField: String? = "stress"
     @State private var stressPanel = true
@@ -1021,6 +1023,7 @@ struct ContentView: View {
 
     /// Solves every load case, the one shown last so the viewport shows its field.
     private func solve() {
+        if study.kind == .modes { return solveModes() }
         let all = study.allJSON(bodies: bodyNames)
         let shown = study.shown.name
         let ordered = all.filter { $0.name != shown } + all.filter { $0.name == shown }
@@ -1041,6 +1044,25 @@ struct ContentView: View {
             }
             stressResult = stressResults[shown]
             if simField == nil, stressResult?.error == nil { simField = "stress" }
+        }
+    }
+
+    /// Finds the natural frequencies of the study's body; the viewport shows the first mode.
+    private func solveModes() {
+        guard let json = study.modesJSON(bodies: bodyNames) else { return }
+        solving = true
+        modalResult = nil
+        let started = Date()
+        Task {
+            defer { solving = false }
+            do {
+                let r = try await document.modes(json)
+                modalResult = ModalResult(json: r, seconds: Date().timeIntervalSince(started))
+                shownMode = 0
+                simField = "displacement"
+            } catch {
+                modalResult = ModalResult(error: error.localizedDescription)
+            }
         }
     }
 
@@ -1224,7 +1246,9 @@ struct ContentView: View {
             } else if stressPanel {
                 StressPanel(study: $study, bodyName: study.body.flatMap { bodyNames[$0] }, results: stressResults, solving: solving,
                             showCase: showCase,
-                            field: $simField, solve: solve, close: { stressPanel = false })
+                            field: $simField, modal: modalResult, shownMode: shownMode,
+                            showMode: { i in shownMode = i; Task { await document.showMode(i) } },
+                            solve: solve, close: { stressPanel = false })
             }
         } else if workspace == .render {
             switch renderPanel {

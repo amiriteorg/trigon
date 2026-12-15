@@ -59,6 +59,12 @@ struct CustomMaterial: Equatable {
 /// below are that case's).
 struct StressStudy: Equatable {
     enum Field: String { case fixed, load }
+    /// Static stress under the load cases, or the natural frequencies (no loads).
+    enum Kind: String { case stress, modes }
+
+    var kind = Kind.stress
+    /// How many natural modes to find.
+    var modeCount = 6
 
     var material = "steel"
     /// The numbers of the Custom material.
@@ -145,10 +151,40 @@ struct StressStudy: Equatable {
         cases.compactMap { c in json(of: c, bodies: bodies).map { (c.name, $0) } }
     }
 
+    /// The natural-frequency study as `trigon.modes` takes it (the fixed faces and the
+    /// material; coarser than a stress study, as it solves many times), or nil while nothing
+    /// is held.
+    func modesJSON(bodies: [Int: String]) -> [String: Any]? {
+        guard let b = body, let name = bodies[b], !fixed.isEmpty else { return nil }
+        let m: Any = material == Self.custom ? customMaterial.json : material
+        return ["body": name, "material": m, "fixed": fixed.map(\.index), "modes": modeCount, "elements": min(elements, 4000)]
+    }
+
     private func json(of c: LoadCase, bodies: [Int: String]) -> [String: Any]? {
         guard let b = body, let name = bodies[b], !fixed.isEmpty, let loads = c.loads else { return nil }
         let m: Any = material == Self.custom ? customMaterial.json : material
         return ["body": name, "material": m, "fixed": fixed.map(\.index), "loads": loads, "elements": elements]
+    }
+}
+
+/// A finished natural-frequency study: its modes, lowest first.
+struct ModalResult: Equatable {
+    var frequencies: [Double] = []
+    var elements = 0
+    var seconds = 0.0
+    var error: String?
+
+    init(error: String) { self.error = error }
+
+    init(json: [String: Any], seconds: Double) {
+        frequencies = (json["frequencies_hz"] as? [Any] ?? []).compactMap { ($0 as? NSNumber)?.doubleValue }
+        elements = (json["elements"] as? NSNumber)?.intValue ?? 0
+        self.seconds = seconds
+    }
+
+    /// A frequency to three figures, in kHz from a thousand hertz.
+    static func hertz(_ f: Double) -> String {
+        f >= 1000 ? StressResult.figures(f / 1000, "kHz") : StressResult.figures(f, "Hz")
     }
 }
 

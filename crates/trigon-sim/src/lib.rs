@@ -64,6 +64,7 @@
 
 mod element;
 mod mapping;
+mod modal;
 mod solver;
 mod voxel;
 
@@ -77,6 +78,8 @@ use serde::{Deserialize, Serialize};
 use crate::element::{HexElement, von_mises};
 use crate::mapping::{cross, dot3, sub};
 use crate::voxel::{Grid, NONE, Topology};
+
+pub use crate::modal::{MAX_MODES, ModalResults, Mode, natural_frequencies};
 
 /// A closed, watertight triangle mesh of the body. Each triangle is tagged with its CAD face id.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -439,11 +442,21 @@ fn check(cancel: &AtomicBool) -> Result<(), SimError> {
     if cancel.load(Ordering::Relaxed) { Err(SimError::Cancelled) } else { Ok(()) }
 }
 
-/// Runs a static stress study on `mesh`.
-///
-/// `cancel` is polled throughout; raising it makes the call return [`SimError::Cancelled`].
-/// `progress` is called from the calling thread as the study advances.
-pub fn solve(mesh: &Mesh, study: &Study, cancel: &AtomicBool, progress: &mut dyn FnMut(Progress)) -> Result<Results, SimError> {
+/// The voxel model of a study: the grid, the elements kept (pieces no support reaches
+/// dropped), and which nodes are held.
+pub(crate) struct Model {
+    info: MeshInfo,
+    pub(crate) grid: Grid,
+    pub(crate) topo: Topology,
+    /// Per node: held by a fixed face.
+    pub(crate) fixed: Vec<bool>,
+    /// Unsupported stray elements dropped.
+    pub(crate) removed: usize,
+}
+
+/// Checks the mesh and study, voxelises the body, finds the supports and drops the pieces no
+/// support reaches (failing when that is more than 1% of the body).
+pub(crate) fn build_model(mesh: &Mesh, study: &Study, cancel: &AtomicBool, progress: &mut dyn FnMut(Progress)) -> Result<Model, SimError> {
     let info = validate_mesh(mesh)?;
     validate_study(study, &info)?;
     check(cancel)?;
@@ -498,6 +511,16 @@ pub fn solve(mesh: &Mesh, study: &Study, cancel: &AtomicBool, progress: &mut dyn
         fixed[n as usize] = true;
     }
     check_not_collinear(&topo, &grid, &fixed_set)?;
+    Ok(Model { info, grid, topo, fixed, removed })
+}
+
+/// Runs a static stress study on `mesh`.
+///
+/// `cancel` is polled throughout; raising it makes the call return [`SimError::Cancelled`].
+/// `progress` is called from the calling thread as the study advances.
+pub fn solve(mesh: &Mesh, study: &Study, cancel: &AtomicBool, progress: &mut dyn FnMut(Progress)) -> Result<Results, SimError> {
+    let Model { info, grid, topo, fixed, removed } = build_model(mesh, study, cancel, progress)?;
+    let nn = topo.node_grid.len();
     progress(Progress { stage: Stage::Setup, fraction: 0.5 });
 
     // Loads.

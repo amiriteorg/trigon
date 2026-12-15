@@ -123,7 +123,12 @@ exposure and background only reach the path tracer. In Render, the viewport beco
 
 - [ ] Drawings: several sheets, placing views and details by tap, aligned and broken-out
       sections, dimensions placed by tap.
-- [ ] Simulation: modal (natural frequencies), thermal, buckling.
+- [x] Simulation: natural frequencies (Frequencies in the study panel): the lowest modes of a
+      body held by its fixed faces, each mode's movement coloured on the body. Subspace
+      iteration on the stress study's own voxel model; a steel cantilever's first mode is within
+      0.2% of beam theory (`trigon-sim/tests/acceptance.rs`).
+- [ ] Mode shapes animated (the body swinging in its mode), not only coloured.
+- [ ] Simulation: thermal, buckling.
 - [ ] Wind tunnel: streamlines, a chosen slice plane.
 - [ ] Animation: several keyed joints, camera moves, explode in the clip; a storyboard.
 

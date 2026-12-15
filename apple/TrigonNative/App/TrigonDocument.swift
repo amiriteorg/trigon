@@ -202,6 +202,20 @@ final class TrigonDocument: ReferenceFileDocument {
         return answer
     }
 
+    /// Finds a body's natural frequencies (`trigon.modes`) and shows the first mode's movement.
+    /// Not an undo step: it changes nothing in the design.
+    func modes(_ study: [String: Any]) async throws -> [String: Any] {
+        let answer = try await engine.execute("trigon.modes", study) as? [String: Any] ?? [:]
+        scene = await engine.scene().dressed(looks.faceLooks)
+        return answer
+    }
+
+    /// Shows mode `i` (0 the lowest) of the last natural-frequency study.
+    func showMode(_ i: Int) async {
+        _ = try? await engine.execute("trigon.show_mode", ["mode": i])
+        scene = await engine.scene().dressed(looks.faceLooks)
+    }
+
     /// Runs the wind tunnel on a body and shows its surface pressure. Not an undo step: it
     /// changes nothing in the design.
     func windTunnel(_ run: [String: Any]) async throws -> [String: Any] {

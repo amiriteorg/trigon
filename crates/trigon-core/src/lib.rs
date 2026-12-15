@@ -23,6 +23,9 @@ pub struct Core {
     sim: Option<SimResults>,
     /// What the viewport shows of them: `stress`, `displacement`, `pressure`, or nothing.
     sim_field: Option<String>,
+    /// The last modal study's mode shapes (each one's movement at every scene vertex), for
+    /// showing another mode without solving again.
+    mode_shapes: Vec<Vec<f32>>,
     /// The last wind-tunnel run's results.
     flow: Option<FlowResults>,
     /// While a motion study is posed: the design as it was, and how far back undo went and
@@ -343,6 +346,8 @@ impl Core {
             "trigon.preview" => self.preview(params),
             "trigon.construction" => Ok(self.construction()),
             "trigon.units" => self.units(params),
+            "trigon.modes" => self.modes(params),
+            "trigon.show_mode" => self.show_mode(params),
             "trigon.explode" => self.explode(params),
             "trigon.wind_tunnel" => self.wind_tunnel(params),
             "trigon.curvature_map" => self.curvature_map(params),
@@ -1570,6 +1575,55 @@ impl Core {
         Ok(trigon_drawing::Mesh::welded_with_map(&positions, &mesh.triangles, &mesh.tri_face))
     }
 
+    /// Natural frequencies of a body held by its fixed faces: `{body, material, fixed: [face],
+    /// modes? (6), elements? (4000)}` → `{frequencies_hz, elements, voxel_size}`, lowest
+    /// first. The first mode's movement shows on the body; `trigon.show_mode` shows another.
+    fn modes(&mut self, p: &Value) -> Result<Value, String> {
+        let name = p["body"].as_str().ok_or("a study needs `body`")?;
+        let (material_name, material, density) = Self::study_material(&p["material"])?;
+        let density = density.or_else(|| p["material"]["density"].as_f64()).ok_or("natural frequencies need the material's density")?;
+        let fixed: Vec<u32> = p["fixed"].as_array().into_iter().flatten().filter_map(Value::as_u64).filter_map(|f| u32::try_from(f).ok()).collect();
+        if fixed.is_empty() {
+            return Err("hold at least one face fixed".into());
+        }
+        let count = usize::try_from(p["modes"].as_u64().unwrap_or(6)).unwrap_or(6).clamp(1, trigon_sim::MAX_MODES);
+        let mut study = trigon_sim::Study::new(material, fixed, vec![]);
+        let elements = usize::try_from(p["elements"].as_u64().unwrap_or(4000)).unwrap_or(4000).clamp(200, 100_000);
+        study.resolution = trigon_sim::Resolution::TargetElements(elements);
+        let (mesh, map) = self.sim_mesh(name)?;
+        let sim_mesh = trigon_sim::Mesh { positions: mesh.positions.clone(), triangles: mesh.triangles.clone(), tri_face: mesh.tri_face.clone() };
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let r = trigon_sim::natural_frequencies(&sim_mesh, &study, density, count, &cancel, &mut |_| {}).map_err(|e| e.to_string())?;
+        self.mode_shapes = r
+            .modes
+            .iter()
+            .map(|m| {
+                map.iter().map(|i| m.vertex_shape.get(*i as usize).map_or(0.0, |d| (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()) as f32).collect()
+            })
+            .collect();
+        let first = self.mode_shapes.first().cloned().unwrap_or_default();
+        self.sim = Some(SimResults { body: name.to_owned(), revision: self.session.revision, stress: first.clone(), displacement: first });
+        self.sim_field = Some("displacement".into());
+        self.looks_revision += 1;
+        Ok(json!({
+            "body": name, "material": material_name,
+            "frequencies_hz": r.modes.iter().map(|m| m.frequency_hz).collect::<Vec<_>>(),
+            "elements": r.element_count, "voxel_size": r.voxel_size,
+        }))
+    }
+
+    /// Shows mode `{mode}` (0 the lowest) of the last modal study on its body.
+    fn show_mode(&mut self, p: &Value) -> Result<Value, String> {
+        let i = p["mode"].as_u64().and_then(|i| usize::try_from(i).ok()).ok_or("which `mode`?")?;
+        let shape = self.mode_shapes.get(i).cloned().ok_or(format!("no mode {i}: the last study found {}", self.mode_shapes.len()))?;
+        let sim = self.sim.as_mut().ok_or("no modal study yet")?;
+        sim.stress = shape.clone();
+        sim.displacement = shape;
+        self.sim_field = Some("displacement".into());
+        self.looks_revision += 1;
+        Ok(json!({ "mode": i }))
+    }
+
     /// A body's faces for a study (the numbers the viewport picks): each one's area (mm²),
     /// centre and mean outward normal. `{"faces": [{face, area, centre, normal}]}`.
     pub fn sim_faces(&self, name: &str) -> Result<Value, String> {
@@ -1639,6 +1693,7 @@ impl Core {
         let sim_mesh = trigon_sim::Mesh { positions: mesh.positions.clone(), triangles: mesh.triangles.clone(), tri_face: mesh.tri_face.clone() };
         let cancel = std::sync::atomic::AtomicBool::new(false);
         let r = trigon_sim::solve(&sim_mesh, &study, &cancel, &mut |_| {}).map_err(|e| e.to_string())?;
+        self.mode_shapes.clear();
         let at = |v: &[f64], i: &u32| v.get(*i as usize).copied().unwrap_or(0.0) as f32;
         let magnitude: Vec<f64> = r.vertex_displacement.iter().map(|d| (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()).collect();
         self.sim = Some(SimResults {
@@ -2954,6 +3009,42 @@ mod tests {
         }
         core.execute("solid.box", &json!({ "length": 5, "width": 5, "height": 5 }))?;
         if core.scene().bodies.iter().any(|b| !b.values.is_empty()) { Err("results outlived the design they were for".into()) } else { Ok(()) }
+    }
+
+    /// Natural frequencies: a steel bar 60 x 10 x 10 mm clamped at one end comes back with its
+    /// lowest modes, the first near beam theory's 2320 Hz (shear lowers a bar this stubby a
+    /// little); the body is coloured by the mode shown, and another mode can be shown.
+    #[test]
+    fn a_clamped_bar_has_its_natural_frequencies() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 60, "width": 10, "height": 10 }))?;
+        let name = core.bodies()["bodies"][0]["name"].as_str().ok_or("no body")?.to_string();
+        let faces = core.sim_faces(&name)?;
+        let clamp = faces["faces"]
+            .as_array()
+            .ok_or("no faces")?
+            .iter()
+            .find(|f| f["normal"][0].as_f64().is_some_and(|n| (n + 1.0).abs() < 1e-6))
+            .and_then(|f| f["face"].as_u64())
+            .ok_or("no face facing -x")?;
+        let r = core.execute("trigon.modes", &json!({ "body": name, "material": "steel", "fixed": [clamp], "modes": 3, "elements": 2000 }))?;
+        let f: Vec<f64> = r["frequencies_hz"].as_array().ok_or(format!("no frequencies: {r}"))?.iter().filter_map(Value::as_f64).collect();
+        if f.len() != 3 || f.windows(2).any(|w| w[0] > w[1]) {
+            return Err(format!("not three modes lowest first: {f:?}"));
+        }
+        if !(2320.0 * 0.9..2320.0 * 1.02).contains(&f[0]) {
+            return Err(format!("the first mode is {:.0} Hz, beam theory 2320 Hz", f[0]));
+        }
+        let shown = |core: &Core| core.scene().bodies[0].values.clone();
+        let first = shown(&core);
+        if first.len() != core.scene().bodies[0].positions.len() / 3 || !first.iter().any(|v| *v > 0.99) {
+            return Err("the mode's movement is not shown on the body".into());
+        }
+        core.execute("trigon.show_mode", &json!({ "mode": 2 }))?;
+        if shown(&core) == first {
+            return Err("showing the third mode changed nothing".into());
+        }
+        if core.execute("trigon.show_mode", &json!({ "mode": 3 })).is_ok() { Err("a mode that was not found was shown".into()) } else { Ok(()) }
     }
 
     /// The Drawing workspace's sheet options: given ones replace the defaults (an A4 portrait

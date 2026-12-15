@@ -3,7 +3,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
-use trigon_sim::{Load, Material, Mesh, Resolution, SimError, Stage, Study, solve};
+use trigon_sim::{Load, Material, Mesh, Resolution, SimError, Stage, Study, natural_frequencies, solve};
 
 trait Got<T> {
     fn got(self) -> Result<T, String>;
@@ -435,6 +435,51 @@ fn every_named_material_is_complete() -> Result<(), String> {
     let brass = Material::named("brass").ok_or("no brass")?;
     if brass.youngs_modulus != 97_000.0 || Material::density("brass") != Some(8_500.0) {
         return Err(format!("brass: {brass:?}"));
+    }
+    Ok(())
+}
+
+/// Natural frequencies of a steel cantilever 100 x 10 x 10 mm, clamped at x = 0, against
+/// Euler-Bernoulli: f1 = (1.875^2 / 2 pi) sqrt(E I / (rho A L^4)) = 835 Hz. The square section
+/// bends alike both ways, so the first two modes are a pair; the modes come lowest first, and
+/// each shape is largest (1) at the free end, nothing at the clamp.
+#[test]
+fn cantilever_natural_frequencies_match_beam_theory() -> Result<(), String> {
+    let (l, h) = (100.0, 10.0);
+    let mesh = box_mesh([l, h, h], 4);
+    let mut study = Study::new(steel(), vec![MINUS_X], vec![]);
+    study.resolution = Resolution::VoxelSize(2.5);
+    let start = Instant::now();
+    let modes = natural_frequencies(&mesh, &study, 7850.0, 4, &AtomicBool::new(false), &mut |_| {}).got()?;
+    let (e, i, a, rho) = (210_000.0, h.powi(4) / 12.0, h * h, 7850.0e-12);
+    let f1 = 1.875_f64.powi(2) / (2.0 * std::f64::consts::PI) * (e * i / (rho * a * l.powi(4))).sqrt();
+    let f: Vec<f64> = modes.modes.iter().map(|m| m.frequency_hz).collect();
+    println!(
+        "cantilever modes {f:.1?} Hz, beam theory {f1:.1} Hz, {} elements, {} passes, {:?}",
+        modes.element_count,
+        modes.iterations,
+        start.elapsed()
+    );
+    if f.len() != 4 || f.windows(2).any(|w| w[0] > w[1] + 1e-9) {
+        return Err(format!("not four modes lowest first: {f:?}"));
+    }
+    if ((f[0] - f1) / f1).abs() > 0.05 {
+        return Err(format!("the first mode is {:.1} Hz, beam theory {f1:.1} Hz", f[0]));
+    }
+    if ((f[1] - f[0]) / f[0]).abs() > 0.01 {
+        return Err(format!("the square section's two bending modes differ: {f:?}"));
+    }
+    let first = &modes.modes[0];
+    let at = |x: f64| -> f64 {
+        mesh.positions
+            .iter()
+            .zip(&first.vertex_shape)
+            .filter(|(p, _)| (p[0] - x).abs() < 1e-9)
+            .map(|(_, d)| d.iter().map(|v| v * v).sum::<f64>().sqrt())
+            .fold(0.0, f64::max)
+    };
+    if (at(l) - 1.0).abs() > 0.05 || at(0.0) > 1e-9 {
+        return Err(format!("the first shape is {:.3} at the free end and {:.3} at the clamp", at(l), at(0.0)));
     }
     Ok(())
 }

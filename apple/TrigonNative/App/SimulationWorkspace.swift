@@ -11,13 +11,22 @@ struct StressPanel: View {
     /// Shows a solved case's field in the viewport.
     var showCase: (Int) -> Void
     @Binding var field: String?
+    /// The last natural-frequency study, the mode shown, and showing another.
+    var modal: ModalResult? = nil
+    var shownMode = 0
+    var showMode: (Int) -> Void = { _ in }
     var solve: () -> Void
     var close: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 11) {
-            PanelHeader(icon: "tg_compute", title: "Static Stress", close: close)
-            Text(bodyName.map { "On \($0)" } ?? "Tap the faces to hold fixed, then the faces to load.")
+            PanelHeader(icon: "tg_compute", title: study.kind == .modes ? "Natural Frequencies" : "Static Stress", close: close)
+            Picker("Study", selection: $study.kind) {
+                Text("Stress").tag(StressStudy.Kind.stress)
+                Text("Frequencies").tag(StressStudy.Kind.modes)
+            }
+            .labelsHidden().pickerStyle(.segmented)
+            Text(bodyName.map { "On \($0)" } ?? (study.kind == .modes ? "Tap the faces to hold fixed." : "Tap the faces to hold fixed, then the faces to load."))
                 .font(.system(size: 11)).foregroundStyle(Theme.dim)
             row("Material") {
                 ChoiceMenu(title: "Material", selection: $study.material, options: StressStudy.menu.map { ($0, StressStudy.title($0)) })
@@ -33,6 +42,13 @@ struct StressPanel: View {
                 }
             }
             pickField("Fixed", .fixed, count: study.fixed.count)
+            if study.kind == .modes {
+                row("Modes") {
+                    Stepper(value: $study.modeCount, in: 1...20) {
+                        Text("\(study.modeCount)").font(.system(size: 12).monospacedDigit())
+                    }
+                }
+            } else {
             row("Case") {
                 HStack(spacing: 6) {
                     ChoiceMenu(title: "Case", selection: $study.current, options: study.cases.indices.map { ($0, study.cases[$0].name) })
@@ -86,6 +102,7 @@ struct StressPanel: View {
                 Toggle("Own weight", isOn: $study.gravity)
                     .font(.system(size: 12)).tint(Theme.accent)
             }
+            }
             Button(action: solve) {
                 HStack(spacing: 6) {
                     if solving { ProgressView().controlSize(.small) }
@@ -97,8 +114,12 @@ struct StressPanel: View {
             }
             .buttonStyle(.plain)
             .disabled(!canSolve)
-            if let r = results[study.shown.name] { self.results(r) }
-            if results.count > 1 { caseTable }
+            if study.kind == .modes {
+                if let modal { modes(modal) }
+            } else {
+                if let r = results[study.shown.name] { self.results(r) }
+                if results.count > 1 { caseTable }
+            }
         }
         .padding(14)
         .frame(width: Theme.panelWidth)
@@ -119,7 +140,38 @@ struct StressPanel: View {
         .background(Theme.field, in: RoundedRectangle(cornerRadius: 5))
     }
 
-    private var canSolve: Bool { !solving && study.json(bodies: [study.body ?? -1: "body"]) != nil }
+    private var canSolve: Bool {
+        let bodies = [study.body ?? -1: "body"]
+        return !solving && (study.kind == .modes ? study.modesJSON(bodies: bodies) : study.json(bodies: bodies)) != nil
+    }
+
+    /// The modes found, lowest first; a tap shows that mode's movement on the body.
+    @ViewBuilder private func modes(_ r: ModalResult) -> some View {
+        Rectangle().fill(Theme.border).frame(height: 1)
+        if let e = r.error {
+            Text(e).font(.system(size: 11)).foregroundStyle(Theme.dim)
+        } else {
+            VStack(alignment: .leading, spacing: 4) {
+                SectionCaption("MODES")
+                ForEach(r.frequencies.indices, id: \.self) { i in
+                    Button { showMode(i) } label: {
+                        HStack {
+                            Text("Mode \(i + 1)").font(.system(size: 12, weight: i == shownMode ? .semibold : .regular))
+                            Spacer()
+                            Text(ModalResult.hertz(r.frequencies[i])).font(.system(size: 12, weight: i == shownMode ? .semibold : .regular).monospacedDigit())
+                        }
+                        .padding(.horizontal, 6).padding(.vertical, 3)
+                        .background(i == shownMode ? Theme.field : .clear, in: RoundedRectangle(cornerRadius: 5))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(i == shownMode ? [.isSelected] : [])
+                }
+                Text(String(format: "%d elements, %.1f s. Colour: how far each place moves in the mode shown.", r.elements, r.seconds))
+                    .font(.system(size: 11)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
 
     private func caseButton(_ icon: String, _ label: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
