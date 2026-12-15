@@ -1629,7 +1629,7 @@ impl Core {
 
     /// Steady heat conduction through a body: `{body, material (a name, or {conductivity}
     /// W/(m K)), temperatures: [{faces, celsius}], heat: [{faces, watts}], convection?
-    /// {coefficient W/(m² K), air_celsius?, faces? (every face not held)}, elements? (20000)}` →
+    /// {coefficient? W/(m² K), emissivity? (0 to 1), air_celsius?, faces? (every face not held)}, elements? (20000)}` →
     /// `{min_temperature, max_temperature, max_at, heat_in, elements}`. The body shows its
     /// temperatures, coolest to hottest.
     fn heat(&mut self, p: &Value) -> Result<Value, String> {
@@ -1673,9 +1673,10 @@ impl Core {
         let mut study = trigon_sim::ThermalStudy::new(conductivity, temperatures, heat);
         if let Some(c) = p["convection"].as_object() {
             study.convection = Some(trigon_sim::Convection {
-                coefficient: c.get("coefficient").and_then(Value::as_f64).ok_or("the air needs its film `coefficient` (W/m² K)")?,
+                coefficient: c.get("coefficient").and_then(Value::as_f64).unwrap_or(0.0),
                 air_celsius: c.get("air_celsius").and_then(Value::as_f64).unwrap_or(20.0),
                 faces: faces(c.get("faces").unwrap_or(&Value::Null)),
+                emissivity: c.get("emissivity").and_then(Value::as_f64).unwrap_or(0.0),
             });
         }
         if let Some(n) = p["elements"].as_u64() {
@@ -3275,7 +3276,16 @@ mod tests {
         if !(min < want && want < max && max - min < 0.1 * (want - 20.0)) {
             return Err(format!("cooled by the air it runs {min:.1} to {max:.1} C, not about {want:.1}: {r}"));
         }
-        Ok(())
+        // Radiating only (no film coefficient), a black body: 5 W from 2 600 mm² is
+        // (Ta^4 + P / (sigma A))^(1/4), about 189 C.
+        let r = core.execute(
+            "trigon.heat",
+            &json!({ "body": name, "material": "copper", "temperatures": [], "heat": [{ "faces": [hot], "watts": 5.0 }],
+                     "convection": { "emissivity": 1.0, "air_celsius": 20.0 }, "elements": 3000 }),
+        )?;
+        let want = (293.15f64.powi(4) + 5.0 / (5.670_374e-8 * 2.6e-3)).powf(0.25) - 273.15;
+        let (min, max) = (r["min_temperature"].as_f64().unwrap_or(0.0), r["max_temperature"].as_f64().unwrap_or(0.0));
+        if !(min < want && want < max) { Err(format!("radiating it runs {min:.1} to {max:.1} C, not about {want:.1}: {r}")) } else { Ok(()) }
     }
 
     /// Buckling: a steel column 10 x 10 mm, 60 tall, clamped at its foot with 1 kN down on its

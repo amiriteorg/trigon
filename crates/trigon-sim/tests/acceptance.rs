@@ -557,7 +557,7 @@ fn at_of(mesh: &Mesh, t: &[f64], x: f64) -> f64 {
 fn a_cube_cools_in_the_air() -> Result<(), String> {
     let mesh = box_mesh([20.0, 20.0, 20.0], 4);
     let mut study = ThermalStudy::new(390.0, vec![], vec![FaceHeat { faces: vec![PLUS_Z], watts: 1.0 }]);
-    study.convection = Some(Convection { coefficient: 10.0, air_celsius: 20.0, faces: vec![] });
+    study.convection = Some(Convection { coefficient: 10.0, air_celsius: 20.0, faces: vec![], emissivity: 0.0 });
     study.resolution = Resolution::VoxelSize(2.0);
     let start = Instant::now();
     let r = heat(&mesh, &study, &AtomicBool::new(false), &mut |_| {}).got()?;
@@ -651,4 +651,20 @@ fn a_warmed_bar_grows_or_is_stressed() -> Result<(), String> {
     };
     println!("held bar: middle {:.2} MPa (want 252)", mid(&r));
     if (mid(&r) - 252.0).abs() > 252.0 * 0.03 { Err(format!("held at both ends its middle carries {:.2} MPa, not 252", mid(&r))) } else { Ok(()) }
+}
+
+/// Radiation: the same copper cube, 1 W in, losing heat only by radiating (emissivity 1) to
+/// surroundings at 20 C, settles where P = e sigma A (T^4 - Ta^4): 75.3 C.
+#[test]
+fn a_cube_radiates_as_stefan_boltzmann_says() -> Result<(), String> {
+    let mesh = box_mesh([20.0, 20.0, 20.0], 4);
+    let mut study = ThermalStudy::new(390.0, vec![], vec![FaceHeat { faces: vec![PLUS_Z], watts: 1.0 }]);
+    study.convection = Some(Convection { coefficient: 0.0, air_celsius: 20.0, faces: vec![], emissivity: 1.0 });
+    study.resolution = Resolution::VoxelSize(2.0);
+    let r = heat(&mesh, &study, &AtomicBool::new(false), &mut |_| {}).got()?;
+    let mean = r.vertex_temperature.iter().sum::<f64>() / r.vertex_temperature.len() as f64;
+    let ta: f64 = 293.15;
+    let want = (ta.powi(4) + 1.0 / (5.670_374e-8 * 2.4e-3)).powf(0.25) - 273.15;
+    println!("radiating cube: mean {mean:.2} C (want {want:.2})");
+    if (mean - want).abs() > 0.01 * (want - 20.0) { Err(format!("the cube is {mean:.2} C, not {want:.2}")) } else { Ok(()) }
 }

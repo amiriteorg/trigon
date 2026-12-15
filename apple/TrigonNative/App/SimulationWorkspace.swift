@@ -76,6 +76,8 @@ struct StressPanel: View {
                         unitField("Film coefficient", $study.filmCoefficient, "W/m²K")
                         unitField("Air temperature", $study.airCelsius, "°C")
                     }
+                    // Radiating too: 0 not at all, 1 a black body (painted or anodised about 0.85).
+                    row("Radiates") { unitField("Emissivity", $study.emissivity, "ε") }
                 }
             } else {
             pickField("Fixed", .fixed, count: study.fixed.count)

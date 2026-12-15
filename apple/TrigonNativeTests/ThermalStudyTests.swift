@@ -40,6 +40,9 @@ final class ThermalStudyTests: XCTestCase {
         let air = try XCTUnwrap(json["convection"] as? [String: Double])
         XCTAssertEqual(air["coefficient"], 15)
         XCTAssertEqual(air["air_celsius"], 22)
+        XCTAssertEqual(air["emissivity"], 0, "radiating is off unless asked for")
+        s.emissivity = 0.9
+        XCTAssertEqual((try XCTUnwrap(s.heatJSON(bodies: [0: "Fin"]))["convection"] as? [String: Double])?["emissivity"], 0.9)
     }
 
     func testTheAnswerReadsAsTemperatures() {

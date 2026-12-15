@@ -94,6 +94,8 @@ struct StressStudy: Equatable {
     var airCooled = false
     var filmCoefficient = 10.0
     var airCelsius = 20.0
+    /// How well the faces radiate to surroundings at the air's temperature (0 to 1; 0: not).
+    var emissivity = 0.0
 
     var material = "steel"
     /// The numbers of the Custom material.
@@ -216,7 +218,7 @@ struct StressStudy: Equatable {
         let heated: [[String: Any]] = heatedFaces.isEmpty || watts == 0 ? [] : [["faces": heatedFaces.map(\.index), "watts": watts]]
         let held: [[String: Any]] = heldFaces.isEmpty ? [] : [["faces": heldFaces.map(\.index), "celsius": heldCelsius]]
         var json: [String: Any] = ["temperatures": held, "heat": heated]
-        if airCooled { json["convection"] = ["coefficient": filmCoefficient, "air_celsius": airCelsius] }
+        if airCooled { json["convection"] = ["coefficient": filmCoefficient, "air_celsius": airCelsius, "emissivity": emissivity] }
         return json
     }
 

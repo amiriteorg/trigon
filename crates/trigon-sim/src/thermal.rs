@@ -46,6 +46,10 @@ pub struct Convection {
     pub air_celsius: f64,
     /// The faces the air touches; none listed: every face not held at a temperature.
     pub faces: Vec<u32>,
+    /// How well the faces radiate to surroundings at the air's temperature, 0 (none) to 1 (a
+    /// black body; painted or anodised metal about 0.8 to 0.9, bare polished metal under 0.1).
+    #[serde(default)]
+    pub emissivity: f64,
 }
 
 /// A steady heat-conduction study.
@@ -120,9 +124,13 @@ pub(crate) fn temperatures(
         return Err(SimError::InvalidMaterial("thermal conductivity must be positive".into()));
     }
     if let Some(c) = &study.convection
-        && !(c.coefficient.is_finite() && c.coefficient > 0.0 && c.air_celsius.is_finite())
+        && !(c.coefficient.is_finite()
+            && c.coefficient >= 0.0
+            && c.air_celsius.is_finite()
+            && (0.0..=1.0).contains(&c.emissivity)
+            && c.coefficient + c.emissivity > 0.0)
     {
-        return Err(SimError::InvalidStudy("the air needs a positive film coefficient and a finite temperature".into()));
+        return Err(SimError::InvalidStudy("the air needs a film coefficient or an emissivity (0 to 1), and a finite temperature".into()));
     }
     if study.temperatures.is_empty() && study.convection.is_none() {
         return Err(SimError::NoSupports("hold a face at a temperature or let the air cool the body: with neither there is no steady state".into()));
@@ -191,16 +199,12 @@ pub(crate) fn temperatures(
     }
     // The air: each small piece of a cooled face ties its corners to the air's temperature.
     let mut film: Vec<FilmPiece> = Vec::new();
-    if let Some(c) = &study.convection {
-        // W/(m² K) is 1e-6 W/(mm² K).
-        let h = c.coefficient * 1e-6;
+    let mut areas: Vec<f64> = Vec::new();
+    if study.convection.is_some() {
         for tri in &face_triangles(mesh, &cooled) {
             mapping::sample_triangle(tri, max_edge, |p, a| {
-                let weights = mapping::point_weights(p, grid, topo);
-                for &(n, w) in &weights {
-                    q[n as usize] += h * a * c.air_celsius * w;
-                }
-                film.push(FilmPiece { conductance: h * a, weights });
+                film.push(FilmPiece { conductance: 0.0, weights: mapping::point_weights(p, grid, topo) });
+                areas.push(a);
             });
         }
     }
@@ -209,18 +213,45 @@ pub(crate) fn temperatures(
 
     // W/(m K) is 1e-3 W/(mm K).
     let ke = conduction(grid.h, study.conductivity * 1e-3);
-    // Right-hand side: the heat in, less what the held temperatures drive.
-    let mut kt = vec![0.0; nn];
-    apply(topo, &ke, &film, None, &t, &mut kt);
-    let f: Vec<f64> = (0..nn).map(|n| if held[n] { 0.0 } else { q[n] - kt[n] }).collect();
-    let mut free = vec![0.0; nn];
-    let iterations = pcg(topo, &ke, &film, &held, &f, &mut free, study.tolerance, study.max_iterations, cancel)?;
-    for n in 0..nn {
-        if !held[n] {
-            t[n] = free[n];
+    // Radiation makes the loss go as T^4: each pass takes each piece's radiation as a film
+    // coefficient e sigma (T^2 + Ta^2)(T + Ta) at its temperature from the pass before (exact
+    // once they agree), and passes repeat until no temperature moves by a ten-thousandth of a
+    // kelvin. Without it, one pass is the answer.
+    let (h, air, emissivity) = study.convection.as_ref().map_or((0.0, 0.0, 0.0), |c| (c.coefficient * 1e-6, c.air_celsius, c.emissivity));
+    let ta = air + 273.15;
+    let held_t = t.clone();
+    let mut iterations = 0;
+    for pass in 0..60 {
+        check(cancel)?;
+        let mut qn = q.clone();
+        for (piece, &a) in film.iter_mut().zip(&areas) {
+            let at = if pass == 0 { air } else { piece.weights.iter().map(|&(n, w)| w * t[n as usize]).sum::<f64>() };
+            let tk = at + 273.15;
+            // W/(m² K) is 1e-6 W/(mm² K); sigma in W/(m² K^4).
+            let radiating = emissivity * 5.670_374e-8 * 1e-6 * (tk * tk + ta * ta) * (tk + ta);
+            piece.conductance = (h + radiating) * a;
+            for &(n, w) in &piece.weights {
+                qn[n as usize] += piece.conductance * air * w;
+            }
+        }
+        // Right-hand side: the heat in, less what the held temperatures drive.
+        let mut kt = vec![0.0; nn];
+        apply(topo, &ke, &film, None, &held_t, &mut kt);
+        let f: Vec<f64> = (0..nn).map(|n| if held[n] { 0.0 } else { qn[n] - kt[n] }).collect();
+        let mut free = vec![0.0; nn];
+        iterations += pcg(topo, &ke, &film, &held, &f, &mut free, study.tolerance, study.max_iterations, cancel)?;
+        let mut moved: f64 = 0.0;
+        for n in 0..nn {
+            if !held[n] {
+                moved = moved.max((free[n] - t[n]).abs());
+                t[n] = free[n];
+            }
+        }
+        if emissivity == 0.0 || (pass > 0 && moved < 1e-4) {
+            return Ok(Temperatures { model, t, iterations, heat_in });
         }
     }
-    Ok(Temperatures { model, t, iterations, heat_in })
+    Err(SimError::NotConverged { iterations, relative_residual: f64::NAN })
 }
 
 pub fn heat(mesh: &Mesh, study: &ThermalStudy, cancel: &AtomicBool, progress: &mut dyn FnMut(Progress)) -> Result<ThermalResults, SimError> {

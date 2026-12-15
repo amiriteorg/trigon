@@ -140,7 +140,9 @@ exposure and background only reach the path tracer. In Render, the viewport beco
 - [x] Thermal stress: a stress (or buckling) study's body warmed to a temperature, or by the Heat
       study's set-up (which has its own held and heated faces now). A steel bar warmed 100 K
       grows 0.1218 mm (alpha dT L = 0.12) and, clamped at both ends, carries 254.7 MPa (252).
-- [ ] Simulation: radiation.
+- [x] Heat lost by radiation (an emissivity with the air): a copper cube radiating 1 W reads
+      75.25 C where Stefan-Boltzmann gives 75.25.
+- [ ] Simulation: transient heat; contact between bodies; nonlinear materials.
 - [ ] Wind tunnel: streamlines, a chosen slice plane.
 - [ ] Animation: several keyed joints, camera moves, explode in the clip; a storyboard.
 
