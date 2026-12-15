@@ -37,6 +37,17 @@ pub struct FaceHeat {
     pub watts: f64,
 }
 
+/// Heat lost to the surrounding air from faces: `coefficient` W/(m² K) times how much hotter
+/// than `air_celsius` the face is.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Convection {
+    /// The film coefficient, W/(m² K): about 5 to 25 in still air, 25 to 250 with a fan.
+    pub coefficient: f64,
+    pub air_celsius: f64,
+    /// The faces the air touches; none listed: every face not held at a temperature.
+    pub faces: Vec<u32>,
+}
+
 /// A steady heat-conduction study.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ThermalStudy {
@@ -44,6 +55,9 @@ pub struct ThermalStudy {
     pub conductivity: f64,
     pub temperatures: Vec<FaceTemperature>,
     pub heat: Vec<FaceHeat>,
+    /// Heat lost to the air, if any.
+    #[serde(default)]
+    pub convection: Option<Convection>,
     pub resolution: Resolution,
     pub tolerance: f64,
     pub max_iterations: usize,
@@ -58,6 +72,7 @@ impl ThermalStudy {
             conductivity,
             temperatures,
             heat,
+            convection: None,
             resolution: d.resolution,
             tolerance: d.tolerance,
             max_iterations: d.max_iterations,
@@ -89,8 +104,13 @@ pub fn heat(mesh: &Mesh, study: &ThermalStudy, cancel: &AtomicBool, progress: &m
     if !(study.conductivity.is_finite() && study.conductivity > 0.0) {
         return Err(SimError::InvalidMaterial("thermal conductivity must be positive".into()));
     }
-    if study.temperatures.is_empty() {
-        return Err(SimError::NoSupports("hold at least one face at a temperature: with none there is no steady state".into()));
+    if let Some(c) = &study.convection
+        && !(c.coefficient.is_finite() && c.coefficient > 0.0 && c.air_celsius.is_finite())
+    {
+        return Err(SimError::InvalidStudy("the air needs a positive film coefficient and a finite temperature".into()));
+    }
+    if study.temperatures.is_empty() && study.convection.is_none() {
+        return Err(SimError::NoSupports("hold a face at a temperature or let the air cool the body: with neither there is no steady state".into()));
     }
     if study.temperatures.iter().any(|t| !t.celsius.is_finite() || t.faces.is_empty())
         || study.heat.iter().any(|h| !h.watts.is_finite() || h.faces.is_empty())
@@ -99,7 +119,15 @@ pub fn heat(mesh: &Mesh, study: &ThermalStudy, cancel: &AtomicBool, progress: &m
     }
     // The voxel model, held where a temperature is set (the stress study's supports).
     let mut shape = Study::new(Material { youngs_modulus: 1.0, poisson_ratio: 0.3, yield_strength: None }, vec![], vec![]);
-    shape.fixed_faces = study.temperatures.iter().flat_map(|t| t.faces.iter().copied()).collect::<HashSet<_>>().into_iter().collect();
+    let held_faces: HashSet<u32> = study.temperatures.iter().flat_map(|t| t.faces.iter().copied()).collect();
+    // The faces the air touches: those named, else every face not held.
+    let cooled: Vec<u32> = match &study.convection {
+        Some(c) if !c.faces.is_empty() => c.faces.clone(),
+        Some(_) => mesh.tri_face.iter().copied().collect::<HashSet<_>>().into_iter().filter(|f| !held_faces.contains(f)).collect(),
+        None => vec![],
+    };
+    // With nothing held, the cooled faces anchor the model (every piece the air reaches stays).
+    shape.fixed_faces = if held_faces.is_empty() { cooled.clone() } else { held_faces.iter().copied().collect() };
     shape.fixed_faces.sort_unstable();
     for h in &study.heat {
         shape.loads.push(crate::Load::Force { faces: h.faces.clone(), force: [0.0; 3] });
@@ -146,6 +174,21 @@ pub fn heat(mesh: &Mesh, study: &ThermalStudy, cancel: &AtomicBool, progress: &m
             });
         }
     }
+    // The air: each small piece of a cooled face ties its corners to the air's temperature.
+    let mut film: Vec<FilmPiece> = Vec::new();
+    if let Some(c) = &study.convection {
+        // W/(m² K) is 1e-6 W/(mm² K).
+        let h = c.coefficient * 1e-6;
+        for tri in &face_triangles(mesh, &cooled) {
+            mapping::sample_triangle(tri, max_edge, |p, a| {
+                let weights = mapping::point_weights(p, grid, topo);
+                for &(n, w) in &weights {
+                    q[n as usize] += h * a * c.air_celsius * w;
+                }
+                film.push(FilmPiece { conductance: h * a, weights });
+            });
+        }
+    }
     check(cancel)?;
     progress(Progress { stage: Stage::Solve, fraction: 0.0 });
 
@@ -153,10 +196,10 @@ pub fn heat(mesh: &Mesh, study: &ThermalStudy, cancel: &AtomicBool, progress: &m
     let ke = conduction(grid.h, study.conductivity * 1e-3);
     // Right-hand side: the heat in, less what the held temperatures drive.
     let mut kt = vec![0.0; nn];
-    apply(topo, &ke, None, &t, &mut kt);
+    apply(topo, &ke, &film, None, &t, &mut kt);
     let f: Vec<f64> = (0..nn).map(|n| if held[n] { 0.0 } else { q[n] - kt[n] }).collect();
     let mut free = vec![0.0; nn];
-    let iterations = pcg(topo, &ke, &held, &f, &mut free, study.tolerance, study.max_iterations, cancel)?;
+    let iterations = pcg(topo, &ke, &film, &held, &f, &mut free, study.tolerance, study.max_iterations, cancel)?;
     for n in 0..nn {
         if !held[n] {
             t[n] = free[n];
@@ -212,8 +255,16 @@ fn conduction(h: [f64; 3], k: f64) -> [[f64; 8]; 8] {
     m
 }
 
-/// `y = K x` over the voxel model, matrix free; rows of `held` nodes are zero when given.
-fn apply(topo: &Topology, ke: &[[f64; 8]; 8], held: Option<&[bool]>, x: &[f64], y: &mut [f64]) {
+/// A small piece of a face the air cools: its conductance to the air (W/K, film coefficient
+/// times area) and the voxel corners it sits among, with their weights.
+struct FilmPiece {
+    conductance: f64,
+    weights: Vec<(u32, f64)>,
+}
+
+/// `y = K x` over the voxel model and its film to the air, matrix free; rows of `held` nodes
+/// are zero when given.
+fn apply(topo: &Topology, ke: &[[f64; 8]; 8], film: &[FilmPiece], held: Option<&[bool]>, x: &[f64], y: &mut [f64]) {
     let per_element: Vec<[f64; 8]> = topo
         .elem_nodes
         .par_iter()
@@ -233,6 +284,14 @@ fn apply(topo: &Topology, ke: &[[f64; 8]; 8], held: Option<&[bool]>, x: &[f64], 
             topo.node_elems[n].iter().enumerate().filter(|(_, e)| **e != NONE).map(|(a, &e)| per_element[e as usize][a]).sum()
         };
     });
+    for piece in film {
+        let at: f64 = piece.weights.iter().map(|&(n, w)| w * x[n as usize]).sum();
+        for &(n, w) in &piece.weights {
+            if !held.is_some_and(|h| h[n as usize]) {
+                y[n as usize] += piece.conductance * w * at;
+            }
+        }
+    }
 }
 
 /// Solves `K x = f` on the nodes not held (Jacobi-preconditioned conjugate gradient); the
@@ -241,6 +300,7 @@ fn apply(topo: &Topology, ke: &[[f64; 8]; 8], held: Option<&[bool]>, x: &[f64], 
 fn pcg(
     topo: &Topology,
     ke: &[[f64; 8]; 8],
+    film: &[FilmPiece],
     held: &[bool],
     f: &[f64],
     x: &mut [f64],
@@ -258,6 +318,11 @@ fn pcg(
             }
         }
     }
+    for piece in film {
+        for &(node, w) in &piece.weights {
+            diag[node as usize] += piece.conductance * w * w;
+        }
+    }
     let inv: Vec<f64> = (0..n).map(|i| if held[i] || diag[i] <= 0.0 { 0.0 } else { 1.0 / diag[i] }).collect();
     x.fill(0.0);
     let mut r = f.to_vec();
@@ -272,7 +337,7 @@ fn pcg(
     let mut rel = 1.0;
     for it in 1..=max_iterations {
         check(cancel)?;
-        apply(topo, ke, Some(held), &p, &mut kp);
+        apply(topo, ke, film, Some(held), &p, &mut kp);
         let pkp = dot(&p, &kp);
         if !(pkp.is_finite() && pkp > 0.0) {
             return Err(SimError::NotConverged { iterations: it, relative_residual: rel });

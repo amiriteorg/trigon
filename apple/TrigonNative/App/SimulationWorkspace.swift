@@ -50,6 +50,15 @@ struct StressPanel: View {
                 row("At") { unitField("Temperature", $study.heldCelsius, "°C") }
                 pickField("Heated", .load, count: study.loaded.count)
                 row("Power") { unitField("Power", $study.watts, "W") }
+                row("Air") {
+                    Toggle("Cooled by the air", isOn: $study.airCooled).font(.system(size: 12)).tint(Theme.accent)
+                }
+                if study.airCooled {
+                    HStack(spacing: 6) {
+                        unitField("Film coefficient", $study.filmCoefficient, "W/m²K")
+                        unitField("Air temperature", $study.airCelsius, "°C")
+                    }
+                }
             } else if study.kind == .modes {
                 row("Modes") {
                     Stepper(value: $study.modeCount, in: 1...20) {

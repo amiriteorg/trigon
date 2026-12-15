@@ -73,6 +73,11 @@ struct StressStudy: Equatable {
     /// faces (W).
     var heldCelsius = 20.0
     var watts = 10.0
+    /// Heat lost to the surrounding air from every face not held: its film coefficient
+    /// (W/(m² K); still air about 10) and temperature.
+    var airCooled = false
+    var filmCoefficient = 10.0
+    var airCelsius = 20.0
 
     var material = "steel"
     /// The numbers of the Custom material.
@@ -171,11 +176,13 @@ struct StressStudy: Equatable {
     /// The heat study as `trigon.heat` takes it, or nil while nothing is held: the fixed faces
     /// at `heldCelsius`, the loaded faces (the case shown) heated with `watts`.
     func heatJSON(bodies: [Int: String]) -> [String: Any]? {
-        guard let b = body, let name = bodies[b], !fixed.isEmpty else { return nil }
+        guard let b = body, let name = bodies[b], !fixed.isEmpty || airCooled else { return nil }
         let m: Any = material == Self.custom ? customMaterial.json : material
         let heated: [[String: Any]] = loaded.isEmpty || watts == 0 ? [] : [["faces": loaded.map(\.index), "watts": watts]]
-        return ["body": name, "material": m, "temperatures": [["faces": fixed.map(\.index), "celsius": heldCelsius]],
-                "heat": heated, "elements": elements]
+        let held: [[String: Any]] = fixed.isEmpty ? [] : [["faces": fixed.map(\.index), "celsius": heldCelsius]]
+        var json: [String: Any] = ["body": name, "material": m, "temperatures": held, "heat": heated, "elements": elements]
+        if airCooled { json["convection"] = ["coefficient": filmCoefficient, "air_celsius": airCelsius] }
+        return json
     }
 
     private func json(of c: LoadCase, bodies: [Int: String]) -> [String: Any]? {

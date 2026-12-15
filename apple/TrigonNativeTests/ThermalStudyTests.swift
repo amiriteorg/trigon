@@ -25,6 +25,23 @@ final class ThermalStudyTests: XCTestCase {
         XCTAssertEqual((try XCTUnwrap(s.heatJSON(bodies: [0: "Fin"]))["material"] as? [String: Double])?["conductivity"], 50)
     }
 
+    /// Cooled by the air, a study needs no held face; the air's coefficient and temperature go.
+    func testAirCoolingNeedsNoHeldFace() throws {
+        var s = StressStudy()
+        s.kind = .heat
+        s.picking = .load
+        s.toggle(Pick(kind: .face, body: 0, index: 4, point: .zero))
+        XCTAssertNil(s.heatJSON(bodies: [0: "Fin"]), "nothing held and no air: no steady state")
+        s.airCooled = true
+        s.filmCoefficient = 15
+        s.airCelsius = 22
+        let json = try XCTUnwrap(s.heatJSON(bodies: [0: "Fin"]))
+        XCTAssertEqual((json["temperatures"] as? [[String: Any]])?.count, 0)
+        let air = try XCTUnwrap(json["convection"] as? [String: Double])
+        XCTAssertEqual(air["coefficient"], 15)
+        XCTAssertEqual(air["air_celsius"], 22)
+    }
+
     func testTheAnswerReadsAsTemperatures() {
         let r = ThermalResult(json: ["min_temperature": 20.0, "max_temperature": 80.04, "heat_in": 5.0, "elements": 3000], seconds: 0.2)
         XCTAssertEqual(r.coolest, 20)

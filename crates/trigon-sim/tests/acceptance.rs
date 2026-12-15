@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use trigon_sim::{
-    FaceHeat, FaceTemperature, Load, Material, Mesh, Resolution, SimError, Stage, Study, ThermalStudy, heat, natural_frequencies, solve,
+    Convection, FaceHeat, FaceTemperature, Load, Material, Mesh, Resolution, SimError, Stage, Study, ThermalStudy, heat, natural_frequencies, solve,
 };
 
 trait Got<T> {
@@ -546,4 +546,31 @@ fn a_bar_conducts_as_fourier_says() -> Result<(), String> {
 fn at_of(mesh: &Mesh, t: &[f64], x: f64) -> f64 {
     let (sum, n) = mesh.positions.iter().zip(t).filter(|(p, _)| (p[0] - x).abs() < 1e-9).fold((0.0, 0.0), |(s, n), (_, t)| (s + t, n + 1.0));
     sum / n
+}
+
+/// Heat lost to the air: a copper cube 20 mm on a side with 1 W put in through one face and every
+/// face cooled by air at 20 C (h = 10 W/m² K) settles where the air takes the watt away: about
+/// 20 + P / (h A) = 61.7 C all through (copper evens it out). Nothing held at a temperature is
+/// needed once the air takes heat away.
+#[test]
+fn a_cube_cools_in_the_air() -> Result<(), String> {
+    let mesh = box_mesh([20.0, 20.0, 20.0], 4);
+    let mut study = ThermalStudy::new(390.0, vec![], vec![FaceHeat { faces: vec![PLUS_Z], watts: 1.0 }]);
+    study.convection = Some(Convection { coefficient: 10.0, air_celsius: 20.0, faces: vec![] });
+    study.resolution = Resolution::VoxelSize(2.0);
+    let start = Instant::now();
+    let r = heat(&mesh, &study, &AtomicBool::new(false), &mut |_| {}).got()?;
+    let mean = r.vertex_temperature.iter().sum::<f64>() / r.vertex_temperature.len() as f64;
+    println!(
+        "cube in air: {:.2} to {:.2} C, mean {mean:.2} C, {} elements, {:?}",
+        r.min_temperature,
+        r.max_temperature,
+        r.element_count,
+        start.elapsed()
+    );
+    let want = 20.0 + 1.0 / (10.0e-6 * 2400.0);
+    if (mean - want).abs() > 0.02 * (want - 20.0) || r.max_temperature - r.min_temperature > 0.5 {
+        return Err(format!("the cube is {:.2} to {:.2} C (mean {mean:.2}), not about {want:.2}", r.min_temperature, r.max_temperature));
+    }
+    Ok(())
 }

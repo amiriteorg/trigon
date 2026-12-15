@@ -1642,7 +1642,8 @@ impl Core {
     }
 
     /// Steady heat conduction through a body: `{body, material (a name, or {conductivity}
-    /// W/(m K)), temperatures: [{faces, celsius}], heat: [{faces, watts}], elements? (20000)}` →
+    /// W/(m K)), temperatures: [{faces, celsius}], heat: [{faces, watts}], convection?
+    /// {coefficient W/(m² K), air_celsius?, faces? (every face not held)}, elements? (20000)}` →
     /// `{min_temperature, max_temperature, max_at, heat_in, elements}`. The body shows its
     /// temperatures, coolest to hottest.
     fn heat(&mut self, p: &Value) -> Result<Value, String> {
@@ -1668,6 +1669,13 @@ impl Core {
             .filter_map(|h| Some(trigon_sim::FaceHeat { faces: faces(&h["faces"]), watts: h["watts"].as_f64()? }))
             .collect();
         let mut study = trigon_sim::ThermalStudy::new(conductivity, temperatures, heat);
+        if let Some(c) = p["convection"].as_object() {
+            study.convection = Some(trigon_sim::Convection {
+                coefficient: c.get("coefficient").and_then(Value::as_f64).ok_or("the air needs its film `coefficient` (W/m² K)")?,
+                air_celsius: c.get("air_celsius").and_then(Value::as_f64).unwrap_or(20.0),
+                faces: faces(c.get("faces").unwrap_or(&Value::Null)),
+            });
+        }
         if let Some(n) = p["elements"].as_u64() {
             study.resolution = trigon_sim::Resolution::TargetElements(usize::try_from(n).unwrap_or(20_000).clamp(500, 200_000));
         }
@@ -3186,7 +3194,23 @@ mod tests {
         }
         let custom = json!({ "body": name, "material": { "youngs_modulus": 1000.0, "poisson_ratio": 0.3 },
                              "temperatures": [{ "faces": [cold], "celsius": 0.0 }], "heat": [] });
-        if core.execute("trigon.heat", &custom).is_ok() { Err("a material with no conductivity ran".into()) } else { Ok(()) }
+        if core.execute("trigon.heat", &custom).is_ok() {
+            return Err("a material with no conductivity ran".into());
+        }
+        // Cooled by the air instead of held: the bar's 2 600 mm² at h = 25 W/m² K take 5 W away
+        // 77 K above the air on average, so the bar (copper: within a few degrees end to end)
+        // runs from just below that at its far end to just above it where it is heated.
+        let r = core.execute(
+            "trigon.heat",
+            &json!({ "body": name, "material": "copper", "temperatures": [], "heat": [{ "faces": [hot], "watts": 5.0 }],
+                     "convection": { "coefficient": 25.0, "air_celsius": 20.0 }, "elements": 3000 }),
+        )?;
+        let want = 20.0 + 5.0 / (25.0e-6 * 2600.0);
+        let (min, max) = (r["min_temperature"].as_f64().unwrap_or(0.0), r["max_temperature"].as_f64().unwrap_or(0.0));
+        if !(min < want && want < max && max - min < 0.1 * (want - 20.0)) {
+            return Err(format!("cooled by the air it runs {min:.1} to {max:.1} C, not about {want:.1}: {r}"));
+        }
+        Ok(())
     }
 
     /// The Drawing workspace's sheet options: given ones replace the defaults (an A4 portrait

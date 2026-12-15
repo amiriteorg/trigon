@@ -81,7 +81,7 @@ use crate::mapping::{cross, dot3, sub};
 use crate::voxel::{Grid, NONE, Topology};
 
 pub use crate::modal::{MAX_MODES, ModalResults, Mode, natural_frequencies};
-pub use crate::thermal::{FaceHeat, FaceTemperature, ThermalResults, ThermalStudy, heat};
+pub use crate::thermal::{Convection, FaceHeat, FaceTemperature, ThermalResults, ThermalStudy, heat};
 
 /// A closed, watertight triangle mesh of the body. Each triangle is tagged with its CAD face id.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

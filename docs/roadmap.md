@@ -132,7 +132,9 @@ exposure and background only reach the path tracer. In Render, the viewport beco
 - [x] Simulation: steady heat (Heat in the study panel): faces held at a temperature, faces
       heated with a power, the temperatures coloured on the body. A steel bar reads 20.00 and
       220.00 C at its ends where Fourier's law gives 20 and 220.
-- [ ] Simulation: buckling; heat lost by convection to the air; thermal stress.
+- [x] Heat lost to the air (convection): every face not held loses h (T - T_air); a body
+      cooled by the air needs no held face. A copper cube in air reads its 61.67 C exactly.
+- [ ] Simulation: buckling; thermal stress; radiation.
 - [ ] Wind tunnel: streamlines, a chosen slice plane.
 - [ ] Animation: several keyed joints, camera moves, explode in the clip; a storyboard.
 
