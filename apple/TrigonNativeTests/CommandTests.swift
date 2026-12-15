@@ -259,6 +259,12 @@ final class CommandTests: XCTestCase {
         XCTAssertEqual(p["cut"] as? String, "model")
         XCTAssertEqual(p["pattern"] as? String, "staggered")
         XCTAssertTrue(ModelCommand.sheetModify.contains(.jog) && ModelCommand.sheetModify.contains(.bead) && ModelCommand.sheetModify.contains(.perforate))
+        // A tab: the sketch's profiles drawn on (or level with) a sheet's face join its panel.
+        XCTAssertNil(CommandDialog(.sheetTab).engineCommand(bodies: bodies, profilePoints: []), "no sketch yet")
+        (name, p) = try XCTUnwrap(CommandDialog(.sheetTab, sketch: "Tab").engineCommand(bodies: bodies, profilePoints: []))
+        XCTAssertEqual(name, "sheet.tab")
+        XCTAssertEqual(p["sketch"] as? String, "Tab")
+        XCTAssertTrue(ModelCommand.sheetCreate.contains(.sheetTab))
     }
 
     /// Mirror, Pattern and Move take bodies: any face or edge of one picks it, picking it again
@@ -923,7 +929,7 @@ final class CommandTests: XCTestCase {
         XCTAssertEqual(name, "sheet.refold")
         (name, p) = try send(.convertSheet) { $0.toggle(face(5)) }
         XCTAssertEqual(name, "sheet.convert"); XCTAssertEqual(p["body"] as? String, "Body1"); XCTAssertEqual(p["face"] as? [Double], [0, 0, 5])
-        XCTAssertEqual(ModelCommand.sheetCreate + ModelCommand.sheetModify, [.baseFlange, .edgeFlange, .pathFlange, .hem, .fold, .jog, .bead, .perforate, .unfold, .refold, .convertSheet, .sheetRules])
+        XCTAssertEqual(ModelCommand.sheetCreate + ModelCommand.sheetModify, [.baseFlange, .edgeFlange, .pathFlange, .sheetTab, .hem, .fold, .jog, .bead, .perforate, .unfold, .refold, .convertSheet, .sheetRules])
     }
 
     /// Assembly: bodies become components; a joint ties a face of one occurrence to a face of

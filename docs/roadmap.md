@@ -128,7 +128,8 @@ exposure and background only reach the path tracer. In Render, the viewport beco
       the bend table out as CSV beside the flat pattern's DXF.
 - [x] Sheet metal: Jog (a step along a line), Bead (ribs along lines) and Perforate (a hole field,
       drawn or cut) in the Modify group.
-- [ ] Sheet metal: tab and corner joins (the engine has them).
+- [x] Sheet metal: Tab (a sketch's profiles join a panel through the sheet; it unfolds with it).
+- [ ] Sheet metal: corner joins (the engine names corner edges; the app needs to pick them).
 
 ## 5. Drawings, simulation, animation
 

@@ -952,6 +952,14 @@ def i_perforate():
     return [poly([(8, 12), (56, 12), (56, 56), (8, 56)], TOP), *holes]
 
 
+def i_sheet_tab():
+    # A sheet with a tab standing out of its edge, the tab white.
+    s, oy = 1.25, 44
+    P = lambda x, y, z: iso(x, y, z, s, 28, oy)
+    return [poly([P(-16, -14, 0), P(6, -14, 0), P(6, 14, 0), P(-16, 14, 0)], TOP),
+            poly([P(6, -6, 0), P(18, -6, 0), P(18, 6, 0), P(6, 6, 0)], HOT)]
+
+
 def i_hem():
     d = "M4,50 H44 A11,11 0 0 0 44,28 H20"
     return [path(d, stroke=INK, w=10), path(d, stroke=HOT, w=6)]

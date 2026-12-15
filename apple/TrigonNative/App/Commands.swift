@@ -207,7 +207,7 @@ enum ModelCommand: String, CaseIterable, Identifiable {
     case surfaceTrim = "Trim", untrim = "Untrim", surfaceExtend = "Extend", blendSurface = "Blend Surface"
     case ruledSurface = "Ruled Surface", reverseNormal = "Reverse Normal", unstitch = "Unstitch"
     case baseFlange = "Base Flange", edgeFlange = "Edge Flange", pathFlange = "Path Flange", hem = "Hem", fold = "Fold"
-    case jog = "Jog", bead = "Bead", perforate = "Perforate"
+    case jog = "Jog", bead = "Bead", perforate = "Perforate", sheetTab = "Tab"
     case unfold = "Unfold", refold = "Refold", convertSheet = "Convert to Sheet Metal", sheetRules = "Sheet Metal Rule"
     case componentsFromBodies = "Components from Bodies", joint = "Joint", driveJoint = "Drive Joint"
     case asBuiltJoint = "As-Built Joint", jointLimits = "Joint Limits", rigidGroup = "Rigid Group"
@@ -224,7 +224,7 @@ enum ModelCommand: String, CaseIterable, Identifiable {
                                                 .gear, .rackPinion, .screw, .cam, .motionLink, .contactSet, .explode]
 
     /// The Sheet Metal tab's groups.
-    static let sheetCreate: [ModelCommand] = [.baseFlange, .edgeFlange, .pathFlange, .hem, .fold]
+    static let sheetCreate: [ModelCommand] = [.baseFlange, .edgeFlange, .pathFlange, .sheetTab, .hem, .fold]
     static let sheetModify: [ModelCommand] = [.jog, .bead, .perforate, .unfold, .refold, .convertSheet, .sheetRules]
 
     /// The Surface tab, in its order.
@@ -520,6 +520,15 @@ enum ModelCommand: String, CaseIterable, Identifiable {
                 guard !edges.isEmpty else { return nil }
                 return flange ? ("sheet.flange", ["edges": edges, "height": i.v("Height"), "angle": "\(i.v("Angle")) deg"])
                               : ("sheet.hem", ["edges": edges, "length": i.v("Length")])
+            }
+        case .sheetTab:
+            // A tab: a sketch's profiles, drawn on a sheet's face or level with it, join that
+            // panel through the sheet's thickness (and unfold with it).
+            return CommandSpec(icon: "tg_sheet_tab", picks: [PickField(key: "profiles", label: "Profiles", accepts: .profiles)]) { i in
+                guard let sketch = i.dialog.sketch else { return nil }
+                var p: [String: Any] = ["sketch": sketch]
+                if !i.profiles.isEmpty { p["profiles"] = i.profiles }
+                return ("sheet.tab", p)
             }
         case .jog:
             // A step in the sheet: two bends and a wall along a line drawn across a flat panel,

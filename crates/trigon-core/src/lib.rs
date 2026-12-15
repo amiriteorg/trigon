@@ -5904,6 +5904,29 @@ mod tests {
         if holes < 10.0 { Err(format!("the perforation cut {holes:.1} holes' worth")) } else { Ok(()) }
     }
 
+    /// A tab as the app sends it: a 10 x 20 rectangle drawn on a 40 x 30 sheet's face, reaching
+    /// 10 past its right edge, joins that panel through the sheet's 2 mm: 10 x 20 x 2 = 400 mm³.
+    #[test]
+    fn a_tab_joins_its_panel() -> Result<(), String> {
+        let mut core = Core::default();
+        let rule = core.execute("sheet.rules", &json!({}))?["active"].as_str().ok_or("no active rule")?.to_string();
+        core.execute("sheet.manage_rules", &json!({ "name": rule, "thickness": "2 mm", "bend_radius": "2 mm" }))?;
+        core.execute("sketch.create", &json!({ "plane": "XY", "name": "Base" }))?;
+        core.execute("sketch.rectangle.two_point", &json!({ "p0": [0.0, 0.0], "p1": [40.0, 30.0] }))?;
+        core.execute("sketch.finish", &json!({}))?;
+        core.execute("sheet.flange", &json!({ "base": { "sketch": "Base" } }))?;
+        let volume =
+            |core: &mut Core| core.execute("inspect.measure", &json!({})).ok().and_then(|m| m["bodies"][0]["volume_mm3"].as_f64()).unwrap_or(0.0);
+        let before = volume(&mut core);
+        // Level with the top face, in world XY (z = 2): the rectangle overlaps the edge at x = 40.
+        core.execute("sketch.create", &json!({ "plane": "XY", "offset": 2.0, "name": "Tab" }))?;
+        core.execute("sketch.rectangle.two_point", &json!({ "p0": [35.0, 5.0], "p1": [50.0, 25.0] }))?;
+        core.execute("sketch.finish", &json!({}))?;
+        core.execute("sheet.tab", &json!({ "sketch": "Tab" })).map_err(|e| format!("tab: {e}"))?;
+        let added = volume(&mut core) - before;
+        if (added - 400.0).abs() > 1.0 { Err(format!("the tab added {added:.1} mm³, not 400")) } else { Ok(()) }
+    }
+
     /// A study with a force and the body's own weight: the applied load is both together, with
     /// the weight from the material's density (60 × 10 × 10 mm of steel is 0.462 N).
     #[test]
