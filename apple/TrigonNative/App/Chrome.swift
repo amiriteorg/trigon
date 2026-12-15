@@ -21,6 +21,11 @@ struct AppBar: View {
     var onRedo: () -> Void
     var canUndo: Bool
     var canRedo: Bool
+    /// What each undo and redo step is, latest first; and going back or forward that many.
+    var undoLabels: [String] = []
+    var redoLabels: [String] = []
+    var undoSteps: (Int) -> Void = { _ in }
+    var redoSteps: (Int) -> Void = { _ in }
     var fileMenu: AnyView
     /// The file could not be opened: what is done here is not saved to it.
     var notSaved = false
@@ -41,8 +46,11 @@ struct AppBar: View {
                 }
                 BarButton(icon: "tg_home", label: "Home") { dismiss() }
                 fileMenu
-                BarButton(icon: "tg_undo", label: "Undo", action: onUndo).disabled(!canUndo)
-                BarButton(icon: "tg_redo", label: "Redo", action: onRedo).disabled(!canRedo)
+                // Held, Undo and Redo list each step by name, to go back or forward several.
+                BarButton(icon: "tg_undo", label: undoLabels.first.map { "Undo \($0)" } ?? "Undo", action: onUndo).disabled(!canUndo)
+                    .contextMenu { ForEach(UndoMenu.items(undoLabels, verb: "Undo"), id: \.steps) { item in Button(item.title) { undoSteps(item.steps) } } }
+                BarButton(icon: "tg_redo", label: redoLabels.first.map { "Redo \($0)" } ?? "Redo", action: onRedo).disabled(!canRedo)
+                    .contextMenu { ForEach(UndoMenu.items(redoLabels, verb: "Redo"), id: \.steps) { item in Button(item.title) { redoSteps(item.steps) } } }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             // The document's name: tap it to rename the file.

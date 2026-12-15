@@ -346,7 +346,13 @@ impl Core {
             "trigon.curvature_map" => self.curvature_map(params),
             // How deep undo and redo go, and how many undo steps commands have recorded: the app
             // adds an undo step only for a command that made one.
-            "trigon.history" => Ok(json!({ "undo": self.session.undo.len(), "redo": self.session.redo.len(), "steps": self.undo_steps })),
+            // Each step's name too, latest first (at most 20 each), for the app to list.
+            "trigon.history" => {
+                let labels =
+                    |stack: &[solidcraft_engine::Snapshot]| -> Vec<String> { stack.iter().rev().take(20).map(|s| s.label.clone()).collect() };
+                Ok(json!({ "undo": self.session.undo.len(), "redo": self.session.redo.len(), "steps": self.undo_steps,
+                           "undo_labels": labels(&self.session.undo), "redo_labels": labels(&self.session.redo) }))
+            }
             _ => self.session.execute(command, params).map_err(|e| e.to_string()),
         }
     }
@@ -4710,6 +4716,23 @@ mod tests {
         } else {
             Err("the command after a preview was not one undo step".into())
         }
+    }
+
+    /// History says what each undo and redo step is, latest first, so the app can list them.
+    #[test]
+    fn history_names_its_steps() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 10, "width": 10, "height": 10, "operation": "new" }))?;
+        core.execute("solid.cylinder", &json!({ "radius": 3, "height": 20 }))?;
+        let h = core.execute("trigon.history", &json!({}))?;
+        let undo: Vec<String> = h["undo_labels"].as_array().into_iter().flatten().filter_map(|l| l.as_str().map(str::to_owned)).collect();
+        if undo.len() != 2 || undo.iter().any(String::is_empty) {
+            return Err(format!("undo labels {undo:?} in {h}"));
+        }
+        core.execute("edit.undo", &json!({}))?;
+        let h = core.execute("trigon.history", &json!({}))?;
+        let redo = h["redo_labels"].as_array().map_or(0, Vec::len);
+        if redo == 1 && h["undo_labels"].as_array().map_or(0, Vec::len) == 1 { Ok(()) } else { Err(format!("after undo: {h}")) }
     }
 
     /// Fills undo to the engine's limit with cheap steps (a parameter each).

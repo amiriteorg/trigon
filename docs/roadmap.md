@@ -87,7 +87,8 @@ exposure and background only reach the path tracer. In Render, the viewport beco
       a curve their distance apart.
 - [x] How constrained the sketch is: curves still free drawn bright, held ones muted, and the
       freedoms left (or "Fully constrained") in the sketch panel, from the solver's analysis.
-- [ ] Undo and redo shown in the history with what each step was.
+- [x] Undo and redo say what each step is ("Undo Fillet"); held, they list the latest ten by
+      name, to go back or forward several at once.
 - [ ] Command search that runs the command and explains what it needs.
 - [x] Reorder features from the history: a chip's Move To…, then a tap on the chip where it
       goes (the strip says so, with Cancel), through `timeline.reorder`.

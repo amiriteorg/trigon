@@ -18,3 +18,13 @@ enum UndoStep {
         manager.setActionName(name)
     }
 }
+
+/// What the Undo and Redo buttons' menus list: each step by name, latest first, the first one
+/// step, each after it back to before that step (so many steps); the latest ten.
+enum UndoMenu {
+    static func items(_ labels: [String], verb: String) -> [(title: String, steps: Int)] {
+        labels.prefix(10).enumerated().map { i, label in
+            (i == 0 ? "\(verb) \(label)" : "\(verb) \(label) (\(i + 1) steps)", i + 1)
+        }
+    }
+}
