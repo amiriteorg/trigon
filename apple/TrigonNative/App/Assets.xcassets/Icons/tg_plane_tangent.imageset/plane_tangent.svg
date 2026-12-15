@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Plane tangent</title>
+  <path d="M14,58 L14,22 A18,8 0 0 1 50,22 L50,58 A18,8 0 0 1 14,58 Z" fill="#7c8089" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M14,22 A18,8 0 0 0 50,22" fill="none" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <polygon points="40.00,10.00 62.00,20.00 62.00,60.00 40.00,50.00" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round" fill-opacity="0.9"/>
+</svg>

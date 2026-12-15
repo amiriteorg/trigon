@@ -4735,6 +4735,33 @@ mod tests {
         if redo == 1 && h["undo_labels"].as_array().map_or(0, Vec::len) == 1 { Ok(()) } else { Err(format!("after undo: {h}")) }
     }
 
+    /// The construction geometry the app offers, by taps on faces and edges as it sends them:
+    /// each adds a feature to the timeline.
+    #[test]
+    fn construction_from_taps() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 20, "width": 20, "height": 10, "operation": "new", "body_name": "B" }))?;
+        core.execute("solid.cylinder", &json!({ "radius": 4, "height": 10, "base": [40, 0, 0], "operation": "new" }))?;
+        let count = |core: &Core| core.timeline()["features"].as_array().map_or(0, Vec::len);
+        let cases = [
+            ("construct.plane.two_edges", json!({ "a": { "edge": [10.0, 0.0, 10.0] }, "b": { "edge": [10.0, 20.0, 10.0] } })),
+            ("construct.plane.tangent", json!({ "face": { "face": [44.0, 0.0, 5.0] }, "at": [44.0, 0.0, 5.0] })),
+            ("construct.axis.through_cylinder", json!({ "face": { "face": [44.0, 0.0, 5.0] } })),
+            ("construct.axis.edge", json!({ "edge": { "edge": [10.0, 0.0, 0.0] } })),
+            ("construct.axis.two_planes", json!({ "a": { "face": [10.0, 10.0, 10.0] }, "b": { "face": [10.0, 0.0, 5.0] } })),
+            ("construct.point.center", json!({ "of": { "edge": [44.0, 0.0, 10.0] } })),
+            ("construct.point.two_edges", json!({ "a": { "edge": [10.0, 0.0, 10.0] }, "b": { "edge": [0.0, 10.0, 10.0] } })),
+        ];
+        for (command, params) in cases {
+            let before = count(&core);
+            core.execute(command, &params).map_err(|e| format!("{command}: {e}"))?;
+            if count(&core) != before + 1 {
+                return Err(format!("{command} added no feature"));
+            }
+        }
+        Ok(())
+    }
+
     /// Fills undo to the engine's limit with cheap steps (a parameter each).
     fn fill_undo(core: &mut Core) -> Result<(), String> {
         for i in 0..210 {

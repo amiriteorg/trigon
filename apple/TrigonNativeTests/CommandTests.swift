@@ -388,6 +388,22 @@ final class CommandTests: XCTestCase {
         (name, p) = try send(.midplane) { $0.toggle(face(6)); $0.toggle(face(7)) }
         XCTAssertEqual(name, "construct.plane.midplane")
         XCTAssertEqual((p["b"] as? [String: Any])?["face"] as? [Double], [0, 0, 7], "the second face goes into the second field")
+        // The construction the engine's `construction_from_taps` runs, from the same taps.
+        (name, p) = try send(.planeTwoEdges) { $0.toggle(edge(1)); $0.toggle(edge(2)) }
+        XCTAssertEqual(name, "construct.plane.two_edges")
+        XCTAssertEqual((p["b"] as? [String: Any])?["edge"] as? [Double], [2, 0, 0])
+        (name, p) = try send(.planeTangent) { $0.toggle(face(3)) }
+        XCTAssertEqual(name, "construct.plane.tangent"); XCTAssertEqual(p["at"] as? [Double], [0, 0, 3])
+        (name, p) = try send(.axisCylinder) { $0.toggle(face(4)) }
+        XCTAssertEqual(name, "construct.axis.through_cylinder")
+        (name, p) = try send(.axisEdge) { $0.toggle(edge(5)) }
+        XCTAssertEqual(name, "construct.axis.edge"); XCTAssertEqual((p["edge"] as? [String: Any])?["edge"] as? [Double], [5, 0, 0])
+        (name, p) = try send(.axisTwoPlanes) { $0.toggle(face(6)); $0.toggle(face(7)) }
+        XCTAssertEqual(name, "construct.axis.two_planes")
+        (name, p) = try send(.pointCenter) { $0.toggle(edge(8)) }
+        XCTAssertEqual(name, "construct.point.center"); XCTAssertEqual((p["of"] as? [String: Any])?["edge"] as? [Double], [8, 0, 0])
+        (name, p) = try send(.pointTwoEdges) { $0.toggle(edge(1)); $0.toggle(edge(9)) }
+        XCTAssertEqual(name, "construct.point.two_edges"); XCTAssertEqual((p["b"] as? [String: Any])?["edge"] as? [Double], [9, 0, 0])
     }
 
     /// Cam takes the cam's outline as points on its edges (one body's), a revolute cam joint

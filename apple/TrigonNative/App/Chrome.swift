@@ -369,8 +369,9 @@ struct Ribbon: View {
             // The most used as icons, the rest in the group's menu; a search shows every match.
             if !create.filter(match).isEmpty { RibbonGroup(title: "Create", commands: create.filter(match), shown: search.isEmpty ? 9 : .max, run: run) }
             if !modify.filter(match).isEmpty { RibbonGroup(title: "Modify", commands: modify.filter(match), shown: search.isEmpty ? 8 : .max, run: run) }
-            let construct: [ModelCommand] = [.offsetPlane, .planeAngle, .midplane]
-            if !construct.filter(match).isEmpty { RibbonGroup(title: "Construct", commands: construct.filter(match), run: run) }
+            let construct: [ModelCommand] = [.offsetPlane, .planeAngle, .midplane, .planeTwoEdges, .planeTangent,
+                                             .axisCylinder, .axisEdge, .axisTwoPlanes, .pointCenter, .pointTwoEdges]
+            if !construct.filter(match).isEmpty { RibbonGroup(title: "Construct", commands: construct.filter(match), shown: search.isEmpty ? 3 : .max, run: run) }
             if !ModelCommand.assembleTools.filter(match).isEmpty {
                 RibbonGroup(title: "Assemble", commands: ModelCommand.assembleTools.filter(match), shown: search.isEmpty ? 4 : .max, run: run)
             }
@@ -662,6 +663,11 @@ enum FeatureIcon {
         case "Web": "tg_web"
         case "Coil": "tg_coil"
         case "Loft": "tg_loft"
+        // Construction: axes, points and planes by what they are.
+        case let k where k.hasPrefix("Axis"): k.contains("Cylinder") ? "tg_axis_cylinder" : k.contains("Plane") ? "tg_axis_two_planes" : "tg_axis_edge"
+        case let k where k.hasPrefix("Point"): k.contains("Center") || k.contains("Centre") ? "tg_point_center" : "tg_point_two_edges"
+        case let k where k.contains("Plane"): k.contains("Tangent") ? "tg_plane_tangent" : k.contains("Edge") ? "tg_plane_two_edges"
+            : k.contains("Angle") ? "tg_plane_angle" : k.contains("Mid") ? "tg_plane_midplane" : "tg_plane"
         case let k where k.contains("Boss"): "tg_boss"
         case let k where k.contains("Snap"): "tg_snap_fit"
         case let k where k.contains("Lip"): "tg_lip"

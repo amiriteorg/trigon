@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Axis edge</title>
+  <polygon points="32.00,13.00 54.86,26.20 32.00,39.40 9.14,26.20" fill="#d9dbe0" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="54.86,26.20 32.00,39.40 32.00,59.20 54.86,46.00" fill="#7c8089" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="32.00,13.00 54.86,26.20 54.86,46.00 32.00,32.80" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polyline points="54.86,8.60 54.86,61.40" fill="none" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
+  <polyline points="54.86,26.20 54.86,46.00" fill="none" stroke="#17171b" stroke-width="6.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="54.86,26.20 54.86,46.00" fill="none" stroke="#ffffff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

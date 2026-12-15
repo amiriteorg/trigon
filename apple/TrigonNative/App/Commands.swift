@@ -197,6 +197,9 @@ enum ModelCommand: String, CaseIterable, Identifiable {
     case torus = "Torus", planeAngle = "Plane at Angle", midplane = "Midplane"
     case move = "Move / Copy", mirror = "Mirror", pattern = "Pattern"
     case parameters = "Parameters", offsetPlane = "Offset Plane"
+    case planeTwoEdges = "Plane Through Two Edges", planeTangent = "Tangent Plane"
+    case axisCylinder = "Axis Through Cylinder", axisEdge = "Axis on Edge", axisTwoPlanes = "Axis Through Two Planes"
+    case pointCenter = "Point at Centre", pointTwoEdges = "Point at Two Edges"
     case sweep = "Sweep", loft = "Loft"
     case surfaceExtrude = "Surface Extrude", surfaceRevolve = "Surface Revolve", surfaceLoft = "Surface Loft"
     case surfaceSweep = "Surface Sweep", patch = "Patch", thicken = "Thicken", stitch = "Stitch"
@@ -782,6 +785,47 @@ enum ModelCommand: String, CaseIterable, Identifiable {
             return CommandSpec(icon: "tg_plane_angle", values: [("Angle", 30, "deg")],
                                choices: [("base", "Base", Self.planes), ("axis", "About", Self.world)]) { i in
                 ("construct.plane.at_angle", ["base": i.choice("base"), "axis": i.choice("axis"), "angle": "\(i.v("Angle")) deg"])
+            }
+        case .planeTwoEdges:
+            return CommandSpec(icon: "tg_plane_two_edges",
+                               picks: [PickField(key: "a", label: "First edge", accepts: .edges, single: true),
+                                       PickField(key: "b", label: "Second edge", accepts: .edges, single: true)]) { i in
+                guard let a = i.picks("a").first, let b = i.picks("b").first else { return nil }
+                return ("construct.plane.two_edges", ["a": ["edge": CommandInputs.point(a)], "b": ["edge": CommandInputs.point(b)]])
+            }
+        case .planeTangent:
+            return CommandSpec(icon: "tg_plane_tangent", picks: [PickField(key: "face", label: "Curved face", accepts: .faces, single: true)]) { i in
+                guard let f = i.picks("face").first else { return nil }
+                return ("construct.plane.tangent", ["face": ["face": CommandInputs.point(f)], "at": CommandInputs.point(f)])
+            }
+        case .axisCylinder:
+            return CommandSpec(icon: "tg_axis_cylinder", picks: [PickField(key: "face", label: "Round face", accepts: .faces, single: true)]) { i in
+                guard let f = i.picks("face").first else { return nil }
+                return ("construct.axis.through_cylinder", ["face": ["face": CommandInputs.point(f)]])
+            }
+        case .axisEdge:
+            return CommandSpec(icon: "tg_axis_edge", picks: [PickField(key: "edge", label: "Edge", accepts: .edges, single: true)]) { i in
+                guard let e = i.picks("edge").first else { return nil }
+                return ("construct.axis.edge", ["edge": ["edge": CommandInputs.point(e)]])
+            }
+        case .axisTwoPlanes:
+            return CommandSpec(icon: "tg_axis_two_planes",
+                               picks: [PickField(key: "a", label: "First face", accepts: .faces, single: true),
+                                       PickField(key: "b", label: "Second face", accepts: .faces, single: true)]) { i in
+                guard let a = i.picks("a").first, let b = i.picks("b").first else { return nil }
+                return ("construct.axis.two_planes", ["a": ["face": CommandInputs.point(a)], "b": ["face": CommandInputs.point(b)]])
+            }
+        case .pointCenter:
+            return CommandSpec(icon: "tg_point_center", picks: [PickField(key: "edge", label: "Round edge", accepts: .edges, single: true)]) { i in
+                guard let e = i.picks("edge").first else { return nil }
+                return ("construct.point.center", ["of": ["edge": CommandInputs.point(e)]])
+            }
+        case .pointTwoEdges:
+            return CommandSpec(icon: "tg_point_two_edges",
+                               picks: [PickField(key: "a", label: "First edge", accepts: .edges, single: true),
+                                       PickField(key: "b", label: "Second edge", accepts: .edges, single: true)]) { i in
+                guard let a = i.picks("a").first, let b = i.picks("b").first else { return nil }
+                return ("construct.point.two_edges", ["a": ["edge": CommandInputs.point(a)], "b": ["edge": CommandInputs.point(b)]])
             }
         case .midplane:
             return CommandSpec(icon: "tg_plane_midplane",

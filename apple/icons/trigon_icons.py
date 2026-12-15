@@ -679,6 +679,56 @@ def i_plane_midplane():
     return [poly(P(20), LEFT), poly(P(10), HOT, extra=' fill-opacity="0.95"'), poly(P(0), LEFT)]
 
 
+def i_plane_two_edges():
+    # Two edges (white) and the plane through them.
+    s, oy = 1.25, 44
+    P = lambda x, y, z: iso(x, y, z, s, 32, oy)
+    return [poly([P(-16, -16, 0), P(16, -16, 0), P(16, 16, 0), P(-16, 16, 0)], LEFT, extra=' fill-opacity="0.9"'),
+            *haloed([P(-16, -16, 0), P(16, -16, 0)], HOT, 4), *haloed([P(-16, 16, 0), P(16, 16, 0)], HOT, 4)]
+
+
+def i_plane_tangent():
+    # A cylinder's side and the plane touching it (white) along a line.
+    return [path("M14,58 L14,22 A18,8 0 0 1 50,22 L50,58 A18,8 0 0 1 14,58 Z", fill=RIGHT, stroke=INK, w=W),
+            path("M14,22 A18,8 0 0 0 50,22", stroke=INK, w=W),
+            poly([(40, 10), (62, 20), (62, 60), (40, 50)], HOT, extra=' fill-opacity="0.9"', stroke=INK, w=W)]
+
+
+def i_axis_cylinder():
+    # A cylinder and the axis through it, dashed beyond.
+    return [path("M18,56 L18,22 A14,6 0 0 1 46,22 L46,56 A14,6 0 0 1 18,56 Z", fill=RIGHT, stroke=INK, w=W),
+            path("M18,22 A14,6 0 0 0 46,22", stroke=INK, w=W), line([(32, 4), (32, 62)], HOT, THIN, DASH)]
+
+
+def i_axis_edge():
+    # A block's edge (white) carried on as an axis (dashed).
+    s, oy = 1.1, 46
+    P = lambda x, y, z: iso(x, y, z, s, 32, oy)
+    return [poly([P(-12, -12, 18), P(12, -12, 18), P(12, 12, 18), P(-12, 12, 18)], TOP, stroke=INK, w=W),
+            poly([P(12, -12, 18), P(12, 12, 18), P(12, 12, 0), P(12, -12, 0)], RIGHT, stroke=INK, w=W),
+            poly([P(-12, -12, 18), P(12, -12, 18), P(12, -12, 0), P(-12, -12, 0)], LEFT, stroke=INK, w=W),
+            line([P(12, -12, 34), P(12, -12, -14)], HOT, THIN, DASH), *haloed([P(12, -12, 18), P(12, -12, 0)], HOT, 4)]
+
+
+def i_axis_two_planes():
+    # Two planes crossing, and the axis where they meet (white).
+    return [poly([(6, 18), (42, 6), (42, 46), (6, 58)], LEFT, extra=' fill-opacity="0.85"', stroke=INK, w=W),
+            poly([(22, 6), (58, 18), (58, 58), (22, 46)], RIGHT, extra=' fill-opacity="0.85"', stroke=INK, w=W),
+            line([(32, 2), (32, 62)], HOT, THIN, DASH)]
+
+
+def i_point_center():
+    # A circle and the point at its centre.
+    return [path("M32,10 A22,22 0 1 1 31.9,10 Z", stroke=LINE, w=SK), construction([(10, 32), (54, 32)]),
+            construction([(32, 10), (32, 54)]), dot(32, 32, 6)]
+
+
+def i_point_two_edges():
+    # Two edges and the point where they meet.
+    return [line([(6, 56), (40, 22)], LINE, SK), line([(58, 56), (40, 22)], LINE, SK),
+            line([(40, 22), (48, 6)], DIM, THIN, DASH), dot(40, 22, 6)]
+
+
 def i_origin():
     o = (32, 36)
     return [line([o, (58, 51)]), line([o, (6, 51)]), line([o, (32, 6)]), dot(*o, 5.2)]
