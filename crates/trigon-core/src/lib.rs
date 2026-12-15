@@ -1634,7 +1634,23 @@ impl Core {
     /// temperatures, coolest to hottest.
     fn heat(&mut self, p: &Value) -> Result<Value, String> {
         let name = p["body"].as_str().ok_or("a study needs `body`")?;
-        let conductivity = match &p["material"] {
+        let study = Self::heat_study(&p["material"], p)?;
+        let (mesh, map) = self.sim_mesh(name)?;
+        let sim_mesh = trigon_sim::Mesh { positions: mesh.positions.clone(), triangles: mesh.triangles.clone(), tri_face: mesh.tri_face.clone() };
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let r = trigon_sim::heat(&sim_mesh, &study, &cancel, &mut |_| {}).map_err(|e| e.to_string())?;
+        let conductivity = study.conductivity;
+        self.show_heat(name, &r, &map);
+        Ok(json!({
+            "body": name, "conductivity": conductivity,
+            "min_temperature": r.min_temperature, "max_temperature": r.max_temperature, "max_at": r.max_at,
+            "heat_in": r.heat_in, "elements": r.element_count, "voxel_size": r.voxel_size,
+        }))
+    }
+
+    /// A heat study's parameters read (`trigon.heat`'s, the material given apart).
+    fn heat_study(material: &Value, p: &Value) -> Result<trigon_sim::ThermalStudy, String> {
+        let conductivity = match material {
             Value::Object(m) => m.get("conductivity").and_then(Value::as_f64),
             v => trigon_sim::Material::conductivity(v.as_str().unwrap_or("steel")),
         }
@@ -1665,10 +1681,11 @@ impl Core {
         if let Some(n) = p["elements"].as_u64() {
             study.resolution = trigon_sim::Resolution::TargetElements(usize::try_from(n).unwrap_or(20_000).clamp(500, 200_000));
         }
-        let (mesh, map) = self.sim_mesh(name)?;
-        let sim_mesh = trigon_sim::Mesh { positions: mesh.positions.clone(), triangles: mesh.triangles.clone(), tri_face: mesh.tri_face.clone() };
-        let cancel = std::sync::atomic::AtomicBool::new(false);
-        let r = trigon_sim::heat(&sim_mesh, &study, &cancel, &mut |_| {}).map_err(|e| e.to_string())?;
+        Ok(study)
+    }
+
+    /// Shows a heat study's temperatures on body `name`, coolest to hottest.
+    fn show_heat(&mut self, name: &str, r: &trigon_sim::ThermalResults, map: &[u32]) {
         let span = (r.max_temperature - r.min_temperature).max(1e-12);
         let shown: Vec<f32> = map
             .iter()
@@ -1680,11 +1697,6 @@ impl Core {
         self.sim = Some(SimResults { body: name.to_owned(), revision: self.session.revision, stress: shown.clone(), displacement: shown });
         self.sim_field = Some("temperature".into());
         self.looks_revision += 1;
-        Ok(json!({
-            "body": name, "conductivity": conductivity,
-            "min_temperature": r.min_temperature, "max_temperature": r.max_temperature, "max_at": r.max_at,
-            "heat_in": r.heat_in, "elements": r.element_count, "voxel_size": r.voxel_size,
-        }))
     }
 
     /// Linear buckling under a stress study's loads (its parameters, as `tc_simulate` takes
@@ -1799,10 +1811,31 @@ impl Core {
                 loads.push(trigon_sim::Load::Pressure { faces: on, pressure: pr });
             }
         }
-        if loads.is_empty() {
+        // The body warmed: `thermal: {expansion? (the material's), reference_celsius? (20),
+        // celsius | heat: {a heat study's temperatures, heat, convection}}`.
+        let thermal = match p.get("thermal").filter(|t| t.is_object()) {
+            None => None,
+            Some(t) => {
+                let expansion = t["expansion"]
+                    .as_f64()
+                    .or_else(|| p["material"]["expansion"].as_f64())
+                    .or_else(|| trigon_sim::Material::expansion(p["material"].as_str().unwrap_or("steel")))
+                    .ok_or("the material needs its thermal expansion (per kelvin)")?;
+                let temperature = if let Some(c) = t["celsius"].as_f64() {
+                    trigon_sim::StrainTemperature::Uniform(c)
+                } else if t["heat"].is_object() {
+                    trigon_sim::StrainTemperature::Field(Box::new(Self::heat_study(&p["material"], &t["heat"])?))
+                } else {
+                    return Err("a warmed body needs its `celsius` or a `heat` study".into());
+                };
+                Some(trigon_sim::ThermalStrain { expansion, reference_celsius: t["reference_celsius"].as_f64().unwrap_or(20.0), temperature })
+            }
+        };
+        if loads.is_empty() && thermal.is_none() {
             return Err("load at least one face".into());
         }
         let mut study = trigon_sim::Study::new(material, fixed, loads);
+        study.thermal = thermal;
         if let Some(n) = p["elements"].as_u64() {
             study.resolution = trigon_sim::Resolution::TargetElements(usize::try_from(n).unwrap_or(20_000).clamp(500, 200_000));
         }
@@ -3280,6 +3313,41 @@ mod tests {
         }
         core.execute("trigon.show_mode", &json!({ "mode": 1 }))?;
         Ok(())
+    }
+
+    /// Thermal stress through a stress study: a steel bar 60 x 10 x 10 mm clamped at one end and
+    /// warmed from 20 to 120 C grows about alpha dT L = 0.072 mm (steel's own expansion); warmed
+    /// by a heat study instead (20 C held at the clamp, 5 W in at the far end: 80 C there), it
+    /// grows by its mean warming, about half that.
+    #[test]
+    fn a_warmed_bar_grows_by_its_expansion() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 60, "width": 10, "height": 10 }))?;
+        let name = core.bodies()["bodies"][0]["name"].as_str().ok_or("no body")?.to_string();
+        let faces = core.sim_faces(&name)?;
+        let facing = |x: f64| {
+            faces["faces"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|f| f["normal"][0].as_f64().is_some_and(|n| (n - x).abs() < 1e-6))
+                .and_then(|f| f["face"].as_u64())
+                .ok_or(format!("no face facing x = {x}"))
+        };
+        let (clamp, far) = (facing(-1.0)?, facing(1.0)?);
+        let warmed = core.simulate(&json!({ "body": name, "material": "steel", "fixed": [clamp], "loads": [],
+            "thermal": { "celsius": 120.0, "reference_celsius": 20.0 }, "elements": 3000 }))?;
+        let grows = warmed["max_displacement"].as_f64().unwrap_or(0.0);
+        if (grows - 0.072).abs() > 0.072 * 0.03 {
+            return Err(format!("warmed 100 K it grows {grows:.4} mm, not about 0.072"));
+        }
+        let heated = core.simulate(&json!({ "body": name, "material": "steel", "fixed": [clamp], "loads": [],
+            "thermal": { "reference_celsius": 20.0, "heat": { "temperatures": [{ "faces": [clamp], "celsius": 20.0 }],
+                                                              "heat": [{ "faces": [far], "watts": 5.0 }] } },
+            "elements": 3000 }))?;
+        let grows = heated["max_displacement"].as_f64().unwrap_or(0.0);
+        // 0 to 60 K along it, linearly: the mean 30 K over 60 mm, 12e-6 /K: 0.0216 mm.
+        if (grows - 0.0216).abs() > 0.0216 * 0.05 { Err(format!("heated it grows {grows:.4} mm, not about 0.0216")) } else { Ok(()) }
     }
 
     /// The Drawing workspace's sheet options: given ones replace the defaults (an A4 portrait

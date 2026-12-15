@@ -63,10 +63,10 @@ struct StressPanel: View {
                 }
                 if study.kind == .heat { numberField("W/m·K", $study.customMaterial.conductivity) }
             }
-            pickField(study.kind == .heat ? "Held" : "Fixed", .fixed, count: study.fixed.count)
             if study.kind == .heat {
+                pickField("Held", .held, count: study.heldFaces.count)
                 row("At") { unitField("Temperature", $study.heldCelsius, "°C") }
-                pickField("Heated", .load, count: study.loaded.count)
+                pickField("Heated", .heated, count: study.heatedFaces.count)
                 row("Power") { unitField("Power", $study.watts, "W") }
                 row("Air") {
                     Toggle("Cooled by the air", isOn: $study.airCooled).font(.system(size: 12)).tint(Theme.accent)
@@ -77,6 +77,10 @@ struct StressPanel: View {
                         unitField("Air temperature", $study.airCelsius, "°C")
                     }
                 }
+            } else {
+            pickField("Fixed", .fixed, count: study.fixed.count)
+            }
+            if study.kind == .heat {
             } else if study.kind == .modes {
                 row("Modes") {
                     Stepper(value: $study.modeCount, in: 1...20) {
@@ -136,6 +140,23 @@ struct StressPanel: View {
             row("Gravity") {
                 Toggle("Own weight", isOn: $study.gravity)
                     .font(.system(size: 12)).tint(Theme.accent)
+            }
+            row("Warmed") {
+                // The row names it; the switch alone (a hidden label still drew here).
+                Toggle("", isOn: $study.warmed).labelsHidden().fixedSize().tint(Theme.accent).accessibilityLabel("Warmed")
+                Spacer(minLength: 0)
+            }
+            if study.warmed {
+                Picker("Warmed by", selection: $study.warmByHeat) {
+                    Text("To a temperature").tag(false)
+                    Text("By the Heat study").tag(true)
+                }
+                .labelsHidden().pickerStyle(.segmented)
+                if !study.warmByHeat {
+                    row("To") { unitField("Temperature", $study.warmCelsius, "°C") }
+                }
+                Text(study.warmByHeat ? "Its temperatures from the Heat study's set-up; stress-free at 20 °C." : "Warmed all through; stress-free at 20 °C.")
+                    .font(.system(size: 11)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
             }
             if study.kind == .buckling {
                 row("Shapes") {

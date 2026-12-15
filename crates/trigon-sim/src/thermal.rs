@@ -100,7 +100,22 @@ pub struct ThermalResults {
 }
 
 /// Solves a steady heat-conduction study on `mesh`. `cancel` and `progress` as in [`crate::solve`].
-pub fn heat(mesh: &Mesh, study: &ThermalStudy, cancel: &AtomicBool, progress: &mut dyn FnMut(Progress)) -> Result<ThermalResults, SimError> {
+/// A heat study solved: its voxel model and each node's temperature (°C), with the solver's
+/// iterations and the heat put in (W).
+pub(crate) struct Temperatures {
+    pub(crate) model: crate::Model,
+    pub(crate) t: Vec<f64>,
+    pub(crate) iterations: usize,
+    pub(crate) heat_in: f64,
+}
+
+/// Solves a heat study to its node temperatures.
+pub(crate) fn temperatures(
+    mesh: &Mesh,
+    study: &ThermalStudy,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(Progress),
+) -> Result<Temperatures, SimError> {
     if !(study.conductivity.is_finite() && study.conductivity > 0.0) {
         return Err(SimError::InvalidMaterial("thermal conductivity must be positive".into()));
     }
@@ -205,6 +220,13 @@ pub fn heat(mesh: &Mesh, study: &ThermalStudy, cancel: &AtomicBool, progress: &m
             t[n] = free[n];
         }
     }
+    Ok(Temperatures { model, t, iterations, heat_in })
+}
+
+pub fn heat(mesh: &Mesh, study: &ThermalStudy, cancel: &AtomicBool, progress: &mut dyn FnMut(Progress)) -> Result<ThermalResults, SimError> {
+    let Temperatures { model, t, iterations, heat_in } = temperatures(mesh, study, cancel, progress)?;
+    let (grid, topo) = (&model.grid, &model.topo);
+    let nn = topo.node_grid.len();
     progress(Progress { stage: Stage::Recover, fraction: 0.0 });
 
     let (mut lo, mut hi, mut hot) = (f64::INFINITY, f64::NEG_INFINITY, 0);

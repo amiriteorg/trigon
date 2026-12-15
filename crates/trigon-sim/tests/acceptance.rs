@@ -4,8 +4,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use trigon_sim::{
-    Convection, FaceHeat, FaceTemperature, Load, Material, Mesh, Resolution, SimError, Stage, Study, ThermalStudy, buckling, heat,
-    natural_frequencies, solve,
+    Convection, FaceHeat, FaceTemperature, Load, Material, Mesh, Resolution, SimError, Stage, StrainTemperature, Study, ThermalStrain, ThermalStudy,
+    buckling, heat, natural_frequencies, solve,
 };
 
 trait Got<T> {
@@ -617,4 +617,38 @@ fn a_block_in_bending_settles() -> Result<(), String> {
         Err(SimError::InvalidStudy(_)) => Ok(()),
         other => Err(format!("{:?}", other.map(|r| r.modes.len()))),
     }
+}
+
+/// Thermal stress: a steel bar 100 x 10 x 10 mm (alpha 12e-6 /K) warmed 100 K. Clamped at one end
+/// it grows alpha dT L = 0.12 mm and is barely stressed away from the clamp. A bar 300 long clamped
+/// at both ends cannot grow, and its middle carries E alpha dT = 252 MPa: long, as the clamps also
+/// stop its ends widening, which pushes their share of the growth along the bar and adds a few
+/// percent to the middle of a short one (260 MPa at 100 long, 256 at 200, 254.7 at 300).
+#[test]
+fn a_warmed_bar_grows_or_is_stressed() -> Result<(), String> {
+    let mesh = box_mesh([100.0, 10.0, 10.0], 4);
+    let warm = Some(ThermalStrain { expansion: 12e-6, reference_celsius: 20.0, temperature: StrainTemperature::Uniform(120.0) });
+    let mut free = Study::new(steel(), vec![MINUS_X], vec![]);
+    free.thermal = warm.clone();
+    free.resolution = Resolution::VoxelSize(2.5);
+    let r = solve(&mesh, &free, &AtomicBool::new(false), &mut |_| {}).got()?;
+    let mid = |r: &trigon_sim::Results| -> f64 {
+        let v: Vec<f64> = r.element_centers.iter().zip(&r.element_von_mises).filter(|(c, _)| (c[0] - 50.0).abs() < 2.0).map(|(_, s)| *s).collect();
+        v.iter().sum::<f64>() / v.len() as f64
+    };
+    println!("warmed bar: grows {:.5} mm (want 0.12), middle {:.2} MPa", r.max_displacement, mid(&r));
+    if (r.max_displacement - 0.12).abs() > 0.12 * 0.02 || mid(&r) > 2.0 {
+        return Err(format!("clamped at one end it grows {:.5} mm with {:.2} MPa in its middle", r.max_displacement, mid(&r)));
+    }
+    let long = box_mesh([300.0, 10.0, 10.0], 4);
+    let mut held = Study::new(steel(), vec![MINUS_X, PLUS_X], vec![]);
+    held.thermal = warm;
+    held.resolution = Resolution::VoxelSize(2.5);
+    let r = solve(&long, &held, &AtomicBool::new(false), &mut |_| {}).got()?;
+    let mid = |r: &trigon_sim::Results| -> f64 {
+        let v: Vec<f64> = r.element_centers.iter().zip(&r.element_von_mises).filter(|(c, _)| (c[0] - 150.0).abs() < 2.0).map(|(_, s)| *s).collect();
+        v.iter().sum::<f64>() / v.len() as f64
+    };
+    println!("held bar: middle {:.2} MPa (want 252)", mid(&r));
+    if (mid(&r) - 252.0).abs() > 252.0 * 0.03 { Err(format!("held at both ends its middle carries {:.2} MPa, not 252", mid(&r))) } else { Ok(()) }
 }

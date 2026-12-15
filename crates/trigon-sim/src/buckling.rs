@@ -68,21 +68,8 @@ pub fn buckling(
     let ndof = 3 * nn;
 
     // Each element's stress at its centre: xx, yy, zz, xy, yz, zx.
-    let stress: Vec<[f64; 6]> = topo
-        .elem_nodes
-        .par_iter()
-        .map(|nodes| {
-            let mut s = [0.0; 6];
-            for (r, row) in el.center_stress.iter().enumerate() {
-                for (a, &n) in nodes.iter().enumerate() {
-                    for d in 0..3 {
-                        s[r] += row[3 * a + d] * sol.u[3 * n as usize + d];
-                    }
-                }
-            }
-            s
-        })
-        .collect();
+    // (Less any thermal part: a body warmed between supports can buckle from that alone.)
+    let stress: Vec<[f64; 6]> = (0..topo.elem_nodes.len()).into_par_iter().map(|e| sol.stress(e, &el.center_stress)).collect();
     let h = integrals(grid.h);
     let g = Geometric { topo, fixed, stress: &stress, h: &h };
 

@@ -137,7 +137,10 @@ exposure and background only reach the path tracer. In Render, the viewport beco
 - [x] Simulation: linear buckling (Buckling in the study panel): the load factors at which the
       stress study's loads buckle the body, each buckled shape shown and swinging. A steel
       column's factor is within 0.2% of Euler's fixed-free load.
-- [ ] Simulation: thermal stress; radiation.
+- [x] Thermal stress: a stress (or buckling) study's body warmed to a temperature, or by the Heat
+      study's set-up (which has its own held and heated faces now). A steel bar warmed 100 K
+      grows 0.1218 mm (alpha dT L = 0.12) and, clamped at both ends, carries 254.7 MPa (252).
+- [ ] Simulation: radiation.
 - [ ] Wind tunnel: streamlines, a chosen slice plane.
 - [ ] Animation: several keyed joints, camera moves, explode in the clip; a storyboard.
 

@@ -7,13 +7,13 @@ final class ThermalStudyTests: XCTestCase {
         var s = StressStudy()
         s.kind = .heat
         XCTAssertNil(s.heatJSON(bodies: [0: "Fin"]), "nothing held yet")
-        s.picking = .fixed
+        s.picking = .held
         s.toggle(Pick(kind: .face, body: 0, index: 1, point: .zero))
         s.heldCelsius = 25
         let held = try XCTUnwrap(s.heatJSON(bodies: [0: "Fin"]), "held only: it runs (all at one temperature)")
         XCTAssertEqual((held["temperatures"] as? [[String: Any]])?.first?["celsius"] as? Double, 25)
         XCTAssertEqual((held["heat"] as? [[String: Any]])?.count, 0)
-        s.picking = .load
+        s.picking = .heated
         s.toggle(Pick(kind: .face, body: 0, index: 4, point: .zero))
         s.watts = 12
         let json = try XCTUnwrap(s.heatJSON(bodies: [0: "Fin"]))
@@ -29,7 +29,7 @@ final class ThermalStudyTests: XCTestCase {
     func testAirCoolingNeedsNoHeldFace() throws {
         var s = StressStudy()
         s.kind = .heat
-        s.picking = .load
+        s.picking = .heated
         s.toggle(Pick(kind: .face, body: 0, index: 4, point: .zero))
         XCTAssertNil(s.heatJSON(bodies: [0: "Fin"]), "nothing held and no air: no steady state")
         s.airCooled = true
@@ -48,5 +48,37 @@ final class ThermalStudyTests: XCTestCase {
         XCTAssertEqual(r.hottest, 80.04, accuracy: 1e-9)
         XCTAssertEqual(ThermalResult.celsius(80.04), "80.0 °C")
         XCTAssertEqual(r.elements, 3000)
+    }
+
+    /// A stress study may warm the body, to a temperature or by the heat study's set-up; warmed,
+    /// it needs no loaded face.
+    func testAStressStudyCanWarmTheBody() throws {
+        var s = StressStudy()
+        s.toggle(Pick(kind: .face, body: 0, index: 1, point: .zero))
+        XCTAssertNil(s.json(bodies: [0: "Bar"]), "held, not loaded nor warmed")
+        s.warmed = true
+        s.warmCelsius = 120
+        let warm = try XCTUnwrap(s.json(bodies: [0: "Bar"]))
+        XCTAssertEqual((warm["thermal"] as? [String: Any])?["celsius"] as? Double, 120)
+        XCTAssertEqual((warm["loads"] as? [Any])?.count, 0)
+        s.warmByHeat = true
+        XCTAssertNil(s.json(bodies: [0: "Bar"]), "the heat study has nothing held yet")
+        s.heldFaces = [Pick(kind: .face, body: 0, index: 1, point: .zero)]
+        s.heatedFaces = [Pick(kind: .face, body: 0, index: 4, point: .zero)]
+        let heated = try XCTUnwrap(s.json(bodies: [0: "Bar"]))
+        let heat = try XCTUnwrap((heated["thermal"] as? [String: Any])?["heat"] as? [String: Any])
+        XCTAssertNotNil(heat["temperatures"])
+        XCTAssertEqual(((heat["heat"] as? [[String: Any]])?.first)?["faces"] as? [Int], [4])
+    }
+
+    /// Taps go into the study shown: switched to Heat, into its held faces; back, into the fixed.
+    func testTapsFollowTheStudyShown() {
+        var s = StressStudy()
+        XCTAssertEqual(s.picking, .fixed)
+        s.kind = .heat
+        XCTAssertEqual(s.picking, .held)
+        s.picking = .heated
+        s.kind = .stress
+        XCTAssertEqual(s.picking, .fixed)
     }
 }

@@ -61,18 +61,34 @@ struct CustomMaterial: Equatable {
 /// fixed, the material, and its load cases (the one shown is `current`; the load's settings
 /// below are that case's).
 struct StressStudy: Equatable {
-    enum Field: String { case fixed, load }
+    /// The face lists taps go into: the stress study's fixed and loaded faces, and the heat
+    /// study's own held and heated ones.
+    enum Field: String { case fixed, load, held, heated }
     /// Static stress under the load cases, the natural frequencies (no loads), or steady heat
     /// (the fixed faces held at a temperature, the loaded faces heated).
     enum Kind: String { case stress, modes, heat, buckling }
 
-    var kind = Kind.stress
+    var kind = Kind.stress {
+        // Taps go into the lists of the study shown.
+        didSet {
+            if kind == .heat, [.fixed, .load].contains(picking) { picking = .held }
+            if kind != .heat, [.held, .heated].contains(picking) { picking = .fixed }
+        }
+    }
     /// How many natural modes to find.
     var modeCount = 6
     /// A heat study's held faces' temperature (°C) and the power put in through its heated
     /// faces (W).
     var heldCelsius = 20.0
     var watts = 10.0
+    /// The heat study's own faces: held at `heldCelsius`, and heated with `watts`.
+    var heldFaces: [Pick] = []
+    var heatedFaces: [Pick] = []
+    /// A stress study's body warmed: to `warmCelsius` all through, or (`warmByHeat`) as the heat
+    /// study's set-up warms it; stress-free at 20 °C.
+    var warmed = false
+    var warmCelsius = 120.0
+    var warmByHeat = false
     /// Heat lost to the surrounding air from every face not held: its film coefficient
     /// (W/(m² K); still air about 10) and temperature.
     var airCooled = false
@@ -122,7 +138,7 @@ struct StressStudy: Equatable {
     var vector: [Double] { shown.vector }
 
     /// The body the study is on: the first face picked's.
-    var body: Int? { (fixed + cases.flatMap(\.loaded)).first?.body }
+    var body: Int? { (fixed + cases.flatMap(\.loaded) + heldFaces + heatedFaces).first?.body }
 
     /// Whether a tap goes into the study: a face, of the study's body once there is one.
     func takes(_ pick: Pick) -> Bool { pick.kind == .face && (body == nil || body == pick.body) }
@@ -136,6 +152,10 @@ struct StressStudy: Equatable {
             if let i = fixed.firstIndex(where: same) { fixed.remove(at: i) } else { fixed.append(pick); loaded.removeAll(where: same) }
         case .load:
             if let i = loaded.firstIndex(where: same) { loaded.remove(at: i) } else { loaded.append(pick); fixed.removeAll(where: same) }
+        case .held:
+            if let i = heldFaces.firstIndex(where: same) { heldFaces.remove(at: i) } else { heldFaces.append(pick); heatedFaces.removeAll(where: same) }
+        case .heated:
+            if let i = heatedFaces.firstIndex(where: same) { heatedFaces.remove(at: i) } else { heatedFaces.append(pick); heldFaces.removeAll(where: same) }
         }
     }
 
@@ -182,22 +202,41 @@ struct StressStudy: Equatable {
         return json
     }
 
-    /// The heat study as `trigon.heat` takes it, or nil while nothing is held: the fixed faces
-    /// at `heldCelsius`, the loaded faces (the case shown) heated with `watts`.
+    /// The heat study as `trigon.heat` takes it, or nil while nothing is held nor cooled: its
+    /// held faces at `heldCelsius`, its heated faces with `watts`.
     func heatJSON(bodies: [Int: String]) -> [String: Any]? {
-        guard let b = body, let name = bodies[b], !fixed.isEmpty || airCooled else { return nil }
+        guard let b = body, let name = bodies[b], let setUp = heatSetUp else { return nil }
         let m: Any = material == Self.custom ? customMaterial.json : material
-        let heated: [[String: Any]] = loaded.isEmpty || watts == 0 ? [] : [["faces": loaded.map(\.index), "watts": watts]]
-        let held: [[String: Any]] = fixed.isEmpty ? [] : [["faces": fixed.map(\.index), "celsius": heldCelsius]]
-        var json: [String: Any] = ["body": name, "material": m, "temperatures": held, "heat": heated, "elements": elements]
+        return setUp.merging(["body": name, "material": m, "elements": elements]) { a, _ in a }
+    }
+
+    /// The heat study's own set-up (its faces, temperatures, heat and air), without the body.
+    private var heatSetUp: [String: Any]? {
+        guard !heldFaces.isEmpty || airCooled else { return nil }
+        let heated: [[String: Any]] = heatedFaces.isEmpty || watts == 0 ? [] : [["faces": heatedFaces.map(\.index), "watts": watts]]
+        let held: [[String: Any]] = heldFaces.isEmpty ? [] : [["faces": heldFaces.map(\.index), "celsius": heldCelsius]]
+        var json: [String: Any] = ["temperatures": held, "heat": heated]
         if airCooled { json["convection"] = ["coefficient": filmCoefficient, "air_celsius": airCelsius] }
         return json
     }
 
     private func json(of c: LoadCase, bodies: [Int: String]) -> [String: Any]? {
-        guard let b = body, let name = bodies[b], !fixed.isEmpty, let loads = c.loads else { return nil }
+        guard let b = body, let name = bodies[b], !fixed.isEmpty else { return nil }
+        // Warmed, the body needs no load of its own.
+        var thermal: [String: Any]?
+        if warmed {
+            if warmByHeat {
+                guard let setUp = heatSetUp else { return nil }
+                thermal = ["reference_celsius": 20.0, "heat": setUp]
+            } else {
+                thermal = ["reference_celsius": 20.0, "celsius": warmCelsius]
+            }
+        }
+        guard let loads = c.loads ?? (thermal == nil ? nil : []) else { return nil }
         let m: Any = material == Self.custom ? customMaterial.json : material
-        return ["body": name, "material": m, "fixed": fixed.map(\.index), "loads": loads, "elements": elements]
+        var json: [String: Any] = ["body": name, "material": m, "fixed": fixed.map(\.index), "loads": loads, "elements": elements]
+        if let thermal { json["thermal"] = thermal }
+        return json
     }
 }
 

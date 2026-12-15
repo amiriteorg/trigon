@@ -145,6 +145,24 @@ const CONDUCTIVITY: [(&str, f64); 14] = [
     ("acetal", 0.31),
 ];
 
+/// Linear thermal expansion, per kelvin, of the materials above, at room temperature.
+const EXPANSION: [(&str, f64); 14] = [
+    ("steel", 12e-6),
+    ("stainless", 17.3e-6),
+    ("aluminium", 23.1e-6),
+    ("aluminium_7075", 23.6e-6),
+    ("titanium", 8.6e-6),
+    ("brass", 19e-6),
+    ("copper", 17e-6),
+    ("cast_iron", 10.8e-6),
+    ("abs", 90e-6),
+    ("pla", 68e-6),
+    ("petg", 60e-6),
+    ("nylon", 95e-6),
+    ("polycarbonate", 65e-6),
+    ("acetal", 110e-6),
+];
+
 impl Material {
     /// The engineering materials a study can name, as [`Material::named`] takes them.
     pub fn names() -> Vec<&'static str> {
@@ -166,6 +184,13 @@ impl Material {
     pub fn conductivity(name: &str) -> Option<f64> {
         let name = if name == "aluminum" { "aluminium" } else { name };
         CONDUCTIVITY.iter().find(|c| c.0 == name).map(|c| c.1)
+    }
+
+    /// The linear thermal expansion, per kelvin, of a material [`Material::named`] knows
+    /// (handbook values at room temperature).
+    pub fn expansion(name: &str) -> Option<f64> {
+        let name = if name == "aluminum" { "aluminium" } else { name };
+        EXPANSION.iter().find(|c| c.0 == name).map(|c| c.1)
     }
 
     /// The density, kg/m³, of a material [`Material::named`] knows.
@@ -209,6 +234,28 @@ pub struct Study {
     pub max_iterations: usize,
     /// Refuse models with more elements than this.
     pub max_elements: usize,
+    /// The body warmed or cooled: its thermal strain loads it too.
+    #[serde(default)]
+    pub thermal: Option<ThermalStrain>,
+}
+
+/// A body's temperature away from the one it is stress-free at, and how much it expands.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ThermalStrain {
+    /// Linear expansion, per kelvin (steel about 12e-6).
+    pub expansion: f64,
+    /// The temperature the body is unstressed at, °C.
+    pub reference_celsius: f64,
+    pub temperature: StrainTemperature,
+}
+
+/// Where a body's temperature comes from.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum StrainTemperature {
+    /// The whole body at one temperature, °C.
+    Uniform(f64),
+    /// The temperatures a steady heat study gives (run on the same voxels).
+    Field(Box<ThermalStudy>),
 }
 
 impl Study {
@@ -223,6 +270,7 @@ impl Study {
             tolerance: 1e-9,
             max_iterations: 20_000,
             max_elements: 1_000_000,
+            thermal: None,
         }
     }
 }
@@ -552,6 +600,30 @@ pub(crate) struct StaticSolution {
     pub(crate) f: Vec<f64>,
     pub(crate) applied: [f64; 3],
     pub(crate) stats: solver::SolveStats,
+    /// Each element's thermal stress `D eps_th` (the same on xx, yy and zz, MPa), to take away
+    /// from the stress the displacements give; empty with no thermal strain.
+    pub(crate) thermal_stress: Vec<f64>,
+}
+
+impl StaticSolution {
+    /// Element `e`'s stress from the table (centre or a corner), less its thermal part.
+    pub(crate) fn stress(&self, e: usize, table: &[[f64; 24]; 6]) -> [f64; 6] {
+        let nodes = &self.model.topo.elem_nodes[e];
+        let mut s = [0.0; 6];
+        for (r, row) in table.iter().enumerate() {
+            for (a, &n) in nodes.iter().enumerate() {
+                for d in 0..3 {
+                    s[r] += row[3 * a + d] * self.u[3 * n as usize + d];
+                }
+            }
+        }
+        if let Some(th) = self.thermal_stress.get(e) {
+            for v in &mut s[..3] {
+                *v -= th;
+            }
+        }
+        s
+    }
 }
 
 /// Builds the model, maps the loads and solves `K u = f`.
@@ -633,14 +705,69 @@ pub(crate) fn static_solution(
             }
         }
     }
+    let el = HexElement::new(grid.h, study.material.youngs_modulus, study.material.poisson_ratio)
+        .ok_or_else(|| SimError::Degenerate("singular element stiffness".into()))?;
+    // Thermal strain: each element's alpha dT on xx, yy, zz loads its corners with
+    // V B^T D eps (B at the centre, exact for a uniform strain), and is taken off its stress.
+    let mut thermal_stress = Vec::new();
+    if let Some(th) = &study.thermal {
+        if !(th.expansion.is_finite() && th.expansion >= 0.0 && th.reference_celsius.is_finite()) {
+            return Err(SimError::InvalidStudy("thermal expansion must be finite and not negative".into()));
+        }
+        let dt = element_warming(mesh, study, th, grid, topo, cancel)?;
+        let (e, nu) = (study.material.youngs_modulus, study.material.poisson_ratio);
+        let volume = grid.h[0] * grid.h[1] * grid.h[2];
+        for (nodes, &d) in topo.elem_nodes.iter().zip(&dt) {
+            let strain = th.expansion * d;
+            for (a, &n) in nodes.iter().enumerate() {
+                for k in 0..3 {
+                    let j = 3 * a + k;
+                    f[3 * n as usize + k] += volume * strain * (el.center_stress[0][j] + el.center_stress[1][j] + el.center_stress[2][j]);
+                }
+            }
+        }
+        thermal_stress = dt.iter().map(|d| e * th.expansion * d / (1.0 - 2.0 * nu)).collect();
+    }
     progress(Progress { stage: Stage::Setup, fraction: 1.0 });
 
     // Solve.
-    let el = HexElement::new(grid.h, study.material.youngs_modulus, study.material.poisson_ratio)
-        .ok_or_else(|| SimError::Degenerate("singular element stiffness".into()))?;
     let mut u = vec![0.0; 3 * nn];
     let stats = solver::pcg(topo, &el, fixed, &f, &mut u, study.tolerance, study.max_iterations, cancel, progress)?;
-    Ok(StaticSolution { el, u, f, applied, stats, model })
+    Ok(StaticSolution { el, u, f, applied, stats, model, thermal_stress })
+}
+
+/// Each element's warming above the reference, K: uniform, or the mean of its corners'
+/// temperatures in a heat study run on the same voxels.
+fn element_warming(mesh: &Mesh, study: &Study, th: &ThermalStrain, grid: &Grid, topo: &Topology, cancel: &AtomicBool) -> Result<Vec<f64>, SimError> {
+    match &th.temperature {
+        StrainTemperature::Uniform(t) if t.is_finite() => Ok(vec![t - th.reference_celsius; topo.cells.len()]),
+        StrainTemperature::Uniform(_) => Err(SimError::InvalidStudy("the temperature is not finite".into())),
+        StrainTemperature::Field(heat) => {
+            let mut heat = (**heat).clone();
+            heat.resolution = study.resolution;
+            heat.max_elements = study.max_elements;
+            let field = thermal::temperatures(mesh, &heat, cancel, &mut |_| {})?;
+            let (hg, ht) = (&field.model.grid, &field.model.topo);
+            if hg.n != grid.n || hg.origin != grid.origin {
+                return Err(SimError::InvalidStudy("the heat study's voxels differ from the stress study's".into()));
+            }
+            Ok(topo
+                .elem_nodes
+                .iter()
+                .map(|nodes| {
+                    let at: Vec<f64> = nodes
+                        .iter()
+                        .filter_map(|&n| {
+                            let g = topo.node_grid[n as usize];
+                            let m = ht.node_lookup[grid.node_index([g[0] as usize, g[1] as usize, g[2] as usize])];
+                            (m != NONE).then(|| field.t[m as usize])
+                        })
+                        .collect();
+                    if at.is_empty() { 0.0 } else { at.iter().sum::<f64>() / at.len() as f64 - th.reference_celsius }
+                })
+                .collect())
+        }
+    }
 }
 
 /// Runs a static stress study on `mesh`.
@@ -648,8 +775,9 @@ pub(crate) fn static_solution(
 /// `cancel` is polled throughout; raising it makes the call return [`SimError::Cancelled`].
 /// `progress` is called from the calling thread as the study advances.
 pub fn solve(mesh: &Mesh, study: &Study, cancel: &AtomicBool, progress: &mut dyn FnMut(Progress)) -> Result<Results, SimError> {
-    let StaticSolution { model: Model { grid, topo, fixed, removed, .. }, el, u, f, applied, stats } =
-        static_solution(mesh, study, cancel, progress)?;
+    let sol = static_solution(mesh, study, cancel, progress)?;
+    let thermal_stress = sol.thermal_stress.clone();
+    let StaticSolution { model: Model { grid, topo, fixed, removed, .. }, el, u, f, applied, stats, .. } = sol;
     let nn = topo.node_grid.len();
     check(cancel)?;
     progress(Progress { stage: Stage::Recover, fraction: 0.0 });
@@ -675,14 +803,20 @@ pub fn solve(mesh: &Mesh, study: &Study, cancel: &AtomicBool, progress: &mut dyn
         }
         ue
     };
-    let stress = |table: &[[f64; 24]; 6], ue: &[f64; 24]| -> [f64; 6] {
+    // An element's stress from a table and its displacements, less its thermal part.
+    let stress = |table: &[[f64; 24]; 6], ue: &[f64; 24], e: usize| -> [f64; 6] {
         let mut s = [0.0; 6];
         for (r, row) in table.iter().enumerate() {
             s[r] = row.iter().zip(ue).map(|(a, b)| a * b).sum();
         }
+        if let Some(th) = thermal_stress.get(e) {
+            for v in &mut s[..3] {
+                *v -= th;
+            }
+        }
         s
     };
-    let element_von_mises: Vec<f64> = (0..topo.cells.len()).into_par_iter().map(|e| von_mises(&stress(&el.center_stress, &gather(e)))).collect();
+    let element_von_mises: Vec<f64> = (0..topo.cells.len()).into_par_iter().map(|e| von_mises(&stress(&el.center_stress, &gather(e), e))).collect();
     let element_centers: Vec<[f64; 3]> = topo
         .cells
         .iter()
@@ -698,7 +832,7 @@ pub fn solve(mesh: &Mesh, study: &Study, cancel: &AtomicBool, progress: &mut dyn
             let mut k = 0.0;
             for (a, &e) in topo.node_elems[n].iter().enumerate() {
                 if e != NONE {
-                    let s = stress(&el.corner_stress[a], &gather(e as usize));
+                    let s = stress(&el.corner_stress[a], &gather(e as usize), e as usize);
                     for r in 0..6 {
                         sum[r] += s[r];
                     }
