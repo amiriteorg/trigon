@@ -14,6 +14,11 @@ struct SceneBody: Identifiable, Sendable {
     let color: SIMD3<Float>
     let metallic: Float
     let roughness: Float
+    var ior: Float = 1.5
+    var transmission: Float = 0
+    var clearcoat: Float = 0
+    var clearcoatRoughness: Float = 0.03
+    var emission: SIMD3<Float> = .zero
     /// A study's result per vertex, 0 to 1 of its largest; empty when none is shown.
     var values: [Float] = []
     /// A shown natural mode's movement per vertex (x, y, z, the largest 1): the body swings in
@@ -48,6 +53,11 @@ struct FaceLook: Equatable, Sendable {
     let color: SIMD3<Float>
     let metallic: Float
     let roughness: Float
+    var ior: Float = 1.5
+    var transmission: Float = 0
+    var clearcoat: Float = 0
+    var clearcoatRoughness: Float = 0.03
+    var emission: SIMD3<Float> = .zero
 }
 
 /// A picture placed in the design (a canvas, or a decal on a face), copied out of the engine.

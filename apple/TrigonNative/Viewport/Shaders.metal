@@ -25,13 +25,19 @@ struct Uniforms {
     uint studio;          // 1: the Render workspace's studio, lit by the environment (texture 0)
     float envIntensity;   // the environment's strength
     float exposure;       // 2 to the exposure in stops
-    float envLevels;      // the environment map's mip levels
+    float envLevels;      // the prefiltered environment map's mip levels
     float2 envRot;        // cos and sin of minus the environment's turn about Z
+    float ior;            // dielectric index of refraction (1.5 plastic, 1.52 glass)
+    float transmission;   // 0 opaque, 1 clear glass
+    float clearcoat;      // 0 none, 1 clear lacquer coat
+    float clearcoatRoughness;
+    float4 emission;      // xyz linear emitted light
 };
 
-// ---- the studio: the path tracer's environment, live ----
+// ---- the studio: GGX prefiltered environment, BRDF LUT and split-sum PBR ----
 
 constexpr sampler envSampler(filter::linear, mip_filter::linear, s_address::repeat, t_address::clamp_to_edge);
+constexpr sampler lutSampler(coord::normalized, filter::linear, address::clamp_to_edge);
 
 // Where world direction `d` reads the equirectangular map, as the path tracer's `pixel_of`
 // after its turn Rz(-rotation): u from +X towards +Y, v down from +Z.
@@ -41,6 +47,102 @@ inline float2 envUV(float3 d, float2 rot) {
     return float2(u < 0.0 ? u + 1.0 : u, acos(clamp(e.z, -1.0, 1.0)) / M_PI_F);
 }
 
+inline float smithG1(float alpha, float c) {
+    float a2 = alpha * alpha;
+    return 2.0 * c / (c + sqrt(a2 + (1.0 - a2) * c * c));
+}
+
+inline float ggxD(float alpha, float nh) {
+    float a2 = alpha * alpha;
+    float d = (1.0 - nh * nh) + nh * nh * a2;
+    return a2 / max(M_PI_F * d * d, 1e-7);
+}
+
+inline float2 hammersley(uint i, uint n) {
+    return float2(float(i) / float(n), float(reverse_bits(i)) * 2.3283064365386963e-10);
+}
+
+inline float3 importanceSampleGGX(float2 xi, float alpha, float3 n) {
+    float phi = 2.0 * M_PI_F * xi.x;
+    float cosTheta = sqrt((1.0 - xi.y) / max(1.0 + (alpha * alpha - 1.0) * xi.y, 1e-6));
+    float sinTheta = sqrt(max(0.0, 1.0 - cosTheta * cosTheta));
+    float3 h = float3(cos(phi) * sinTheta, sin(phi) * sinTheta, cosTheta);
+    float3 up = abs(n.z) < 0.999 ? float3(0.0, 0.0, 1.0) : float3(1.0, 0.0, 0.0);
+    float3 tangent = normalize(cross(up, n));
+    float3 bitangent = cross(n, tangent);
+    return normalize(tangent * h.x + bitangent * h.y + n * h.z);
+}
+
+// 2D split-sum GGX BRDF integration LUT (Karis 2013), matching pathtrace.wgsl's separable Smith G.
+kernel void brdf_lut_kernel(texture2d<float, access::write> out [[texture(0)]],
+                            uint2 gid [[thread_position_in_grid]]) {
+    uint w = out.get_width(), h = out.get_height();
+    if (gid.x >= w || gid.y >= h) return;
+    float nv = max((float(gid.x) + 0.5) / float(w), 1e-3);
+    float rough = max((float(gid.y) + 0.5) / float(h), 0.02);
+    float alpha = rough * rough;
+    float3 v = float3(sqrt(max(0.0, 1.0 - nv * nv)), 0.0, nv);
+    float3 n = float3(0.0, 0.0, 1.0);
+    float a = 0.0, b = 0.0;
+    const uint samples = 256u;
+    for (uint i = 0u; i < samples; i++) {
+        float3 hvec = importanceSampleGGX(hammersley(i, samples), alpha, n);
+        float3 l = normalize(2.0 * dot(v, hvec) * hvec - v);
+        float nl = l.z;
+        if (nl > 0.0) {
+            float nh = max(hvec.z, 1e-5);
+            float vh = max(dot(v, hvec), 0.0);
+            float g = smithG1(alpha, nv) * smithG1(alpha, nl);
+            float gVis = (g * vh) / (nh * nv);
+            float fc = pow(1.0 - vh, 5.0);
+            a += (1.0 - fc) * gVis;
+            b += fc * gVis;
+        }
+    }
+    out.write(float4(a / float(samples), b / float(samples), 0.0, 1.0), gid);
+}
+
+struct PrefilterUniforms {
+    float roughness;
+    float srcWidth;
+    float srcHeight;
+    float srcMaxMip;
+};
+
+// Convolves one mip level of the equirectangular studio environment with the GGX specular lobe
+// using filtered importance sampling (Karis 2013) so rough metals catch overhead softboxes cleanly.
+kernel void prefilter_env_kernel(texture2d<float, access::sample> src [[texture(0)]],
+                                 texture2d<float, access::write> dst [[texture(1)]],
+                                 constant PrefilterUniforms &p [[buffer(0)]],
+                                 uint2 gid [[thread_position_in_grid]]) {
+    uint w = dst.get_width(), h = dst.get_height();
+    if (gid.x >= w || gid.y >= h) return;
+    float u = (float(gid.x) + 0.5) / float(w);
+    float v = (float(gid.y) + 0.5) / float(h);
+    float phi = u * 2.0 * M_PI_F;
+    float theta = v * M_PI_F;
+    float3 n = float3(sin(theta) * cos(phi), sin(theta) * sin(phi), cos(theta));
+    float alpha = max(p.roughness * p.roughness, 1e-4);
+    float saTexel = 4.0 * M_PI_F / max(p.srcWidth * p.srcHeight, 1.0);
+    float3 accum = float3(0.0);
+    float weight = 0.0;
+    const uint samples = 128u;
+    for (uint i = 0u; i < samples; i++) {
+        float3 hvec = importanceSampleGGX(hammersley(i, samples), alpha, n);
+        float3 l = normalize(2.0 * dot(n, hvec) * hvec - n);
+        float nl = dot(n, l);
+        if (nl > 0.0) {
+            float nh = max(dot(n, hvec), 0.0);
+            float pdf = max(ggxD(alpha, nh) * 0.25, 1e-4);
+            float saSample = 1.0 / (float(samples) * pdf + 1e-4);
+            float mip = clamp(0.5 * log2(saSample / saTexel), 0.0, p.srcMaxMip);
+            accum += src.sample(envSampler, envUV(l, float2(1.0, 0.0)), level(mip)).rgb * nl;
+            weight += nl;
+        }
+    }
+    dst.write(float4(accum / max(weight, 1e-5), 1.0), gid);
+}
+
 // The path tracer's tone curve (Narkowicz 2016, ACES filmic), then sRGB for the screen.
 inline float3 acesDisplay(float3 x) {
     float3 v = clamp(x, 0.0, 1e4);
@@ -48,24 +150,76 @@ inline float3 acesDisplay(float3 x) {
     return select(1.055 * pow(m, 1.0 / 2.4) - 0.055, m * 12.92, m <= 0.0031308);
 }
 
-// A material lit by the environment: diffuse from its irradiance (texture 1),
-// the reflection from the map as sharp as the surface is smooth, metals tinted, Fresnel at
-// grazing angles. Linear in, display out.
-inline float3 studioShade(constant Uniforms &u, texture2d<float> env, texture2d<float> irradianceMap, float3 albedo,
-                          float metallic, float roughness, float3 n, float3 world) {
+// A material lit by the GGX-prefiltered studio environment: split-sum PBR with Fdez-Agüera (2019)
+// multiscattering energy compensation for rough metals, optional clearcoat lacquer, emissive glow,
+// and premultiplied-alpha see-through glass when transmission > 0.
+inline float4 studioShade(constant Uniforms &u, texture2d<float> prefilteredEnv,
+                          texture2d<float> irradianceMap, texture2d<float> brdfLut,
+                          float3 albedo, float metallic, float roughness,
+                          float3 n, float3 world, bool front) {
     float3 v = normalize(u.eye - world);
     float rough = clamp(roughness, 0.04, 1.0);
-    float top = max(u.envLevels - 1.0, 0.0);
+    float maxLod = max(u.envLevels - 1.0, 0.0);
+    float nv = clamp(dot(n, v), 1e-3, 1.0);
+    float3 r = reflect(-v, n);
+
+    float k = (u.ior - 1.0) / max(u.ior + 1.0, 1.0);
+    float f0d = clamp(k * k, 0.0, 1.0);
+    float3 f0 = mix(float3(f0d), albedo, metallic);
+
+    // Off-specular dominant reflection direction (Lagarde & de Rousiers 2014): rough surfaces
+    // bend their GGX lobe toward N instead of reflecting straight into the dark floor.
+    float smoothness = 1.0 - rough;
+    float3 domR = normalize(mix(n, r, smoothness * (sqrt(smoothness) + rough)));
+    float3 prefiltered = prefilteredEnv.sample(envSampler, envUV(domR, u.envRot), level(rough * maxLod)).rgb;
     float3 irradiance = irradianceMap.sample(envSampler, envUV(n, u.envRot), level(0)).rgb;
-    // A rough surface reflects a wide cone: the blur grows as the square root of roughness,
-    // so a bead-blasted metal catches the soft boxes around its mirror direction as the path
-    // tracer's integral does, not only the dark room straight along it.
-    float3 reflected = env.sample(envSampler, envUV(reflect(-v, n), u.envRot), level(sqrt(rough) * (top - 1.0))).rgb;
-    float nv = saturate(dot(n, v));
-    float3 f0 = mix(float3(0.04), albedo, metallic);
-    float3 fresnel = f0 + (max(float3(1.0 - rough), f0) - f0) * pow(1.0 - nv, 5.0);
-    float3 diffuse = (1.0 - fresnel) * (1.0 - metallic) * albedo * irradiance;
-    return acesDisplay((diffuse + fresnel * reflected) * u.envIntensity * u.exposure);
+
+    // Glass and translucent plastics: see-through premultiplied output (.one, .oneMinusSourceAlpha)
+    // so sharp Fresnel specular gleams cleanly even where the pane is crystal clear.
+    if (u.transmission > 0.01) {
+        float F = f0d + (1.0 - f0d) * pow(1.0 - nv, 5.0);
+        float eta = front ? (1.0 / max(u.ior, 1.0)) : max(u.ior, 1.0);
+        float3 refrDir = refract(-v, n, eta);
+        if (length(refrDir) < 1e-3) refrDir = r;
+        float refrRough = clamp(rough * 1.15 + 0.04, 0.04, 1.0);
+        float3 refrEnv = prefilteredEnv.sample(envSampler, envUV(refrDir, u.envRot), level(refrRough * maxLod)).rgb;
+        float3 refrLight = mix(refrEnv, max(irradiance, float3(0.45)), 0.45);
+        float tintChroma = max(albedo.r, max(albedo.g, albedo.b)) - min(albedo.r, min(albedo.g, albedo.b));
+        float tintDensity = clamp(1.0 - dot(albedo, float3(0.2126, 0.7152, 0.0722)) + tintChroma * 0.65, 0.0, 1.0);
+        float bodyAlpha = clamp((1.0 - u.transmission) + u.transmission * (0.07 + 0.46 * rough + 0.36 * tintDensity), 0.07, 0.92);
+        float faceScale = front ? 1.0 : 0.45;
+        float reflWeight = F * (front ? 1.0 : 0.45);
+        float bodyWeight = (1.0 - F) * bodyAlpha * faceScale;
+        float alpha = clamp(reflWeight + bodyWeight, 0.05, 0.96);
+        float3 bodyLin = (u.transmission * albedo * refrLight + (1.0 - u.transmission) * albedo * irradiance) * u.envIntensity * u.exposure;
+        float3 bodyDisp = acesDisplay(bodyLin);
+        float3 specDisp = acesDisplay((prefiltered * reflWeight * u.envIntensity + u.emission.xyz) * u.exposure);
+        return float4(saturate(bodyDisp * bodyWeight + specDisp), alpha);
+    }
+
+    float2 brdf = brdfLut.sample(lutSampler, float2(nv, rough)).rg;
+    float3 FssEss = f0 * brdf.x + brdf.y;
+    float Ess = brdf.x + brdf.y;
+    float Ems = max(1.0 - Ess, 0.0);
+    float3 Favg = f0 + (1.0 - f0) / 21.0;
+    float3 Fms = FssEss * Favg / max(1.0 - Ems * Favg, float3(1e-4));
+    float3 specMult = FssEss + Fms * Ems;
+    float3 kD = max(float3(1.0) - specMult, float3(0.0)) * (1.0 - metallic);
+    // Single scattering reads the directional GGX lobe; multiple scattering integrates over the
+    // hemisphere (`irradiance`, Fdez-Agüera 2019 eq. 14).
+    float3 baseRad = kD * albedo * irradiance + FssEss * prefiltered + (Fms * Ems) * irradiance;
+
+    // Optional clearcoat lacquer layer (IOR 1.5 -> F0 = 0.04), matching pathtrace.wgsl.
+    if (u.clearcoat > 0.0) {
+        float ccRough = clamp(u.clearcoatRoughness, 0.03, 1.0);
+        float ccF = 0.04 + 0.96 * pow(1.0 - nv, 5.0);
+        float3 ccRefl = prefilteredEnv.sample(envSampler, envUV(r, u.envRot), level(ccRough * maxLod)).rgb;
+        float2 ccBrdf = brdfLut.sample(lutSampler, float2(nv, ccRough)).rg;
+        float ccMult = 0.04 * ccBrdf.x + ccBrdf.y;
+        baseRad = baseRad * (1.0 - u.clearcoat * ccF) + u.clearcoat * ccMult * ccRefl;
+    }
+
+    return float4(acesDisplay((baseRad * u.envIntensity + u.emission.xyz) * u.exposure), 1.0);
 }
 
 inline bool cutAway(constant Uniforms &u, float3 p) { return u.sectioned != 0 && dot(p, u.clip.xyz) > u.clip.w; }
@@ -122,7 +276,7 @@ vertex VOut mesh_vertex(VIn in [[stage_in]], uint vid [[vertex_id]], constant Un
 fragment float4 mesh_fragment(VOut in [[stage_in]], uint prim [[primitive_id]], bool front [[front_facing]],
                               constant Uniforms &u [[buffer(1)]], device const uint *triFace [[buffer(2)]],
                               device const uint *selected [[buffer(3)]], texture2d<float> env [[texture(0)]],
-                              texture2d<float> irradianceMap [[texture(1)]]) {
+                              texture2d<float> irradianceMap [[texture(1)]], texture2d<float> brdfLut [[texture(2)]]) {
     if (cutAway(u, in.world)) discard_fragment();
     if (u.sectioned != 0 && !front) {
         // Inside the body, seen through the cut: the section, flat and hatched as a drawing shows it.
@@ -176,19 +330,36 @@ fragment float4 mesh_fragment(VOut in [[stage_in]], uint prim [[primitive_id]], 
         float3 tint = d >= u.pull.w ? float3(0.25, 0.75, 0.35) : d <= -u.pull.w ? float3(0.85, 0.25, 0.20) : float3(0.95, 0.80, 0.20);
         c = tint * (0.55 + 0.45 * saturate(diffuse + 0.2));
     }
+    float alpha = 1.0;
     if (u.studio != 0 && u.hasValues == 0 && u.analysis == 0) {
-        c = studioShade(u, env, irradianceMap, max(u.color, float3(0)), u.metallic, u.roughness, nw, in.world);
+        float4 shaded = studioShade(u, env, irradianceMap, brdfLut, max(u.color, float3(0)), u.metallic, u.roughness, nw, in.world, front);
+        c = shaded.rgb;
+        alpha = shaded.a;
+    } else if (u.hasValues == 0 && u.analysis == 0 && u.transmission > 0.01) {
+        // Glass in the Design workspace stays lightly translucent so inner features stay visible.
+        float fres = pow(1.0 - saturate(n.z), 4.0);
+        alpha = clamp((1.0 - u.transmission * 0.68) + fres * 0.45, 0.22, 0.92);
+        c *= alpha;
     }
     uint face = triFace[prim];
+    float sel = 0.0;
     if (isSelected(u, selected, pickID(KIND_FACE, u.body, face))) {
-        c = mix(c, float3(0.92, 0.94, 0.97), 0.42);
+        sel = 0.42;
     } else if (bodySelected(u, selected)) {
         // A whole body: lit a little less than a face, so a face picked on it still stands out.
-        c = mix(c, float3(0.92, 0.94, 0.97), 0.30);
+        sel = 0.30;
     } else if (bodyHovered(u) || (u.hoverKind == 1 && u.hoverBody == u.body && u.hoverIndex == face)) {
-        c = mix(c, float3(0.92, 0.94, 0.97), 0.16);
+        sel = 0.16;
     }
-    return float4(c, 1);
+    if (sel > 0.0) {
+        if (alpha < 0.999) {
+            alpha = max(alpha, 0.25 + sel * 0.6);
+            c = mix(c, float3(0.92, 0.94, 0.97) * alpha, sel);
+        } else {
+            c = mix(c, float3(0.92, 0.94, 0.97), sel);
+        }
+    }
+    return float4(c, alpha);
 }
 
 // Edges: one instance per segment, a quad widened across the segment on screen.

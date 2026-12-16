@@ -230,6 +230,13 @@ pub struct SceneBody {
     /// The material's metalness (0 plastic, 1 metal) and roughness (0 mirror, 1 matte).
     pub metallic: f32,
     pub roughness: f32,
+    /// Index of refraction (1.5 plastic, 1.52 glass), transmission (0 opaque, 1 clear glass),
+    /// clearcoat strength and roughness, and linear emitted light.
+    pub ior: f32,
+    pub transmission: f32,
+    pub clearcoat: f32,
+    pub clearcoat_roughness: f32,
+    pub emission: [f32; 3],
 }
 
 /// A picture placed in the design: a canvas, or a decal on a face.
@@ -1056,8 +1063,10 @@ impl Core {
             .iter()
             .map(|m| {
                 json!({ "id": m.id, "name": m.name, "color": m.base_color, "metallic": m.metallic,
-                        "roughness": m.roughness, "transmission": m.transmission, "emission": m.emission,
-                        "clearcoat": m.clearcoat, "category": trigon_studio::material::category_of(&m.id) })
+                        "roughness": m.roughness, "ior": m.ior, "transmission": m.transmission,
+                        "emission": m.emission, "clearcoat": m.clearcoat,
+                        "clearcoat_roughness": m.clearcoat_roughness,
+                        "category": trigon_studio::material::category_of(&m.id) })
             })
             .collect();
         let studio = self.studio.clone().unwrap_or_default();
@@ -1577,7 +1586,14 @@ impl Core {
             Scene { revision: self.revision() + self.looks_revision, bodies: Vec::new(), min: [f32::INFINITY; 3], max: [f32::NEG_INFINITY; 3] };
         for body in world.bodies.iter().filter(|b| self.session.body_visible(&b.name)) {
             let mesh = body.mesh();
-            let mut out = SceneBody { name: body.name.clone(), color: [0.69, 0.73, 0.78], roughness: 0.5, ..Default::default() };
+            let mut out = SceneBody {
+                name: body.name.clone(),
+                color: [0.69, 0.73, 0.78],
+                roughness: 0.5,
+                ior: 1.5,
+                clearcoat_roughness: 0.03,
+                ..Default::default()
+            };
             out.positions.reserve(mesh.positions.len() * 3);
             for p in &mesh.positions {
                 let p = [p.x as f32, p.y as f32, p.z as f32];
@@ -1614,6 +1630,11 @@ impl Core {
                 out.color = m.base_color;
                 out.metallic = m.metallic;
                 out.roughness = m.roughness;
+                out.ior = m.ior;
+                out.transmission = m.transmission;
+                out.clearcoat = m.clearcoat;
+                out.clearcoat_roughness = m.clearcoat_roughness;
+                out.emission = m.emission;
             }
             let field = self.sim_field.as_deref();
             let shown: Option<&Vec<f32>> = match (field, &self.sim, &self.flow) {
@@ -3525,6 +3546,34 @@ mod tests {
             }
         }
         if studio_key_light("unknown").is_some() { Err("unknown preset returned a key light".into()) } else { Ok(()) }
+    }
+
+    /// The scene passes full optical properties (transmission, IOR, clearcoat, emission) for the
+    /// viewport to draw glass, car paint and lights distinctly.
+    #[test]
+    fn scene_bodies_carry_optical_material_properties() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 20, "width": 20, "height": 20 }))?;
+        let name = core.bodies()["bodies"][0]["name"].as_str().ok_or("no body")?.to_string();
+
+        core.set_look(&json!({ "assign": { "body": name, "material": "glass-clear" } }))?;
+        let glass = core.scene().bodies.into_iter().next().ok_or("no scene body")?;
+        if (glass.transmission - 1.0).abs() > 1e-6 || (glass.ior - 1.52).abs() > 1e-4 {
+            return Err(format!("glass optical properties wrong: T={} ior={}", glass.transmission, glass.ior));
+        }
+
+        core.set_look(&json!({ "assign": { "body": name, "material": "paint-red-car" } }))?;
+        let paint = core.scene().bodies.into_iter().next().ok_or("no scene body")?;
+        if (paint.clearcoat - 1.0).abs() > 1e-6 || (paint.clearcoat_roughness - 0.02).abs() > 1e-4 {
+            return Err(format!("car paint clearcoat wrong: cc={} ccr={}", paint.clearcoat, paint.clearcoat_roughness));
+        }
+
+        core.set_look(&json!({ "assign": { "body": name, "material": "light-warm" } }))?;
+        let light = core.scene().bodies.into_iter().next().ok_or("no scene body")?;
+        if light.emission[0] < 4.0 || light.emission[2] < 1.5 {
+            return Err(format!("light emission wrong: {:?}", light.emission));
+        }
+        Ok(())
     }
 
     /// A design shown in inches is drawn in inches: its dimensions and the title block's units.

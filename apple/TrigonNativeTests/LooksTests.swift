@@ -107,4 +107,42 @@ final class RenderCameraTests: XCTestCase {
         XCTAssertEqual(light180.y, -light0.y, accuracy: 1e-9)
         XCTAssertEqual(light180.z, light0.z, accuracy: 1e-9)
     }
+
+    func testFaceLooksPreserveOpticalPropertiesAndMultiscatterConservesEnergy() throws {
+        let json: [String: Any] = [
+            "materials": [
+                ["id": "glass-clear", "name": "Glass, clear", "color": [1.0, 1.0, 1.0],
+                 "metallic": 0.0, "roughness": 0.0, "ior": 1.52, "transmission": 1.0,
+                 "clearcoat": 0.0, "clearcoat_roughness": 0.03, "emission": [0.0, 0.0, 0.0]],
+                ["id": "paint-red-car", "name": "Car paint, red", "color": [0.5, 0.02, 0.02],
+                 "metallic": 0.0, "roughness": 0.4, "ior": 1.5, "transmission": 0.0,
+                 "clearcoat": 1.0, "clearcoat_roughness": 0.02, "emission": [0.0, 0.0, 0.0]],
+            ],
+            "face_assignments": [
+                ["body": "Body1", "face": 0, "material": "glass-clear"],
+                ["body": "Body1", "face": 1, "material": "paint-red-car"],
+            ],
+        ]
+        let looks = Looks(json: json)
+        let faces = looks.faceLooks(for: "Body1")
+        XCTAssertEqual(faces.count, 2)
+        XCTAssertEqual(faces[0].transmission, 1.0, accuracy: 1e-5)
+        XCTAssertEqual(faces[0].ior, 1.52, accuracy: 1e-5)
+        XCTAssertEqual(faces[1].clearcoat, 1.0, accuracy: 1e-5)
+        XCTAssertEqual(faces[1].clearcoatRoughness, 0.02, accuracy: 1e-5)
+
+        // Dielectric F0 for glass (IOR 1.52) is ~0.0426; polycarbonate (1.585) is higher (~0.0512).
+        XCTAssertEqual(MaterialOptics.dielectricF0(ior: 1.52), 0.04258, accuracy: 1e-4)
+        XCTAssertGreaterThan(MaterialOptics.dielectricF0(ior: 1.585), MaterialOptics.dielectricF0(ior: 1.5))
+
+        // White furnace: multiscatter rough metal (albedo = 1, single-scatter Ess = 0.72) still
+        // reflects 100% of unit radiance (no darkening on rough aluminium sides!).
+        let metal = MaterialOptics.splitSumWeights(albedo: SIMD3(1, 1, 1), metallic: 1.0, ior: 1.5, brdf: SIMD2(0.65, 0.07))
+        XCTAssertEqual(metal.specular.x, 1.0, accuracy: 1e-6)
+        XCTAssertEqual(metal.diffuse.x, 0.0, accuracy: 1e-6)
+
+        // White Lambertian dielectric conserves energy too (specular + diffuse = 1).
+        let plastic = MaterialOptics.splitSumWeights(albedo: SIMD3(1, 1, 1), metallic: 0.0, ior: 1.5, brdf: SIMD2(0.65, 0.07))
+        XCTAssertEqual(plastic.specular.x + plastic.diffuse.x, 1.0, accuracy: 1e-6)
+    }
 }

@@ -23,7 +23,12 @@ typedef struct {
     float metallic;           // 0 plastic, 1 metal
     float roughness;          // 0 mirror, 1 matte
     const float *values;
-    const float *motion;      // a shown mode's movement, x, y, z per vertex; null if none
+    const float *motion;       // a shown mode's movement, x, y, z per vertex; null if none
+    float ior;                 // index of refraction (1.5 plastic, 1.52 glass)
+    float transmission;        // 0 opaque, 1 clear glass
+    float clearcoat;           // 0 none, 1 lacquer coat
+    float clearcoat_roughness; // 0 mirror coat, 1 matte coat
+    float emission[3];         // emitted light, linear RGB
 } TcBody;
 
 typedef struct {

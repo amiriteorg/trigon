@@ -34,6 +34,11 @@ pub struct TcBody {
     /// A shown natural mode's movement per vertex (x, y, z, the largest 1), `vertex_count`
     /// of them; null when the body does not swing.
     pub motion: *const f32,
+    pub ior: f32,
+    pub transmission: f32,
+    pub clearcoat: f32,
+    pub clearcoat_roughness: f32,
+    pub emission: [f32; 3],
 }
 
 /// A scene and the C strings of its body names.
@@ -323,6 +328,11 @@ pub extern "C" fn tc_scene_body(scene: *const TcScene, index: u32, body: *mut Tc
         roughness: b.roughness,
         values: if b.values.is_empty() { std::ptr::null() } else { b.values.as_ptr() },
         motion: if b.motion.is_empty() { std::ptr::null() } else { b.motion.as_ptr() },
+        ior: b.ior,
+        transmission: b.transmission,
+        clearcoat: b.clearcoat,
+        clearcoat_roughness: b.clearcoat_roughness,
+        emission: b.emission,
     };
     // SAFETY: checked non-null above.
     unsafe { body.write(view) };

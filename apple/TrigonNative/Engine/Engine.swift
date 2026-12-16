@@ -213,6 +213,11 @@ actor Engine {
                 color: SIMD3(b.color.0, b.color.1, b.color.2),
                 metallic: b.metallic,
                 roughness: b.roughness,
+                ior: b.ior,
+                transmission: b.transmission,
+                clearcoat: b.clearcoat,
+                clearcoatRoughness: b.clearcoat_roughness,
+                emission: SIMD3(b.emission.0, b.emission.1, b.emission.2),
                 values: b.values == nil ? [] : copy(b.values, v),
                 motion: b.motion == nil ? [] : copy(b.motion, v * 3)))
         }

@@ -24,11 +24,14 @@ exposure and background only reach the path tracer. In Render, the viewport beco
       (colour and transparent backgrounds, rotating with the environment and following the Shadow
       switch), and the viewport casts a live 1024×1024 PCSS soft shadow from the environment's
       dominant light.
-- [ ] Rough metals as bright as the path tracer makes them: the viewport blurs reflections
-      by roughness from a box-filtered map; a GGX-prefiltered map would match (bead-blasted
-      aluminium's sides still read darker than in a render).
-- [ ] Materials read as materials: metals mirror the environment, plastics show a soft gloss,
-      glass is see-through, each with its roughness.
+- [x] Rough metals as bright as the path tracer makes them: a GPU GGX-prefiltered specular mip
+      chain (`prefilter_env_kernel`), 2D GGX BRDF integration LUT (`brdf_lut_kernel`),
+      off-specular dominant reflection direction, and Fdez-Agüera multiscattering energy
+      compensation keep bead-blasted aluminium's sides as luminous as a render.
+- [x] Materials read as materials: full optical properties (`ior`, `transmission`, `clearcoat`,
+      `clearcoat_roughness`, `emission`) reach the viewport; metals mirror the environment,
+      plastics show soft dielectric gloss, car paints carry clearcoat, lights glow, and glass is
+      drawn in a two-pass see-through Fresnel pipeline.
 - [x] Changing a material on a body or face shows at once, before any render.
 - [x] A camera for the render: framing (Keep This View, Go To, Update, Clear), focal length
       (14–200 mm) and thin-lens depth of field (f-stop and focus distance) in the Scene panel,

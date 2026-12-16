@@ -35,6 +35,19 @@ struct Uniforms {
     var envLevels: Float = 1
     /// cos and sin of minus the environment's turn about Z.
     var envRot = SIMD2<Float>(1, 0)
+    var ior: Float = 1.5
+    var transmission: Float = 0
+    var clearcoat: Float = 0
+    var clearcoatRoughness: Float = 0.03
+    /// Linear emitted light (xyz).
+    var emission = SIMD4<Float>()
+}
+
+private struct PrefilterUniforms {
+    var roughness: Float
+    var srcWidth: Float
+    var srcHeight: Float
+    var srcMaxMip: Float
 }
 
 private struct BackdropUniforms {
@@ -73,6 +86,7 @@ final class Renderer: NSObject, MTKViewDelegate {
     let device: MTLDevice
     private let queue: MTLCommandQueue
     private let meshPipeline: MTLRenderPipelineState
+    private let glassPipeline: MTLRenderPipelineState
     private let edgePipeline: MTLRenderPipelineState
     private let meshPickPipeline: MTLRenderPipelineState
     private let edgePickPipeline: MTLRenderPipelineState
@@ -119,6 +133,11 @@ final class Renderer: NSObject, MTKViewDelegate {
         let color: SIMD3<Float>
         let metallic: Float
         let roughness: Float
+        let ior: Float
+        let transmission: Float
+        let clearcoat: Float
+        let clearcoatRoughness: Float
+        let emission: SIMD3<Float>
         let values: MTLBuffer?
         /// A shown mode's movement per vertex, while the body swings in it.
         var motion: MTLBuffer?
@@ -150,16 +169,21 @@ final class Renderer: NSObject, MTKViewDelegate {
     var studio: Studio? {
         didSet {
             if studio?.preset != oldValue?.preset {
-                environment = studio.flatMap { loadEnvironment($0.preset, irradiance: false) }
-                irradiance = studio.flatMap { loadEnvironment($0.preset, irradiance: true) }
+                let loaded = studio.flatMap { loadEnvironment($0.preset) }
+                environment = loaded?.raw
+                prefilteredEnvironment = loaded?.prefiltered
+                irradiance = studio.flatMap { loadIrradiance($0.preset) }
                 keyLight = studio.flatMap { loadKeyLight($0.preset) }
             }
         }
     }
-    /// The studio's lighting environment as a mipmapped texture, its diffuse light, and its
-    /// dominant upper-hemisphere light (for casting a live ground shadow).
+    /// The studio's lighting environment (raw mipmapped for backdrop, GGX-prefiltered mip chain
+    /// for specular IBL), its diffuse irradiance map, 2D GGX BRDF LUT, and dominant key light.
     private var environment: MTLTexture?
+    private var prefilteredEnvironment: MTLTexture?
     private var irradiance: MTLTexture?
+    private let brdfLut: MTLTexture
+    private let prefilterPipeline: MTLComputePipelineState
     private var keyLight: (direction: SIMD3<Double>, concentration: Float, spread: Float)?
     /// Something to bind when there is no environment.
     private let blankEnvironment: MTLTexture
@@ -277,19 +301,53 @@ final class Renderer: NSObject, MTKViewDelegate {
         let shadowTex = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth32Float, width: 1024, height: 1024, mipmapped: false)
         shadowTex.usage = [.renderTarget, .shaderRead]
         shadowTex.storageMode = .private
+        let glassDescriptor = MTLRenderPipelineDescriptor()
+        glassDescriptor.vertexFunction = library.makeFunction(name: "mesh_vertex")
+        glassDescriptor.fragmentFunction = library.makeFunction(name: "mesh_fragment")
+        glassDescriptor.vertexDescriptor = vertexDescriptor
+        glassDescriptor.depthAttachmentPixelFormat = .depth32Float
+        glassDescriptor.rasterSampleCount = view.sampleCount
+        let glassBlend = glassDescriptor.colorAttachments[0]!
+        glassBlend.pixelFormat = view.colorPixelFormat
+        glassBlend.isBlendingEnabled = true
+        glassBlend.sourceRGBBlendFactor = .one
+        glassBlend.destinationRGBBlendFactor = .oneMinusSourceAlpha
+        glassBlend.sourceAlphaBlendFactor = .one
+        glassBlend.destinationAlphaBlendFactor = .oneMinusSourceAlpha
+
+        let lutDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rg16Float, width: 128, height: 128, mipmapped: false)
+        lutDesc.usage = [.shaderRead, .shaderWrite]
+        lutDesc.storageMode = .private
+
         let blankDescriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: 1, height: 1, mipmapped: false)
         guard let backdrop = try? device.makeRenderPipelineState(descriptor: backdropDescriptor),
               let ground = try? device.makeRenderPipelineState(descriptor: groundDescriptor),
               let shadowPipe = try? device.makeRenderPipelineState(descriptor: shadowDescriptor),
               let shadowDepthSt = device.makeDepthStencilState(descriptor: shadowDepth),
               let shadowTexObj = device.makeTexture(descriptor: shadowTex),
+              let glassPipe = try? device.makeRenderPipelineState(descriptor: glassDescriptor),
+              let brdfFn = library.makeFunction(name: "brdf_lut_kernel"),
+              let prefilterFn = library.makeFunction(name: "prefilter_env_kernel"),
+              let brdfPipe = try? device.makeComputePipelineState(function: brdfFn),
+              let prefilterPipe = try? device.makeComputePipelineState(function: prefilterFn),
+              let lutTex = device.makeTexture(descriptor: lutDesc),
               let blank = device.makeTexture(descriptor: blankDescriptor) else { return nil }
         backdropPipeline = backdrop
         groundPipeline = ground
         shadowPipeline = shadowPipe
         shadowDepthState = shadowDepthSt
         shadowMap = shadowTexObj
+        glassPipeline = glassPipe
+        prefilterPipeline = prefilterPipe
+        brdfLut = lutTex
         blankEnvironment = blank
+        if let cmd = queue.makeCommandBuffer(), let ce = cmd.makeComputeCommandEncoder() {
+            ce.setComputePipelineState(brdfPipe)
+            ce.setTexture(lutTex, index: 0)
+            ce.dispatchThreadgroups(MTLSize(width: 16, height: 16, depth: 1), threadsPerThreadgroup: MTLSize(width: 8, height: 8, depth: 1))
+            ce.endEncoding()
+            cmd.commit()
+        }
         picturePipeline = picture
         self.pictureState = pictureState
         linePipeline = line
@@ -333,7 +391,9 @@ final class Renderer: NSObject, MTKViewDelegate {
             let ei = b.edgeIDs.isEmpty ? nil : device.makeBuffer(bytes: b.edgeIDs, length: b.edgeIDs.count * 4, options: .storageModeShared)
             let values = b.values.isEmpty ? nil : device.makeBuffer(bytes: b.values, length: b.values.count * 4, options: .storageModeShared)
             var gpu = GPUBody(vertices: v, indices: ix, indexCount: b.indices.count, triFace: tf, edges: e, edgeIDs: ei,
-                              segments: b.edgeIDs.count, color: b.color, metallic: b.metallic, roughness: b.roughness, values: values)
+                              segments: b.edgeIDs.count, color: b.color, metallic: b.metallic, roughness: b.roughness,
+                              ior: b.ior, transmission: b.transmission, clearcoat: b.clearcoat,
+                              clearcoatRoughness: b.clearcoatRoughness, emission: b.emission, values: values)
             if b.motion.count == b.positions.count, !b.motion.isEmpty {
                 gpu.motion = device.makeBuffer(bytes: b.motion, length: b.motion.count * 4, options: .storageModeShared)
             }
@@ -396,7 +456,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         if let a = analysis { u.analysis = a.mode; u.stripes = a.stripeCount; u.pull = a.pull }
         // Hover kind 0 is "nothing": a hovered body is 4, as the shaders read it.
         if let h = hover { u.hoverKind = h.kind == .body ? 4 : h.kind.rawValue; u.hoverBody = UInt32(h.body); u.hoverIndex = UInt32(h.index) }
-        if let s = studio, let env = environment {
+        if let s = studio, let env = prefilteredEnvironment ?? environment {
             u.studio = 1
             u.envIntensity = Float(s.intensity)
             u.exposure = Float(s.exposureScale)
@@ -406,22 +466,65 @@ final class Renderer: NSObject, MTKViewDelegate {
         return u
     }
 
-    /// Lighting environment `preset` as a texture: linear half floats, mipmapped so a rough
-    /// surface reads a blurred map. Nil for an unknown preset.
-    private func loadEnvironment(_ preset: String, irradiance: Bool) -> MTLTexture? {
+    /// Loads lighting environment `preset` as a raw mipmapped texture (for backdrop + filtered
+    /// importance sampling) and builds its GGX-prefiltered specular mip chain on the GPU.
+    private func loadEnvironment(_ preset: String) -> (raw: MTLTexture, prefiltered: MTLTexture)? {
         var w: UInt32 = 0, h: UInt32 = 0
-        guard tc_environment_size(preset, irradiance, &w, &h), w > 0, h > 0 else { return nil }
+        guard tc_environment_size(preset, false, &w, &h), w > 0, h > 0 else { return nil }
         var texels = [Float](repeating: 0, count: Int(w * h) * 4)
-        guard tc_environment_pixels(preset, irradiance, &texels, UInt32(texels.count)) else { return nil }
+        guard tc_environment_pixels(preset, false, &texels, UInt32(texels.count)) else { return nil }
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: Int(w), height: Int(h), mipmapped: true)
+        d.usage = [.shaderRead]
+        guard let raw = device.makeTexture(descriptor: d) else { return nil }
+        raw.replace(region: MTLRegionMake2D(0, 0, Int(w), Int(h)), mipmapLevel: 0, withBytes: Self.halfFloats(texels), bytesPerRow: Int(w) * 8)
+
+        let levels = min(7, Int(floor(log2(Double(min(Int(w), Int(h)))))) + 1)
+        let pd = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: Int(w), height: Int(h), mipmapped: false)
+        pd.mipmapLevelCount = levels
+        pd.usage = [.shaderRead, .shaderWrite]
+        pd.storageMode = .private
+        guard let prefiltered = device.makeTexture(descriptor: pd) else { return (raw, raw) }
+
+        if let cmd = queue.makeCommandBuffer() {
+            if let blit = cmd.makeBlitCommandEncoder() {
+                blit.generateMipmaps(for: raw)
+                blit.copy(from: raw, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0),
+                          sourceSize: MTLSize(width: Int(w), height: Int(h), depth: 1),
+                          to: prefiltered, destinationSlice: 0, destinationLevel: 0, destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
+                blit.endEncoding()
+            }
+            if levels > 1, let ce = cmd.makeComputeCommandEncoder() {
+                ce.setComputePipelineState(prefilterPipeline)
+                ce.setTexture(raw, index: 0)
+                let srcMaxMip = Float(max(raw.mipmapLevelCount - 1, 0))
+                for level in 1..<levels {
+                    let lw = max(1, Int(w) >> level), lh = max(1, Int(h) >> level)
+                    guard let view = prefiltered.makeTextureView(pixelFormat: .rgba16Float, textureType: .type2D,
+                                                                 levels: level..<(level + 1), slices: 0..<1) else { continue }
+                    var pu = PrefilterUniforms(roughness: Float(level) / Float(levels - 1),
+                                               srcWidth: Float(w), srcHeight: Float(h), srcMaxMip: srcMaxMip)
+                    ce.setTexture(view, index: 1)
+                    ce.setBytes(&pu, length: MemoryLayout<PrefilterUniforms>.stride, index: 0)
+                    ce.dispatchThreadgroups(MTLSize(width: (lw + 7) / 8, height: (lh + 7) / 8, depth: 1),
+                                            threadsPerThreadgroup: MTLSize(width: 8, height: 8, depth: 1))
+                }
+                ce.endEncoding()
+            }
+            cmd.commit()
+        }
+        return (raw, prefiltered)
+    }
+
+    /// Loads diffuse irradiance map for `preset`.
+    private func loadIrradiance(_ preset: String) -> MTLTexture? {
+        var w: UInt32 = 0, h: UInt32 = 0
+        guard tc_environment_size(preset, true, &w, &h), w > 0, h > 0 else { return nil }
+        var texels = [Float](repeating: 0, count: Int(w * h) * 4)
+        guard tc_environment_pixels(preset, true, &texels, UInt32(texels.count)) else { return nil }
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: Int(w), height: Int(h), mipmapped: false)
         d.usage = [.shaderRead]
         guard let texture = device.makeTexture(descriptor: d) else { return nil }
         texture.replace(region: MTLRegionMake2D(0, 0, Int(w), Int(h)), mipmapLevel: 0, withBytes: Self.halfFloats(texels), bytesPerRow: Int(w) * 8)
-        if let cmd = queue.makeCommandBuffer(), let blit = cmd.makeBlitCommandEncoder() {
-            blit.generateMipmaps(for: texture)
-            blit.endEncoding()
-            cmd.commit()
-        }
         return texture
     }
 
@@ -451,7 +554,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         var su = ShadowUniforms(lightViewProj: proj.lightViewProj, clip: section ?? .zero, sectioned: section == nil ? 0 : 1)
         enc.setVertexBytes(&su, length: MemoryLayout<ShadowUniforms>.stride, index: 1)
         enc.setFragmentBytes(&su, length: MemoryLayout<ShadowUniforms>.stride, index: 1)
-        for b in bodies {
+        for b in bodies where b.transmission <= 0.75 {
             var sway: Float = b.motion == nil ? 0 : swing
             enc.setVertexBuffer(b.vertices, offset: 0, index: 0)
             enc.setVertexBuffer(b.motion ?? b.vertices, offset: 0, index: 5)
@@ -520,23 +623,48 @@ final class Renderer: NSObject, MTKViewDelegate {
         return ids.isEmpty ? [0] : Array(ids)
     }
 
+    private func applyMaterial(_ u: inout Uniforms, from b: GPUBody) {
+        u.color = b.color
+        u.metallic = b.metallic
+        u.roughness = b.roughness
+        u.ior = b.ior
+        u.transmission = b.transmission
+        u.clearcoat = b.clearcoat
+        u.clearcoatRoughness = b.clearcoatRoughness
+        u.emission = SIMD4(b.emission.x, b.emission.y, b.emission.z, 0)
+    }
+
+    private func applyMaterial(_ u: inout Uniforms, from look: FaceLook) {
+        u.color = look.color
+        u.metallic = look.metallic
+        u.roughness = look.roughness
+        u.ior = look.ior
+        u.transmission = look.transmission
+        u.clearcoat = look.clearcoat
+        u.clearcoatRoughness = look.clearcoatRoughness
+        u.emission = SIMD4(look.emission.x, look.emission.y, look.emission.z, 0)
+    }
+
     private func encode(_ enc: MTLRenderCommandEncoder, _ base: Uniforms, pick: Bool) {
         enc.setDepthStencilState(depthState)
         let ids = selectedIDs
         enc.setFragmentBytes(ids, length: ids.count * 4, index: 3)
-        enc.setFragmentTexture(environment ?? blankEnvironment, index: 0)
+        enc.setFragmentTexture(prefilteredEnvironment ?? environment ?? blankEnvironment, index: 0)
         enc.setFragmentTexture(irradiance ?? blankEnvironment, index: 1)
+        enc.setFragmentTexture(brdfLut, index: 2)
         enc.setVertexBytes(ids, length: ids.count * 4, index: 3)
         enc.setCullMode(.none)
         // The engine's triangles wind counter-clockwise seen from outside; Metal's default is
         // clockwise, which would light every face from behind.
         enc.setFrontFacing(.counterClockwise)
+        var hasGlass = false
         for (i, b) in bodies.enumerated() {
+            let bodyGlass = !pick && b.values == nil && base.analysis == 0 && b.transmission > 0.01
+            if bodyGlass { hasGlass = true }
+            if !pick, b.values == nil, base.analysis == 0, b.faces.contains(where: { $0.look.transmission > 0.01 }) { hasGlass = true }
             var u = base
             u.body = UInt32(i)
-            u.color = b.color
-            u.metallic = b.metallic
-            u.roughness = b.roughness
+            applyMaterial(&u, from: b)
             u.hasValues = b.values == nil ? 0 : 1
             enc.setRenderPipelineState(pick ? meshPickPipeline : meshPipeline)
             enc.setVertexBuffer(b.vertices, offset: 0, index: 0)
@@ -546,21 +674,56 @@ final class Renderer: NSObject, MTKViewDelegate {
             var sway: Float = b.motion == nil ? 0 : swing
             enc.setVertexBuffer(b.motion ?? b.vertices, offset: 0, index: 5)
             enc.setVertexBytes(&sway, length: 4, index: 6)
-            enc.setVertexBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 1)
-            enc.setFragmentBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 1)
             enc.setFragmentBuffer(b.triFace, offset: 0, index: 2)
-            enc.drawIndexedPrimitives(type: .triangle, indexCount: b.indexCount, indexType: .uint32, indexBuffer: b.indices, indexBufferOffset: 0)
-            // A face's own material: the same triangles again, at the same depth, in its look
-            // (a study's colours, when shown, stay on top of it).
+            if !bodyGlass {
+                enc.setVertexBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 1)
+                enc.setFragmentBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 1)
+                enc.drawIndexedPrimitives(type: .triangle, indexCount: b.indexCount, indexType: .uint32, indexBuffer: b.indices, indexBufferOffset: 0)
+            }
+            // A face's own opaque material: drawn at the same depth (glass face overrides go in the glass pass).
             guard !pick, b.values == nil else { continue }
-            for f in b.faces {
-                u.color = f.look.color
-                u.metallic = f.look.metallic
-                u.roughness = f.look.roughness
+            for f in b.faces where f.look.transmission <= 0.01 || base.analysis != 0 {
+                applyMaterial(&u, from: f.look)
                 enc.setVertexBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 1)
                 enc.setFragmentBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 1)
                 enc.drawIndexedPrimitives(type: .triangle, indexCount: f.count, indexType: .uint32, indexBuffer: f.indices, indexBufferOffset: 0)
             }
+        }
+        // Transmissive glass and translucent plastics: drawn after opaque geometry in two passes
+        // (back faces first, then front faces) so inner walls and parts behind show through cleanly.
+        if hasGlass {
+            enc.setDepthStencilState(gridState)
+            enc.setRenderPipelineState(glassPipeline)
+            for cull in [MTLCullMode.front, MTLCullMode.back] {
+                enc.setCullMode(cull)
+                for (i, b) in bodies.enumerated() where b.values == nil {
+                    var u = base
+                    u.body = UInt32(i)
+                    u.hasValues = 0
+                    var sway: Float = b.motion == nil ? 0 : swing
+                    let hasGlassFace = b.faces.contains { $0.look.transmission > 0.01 }
+                    guard b.transmission > 0.01 || hasGlassFace else { continue }
+                    enc.setVertexBuffer(b.vertices, offset: 0, index: 0)
+                    enc.setVertexBuffer(b.vertices, offset: 0, index: 4)
+                    enc.setVertexBuffer(b.motion ?? b.vertices, offset: 0, index: 5)
+                    enc.setVertexBytes(&sway, length: 4, index: 6)
+                    enc.setFragmentBuffer(b.triFace, offset: 0, index: 2)
+                    if b.transmission > 0.01 {
+                        applyMaterial(&u, from: b)
+                        enc.setVertexBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 1)
+                        enc.setFragmentBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 1)
+                        enc.drawIndexedPrimitives(type: .triangle, indexCount: b.indexCount, indexType: .uint32, indexBuffer: b.indices, indexBufferOffset: 0)
+                    }
+                    for f in b.faces where f.look.transmission > 0.01 {
+                        applyMaterial(&u, from: f.look)
+                        enc.setVertexBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 1)
+                        enc.setFragmentBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 1)
+                        enc.drawIndexedPrimitives(type: .triangle, indexCount: f.count, indexType: .uint32, indexBuffer: f.indices, indexBufferOffset: 0)
+                    }
+                }
+            }
+            enc.setCullMode(.none)
+            enc.setDepthStencilState(depthState)
         }
         // The studio shows the model as a render does: no edges drawn (picking still finds them).
         // A swinging body's edges would stay behind at rest: not drawn while it swings.

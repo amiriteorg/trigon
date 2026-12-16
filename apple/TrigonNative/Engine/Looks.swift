@@ -9,10 +9,12 @@ struct LookMaterial: Identifiable, Equatable, Sendable {
     let color: SIMD3<Double>
     let metallic: Double
     let roughness: Double
+    var ior = 1.5
     let transmission: Double
     /// Light it gives off (linear RGB); zero for all but lights.
     var emission = SIMD3<Double>.zero
     var clearcoat = 0.0
+    var clearcoatRoughness = 0.03
     /// The library's group: plastic, metal, glass, rubber, paint, ceramic, light.
     var category = "other"
 
@@ -131,8 +133,10 @@ struct Looks: Equatable, Sendable {
         materials = (json["materials"] as? [[String: Any]] ?? []).compactMap { m in
             guard let id = m["id"] as? String, let name = m["name"] as? String, let c = rgb(m["color"]) else { return nil }
             return LookMaterial(id: id, name: name, color: c, metallic: d(m["metallic"]) ?? 0,
-                                roughness: d(m["roughness"]) ?? 0.5, transmission: d(m["transmission"]) ?? 0,
+                                roughness: d(m["roughness"]) ?? 0.5, ior: d(m["ior"]) ?? 1.5,
+                                transmission: d(m["transmission"]) ?? 0,
                                 emission: rgb(m["emission"]) ?? .zero, clearcoat: d(m["clearcoat"]) ?? 0,
+                                clearcoatRoughness: d(m["clearcoat_roughness"]) ?? 0.03,
                                 category: m["category"] as? String ?? "other")
         }
         assignments = json["assignments"] as? [String: String] ?? [:]
@@ -184,7 +188,10 @@ struct Looks: Equatable, Sendable {
     func faceLooks(for body: String) -> [FaceLook] {
         (faceMaterials[body] ?? [:]).sorted { $0.key < $1.key }.compactMap { face, id in
             materials.first { $0.id == id }.map {
-                FaceLook(face: UInt32(face), color: SIMD3<Float>($0.color), metallic: Float($0.metallic), roughness: Float($0.roughness))
+                FaceLook(face: UInt32(face), color: SIMD3<Float>($0.color), metallic: Float($0.metallic),
+                         roughness: Float($0.roughness), ior: Float($0.ior), transmission: Float($0.transmission),
+                         clearcoat: Float($0.clearcoat), clearcoatRoughness: Float($0.clearcoatRoughness),
+                         emission: SIMD3<Float>($0.emission))
             }
         }
     }
@@ -234,6 +241,36 @@ struct Looks: Equatable, Sendable {
 extension LookScene {
     /// The lens as `tc_set_look` takes it: null for everything sharp.
     var depthOfFieldJSON: Any { fStop.map { ["f_stop": $0, "focus_mm": focus] as [String: Any] } ?? NSNull() }
+}
+
+/// CPU mirror of `Shaders.metal`'s split-sum PBR energy weights (dielectric F0 from IOR and
+/// Fdez-Agüera 2019 multiscattering compensation), used to test energy conservation without a GPU.
+enum MaterialOptics {
+    /// Normal-incidence Fresnel reflectance for a dielectric of refractive index `ior`.
+    static func dielectricF0(ior: Double) -> Double {
+        let k = (ior - 1.0) / max(ior + 1.0, 1.0)
+        return min(max(k * k, 0.0), 1.0)
+    }
+
+    /// Multiscatter-compensated specular and diffuse weights `(spec, diff)` for a given `albedo`,
+    /// `metallic`, `ior`, and GGX BRDF LUT `(scale, bias)` pair.
+    static func splitSumWeights(albedo: SIMD3<Double>, metallic: Double, ior: Double, brdf: SIMD2<Double>)
+        -> (specular: SIMD3<Double>, diffuse: SIMD3<Double>) {
+        let f0d = dielectricF0(ior: ior)
+        let f0 = SIMD3<Double>(repeating: f0d) * (1.0 - metallic) + albedo * metallic
+        let fssEss = f0 * brdf.x + SIMD3<Double>(repeating: brdf.y)
+        let ess = brdf.x + brdf.y
+        let ems = max(1.0 - ess, 0.0)
+        let favg = f0 + (SIMD3<Double>(repeating: 1.0) - f0) / 21.0
+        let denom = simd_max(SIMD3<Double>(repeating: 1.0) - ems * favg, SIMD3<Double>(repeating: 1e-4))
+        let fms = fssEss * favg / denom
+        let spec = fssEss + fms * ems
+        let kd = simd_max(SIMD3<Double>(repeating: 1.0) - spec, .zero) * (1.0 - metallic)
+        return (spec, kd * albedo)
+    }
+}
+
+extension LookScene {
 
     /// A background as `tc_set_look` takes it.
     /// The scene with one value changed, by the key the engine takes (`intensity`,
