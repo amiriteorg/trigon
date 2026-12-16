@@ -528,7 +528,7 @@ fn a_render_is_lit_and_backed_by_its_trigon_scene() -> Result<(), String> {
     for (serial, preset) in [(1u64, "dark"), (2, "overcast")] {
         let scene = trigon_studio::Scene {
             name: preset.into(),
-            lighting: trigon_studio::Lighting { preset: preset.into(), intensity: 1.0, rotation_deg: 0.0 },
+            lighting: trigon_studio::Lighting { preset: preset.into(), intensity: 1.0, rotation_deg: 0.0, custom: None },
             background: trigon_studio::Background::Color { color: [0.2, 0.4, 0.6] },
             ..Default::default()
         };

@@ -4,6 +4,56 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Error, Result};
 
+/// Largest base64-encoded custom HDR stored in a `.trigon` scene (about 6 MiB raw `.hdr`).
+pub const MAX_CUSTOM_HDR_BASE64: usize = 8 * 1024 * 1024;
+
+/// An imported HDR environment embedded inside the `.trigon` document.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CustomEnvironment {
+    /// Display name shown in the Scene panel (for example, the imported file's stem).
+    pub name: String,
+    /// Standard base64-encoded Radiance `.hdr` (RGBE) bytes.
+    pub hdr_base64: String,
+}
+
+impl CustomEnvironment {
+    /// Embeds raw Radiance `.hdr` bytes with display `name`.
+    pub fn from_hdr_bytes(name: impl Into<String>, bytes: &[u8]) -> Result<Self> {
+        let name = name.into();
+        let hdr_base64 = encode_base64(bytes);
+        let env = Self { name, hdr_base64 };
+        env.check()?;
+        Ok(env)
+    }
+
+    /// Decodes the embedded Radiance `.hdr` bytes.
+    pub fn decode_bytes(&self) -> Result<Vec<u8>> {
+        decode_base64(&self.hdr_base64)
+    }
+
+    /// Deterministic 16-hex-character content id (FNV-1a 64-bit) for viewport caching and undo.
+    pub fn id(&self) -> String {
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        for &b in self.hdr_base64.as_bytes() {
+            h ^= u64::from(b);
+            h = h.wrapping_mul(0x0100_0000_01b3);
+        }
+        format!("{h:016x}")
+    }
+
+    /// Checks name bounds, payload size, and base64 validity.
+    pub fn check(&self) -> Result<()> {
+        if self.name.is_empty() || self.name.len() > 256 {
+            return Err(Error::Invalid("custom environment needs a name (at most 256 bytes)".into()));
+        }
+        if self.hdr_base64.is_empty() || self.hdr_base64.len() > MAX_CUSTOM_HDR_BASE64 {
+            return Err(Error::Invalid("custom environment HDR data is empty or exceeds the 8 MiB limit".into()));
+        }
+        let _ = decode_base64(&self.hdr_base64)?;
+        Ok(())
+    }
+}
+
 /// The light around the model.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Lighting {
@@ -13,6 +63,9 @@ pub struct Lighting {
     pub intensity: f32,
     /// Turn of the environment about the up axis, degrees.
     pub rotation_deg: f32,
+    /// An imported HDR environment; when present, lights the scene in place of `preset`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom: Option<CustomEnvironment>,
 }
 
 /// What shows behind the model.
@@ -95,7 +148,7 @@ impl Default for Scene {
     fn default() -> Self {
         Scene {
             name: "Studio".into(),
-            lighting: Lighting { preset: "studio".into(), intensity: 1.0, rotation_deg: 0.0 },
+            lighting: Lighting { preset: "studio".into(), intensity: 1.0, rotation_deg: 0.0, custom: None },
             exposure_ev: 0.0,
             background: Background::Color { color: [0.84, 0.87, 0.91] },
             ground_shadow: true,
@@ -116,6 +169,9 @@ impl Scene {
         let l = &self.lighting;
         if !(l.intensity.is_finite() && (0.0..=1e4).contains(&l.intensity)) || !l.rotation_deg.is_finite() {
             return bad("its lighting's intensity must be in 0..=10000 and its rotation finite");
+        }
+        if let Some(custom) = &l.custom {
+            custom.check()?;
         }
         if !(self.exposure_ev.is_finite() && (-20.0..=20.0).contains(&self.exposure_ev)) {
             return bad("its exposure must be in -20..=20 stops");
@@ -141,6 +197,66 @@ impl Scene {
         }
         Ok(())
     }
+}
+
+const B64_TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+fn encode_base64(input: &[u8]) -> String {
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = u32::from(chunk[0]);
+        let b1 = u32::from(chunk.get(1).copied().unwrap_or(0));
+        let b2 = u32::from(chunk.get(2).copied().unwrap_or(0));
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(char::from(B64_TABLE[((n >> 18) & 63) as usize]));
+        out.push(char::from(B64_TABLE[((n >> 12) & 63) as usize]));
+        out.push(if chunk.len() > 1 { char::from(B64_TABLE[((n >> 6) & 63) as usize]) } else { '=' });
+        out.push(if chunk.len() > 2 { char::from(B64_TABLE[(n & 63) as usize]) } else { '=' });
+    }
+    out
+}
+
+fn decode_base64(input: &str) -> Result<Vec<u8>> {
+    let bytes = input.as_bytes();
+    if !bytes.len().is_multiple_of(4) {
+        return Err(Error::Invalid("custom environment base64 length is invalid".into()));
+    }
+    let val = |b: u8| -> Option<u32> {
+        match b {
+            b'A'..=b'Z' => Some(u32::from(b - b'A')),
+            b'a'..=b'z' => Some(u32::from(b - b'a' + 26)),
+            b'0'..=b'9' => Some(u32::from(b - b'0' + 52)),
+            b'+' => Some(62),
+            b'/' => Some(63),
+            _ => None,
+        }
+    };
+    let mut out = Vec::with_capacity(bytes.len() / 4 * 3);
+    for (idx, chunk) in bytes.as_chunks::<4>().0.iter().enumerate() {
+        let last = (idx + 1) * 4 == bytes.len();
+        let a = val(chunk[0]).ok_or_else(|| Error::Invalid("invalid base64 character in custom environment".into()))?;
+        let b = val(chunk[1]).ok_or_else(|| Error::Invalid("invalid base64 character in custom environment".into()))?;
+        if chunk[2] == b'=' {
+            if !last || chunk[3] != b'=' {
+                return Err(Error::Invalid("invalid base64 padding in custom environment".into()));
+            }
+            out.push(((a << 2) | (b >> 4)) as u8);
+        } else if chunk[3] == b'=' {
+            if !last {
+                return Err(Error::Invalid("invalid base64 padding in custom environment".into()));
+            }
+            let c = val(chunk[2]).ok_or_else(|| Error::Invalid("invalid base64 character in custom environment".into()))?;
+            out.push(((a << 2) | (b >> 4)) as u8);
+            out.push((((b & 0xF) << 4) | (c >> 2)) as u8);
+        } else {
+            let c = val(chunk[2]).ok_or_else(|| Error::Invalid("invalid base64 character in custom environment".into()))?;
+            let d = val(chunk[3]).ok_or_else(|| Error::Invalid("invalid base64 character in custom environment".into()))?;
+            out.push(((a << 2) | (b >> 4)) as u8);
+            out.push((((b & 0xF) << 4) | (c >> 2)) as u8);
+            out.push((((c & 0x3) << 6) | d) as u8);
+        }
+    }
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -190,5 +306,43 @@ mod tests {
         ] {
             assert!(s.check().is_err(), "{what}");
         }
+    }
+
+    #[test]
+    fn custom_environment_round_trips_and_older_scenes_open_without_it() -> std::result::Result<(), String> {
+        // Older scenes without `lighting.custom` open cleanly with `custom: None`.
+        let mut old = serde_json::to_value(Scene::default()).map_err(|e| e.to_string())?;
+        let scene: Scene = serde_json::from_value(old.clone()).map_err(|e| e.to_string())?;
+        if scene.lighting.custom.is_some() {
+            return Err("default scene should have no custom environment".into());
+        }
+        let sample: Vec<u8> = (0u8..=255).chain(0u8..=17).collect();
+        let custom = CustomEnvironment::from_hdr_bytes("Studio Loft", &sample).map_err(|e| e.to_string())?;
+        if custom.decode_bytes().map_err(|e| e.to_string())? != sample {
+            return Err("base64 round-trip mismatch".into());
+        }
+        if custom.id().len() != 16 {
+            return Err(format!("expected 16-char id, got {}", custom.id()));
+        }
+        let with_custom = Scene { lighting: Lighting { custom: Some(custom), ..Scene::default().lighting }, ..Scene::default() };
+        with_custom.check().map_err(|e| e.to_string())?;
+        let json = serde_json::to_value(&with_custom).map_err(|e| e.to_string())?;
+        let back: Scene = serde_json::from_value(json).map_err(|e| e.to_string())?;
+        if back != with_custom {
+            return Err("scene with custom environment did not round-trip".into());
+        }
+        // Invalid base64 is refused.
+        let bad = Scene {
+            lighting: Lighting {
+                custom: Some(CustomEnvironment { name: "Bad".into(), hdr_base64: "not*valid!b64".into() }),
+                ..Scene::default().lighting
+            },
+            ..Scene::default()
+        };
+        if bad.check().is_ok() {
+            return Err("invalid base64 was accepted".into());
+        }
+        let _ = old.as_object_mut();
+        Ok(())
     }
 }

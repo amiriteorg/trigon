@@ -109,10 +109,58 @@ fn top_of(stack: &[solidcraft_engine::Snapshot]) -> Option<usize> {
     stack.last().map(doc_addr)
 }
 
-/// Lighting environment `name` (a preset) as the viewport's studio draws it: width, height and
-/// linear RGBA texels, row by row from the top (the sky, +Z) as the path tracer reads it.
+struct CustomEnvEntry {
+    studio: trigon_studio::CustomEnvironment,
+    env: std::sync::Arc<trigon_render::env::Environment>,
+}
+
+fn custom_envs() -> &'static std::sync::Mutex<Vec<(String, CustomEnvEntry)>> {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<Vec<(String, CustomEnvEntry)>>> = std::sync::OnceLock::new();
+    CACHE.get_or_init(|| std::sync::Mutex::new(Vec::new()))
+}
+
+fn register_custom_env(studio: trigon_studio::CustomEnvironment, env: std::sync::Arc<trigon_render::env::Environment>) -> String {
+    let id = studio.id();
+    if let Ok(mut guard) = custom_envs().lock() {
+        guard.retain(|(k, _)| k != &id);
+        guard.push((id.clone(), CustomEnvEntry { studio, env }));
+        if guard.len() > 16 {
+            guard.remove(0);
+        }
+    }
+    id
+}
+
+fn lookup_custom_env(id: &str) -> Option<std::sync::Arc<trigon_render::env::Environment>> {
+    custom_envs().lock().ok()?.iter().find(|(k, _)| k == id).map(|(_, e)| e.env.clone())
+}
+
+fn lookup_custom_studio(id: &str) -> Option<trigon_studio::CustomEnvironment> {
+    custom_envs().lock().ok()?.iter().find(|(k, _)| k == id).map(|(_, e)| e.studio.clone())
+}
+
+fn ensure_custom_registered(custom: &trigon_studio::CustomEnvironment) -> Option<std::sync::Arc<trigon_render::env::Environment>> {
+    let id = custom.id();
+    if let Some(env) = lookup_custom_env(&id) {
+        return Some(env);
+    }
+    let bytes = custom.decode_bytes().ok()?;
+    let env = std::sync::Arc::new(trigon_render::env::Environment::from_hdr_bytes(&bytes).ok()?);
+    let _ = register_custom_env(custom.clone(), env.clone());
+    Some(env)
+}
+
+fn resolve_named_env(name: &str) -> Option<std::sync::Arc<trigon_render::env::Environment>> {
+    if let Some(id) = name.strip_prefix("custom:") {
+        return lookup_custom_env(id);
+    }
+    trigon_render::env::Environment::preset(name).map(std::sync::Arc::new)
+}
+
+/// Lighting environment `name` (a preset, or `custom:<id>` for a document's imported HDR) as the
+/// viewport's studio draws it: width, height and linear RGBA texels, row by row from the top (+Z).
 pub fn environment_map(name: &str) -> Option<(u32, u32, Vec<[f32; 4]>)> {
-    let env = trigon_render::env::Environment::preset(name)?;
+    let env = resolve_named_env(name)?;
     let rgba = env.pixels().iter().map(|&[r, g, b]| [r, g, b, 1.0]).collect();
     Some((env.width(), env.height(), rgba))
 }
@@ -175,13 +223,13 @@ pub fn irradiance_of(env: &trigon_render::env::Environment) -> (u32, u32, Vec<[f
 
 /// Environment `name`'s map, or with `irradiance` its diffuse light ([`irradiance_of`]).
 pub fn studio_map(name: &str, irradiance: bool) -> Option<(u32, u32, Vec<[f32; 4]>)> {
-    if irradiance { trigon_render::env::Environment::preset(name).map(|e| irradiance_of(&e)) } else { environment_map(name) }
+    if irradiance { resolve_named_env(name).map(|e| irradiance_of(&e)) } else { environment_map(name) }
 }
 
 /// Environment `name`'s dominant upper-hemisphere light: unit direction (environment frame, +Z up),
 /// concentration in [0, 1] and angular spread in radians.
 pub fn studio_key_light(name: &str) -> Option<([f32; 3], f32, f32)> {
-    let k = trigon_render::env::Environment::preset(name)?.key_light()?;
+    let k = resolve_named_env(name)?.key_light()?;
     Some(([k.direction.x as f32, k.direction.y as f32, k.direction.z as f32], k.concentration, k.spread))
 }
 
@@ -290,6 +338,9 @@ impl Core {
         };
         self.session = session;
         self.session.path = Some(path.to_owned());
+        if let Some(custom) = studio.as_ref().and_then(|s| s.scene()).and_then(|sc| sc.lighting.custom.as_ref()) {
+            let _ = ensure_custom_registered(custom);
+        }
         self.studio = studio;
         self.motion_rest = None;
         self.path = Some(path.to_owned());
@@ -1081,6 +1132,10 @@ impl Core {
             }
         }
         let scene = studio.scene().cloned().unwrap_or_default();
+        let custom_environment = scene.lighting.custom.as_ref().map(|c| {
+            let _ = ensure_custom_registered(c);
+            json!({ "name": c.name, "id": c.id() })
+        });
         json!({
             "materials": materials,
             "assignments": assignments,
@@ -1088,6 +1143,7 @@ impl Core {
             "scene": {
                 "preset": scene.lighting.preset, "intensity": scene.lighting.intensity,
                 "rotation_deg": scene.lighting.rotation_deg, "exposure_ev": scene.exposure_ev,
+                "custom_environment": custom_environment,
                 "background": scene.background,
                 "ground_shadow": scene.ground_shadow,
                 "animation": scene.animation,
@@ -1151,6 +1207,37 @@ impl Core {
                     return Err(format!("no lighting preset `{p}`"));
                 }
                 scene.lighting.preset = p.to_owned();
+                scene.lighting.custom = None;
+            }
+            if let Some(ce) = sc.get("custom_environment") {
+                if ce.is_null() {
+                    scene.lighting.custom = None;
+                } else if let Some(path) = ce.get("path").and_then(Value::as_str) {
+                    let meta = std::fs::metadata(path).map_err(|e| format!("could not read HDR file: {e}"))?;
+                    if meta.len() > trigon_render::hdr::MAX_IMPORT_BYTES as u64 {
+                        return Err("HDR file exceeds the 64 MiB limit".into());
+                    }
+                    let raw = std::fs::read(path).map_err(|e| format!("could not read HDR file: {e}"))?;
+                    let (env, normalized) = trigon_render::hdr::import_hdr_bytes(&raw).map_err(|e| e.to_string())?;
+                    let fallback = std::path::Path::new(path).file_stem().and_then(|s| s.to_str()).filter(|s| !s.is_empty()).unwrap_or("Custom HDR");
+                    let name = ce.get("name").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).unwrap_or(fallback);
+                    let custom = trigon_studio::CustomEnvironment::from_hdr_bytes(name, &normalized).map_err(|e| e.to_string())?;
+                    let _ = register_custom_env(custom.clone(), std::sync::Arc::new(env));
+                    scene.lighting.custom = Some(custom);
+                } else if let Some(id) = ce.get("id").and_then(Value::as_str) {
+                    let found = scene
+                        .lighting
+                        .custom
+                        .as_ref()
+                        .filter(|c| c.id() == id)
+                        .cloned()
+                        .or_else(|| lookup_custom_studio(id))
+                        .ok_or_else(|| format!("custom environment `{id}` is no longer cached"))?;
+                    let _ = ensure_custom_registered(&found);
+                    scene.lighting.custom = Some(found);
+                } else {
+                    return Err("custom_environment needs `path`, `id`, or null".into());
+                }
             }
             if let Some(v) = sc.get("intensity").and_then(Value::as_f64) {
                 scene.lighting.intensity = v as f32;
@@ -1486,8 +1573,15 @@ impl Core {
             .collect();
         let bvh = trigon_render::bvh::build(&flat.triangles, &|| false).map_err(|e| e.to_string())?;
         let scene = self.studio.as_ref().and_then(|s| s.scene());
-        let env =
-            scene.and_then(|s| trigon_render::env::Environment::preset(&s.lighting.preset)).unwrap_or_else(trigon_render::env::Environment::studio);
+        let env = scene
+            .and_then(|s| {
+                if let Some(custom) = &s.lighting.custom {
+                    ensure_custom_registered(custom).map(|arc| (*arc).clone())
+                } else {
+                    trigon_render::env::Environment::preset(&s.lighting.preset)
+                }
+            })
+            .unwrap_or_else(trigon_render::env::Environment::studio);
         let (intensity, rotation, exposure) = scene.map_or((1.0, 0.0, 0.0), |s| {
             (f64::from(s.lighting.intensity), f64::from(s.lighting.rotation_deg).to_radians(), f64::from(s.exposure_ev))
         });
@@ -6426,5 +6520,88 @@ mod tests {
             Some((y0, y1)) if (y0 - y1).abs() < 1e-6 && curves.as_array().map_or(0, Vec::len) == 2 => Ok(()),
             _ => Err(format!("{curves}")),
         }
+    }
+
+    /// An imported Radiance `.hdr` file lights the viewport (`studio_map`, `studio_key_light`),
+    /// saves inside `.trigon` and reloads cleanly, supports undo/redo by content id, and runs in
+    /// progressive viewport tracing.
+    #[test]
+    fn custom_hdr_environment_loads_saves_and_lights_viewport_and_tracer() -> Result<(), String> {
+        let dir = std::env::temp_dir().join(format!("trigon-custom-hdr-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let hdr_path = dir.join("warm_loft.hdr");
+        let bad_path = dir.join("bad.hdr");
+        let doc_path = dir.join("lit.trigon");
+        let (w, h) = (64u32, 32u32);
+        let mut pixels = vec![[0.05f32, 0.05, 0.06]; (w * h) as usize];
+        // Bright warm sun in upper hemisphere (+X/+Y/+Z quadrant) so key_light picks it up.
+        for y in 2..6 {
+            for x in 4..10 {
+                pixels[(y * w + x) as usize] = [24.0, 14.0, 4.0];
+            }
+        }
+        let encoded = trigon_render::hdr::encode_hdr(w, h, &pixels).map_err(|e| e.to_string())?;
+        std::fs::write(&hdr_path, &encoded).map_err(|e| e.to_string())?;
+        std::fs::write(&bad_path, b"not an hdr").map_err(|e| e.to_string())?;
+
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 20, "width": 20, "height": 20 }))?;
+        let looks = core.set_look(&json!({
+            "scene": { "custom_environment": { "name": "Warm Loft", "path": hdr_path.to_string_lossy() } }
+        }))?;
+        let custom = &looks["scene"]["custom_environment"];
+        let id = custom["id"].as_str().ok_or("missing custom environment id")?.to_owned();
+        if custom["name"].as_str() != Some("Warm Loft") || id.len() != 16 {
+            return Err(format!("unexpected custom_environment metadata: {custom}"));
+        }
+        let key = format!("custom:{id}");
+        let (mw, mh, map) = studio_map(&key, false).ok_or("studio_map(custom) returned None")?;
+        if (mw, mh) != (w, h) || map.len() != (w * h) as usize {
+            return Err(format!("unexpected custom studio_map {mw}×{mh}"));
+        }
+        let (iw, ih, _) = studio_map(&key, true).ok_or("studio_map(custom, irradiance) returned None")?;
+        if (iw, ih) != (32, 16) {
+            return Err(format!("unexpected irradiance size {iw}×{ih}"));
+        }
+        let (dir_v, conc, _) = studio_key_light(&key).ok_or("studio_key_light(custom) returned None")?;
+        if dir_v[2] <= 0.2 || conc <= 0.2 {
+            return Err(format!("expected concentrated upper-hemisphere key light, got dir={dir_v:?} conc={conc}"));
+        }
+        // Corrupt file is refused without disturbing the active custom HDR.
+        if core.set_look(&json!({ "scene": { "custom_environment": { "path": bad_path.to_string_lossy() } } })).is_ok() {
+            return Err("corrupt HDR file was accepted".into());
+        }
+        if core.looks()["scene"]["custom_environment"]["id"].as_str() != Some(id.as_str()) {
+            return Err("failed import mutated active custom environment".into());
+        }
+        // Save to `.trigon` and reopen in a fresh `Core`.
+        core.save(&doc_path.to_string_lossy())?;
+        let mut reopened = Core::default();
+        reopened.open(&doc_path.to_string_lossy())?;
+        let rlooks = reopened.looks();
+        if rlooks["scene"]["custom_environment"]["name"].as_str() != Some("Warm Loft")
+            || rlooks["scene"]["custom_environment"]["id"].as_str() != Some(id.as_str())
+        {
+            return Err(format!("reopened .trigon lost custom environment: {}", rlooks["scene"]));
+        }
+        // Switching to a built-in preset clears custom_environment, and undo restores it by id.
+        let back_to_studio = reopened.set_look(&json!({ "scene": { "preset": "studio" } }))?;
+        if !back_to_studio["scene"]["custom_environment"].is_null() {
+            return Err("choosing a preset did not clear custom_environment".into());
+        }
+        let restored = reopened.set_look(&json!({ "scene": { "custom_environment": { "id": id } } }))?;
+        if restored["scene"]["custom_environment"]["name"].as_str() != Some("Warm Loft") {
+            return Err(format!("restore by id failed: {}", restored["scene"]));
+        }
+        // Progressive live tracing runs cleanly with the custom HDR (if a GPU is available).
+        let cam = ViewCamera { eye: [60.0, -60.0, 50.0], target: [0.0, 0.0, 10.0], up: [0.0, 0.0, 1.0], fov: 0.6 };
+        if let Ok(mut live) = reopened.start_live_trace(32, 32, cam) {
+            let (done, rgba) = live.step(2, false)?;
+            if done != 2 || rgba.len() != 32 * 32 * 4 {
+                return Err(format!("live trace with custom HDR gave {done} spp, {} bytes", rgba.len()));
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
     }
 }

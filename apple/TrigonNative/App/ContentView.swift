@@ -49,6 +49,8 @@ struct ContentView: View {
     @State private var makingSheet = false
     @State private var shareSheet: URL?
     @State private var importing = false
+    /// When set, the next picked file is a custom HDR environment (`.hdr`/`.exr`) for the Scene panel.
+    @State private var pickingHDR = false
     /// The face a picture is going on, while the file picker is open for a decal (nil: Insert).
     @State private var decalFace: Pick?
     @State private var animPanel = true
@@ -285,8 +287,10 @@ struct ContentView: View {
         .statusBarHidden()
         #endif
         .fileImporter(isPresented: $importing,
-                      allowedContentTypes: (decalFace == nil ? Interchange.allExtensions : Interchange.pictureExtensions)
-                          .compactMap { UTType(filenameExtension: $0) },
+                      allowedContentTypes: pickingHDR
+                          ? HDREnvironmentImport.contentTypes
+                          : (decalFace == nil ? Interchange.allExtensions : Interchange.pictureExtensions)
+                              .compactMap { UTType(filenameExtension: $0) },
                       onCompletion: { insert($0.map { [$0] }) })
         .alert("Rename Feature", isPresented: Binding(get: { renamingFeature != nil }, set: { if !$0 { renamingFeature = nil } })) {
             TextField("Name", text: $featureName)
@@ -1350,6 +1354,7 @@ struct ContentView: View {
                            live: { viewport.setStudio(Studio($0)) },
                            view: { viewport.renderer.map { r in RenderCamera(eye: r.camera.eye, target: r.camera.focus, up: r.camera.upward, fov: r.camera.fov) } },
                            goTo: { c in viewport.fly(to: Camera.looking(from: c.eye, at: c.target, up: c.up, fov: c.fov)) },
+                           pickHDR: { decalFace = nil; pickingHDR = true; importing = true },
                            close: { renderPanel = nil })
             case nil:
                 EmptyView()
@@ -1468,7 +1473,7 @@ struct ContentView: View {
             Button("Render", systemImage: "camera.aperture") { renderView() }.keyboardShortcut("r", modifiers: .command)
             Button("Drawing", systemImage: "doc.richtext") { makeDrawing() }.keyboardShortcut("d", modifiers: .command)
             Divider()
-            Button("Insert…", systemImage: "square.and.arrow.down") { decalFace = nil; importing = true }.keyboardShortcut("i", modifiers: [.command, .shift])
+            Button("Insert…", systemImage: "square.and.arrow.down") { decalFace = nil; pickingHDR = false; importing = true }.keyboardShortcut("i", modifiers: [.command, .shift])
             Menu("Export", systemImage: "square.and.arrow.up") {
                 ForEach(Interchange.exports, id: \.0) { ext, label in Button(label) { export(ext) } }
             }
@@ -1505,6 +1510,12 @@ struct ContentView: View {
     /// Brings a picked file in: copied into the app's own space first (a file from Files or
     /// iCloud is only lent while it is read), then inserted as one undo step.
     private func insert(_ result: Result<[URL], Error>) {
+        if pickingHDR {
+            pickingHDR = false
+            guard case let .success(urls) = result, let picked = urls.first else { return }
+            Task { await document.setCustomEnvironment(from: picked, undo: undo) }
+            return
+        }
         // A decal's face is for this pick only, whatever happens to it.
         let face = decalFace
         decalFace = nil
@@ -1537,6 +1548,7 @@ struct ContentView: View {
             return
         }
         decalFace = face
+        pickingHDR = false
         importing = true
     }
 
@@ -1588,13 +1600,13 @@ struct ContentView: View {
         let exports = Interchange.exports.map { ext, label in
             RibbonItem(id: "export-\(ext)", icon: "tg_export", label: "Export \(label)", badge: label) { export(ext) }
         }
-        let insert = RibbonItem(id: "insert", icon: "tg_import", label: "Insert") { decalFace = nil; importing = true }
+        let insert = RibbonItem(id: "insert", icon: "tg_import", label: "Insert") { decalFace = nil; pickingHDR = false; importing = true }
         let decal = RibbonItem(id: "decal", icon: "tg_decal", label: "Decal") { placeDecal() }
         return [
             .solid: [("Inspect", inspect)],
             .sheetMetal: [("Export", [RibbonItem(id: "flatdxf", icon: "tg_dxf", label: "Flat Pattern DXF") { exportFlatPattern() },
                                       RibbonItem(id: "bendtable", icon: "tg_bend_table", label: "Bend Table") { exportBendTable() }])],
-            .mesh: [("Insert", [RibbonItem(id: "insert-mesh", icon: "tg_import", label: "Insert Mesh") { decalFace = nil; importing = true }]),
+            .mesh: [("Insert", [RibbonItem(id: "insert-mesh", icon: "tg_import", label: "Insert Mesh") { decalFace = nil; pickingHDR = false; importing = true }]),
                     ("Export", exports.filter { $0.id != "export-step" })],
             .utilities: [("Design", [RibbonItem(id: "params", icon: "tg_params", label: "Parameters") { open(.parameters) },
                                      RibbonItem(id: "configurations", icon: "tg_config", label: "Configurations") {

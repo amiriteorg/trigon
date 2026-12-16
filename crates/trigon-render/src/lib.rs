@@ -30,6 +30,7 @@ pub mod env;
 pub mod executor;
 pub mod explode;
 pub mod gpu;
+pub mod hdr;
 pub mod rng;
 pub mod scene;
 pub mod tonemap;

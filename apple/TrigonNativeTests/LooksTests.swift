@@ -1,3 +1,6 @@
+import CoreGraphics
+import ImageIO
+import UniformTypeIdentifiers
 import XCTest
 import simd
 
@@ -165,5 +168,71 @@ final class RenderCameraTests: XCTestCase {
         XCTAssertEqual(sz.height, 1024)
         XCTAssertEqual(Double(sz.width) / Double(sz.height), 1032.0 / 1376.0, accuracy: 0.01)
         XCTAssertNil(ProgressiveSchedule.viewportSize(points: SIMD2(0, 0), scale: 2))
+    }
+
+    func testCustomEnvironmentParsingUndoAndRGBEImport() throws {
+        // Parse custom_environment metadata and verify Studio maps it to `custom:<id>`.
+        let withCustom = Looks(json: [
+            "scene": [
+                "preset": "studio",
+                "custom_environment": ["name": "Warm Loft", "id": "0123456789abcdef"],
+            ],
+            "presets": ["studio", "sunset"],
+        ])
+        XCTAssertEqual(withCustom.scene.customEnvironment, CustomEnvironmentInfo(name: "Warm Loft", id: "0123456789abcdef"))
+        XCTAssertEqual(Studio(withCustom.scene).preset, "custom:0123456789abcdef")
+
+        // Inverse when switching from custom HDR back to a preset restores the custom HDR by id.
+        let backFromPreset = try XCTUnwrap(withCustom.inverse(of: ["scene": ["preset": "sunset"]])?["scene"] as? [String: Any])
+        XCTAssertEqual((backFromPreset["custom_environment"] as? [String: Any])?["id"] as? String, "0123456789abcdef")
+
+        // Inverse when importing a custom HDR over a preset restores the preset and clears custom.
+        let plain = Looks(json: ["scene": ["preset": "sunset"], "presets": ["studio", "sunset"]])
+        XCTAssertEqual(Studio(plain.scene).preset, "sunset")
+        let backFromCustom = try XCTUnwrap(plain.inverse(of: ["scene": ["custom_environment": ["path": "/tmp/a.hdr"]]])?["scene"] as? [String: Any])
+        XCTAssertTrue(backFromCustom["custom_environment"] is NSNull)
+        XCTAssertEqual(backFromCustom["preset"] as? String, "sunset")
+
+        // Display name cleanup and content types include HDR/EXR.
+        XCTAssertEqual(HDREnvironmentImport.displayName(for: URL(fileURLWithPath: "/tmp/studio_loft-2k.hdr")), "studio loft 2k")
+        XCTAssertGreaterThanOrEqual(HDREnvironmentImport.contentTypes.count, 1)
+
+        // Radiance RGBE encoding preserves HDR radiance > 1.0 (e.g. a bright 12.0 sun).
+        let rgbe = HDREnvironmentImport.encodeRGBE(width: 2, height: 1, rgb: [12.0, 6.0, 2.0, 0.0, 0.0, 0.0])
+        let header = try XCTUnwrap(String(data: rgbe.prefix(rgbe.count - 8), encoding: .utf8))
+        XCTAssertTrue(header.contains("#?RADIANCE"))
+        XCTAssertTrue(header.contains("-Y 1 +X 2"))
+        let body = [UInt8](rgbe.suffix(8))
+        // 12.0 = 0.75 * 2^4 -> exponent = 4 + 128 = 132, R = floor(0.75 * 256) = 192.
+        XCTAssertEqual(body[3], 132)
+        XCTAssertEqual(body[0], 192)
+        XCTAssertEqual(body[4...7], [0, 0, 0, 0])
+
+        // OpenEXR import via ImageIO preserves linear HDR values > 1.0 without clamping to 1.0.
+        if let exrType = UTType(filenameExtension: "exr"),
+           let space = CGColorSpace(name: CGColorSpace.extendedLinearSRGB) {
+            let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("trigon-exr-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: tmp) }
+            try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+            let exrURL = tmp.appendingPathComponent("sun_studio.exr")
+            var floats: [Float] = [12.0, 6.0, 2.0, 1.0,  0.5, 0.5, 0.5, 1.0]
+            let bitmapInfo = CGBitmapInfo.floatComponents.rawValue | CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+            let cg = try XCTUnwrap(floats.withUnsafeMutableBytes { buf -> CGImage? in
+                guard let ctx = CGContext(data: buf.baseAddress, width: 2, height: 1, bitsPerComponent: 32, bytesPerRow: 32, space: space, bitmapInfo: bitmapInfo) else { return nil }
+                return ctx.makeImage()
+            })
+            if let dest = CGImageDestinationCreateWithURL(exrURL as CFURL, exrType.identifier as CFString, 1, nil) {
+                CGImageDestinationAddImage(dest, cg, nil)
+                if CGImageDestinationFinalize(dest) {
+                    let prepared = try HDREnvironmentImport.prepareHDR(from: exrURL, into: tmp.appendingPathComponent("out"))
+                    XCTAssertEqual(prepared.name, "sun studio")
+                    let hdr = try Data(contentsOf: prepared.url)
+                    let px = [UInt8](hdr.suffix(8))
+                    // Exponent >= 131 confirms radiance > 4.0 survived EXR -> ImageIO -> RGBE unclamped.
+                    XCTAssertGreaterThanOrEqual(px[3], 131)
+                    XCTAssertGreaterThan(px[0], px[2])
+                }
+            }
+        }
     }
 }

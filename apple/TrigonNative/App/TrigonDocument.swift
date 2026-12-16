@@ -170,6 +170,35 @@ final class TrigonDocument: ReferenceFileDocument {
         await refresh()
     }
 
+    /// Imports an HDR environment (`.hdr` or `.exr`) from Files into the active scene, registering
+    /// one undo step keyed by the environment's content id so temporary files can be cleaned up.
+    func setCustomEnvironment(from picked: URL, undo: UndoManager?) async {
+        let lent = picked.startAccessingSecurityScopedResource()
+        defer { if lent { picked.stopAccessingSecurityScopedResource() } }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("hdr-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let prepared: (url: URL, name: String)
+        do {
+            prepared = try HDREnvironmentImport.prepareHDR(from: picked, into: folder)
+        } catch {
+            message = error.localizedDescription
+            return
+        }
+        let change: [String: Any] = ["scene": ["custom_environment": ["name": prepared.name, "path": prepared.url.path]]]
+        let back = looks.inverse(of: change)
+        if await changeLooks(change), let undo, let back, let newID = looks.scene.customEnvironment?.id {
+            let redo: [String: Any] = ["scene": ["custom_environment": ["id": newID]]]
+            UndoStep.register(on: undo, target: self, name: "Lighting", undo: back, redo: redo) { [weak self] c in
+                Task { @MainActor in
+                    guard let self else { return }
+                    _ = await self.changeLooks(c)
+                    await self.refresh()
+                }
+            }
+        }
+        await refresh()
+    }
+
     /// Shows the design's lengths in `unit` (saved with it), one undo step. The design itself
     /// stays in millimetres.
     func setUnits(_ unit: LengthUnit, undo: UndoManager?) async {

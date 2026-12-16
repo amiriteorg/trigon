@@ -172,6 +172,8 @@ struct ScenePanel: View {
     /// The viewport's view, to keep as the render camera, and a way to go back to it.
     var view: () -> RenderCamera? = { nil }
     var goTo: (RenderCamera) -> Void = { _ in }
+    /// Opens Files to pick a custom `.hdr` or `.exr` environment.
+    var pickHDR: () -> Void = {}
     var close: () -> Void
     @State private var intensity = 1.0
     @State private var rotation = 0.0
@@ -184,8 +186,11 @@ struct ScenePanel: View {
         VStack(alignment: .leading, spacing: 12) {
             PanelHeader(icon: "tg_environment_map", title: "Scene", close: close)
             row("Lighting") {
-                ChoiceMenu(title: "Lighting", selection: Binding(get: { looks.scene.preset }, set: { set(["preset": $0]) }),
-                           options: looks.presets.map { ($0, $0.capitalized) })
+                HStack(spacing: 6) {
+                    lightingMenu
+                    pill("HDR…") { pickHDR() }
+                        .accessibilityLabel("Choose HDR from Files")
+                }
             }
             slider("Intensity", value: $intensity, range: 0.2...3, key: "intensity", format: "%.1f×")
             slider("Turn", value: $rotation, range: 0...360, key: "rotation_deg", format: "%.0f°")
@@ -295,6 +300,43 @@ struct ScenePanel: View {
                 set(["depth_of_field": ["f_stop": fStop, "focus_mm": v < 0.5 ? 0 : v]])
             }
         }
+    }
+
+    /// Lighting dropdown: shows the active preset or custom HDR name (truncated cleanly for long
+    /// filenames), with built-in presets plus a shortcut to pick an HDR from Files.
+    private var lightingMenu: some View {
+        let currentLabel = looks.scene.customEnvironment?.name ?? looks.scene.preset.capitalized
+        return Menu {
+            if let custom = looks.scene.customEnvironment {
+                Button { } label: { Label(custom.name, systemImage: "checkmark") }
+                Divider()
+            }
+            ForEach(looks.presets, id: \.self) { p in
+                Button { set(["preset": p]) } label: {
+                    if looks.scene.customEnvironment == nil && looks.scene.preset == p {
+                        Label(p.capitalized, systemImage: "checkmark")
+                    } else {
+                        Text(p.capitalized)
+                    }
+                }
+            }
+            Divider()
+            Button { pickHDR() } label: { Label("Choose HDR from Files…", systemImage: "folder") }
+        } label: {
+            HStack(spacing: 6) {
+                Text(currentLabel).font(.system(size: 13)).lineLimit(1).truncationMode(.tail)
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.dim)
+            }
+            .foregroundStyle(Theme.text)
+            .padding(.horizontal, 10)
+            .frame(minHeight: 32)
+            .background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.controlRadius))
+            .contentShape(Rectangle())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .accessibilityLabel("Lighting")
+        .accessibilityValue(currentLabel)
     }
 
     /// Keeps the viewport's view as the render camera, with `fov` when the lens is kept.

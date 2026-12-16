@@ -1,4 +1,7 @@
+import CoreGraphics
 import Foundation
+import ImageIO
+import UniformTypeIdentifiers
 import simd
 
 /// A material of Trigon's library, as the Render workspace shows it.
@@ -45,9 +48,17 @@ struct LookMaterial: Identifiable, Equatable, Sendable {
     }
 }
 
+/// Metadata for a custom HDR environment imported from Files and stored in `.trigon`.
+struct CustomEnvironmentInfo: Equatable, Sendable {
+    let name: String
+    let id: String
+}
+
 /// How the design is lit and shown when rendered.
 struct LookScene: Equatable, Sendable {
     var preset = "studio"
+    /// An imported HDR environment; when set, lights the studio and path tracer instead of `preset`.
+    var customEnvironment: CustomEnvironmentInfo?
     var intensity = 1.0
     var rotation = 0.0
     var exposure = 0.0
@@ -65,6 +76,9 @@ struct LookScene: Equatable, Sendable {
     var fStop: Double?
     /// How far in front of the camera things are sharp, mm; 0 is the camera's target.
     var focus = 0.0
+
+    /// The key passed to `tc_environment_*` (`custom:<id>` when a custom HDR is active, else `preset`).
+    var environmentKey: String { customEnvironment.map { "custom:\($0.id)" } ?? preset }
 }
 
 /// A scene's render camera, as the viewport has it.
@@ -147,6 +161,10 @@ struct Looks: Equatable, Sendable {
         presets = json["presets"] as? [String] ?? []
         if let s = json["scene"] as? [String: Any] {
             scene.preset = s["preset"] as? String ?? scene.preset
+            if let ce = s["custom_environment"] as? [String: Any],
+               let name = ce["name"] as? String, let id = ce["id"] as? String {
+                scene.customEnvironment = CustomEnvironmentInfo(name: name, id: id)
+            }
             scene.intensity = d(s["intensity"]) ?? scene.intensity
             scene.rotation = d(s["rotation_deg"]) ?? scene.rotation
             scene.exposure = d(s["exposure_ev"]) ?? scene.exposure
@@ -220,7 +238,16 @@ struct Looks: Equatable, Sendable {
             var back: [String: Any] = [:]
             for key in s.keys {
                 switch key {
-                case "preset": back[key] = scene.preset
+                case "preset":
+                    back[key] = scene.preset
+                    if let ce = scene.customEnvironment { back["custom_environment"] = ["id": ce.id] }
+                case "custom_environment":
+                    if let ce = scene.customEnvironment {
+                        back[key] = ["id": ce.id]
+                    } else {
+                        back[key] = NSNull()
+                        back["preset"] = scene.preset
+                    }
                 case "intensity": back[key] = scene.intensity
                 case "rotation_deg": back[key] = scene.rotation
                 case "exposure_ev": back[key] = scene.exposure
@@ -352,7 +379,7 @@ struct Studio: Equatable {
 
     init(_ scene: LookScene) {
         groundShadow = scene.groundShadow
-        preset = scene.preset
+        preset = scene.environmentKey
         intensity = scene.intensity
         rotation = scene.rotation * .pi / 180
         exposureScale = pow(2, scene.exposure)
@@ -371,6 +398,131 @@ struct Studio: Equatable {
         var u = atan2(e.y, e.x) / (2 * .pi)
         if u < 0 { u += 1 }
         return SIMD2(u, acos(max(-1, min(1, e.z))) / .pi)
+    }
+}
+
+/// Imports a user-picked HDR environment (`.hdr` or `.exr`) from Files into a bounded Radiance
+/// `.hdr` file ready for the Rust engine and `.trigon` persistence.
+enum HDREnvironmentImport {
+    enum ImportError: LocalizedError {
+        case unreadable(String)
+        var errorDescription: String? {
+            switch self {
+            case .unreadable(let msg): msg
+            }
+        }
+    }
+
+    /// File types accepted by the Scene panel's Files picker: Radiance `.hdr` and OpenEXR `.exr`.
+    static var contentTypes: [UTType] {
+        var types = ["hdr", "exr"].compactMap { UTType(filenameExtension: $0) }
+        if types.isEmpty { types = [.image] }
+        return types
+    }
+
+    /// Clean display name derived from an imported file's stem (`studio_loft_2k.hdr` -> `studio loft 2k`).
+    static func displayName(for url: URL) -> String {
+        let raw = url.deletingPathExtension().lastPathComponent
+            .replacingOccurrences(of: "_", with: " ")
+            .replacingOccurrences(of: "-", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return raw.isEmpty ? "Custom HDR" : raw
+    }
+
+    /// Copies a `.hdr` file directly or decodes an `.exr` / high-bit-depth HDR image via ImageIO
+    /// into linear float RGB and writes a Radiance `.hdr` file inside `folder`.
+    static func prepareHDR(from picked: URL, into folder: URL) throws -> (url: URL, name: String) {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let name = displayName(for: picked)
+        let ext = picked.pathExtension.lowercased()
+        if ext == "hdr" {
+            let dest = folder.appendingPathComponent(picked.lastPathComponent)
+            try FileManager.default.copyItem(at: picked, to: dest)
+            return (dest, name)
+        }
+        guard let source = CGImageSourceCreateWithURL(picked as CFURL, nil),
+              let cg = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary),
+              cg.width > 0, cg.height > 0 else {
+            throw ImportError.unreadable("\(picked.lastPathComponent) couldn't be read as an HDR environment (.hdr or .exr).")
+        }
+        let maxW = 1024, maxH = 512
+        let scale = min(1.0, min(Double(maxW) / Double(cg.width), Double(maxH) / Double(cg.height)))
+        let w = max(1, Int((Double(cg.width) * scale).rounded()))
+        let h = max(1, Int((Double(cg.height) * scale).rounded()))
+        guard let space = CGColorSpace(name: CGColorSpace.extendedLinearSRGB) else {
+            throw ImportError.unreadable("Could not create linear HDR colour space.")
+        }
+        var rgba = [Float](repeating: 0, count: w * h * 4)
+        let infoSkip = CGBitmapInfo.floatComponents.rawValue | CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.noneSkipLast.rawValue
+        let infoPremul = CGBitmapInfo.floatComponents.rawValue | CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+        var unpremultiply = false
+        let drew: Bool = rgba.withUnsafeMutableBytes { buf in
+            guard let base = buf.baseAddress else { return false }
+            let ctx: CGContext?
+            if let c = CGContext(data: base, width: w, height: h, bitsPerComponent: 32, bytesPerRow: w * 16, space: space, bitmapInfo: infoSkip) {
+                ctx = c
+            } else if let c = CGContext(data: base, width: w, height: h, bitsPerComponent: 32, bytesPerRow: w * 16, space: space, bitmapInfo: infoPremul) {
+                unpremultiply = true
+                ctx = c
+            } else {
+                return false
+            }
+            guard let c = ctx else { return false }
+            c.interpolationQuality = .high
+            c.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
+        }
+        guard drew else {
+            throw ImportError.unreadable("Could not decode HDR pixels from \(picked.lastPathComponent).")
+        }
+        var rgb = [Float](repeating: 0, count: w * h * 3)
+        for i in 0..<(w * h) {
+            var r = rgba[i * 4], g = rgba[i * 4 + 1], b = rgba[i * 4 + 2]
+            if unpremultiply {
+                let a = rgba[i * 4 + 3]
+                if a > 1e-6 && a < 1.0 { r /= a; g /= a; b /= a }
+            }
+            rgb[i * 3] = r.isFinite ? max(r, 0) : 0
+            rgb[i * 3 + 1] = g.isFinite ? max(g, 0) : 0
+            rgb[i * 3 + 2] = b.isFinite ? max(b, 0) : 0
+        }
+        let data = encodeRGBE(width: w, height: h, rgb: rgb)
+        let dest = folder.appendingPathComponent("environment.hdr")
+        try data.write(to: dest)
+        return (dest, name)
+    }
+
+    /// Encodes linear RGB floats (top-to-bottom row-major) into a standard Radiance `.hdr` (RGBE) file.
+    static func encodeRGBE(width: Int, height: Int, rgb: [Float]) -> Data {
+        let header = "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y \(height) +X \(width)\n"
+        var out = Data(capacity: header.utf8.count + width * height * 4)
+        out.append(contentsOf: header.utf8)
+        var px = [UInt8](repeating: 0, count: 4)
+        for i in 0..<(width * height) {
+            let r = Double(max(rgb[i * 3].isFinite ? rgb[i * 3] : 0, 0))
+            let g = Double(max(rgb[i * 3 + 1].isFinite ? rgb[i * 3 + 1] : 0, 0))
+            let b = Double(max(rgb[i * 3 + 2].isFinite ? rgb[i * 3 + 2] : 0, 0))
+            let v = max(r, max(g, b))
+            if v < 1e-32 {
+                px[0] = 0; px[1] = 0; px[2] = 0; px[3] = 0
+            } else {
+                var exp = Int(floor(log2(v))) + 1
+                if v * pow(2.0, Double(-exp)) >= 1.0 { exp += 1 }
+                else if v * pow(2.0, Double(-exp)) < 0.5 { exp -= 1 }
+                if exp < -127 {
+                    px[0] = 0; px[1] = 0; px[2] = 0; px[3] = 0
+                } else {
+                    let e = min(exp, 127)
+                    let scale = 256.0 * pow(2.0, Double(-e))
+                    px[0] = UInt8(min(max(Int(floor(r * scale)), 0), 255))
+                    px[1] = UInt8(min(max(Int(floor(g * scale)), 0), 255))
+                    px[2] = UInt8(min(max(Int(floor(b * scale)), 0), 255))
+                    px[3] = UInt8(e + 128)
+                }
+            }
+            out.append(contentsOf: px)
+        }
+        return out
     }
 }
 

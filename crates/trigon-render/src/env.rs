@@ -83,6 +83,23 @@ impl Environment {
         Self::from_pixels(info.width, info.height, hdr.pixels().to_vec())
     }
 
+    /// Decodes a Radiance `.hdr` file (RGBE or XYZE), downsampling if larger than the renderer's limits.
+    pub fn from_hdr_bytes(bytes: &[u8]) -> Result<Self> {
+        crate::hdr::decode_hdr_environment(bytes)
+    }
+
+    /// Resolves a scene's [`trigon_studio::Lighting`]: its embedded custom HDR if present and
+    /// valid, else its built-in preset, else the default studio.
+    pub fn from_lighting(lighting: &trigon_studio::Lighting) -> Self {
+        if let Some(custom) = &lighting.custom
+            && let Ok(bytes) = custom.decode_bytes()
+            && let Ok(env) = Self::from_hdr_bytes(&bytes)
+        {
+            return env;
+        }
+        Self::preset(&lighting.preset).unwrap_or_else(Self::studio)
+    }
+
     /// SolidCraft's original neutral studio: a soft grey dome over a darker floor, with three
     /// round soft boxes in the directions and relative strengths of the preview's fixed lights
     /// ([`solidcraft_render::studio::LIGHTS`]), so final renders read like the previews. Each

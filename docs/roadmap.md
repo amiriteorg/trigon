@@ -41,7 +41,10 @@ exposure and background only reach the path tracer. In Render, the viewport beco
       denoised checkpoints (`Tracer::rgba8_denoised`), reusable shared GPU context, immediate
       pause/resume on camera or scene changes, and backdrop-only Metal compositing over Studio
       and Clear backgrounds.
-- [ ] Your own HDR environment from Files.
+- [x] Your own HDR environment from Files: pick `.hdr` (Radiance RGBE/XYZE, including 4K/8K
+      downsampled with energy-preserving box filtering) or `.exr` (via ImageIO) from the Scene
+      panel, embedded in `.trigon` with Undo/Redo and live lighting across the Metal studio,
+      directional cast shadow, offline renders, and progressive Ray Trace.
 - [x] Drag and drop: a material dragged from the library onto the model goes on the body it
       lands on (and selects it).
 - [ ] A picture dragged in from Photos or Files becomes a decal on the face it lands on (built;

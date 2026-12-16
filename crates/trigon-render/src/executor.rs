@@ -231,12 +231,12 @@ impl ImageExecutor for PathTraceExecutor {
         let per_step = (PIXEL_SAMPLES_PER_STEP / pixels.max(1)).clamp(1, u64::from(MAX_SAMPLES)) as u32;
         // The looks as they are now: editing them later doesn't change this job.
         let looks = self.looks.read().map(|l| l.clone()).unwrap_or_default();
-        // The scene's lighting preset, else this executor's environment.
+        // The scene's custom HDR or lighting preset, else this executor's environment.
         let environment = looks
             .as_ref()
             .and_then(|l| l.scene())
-            .and_then(|s| Environment::preset(&s.lighting.preset))
-            .map_or_else(|| self.environment.clone(), Arc::new);
+            .map(|s| Arc::new(Environment::from_lighting(&s.lighting)))
+            .unwrap_or_else(|| self.environment.clone());
         let checkpoints = if self.preview_samples(options).is_some() { checkpoints(samples) } else { [0, 0] };
         Ok(Box::new(Work {
             gpu,
