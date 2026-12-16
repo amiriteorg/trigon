@@ -716,3 +716,32 @@ fn the_ground_catches_a_directional_shadow_that_turns_with_the_environment() -> 
     }
     Ok(())
 }
+
+/// Progressive viewport readout: `rgba8_denoised` produces a valid denoised image without mutating
+/// the GPU accumulation buffer, so subsequent `sample` calls keep accumulating cleanly.
+#[test]
+fn rgba8_denoised_keeps_accumulation_untouched_for_progressive_refinement() -> Result<(), String> {
+    let Some(gpu) = gpu()? else { return Ok(()) };
+    let scene = flat(&[cuboid(Vec3::new(-20.0, -20.0, -20.0), Vec3::new(20.0, 20.0, 20.0))], Material { base_color: [0.8; 3], ..Default::default() });
+    let bvh = bvh::build(&scene.triangles, &|| false).got()?;
+    let env = Environment::preset("studio").got()?;
+    let mut camera = Camera { fov: 0.6, distance: 120.0, ..Default::default() };
+    camera.set_view(StandardView::Top);
+    let settings = Settings { camera, width: 32, height: 32, ..Default::default() };
+    let mut tracer = Tracer::new(gpu, &scene, &bvh, &env, settings).got()?;
+    tracer.sample(4).got()?;
+    let before = tracer.radiance().got()?;
+    let img = tracer.rgba8_denoised().got()?;
+    let after = tracer.radiance().got()?;
+    if img.len() != 32 * 32 * 4 {
+        return Err(format!("unexpected rgba8_denoised len {}", img.len()));
+    }
+    if before != after {
+        return Err("rgba8_denoised mutated the accumulation buffer".into());
+    }
+    tracer.sample(4).got()?;
+    if tracer.samples() != 8 {
+        return Err(format!("expected 8 samples after second batch, got {}", tracer.samples()));
+    }
+    Ok(())
+}

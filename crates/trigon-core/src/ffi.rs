@@ -243,6 +243,70 @@ pub extern "C" fn tc_render(
     })
 }
 
+/// Opaque progressive path-tracing session for the viewport (`tc_live_trace_*`).
+pub struct TcLiveTrace(crate::LiveTrace);
+
+/// Starts a progressive path-tracing session from the core's current geometry and looks.
+/// Returns null on empty geometry, invalid camera, or unavailable GPU. Free with
+/// [`tc_live_trace_free`].
+#[unsafe(no_mangle)]
+pub extern "C" fn tc_live_trace_start(
+    core: *mut Core,
+    width: u32,
+    height: u32,
+    eye: *const f64,
+    target: *const f64,
+    up: *const f64,
+    fov: f64,
+) -> *mut TcLiveTrace {
+    let read = |p: *const f64| -> Option<[f64; 3]> {
+        if p.is_null() {
+            return None;
+        }
+        // SAFETY: the caller passes three readable doubles (the header).
+        Some(unsafe { [*p, *p.add(1), *p.add(2)] })
+    };
+    let (Some(core), Some(eye), Some(target), Some(up)) = (unsafe { core.as_mut() }, read(eye), read(target), read(up)) else {
+        return std::ptr::null_mut();
+    };
+    let cam = crate::ViewCamera { eye, target, up, fov };
+    match catch_unwind(AssertUnwindSafe(|| core.start_live_trace(width, height, cam))) {
+        Ok(Ok(trace)) => Box::into_raw(Box::new(TcLiveTrace(trace))),
+        _ => std::ptr::null_mut(),
+    }
+}
+
+/// Accumulates `samples` more samples and writes straight-alpha sRGB8 RGBA into `rgba_out`
+/// (`rgba_len` must be `width * height * 4`). Returns total accumulated samples, or 0 on error.
+#[unsafe(no_mangle)]
+pub extern "C" fn tc_live_trace_step(trace: *mut TcLiveTrace, samples: u32, denoise: bool, rgba_out: *mut u8, rgba_len: u32) -> u32 {
+    let Some(t) = (unsafe { trace.as_mut() }) else { return 0 };
+    if rgba_out.is_null() {
+        return 0;
+    }
+    let (w, h) = t.0.dimensions();
+    if u64::from(rgba_len) != u64::from(w) * u64::from(h) * 4 {
+        return 0;
+    }
+    match catch_unwind(AssertUnwindSafe(|| t.0.step(samples, denoise))) {
+        Ok(Ok((done, rgba))) if rgba.len() == rgba_len as usize => {
+            // SAFETY: checked non-null and exact length above.
+            unsafe { std::ptr::copy_nonoverlapping(rgba.as_ptr(), rgba_out, rgba.len()) };
+            done
+        }
+        _ => 0,
+    }
+}
+
+/// Frees a progressive path-tracing session created by [`tc_live_trace_start`].
+#[unsafe(no_mangle)]
+pub extern "C" fn tc_live_trace_free(trace: *mut TcLiveTrace) {
+    if !trace.is_null() {
+        // SAFETY: from Box::into_raw in tc_live_trace_start, freed once.
+        drop(unsafe { Box::from_raw(trace) });
+    }
+}
+
 /// An engineering drawing of the design to `out` (PDF, SVG or DXF by its extension).
 #[unsafe(no_mangle)]
 pub extern "C" fn tc_drawing(core: *mut Core, out: *const c_char) -> *mut c_char {

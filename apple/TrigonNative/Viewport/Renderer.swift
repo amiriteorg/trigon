@@ -199,6 +199,9 @@ final class Renderer: NSObject, MTKViewDelegate {
 
     /// The light appearance's 3D view: a pale ground, lines in ink (see `ViewInk`).
     var lightView = false
+    /// When true, draws only the studio backdrop (HDR dome or transparency checker), skipping
+    /// Metal's raster bodies and cast shadow while a live path-traced frame is overlaid on top.
+    var backdropOnly = false
 
     var camera = Camera.looking(at: .zero, distance: 300)
     /// Everything highlighted as selected (a dialog's picks, or the one picked).
@@ -207,6 +210,7 @@ final class Renderer: NSObject, MTKViewDelegate {
     /// Points per pixel of the drawable.
     var scale: Double = 2
     var onDraw: (() -> Void)?
+    var onResize: (() -> Void)?
 
     init?(view: MTKView) {
         guard let device = view.device ?? MTLCreateSystemDefaultDevice(),
@@ -441,7 +445,9 @@ final class Renderer: NSObject, MTKViewDelegate {
         }
     }
 
-    func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
+    func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {
+        onResize?()
+    }
 
     private func uniforms(size: SIMD2<Double>) -> Uniforms {
         let aspect = size.x / max(size.y, 1)
@@ -759,15 +765,17 @@ final class Renderer: NSObject, MTKViewDelegate {
             view.enableSetNeedsDisplay = !swinging
             view.isPaused = !swinging
         }
-        let shadowProj = drawShadowPass(cmd)
+        let shadowProj = backdropOnly ? nil : drawShadowPass(cmd)
         guard let enc = cmd.makeRenderCommandEncoder(descriptor: pass) else { return }
         drawStudio(enc, u, shadow: shadowProj)
-        // The ground grid first, writing no depth: the model always covers it, as a ground
-        // under it should, even where a part dips below the grid's plane.
-        if studio == nil { drawLines(enc, gridLines, buffers: gridBuffers, state: gridState, viewProj: u.viewProj, size: size) }
-        encode(enc, u, pick: false)
-        drawPictures(enc, u)
-        drawOverlays(enc, viewProj: u.viewProj, size: size)
+        if !backdropOnly {
+            // The ground grid first, writing no depth: the model always covers it, as a ground
+            // under it should, even where a part dips below the grid's plane.
+            if studio == nil { drawLines(enc, gridLines, buffers: gridBuffers, state: gridState, viewProj: u.viewProj, size: size) }
+            encode(enc, u, pick: false)
+            drawPictures(enc, u)
+            drawOverlays(enc, viewProj: u.viewProj, size: size)
+        }
         enc.endEncoding()
         cmd.present(drawable)
         cmd.commit()

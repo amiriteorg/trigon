@@ -145,4 +145,25 @@ final class RenderCameraTests: XCTestCase {
         let plastic = MaterialOptics.splitSumWeights(albedo: SIMD3(1, 1, 1), metallic: 0.0, ior: 1.5, brdf: SIMD2(0.65, 0.07))
         XCTAssertEqual(plastic.specular.x + plastic.diffuse.x, 1.0, accuracy: 1e-6)
     }
+
+    func testProgressiveScheduleRefinesAndPreservesAspect() throws {
+        let draft = ProgressiveSchedule.steps(target: 32)
+        XCTAssertEqual(draft.map(\.total), [2, 4, 8, 16, 32])
+        XCTAssertEqual(draft.map(\.samples).reduce(0, +), 32)
+        XCTAssertEqual(draft.map(\.denoise), [false, false, false, true, true])
+
+        let fine = ProgressiveSchedule.steps(target: 128)
+        XCTAssertEqual(fine.last?.total, 128)
+        XCTAssertEqual(fine.last?.denoise, true)
+        XCTAssertEqual(fine.map(\.samples).reduce(0, +), 128)
+
+        let tiny = ProgressiveSchedule.steps(target: 5)
+        XCTAssertEqual(tiny.map(\.total), [2, 4, 5])
+        XCTAssertEqual(tiny.last?.denoise, true)
+
+        let sz = try XCTUnwrap(ProgressiveSchedule.viewportSize(points: SIMD2(1032, 1376), scale: 2, maxSide: 1024))
+        XCTAssertEqual(sz.height, 1024)
+        XCTAssertEqual(Double(sz.width) / Double(sz.height), 1032.0 / 1376.0, accuracy: 0.01)
+        XCTAssertNil(ProgressiveSchedule.viewportSize(points: SIMD2(0, 0), scale: 2))
+    }
 }

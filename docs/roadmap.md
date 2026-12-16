@@ -36,7 +36,11 @@ exposure and background only reach the path tracer. In Render, the viewport beco
 - [x] A camera for the render: framing (Keep This View, Go To, Update, Clear), focal length
       (14–200 mm) and thin-lens depth of field (f-stop and focus distance) in the Scene panel,
       saved with the scene in `.trigon`.
-- [ ] Progressive path tracing in the viewport (refines while still), stoppable at any time.
+- [x] Progressive path tracing in the viewport (refines while still), stoppable at any time:
+      Ray Trace toggle in the Render ribbon with floating progress/Stop pill, non-destructive
+      denoised checkpoints (`Tracer::rgba8_denoised`), reusable shared GPU context, immediate
+      pause/resume on camera or scene changes, and backdrop-only Metal compositing over Studio
+      and Clear backgrounds.
 - [ ] Your own HDR environment from Files.
 - [x] Drag and drop: a material dragged from the library onto the model goes on the body it
       lands on (and selects it).

@@ -270,6 +270,43 @@ enum MaterialOptics {
     }
 }
 
+/// Progressive viewport path-tracing schedule: starts with quick 2-sample passes for immediate
+/// feedback, then widens up to 32-sample batches with non-destructive denoised checkpoints from
+/// 16 spp onward, never exceeding `target`.
+enum ProgressiveSchedule {
+    struct Batch: Equatable {
+        let samples: Int
+        let total: Int
+        let denoise: Bool
+    }
+
+    static func steps(target: Int) -> [Batch] {
+        let goal = max(target, 1)
+        var out: [Batch] = []
+        var done = 0
+        let plan = [2, 2, 4, 8, 16]
+        var idx = 0
+        while done < goal {
+            let size = idx < plan.count ? plan[idx] : 32
+            idx += 1
+            let step = min(size, goal - done)
+            done += step
+            out.append(Batch(samples: step, total: done, denoise: done >= 16 || done >= goal))
+        }
+        return out
+    }
+
+    /// Pixel size preserving the viewport's exact aspect ratio, capped at `maxSide` px so
+    /// progressive passes stay interactive while matching the Metal camera to the sub-pixel.
+    static func viewportSize(points: SIMD2<Double>, scale: Double, maxSide: Double = 1024) -> (width: Int, height: Int)? {
+        guard points.x >= 16, points.y >= 16 else { return nil }
+        let k = min(max(scale, 1), maxSide / max(points.x, points.y))
+        let w = max(16, Int((points.x * k).rounded()))
+        let h = max(16, Int((points.y * k).rounded()))
+        return (w, h)
+    }
+}
+
 extension LookScene {
 
     /// A background as `tc_set_look` takes it.

@@ -162,6 +162,9 @@ final class ViewportModel: ObservableObject {
     let navigation = Navigation()
     private(set) var renderer: Renderer?
     weak var view: MTKView?
+    /// Non-published hook fired whenever the camera or studio redraws (zero SwiftUI overhead at
+    /// 120 FPS), used by progressive path tracing to pause while moving and resume when still.
+    var onViewportChanged: (() -> Void)?
     private var lastStep: TimeInterval?
     /// The scene shown last, for Fit from a gesture.
     private var lastScene: SceneSnapshot?
@@ -171,6 +174,7 @@ final class ViewportModel: ObservableObject {
         self.view = view
         if renderer == nil { renderer = Renderer(view: view) }
         renderer?.onDraw = { [weak self] in Task { @MainActor in self?.afterDraw() } }
+        renderer?.onResize = { [weak self] in Task { @MainActor in self?.onViewportChanged?() } }
         return renderer
     }
 
@@ -644,12 +648,22 @@ final class ViewportModel: ObservableObject {
         return (minor, major)
     }
 
-    func redraw() {
+    func redraw(notify: Bool = true) {
         if let cam = renderer?.camera {
             cubePose.axes = [SIMD3<Double>(1, 0, 0), SIMD3(0, 1, 0), SIMD3(0, 0, 1)].map { a in
                 (SIMD2(simd_dot(a, cam.right), -simd_dot(a, cam.upward)), simd_dot(a, cam.back))
             }
         }
+        // Notify before Metal redraws so clearing a live ray-traced overlay restores Metal's
+        // model pass in the very same frame without flickering.
+        if notify { onViewportChanged?() }
+        view?.setNeedsDisplayCompat()
+    }
+
+    /// Shows only the studio backdrop in Metal while a progressive ray-traced frame is overlaid.
+    func setBackdropOnly(_ on: Bool) {
+        guard let renderer, renderer.backdropOnly != on else { return }
+        renderer.backdropOnly = on
         view?.setNeedsDisplayCompat()
     }
 
@@ -839,7 +853,7 @@ final class ViewportModel: ObservableObject {
         // A previewed result numbers its faces and edges anew: the picks (made on the design at
         // rest) would light the wrong ones, so the preview itself shows what was picked.
         renderer?.selection = previewing ? [] : dialogPicks.isEmpty ? selections : dialogPicks.filter { $0.kind != .curve }
-        redraw()
+        redraw(notify: false)
     }
 
     func hover(_ p: SIMD2<Double>?) {
@@ -849,7 +863,7 @@ final class ViewportModel: ObservableObject {
         if dialogTakes == nil, filter == .body { hit = hit?.wholeBody }
         if hit != renderer.hover {
             renderer.hover = hit
-            redraw()
+            redraw(notify: false)
         }
     }
 

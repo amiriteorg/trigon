@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 import simd
 
 /// One step of the design's history.
@@ -124,6 +125,15 @@ actor Engine {
         return (url, (answer?["render_ms"] as? NSNumber)?.doubleValue ?? 0)
     }
 
+    /// Starts a detached progressive path-tracing session for the viewport at `width` × `height`.
+    func startLiveTrace(camera: Camera, width: Int, height: Int) -> LiveTraceSession? {
+        var eye = [camera.eye.x, camera.eye.y, camera.eye.z]
+        var target = [camera.focus.x, camera.focus.y, camera.focus.z]
+        var up = [camera.upward.x, camera.upward.y, camera.upward.z]
+        guard let raw = tc_live_trace_start(core, UInt32(width), UInt32(height), &eye, &target, &up, camera.fov) else { return nil }
+        return LiveTraceSession(raw: raw, width: width, height: height)
+    }
+
     /// An engineering drawing of the design (PDF, SVG or DXF by `ext`) in the temporary
     /// folder, and the sheet and scale it was drawn at.
     func drawing(ext: String, name: String, options: [String: Any] = [:]) throws -> (url: URL, note: String) {
@@ -234,5 +244,50 @@ actor Engine {
                 decal: m.decal))
         }
         return snapshot
+    }
+}
+
+/// One progressive viewport path-tracing session detached from `Engine` so stepping off the
+/// main thread never blocks edits, slider drags, or instant cancellation.
+final class LiveTraceSession: @unchecked Sendable {
+    private var raw: OpaquePointer?
+    let width: Int
+    let height: Int
+    private var buffer: [UInt8]
+
+    init(raw: OpaquePointer, width: Int, height: Int) {
+        self.raw = raw
+        self.width = width
+        self.height = height
+        self.buffer = [UInt8](repeating: 0, count: width * height * 4)
+    }
+
+    deinit { close() }
+
+    func close() {
+        if let p = raw {
+            raw = nil
+            tc_live_trace_free(p)
+        }
+    }
+
+    /// Accumulates `samples` more samples and returns the total sample count and sRGB CGImage.
+    func step(samples: Int, denoise: Bool) -> (samples: Int, image: CGImage)? {
+        guard let p = raw else { return nil }
+        let done = buffer.withUnsafeMutableBytes { ptr -> UInt32 in
+            guard let base = ptr.baseAddress?.assumingMemoryBound(to: UInt8.self) else { return 0 }
+            return tc_live_trace_step(p, UInt32(max(samples, 1)), denoise, base, UInt32(ptr.count))
+        }
+        guard done > 0 else { return nil }
+        let data = Data(buffer)
+        guard let provider = CGDataProvider(data: data as CFData),
+              let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let img = CGImage(
+                width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
+                bytesPerRow: width * 4, space: space,
+                bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue),
+                provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+        else { return nil }
+        return (Int(done), img)
     }
 }

@@ -367,3 +367,145 @@ struct PanelHeader: View {
         }
     }
 }
+
+/// Manages progressive in-viewport path tracing: clears immediately when the camera or scene
+/// changes (so navigation stays 120 FPS in Metal), waits until still, then refines sample
+/// batches off the main thread until reaching the target quality or being stopped.
+@MainActor
+final class LiveRayTracer: ObservableObject {
+    @Published private(set) var active = false
+    @Published private(set) var image: CGImage?
+    @Published private(set) var samples = 0
+    @Published private(set) var target = RenderQuality.final.rawValue
+    @Published private(set) var refining = false
+
+    /// Supplies a detached `LiveTraceSession` and target sample count for the current viewport.
+    var startSession: (() async -> (LiveTraceSession, Int)?)?
+    /// True while a gesture flick or camera flight is still animating.
+    var isMoving: () -> Bool = { false }
+    /// Fired synchronously when the ray-traced overlay appears or clears, so Metal can switch to
+    /// backdrop-only (preventing double shadows or raster ghosting on Environment/Clear).
+    var onImageShown: ((Bool) -> Void)?
+
+    private var task: Task<Void, Never>?
+    private var generation: UInt64 = 0
+
+    private func setImage(_ next: CGImage?) {
+        let was = image != nil
+        let now = next != nil
+        image = next
+        if was != now { onImageShown?(now) }
+    }
+
+    func toggle() {
+        if active {
+            stop()
+        } else {
+            active = true
+            generation &+= 1
+            schedule(delayMs: 50)
+        }
+    }
+
+    func stop() {
+        guard active || task != nil || image != nil else { return }
+        active = false
+        generation &+= 1
+        task?.cancel()
+        task = nil
+        setImage(nil)
+        samples = 0
+        refining = false
+    }
+
+    /// Called on any camera move, studio slider drag, material edit, or geometry change.
+    func invalidate() {
+        guard active else { return }
+        generation &+= 1
+        task?.cancel()
+        task = nil
+        if image != nil { setImage(nil) }
+        if samples != 0 { samples = 0 }
+        if refining { refining = false }
+        schedule(delayMs: 320)
+    }
+
+    private func schedule(delayMs: UInt64) {
+        let gen = generation
+        task = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(delayMs))
+            while let self, !Task.isCancelled, self.active, self.generation == gen, self.isMoving() {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            guard let self, !Task.isCancelled, self.active, self.generation == gen else { return }
+            guard let (session, goal) = await self.startSession?() else { return }
+            guard !Task.isCancelled, self.active, self.generation == gen else {
+                session.close()
+                return
+            }
+            self.target = goal
+            self.refining = true
+            let worker = Task.detached(priority: .userInitiated) {
+                defer { session.close() }
+                for batch in ProgressiveSchedule.steps(target: goal) {
+                    if Task.isCancelled { return }
+                    guard let (done, frame) = session.step(samples: batch.samples, denoise: batch.denoise) else { return }
+                    if Task.isCancelled { return }
+                    let keep = await MainActor.run { [weak self] () -> Bool in
+                        guard let self, self.active, self.generation == gen else { return false }
+                        self.setImage(frame)
+                        self.samples = done
+                        return true
+                    }
+                    if !keep { return }
+                }
+                await MainActor.run { [weak self] in
+                    guard let self, self.generation == gen else { return }
+                    self.refining = false
+                }
+            }
+            await withTaskCancellationHandler {
+                await worker.value
+            } onCancel: {
+                worker.cancel()
+            }
+        }
+    }
+}
+
+/// Compact floating pill shown while progressive viewport ray tracing is active, with a Stop button.
+struct RayTraceBar: View {
+    @ObservedObject var tracer: LiveRayTracer
+
+    var body: some View {
+        HStack(spacing: 10) {
+            if tracer.refining {
+                ProgressView().controlSize(.small).tint(Theme.text)
+            } else if tracer.samples >= tracer.target, tracer.samples > 0 {
+                Image(systemName: "checkmark.circle.fill").font(.system(size: 13)).foregroundStyle(Theme.accent)
+            } else {
+                Image(systemName: "pause.circle").font(.system(size: 13)).foregroundStyle(Theme.dim)
+            }
+            Text(statusText)
+                .font(.system(size: 12, weight: .medium).monospacedDigit())
+                .foregroundStyle(Theme.text)
+            Button { tracer.stop() } label: {
+                Text("Stop")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                    .padding(.horizontal, 10).padding(.vertical, 4)
+                    .background(Theme.field, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Stop ray tracing")
+        }
+        .padding(.horizontal, 14).padding(.vertical, 7)
+        .glassPane(20)
+    }
+
+    private var statusText: String {
+        if tracer.samples == 0 { return tracer.refining ? "Ray tracing…" : "Ray trace paused" }
+        if tracer.refining { return "Ray tracing · \(tracer.samples)/\(tracer.target) spp" }
+        return "Ray traced · \(tracer.samples) spp"
+    }
+}

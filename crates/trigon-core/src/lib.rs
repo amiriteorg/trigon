@@ -1463,6 +1463,69 @@ impl Core {
         Ok(exported)
     }
 
+    /// Starts a progressive path-tracing session for the viewport at `width` × `height` from
+    /// `camera`, snapshotting the current geometry, materials, decals and studio scene.
+    pub fn start_live_trace(&mut self, width: u32, height: u32, camera: ViewCamera) -> Result<LiveTrace, String> {
+        self.session.execute("render.scene", &json!({})).map_err(|e| e.to_string())?;
+        let product = self.render_scene()?;
+        let mut flat = trigon_render::scene::flatten_with(&product, self.studio.as_ref(), &|| false).map_err(|e| e.to_string())?;
+        if flat.triangles.is_empty() {
+            return Err("nothing to trace".into());
+        }
+        flat.decals = self
+            .images()
+            .into_iter()
+            .filter(|i| i.decal)
+            .map(|i| trigon_render::scene::Decal {
+                corners: i.corners.map(|c| c.map(f64::from)),
+                size: i.size,
+                rgba: std::sync::Arc::new(i.rgba),
+                opacity: i.opacity,
+                cover: i.cover,
+            })
+            .collect();
+        let bvh = trigon_render::bvh::build(&flat.triangles, &|| false).map_err(|e| e.to_string())?;
+        let scene = self.studio.as_ref().and_then(|s| s.scene());
+        let env =
+            scene.and_then(|s| trigon_render::env::Environment::preset(&s.lighting.preset)).unwrap_or_else(trigon_render::env::Environment::studio);
+        let (intensity, rotation, exposure) = scene.map_or((1.0, 0.0, 0.0), |s| {
+            (f64::from(s.lighting.intensity), f64::from(s.lighting.rotation_deg).to_radians(), f64::from(s.exposure_ev))
+        });
+        let srgb8 = |c: f32| (trigon_render::tonemap::encode_srgb(if c.is_finite() { c } else { 0.0 }) * 255.0).round().clamp(0.0, 255.0) as u8;
+        let mut background = trigon_render::gpu::Settings::default().background;
+        // Environment and Transparent backgrounds composite straight over the live Metal backdrop
+        // via alpha (so the HDR studio backdrop or checkerboard shows cleanly behind the model
+        // and its ground shadow).
+        let mut transparent = false;
+        match scene.map(|s| &s.background) {
+            Some(trigon_studio::Background::Color { color }) => background = color.map(srgb8),
+            Some(trigon_studio::Background::Transparent | trigon_studio::Background::Environment) => transparent = true,
+            None => {}
+        }
+        let cam = camera.to_engine();
+        let settings = trigon_render::gpu::Settings {
+            camera: cam,
+            width: width.clamp(16, 4096),
+            height: height.clamp(16, 4096),
+            max_bounces: 8,
+            seed: 0,
+            exposure_ev: exposure,
+            environment_rotation: rotation,
+            environment_intensity: intensity,
+            background,
+            transparent_background: transparent,
+            sample_clamp: 0.0,
+            next_event: true,
+            denoise: false,
+            aperture: scene.and_then(|s| s.depth_of_field.as_ref()).map_or(0.0, |d| d.aperture_radius(cam.fov)),
+            focus_distance: scene.and_then(|s| s.depth_of_field.as_ref()).map_or(0.0, |d| d.focus_mm),
+            ground_shadow: scene.is_none_or(|s| s.ground_shadow),
+        };
+        let gpu = shared_gpu()?;
+        let tracer = trigon_render::gpu::Tracer::new(gpu, &flat, &bvh, &env, settings).map_err(|e| e.to_string())?;
+        Ok(LiveTrace { tracer })
+    }
+
     /// An engineering drawing of the visible bodies (front, top, right and isometric views with
     /// hidden lines, dimensions and hole callouts, at the largest standard scale that fits) to
     /// `out`: PDF, SVG or DXF by its extension. Says the sheet and scale used.
@@ -2232,6 +2295,44 @@ impl FaceNormals {
         }
         compared > 0
     }
+}
+
+/// One progressive viewport path-tracing session, detached from [`Core`] so background
+/// sampling never blocks editing, lighting tweaks, or instant cancellation.
+pub struct LiveTrace {
+    tracer: trigon_render::gpu::Tracer,
+}
+
+impl LiveTrace {
+    /// Width and height of the traced frame in pixels.
+    pub fn dimensions(&self) -> (u32, u32) {
+        let s = self.tracer.settings();
+        (s.width, s.height)
+    }
+
+    /// Accumulates `samples` more path-traced samples per pixel and develops the current frame as
+    /// straight-alpha sRGB8 RGBA. When `denoise` is true, denoises a copy without mutating the
+    /// GPU accumulation buffer so subsequent calls keep refining without bias.
+    pub fn step(&mut self, samples: u32, denoise: bool) -> Result<(u32, Vec<u8>), String> {
+        self.tracer.sample(samples.max(1)).map_err(|e| e.to_string())?;
+        let rgba = if denoise { self.tracer.rgba8_denoised() } else { self.tracer.rgba8() }.map_err(|e| e.to_string())?;
+        Ok((self.tracer.samples(), rgba))
+    }
+}
+
+/// Process-wide GPU device reused across progressive viewport sessions so stopping the camera
+/// skips WGSL shader compilation; recreated automatically if the device is ever lost.
+fn shared_gpu() -> Result<std::sync::Arc<trigon_render::gpu::Gpu>, String> {
+    static GPU: std::sync::Mutex<Option<std::sync::Arc<trigon_render::gpu::Gpu>>> = std::sync::Mutex::new(None);
+    let mut slot = GPU.lock().map_err(|_| "gpu lock poisoned".to_string())?;
+    if let Some(gpu) = slot.as_ref()
+        && !gpu.is_lost()
+    {
+        return Ok(gpu.clone());
+    }
+    let gpu = std::sync::Arc::new(trigon_render::gpu::Gpu::headless().map_err(|e| e.to_string())?);
+    *slot = Some(gpu.clone());
+    Ok(gpu)
 }
 
 /// The native viewport's camera, for a render of what it shows: eye and target in world mm,
@@ -3572,6 +3673,28 @@ mod tests {
         let light = core.scene().bodies.into_iter().next().ok_or("no scene body")?;
         if light.emission[0] < 4.0 || light.emission[2] < 1.5 {
             return Err(format!("light emission wrong: {:?}", light.emission));
+        }
+        Ok(())
+    }
+
+    /// Progressive live path tracing starts from a core snapshot, accumulates samples across
+    /// calls without resetting, and produces straight-alpha RGBA frames (raw and denoised).
+    #[test]
+    fn live_trace_refines_progressively_and_denoises() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 30, "width": 30, "height": 30 }))?;
+        let camera = ViewCamera { eye: [90.0, -90.0, 70.0], target: [15.0, 15.0, 15.0], up: [0.0, 0.0, 1.0], fov: 0.55 };
+        let Ok(mut trace) = core.start_live_trace(32, 32, camera) else {
+            return Ok(()); // headless machine without GPU adapter
+        };
+        let (s1, img1) = trace.step(2, false)?;
+        let (s2, img2) = trace.step(2, true)?;
+        let (s3, img3) = trace.step(4, false)?;
+        if (s1, s2, s3) != (2, 4, 8) {
+            return Err(format!("samples did not accumulate: {s1}, {s2}, {s3}"));
+        }
+        if img1.len() != 32 * 32 * 4 || img2.len() != 32 * 32 * 4 || img3.len() != 32 * 32 * 4 {
+            return Err("unexpected RGBA frame size".into());
         }
         Ok(())
     }

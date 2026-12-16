@@ -696,13 +696,7 @@ impl Tracer {
         Ok(out)
     }
 
-    /// Denoise the samples so far in place ([`crate::denoise`]): the developed image and
-    /// [`Self::radiance`] show the result. More samples after this add to the denoised sum, so
-    /// denoise once, after the last sample.
-    pub fn denoise(&mut self) -> Result<()> {
-        if self.samples == 0 {
-            return Ok(());
-        }
+    fn denoised_radiance(&self) -> Result<Vec<[f32; 4]>> {
         let (w, h) = (self.settings.width as usize, self.settings.height as usize);
         let pixels = (w * h) as u64;
         let color = self.radiance()?;
@@ -718,12 +712,39 @@ impl Tracer {
             let len = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
             normal.push(if len > 1e-6 { [n[0] / len, n[1] / len, n[2] / len] } else { [0.0; 3] });
         }
-        let clean = crate::denoise::denoise(&crate::denoise::Image { width: w, height: h, color: &color, albedo: &albedo, normal: &normal });
+        Ok(crate::denoise::denoise(&crate::denoise::Image { width: w, height: h, color: &color, albedo: &albedo, normal: &normal }))
+    }
+
+    /// Denoise the samples so far in place ([`crate::denoise`]): the developed image and
+    /// [`Self::radiance`] show the result. More samples after this add to the denoised sum, so
+    /// denoise once, after the last sample.
+    pub fn denoise(&mut self) -> Result<()> {
+        if self.samples == 0 {
+            return Ok(());
+        }
+        let clean = self.denoised_radiance()?;
         // Back into the accumulation as a sum, as the tone map expects.
         let n = self.samples as f32;
         let summed: Vec<[f32; 4]> = clean.iter().map(|c| c.map(|v| v * n)).collect();
         self.gpu.queue.write_buffer(&self.accum, 0, &bytes(&summed, f32::to_le_bytes)?);
         Ok(())
+    }
+
+    /// The developed image, denoised without mutating the GPU accumulation buffer so progressive
+    /// renders can display clean checkpoints and keep accumulating unbiased samples.
+    pub fn rgba8_denoised(&self) -> Result<Vec<u8>> {
+        if self.samples == 0 {
+            return self.rgba8();
+        }
+        let clean = self.denoised_radiance()?;
+        let bg = self.settings.background.map(|c| crate::scene::srgb8_to_linear(c) as f32);
+        let exposure = (2f64.powf(self.settings.exposure_ev)) as f32;
+        let mut out = reserve(clean.len() * 4)?;
+        for c in clean {
+            // `clean` is already averaged per pixel, so `samples = 1`.
+            out.extend_from_slice(&crate::tonemap::pixel(c, 1, exposure, bg, self.settings.transparent_background));
+        }
+        Ok(out)
     }
 
     /// The developed image: straight-alpha sRGB8 RGBA, row-major, top row first.

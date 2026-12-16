@@ -14,6 +14,7 @@ struct ContentView: View {
     /// The file as renamed here (DocumentGroup's own URL catches up on its next pass).
     @State private var renamed: URL?
     @StateObject private var viewport = ViewportModel()
+    @StateObject private var liveTracer = LiveRayTracer()
     @Environment(\.undoManager) private var undo
     @State private var tab = RibbonTab.solid
     @State private var search = ""
@@ -106,6 +107,18 @@ struct ContentView: View {
             // The model runs full-bleed; everything else floats over it as glass.
             ViewportView(model: viewport)
                 .ignoresSafeArea()
+                // Progressive in-viewport path tracing composites directly over the Metal canvas;
+                // touches pass straight through so orbiting immediately pauses it.
+                .overlay {
+                    if let frame = liveTracer.image {
+                        Image(decorative: frame, scale: 1)
+                            .resizable()
+                            .interpolation(.high)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .ignoresSafeArea()
+                            .allowsHitTesting(false)
+                    }
+                }
                 // The shape's size while it is drawn, by the finger (above and right of it, clear
                 // of a fingertip).
                 .overlay(alignment: .topLeading) { LiveSize(label: viewport.liveLabel) }
@@ -200,6 +213,9 @@ struct ContentView: View {
                         }
                     }
                     Spacer()
+                    if liveTracer.active {
+                        RayTraceBar(tracer: liveTracer)
+                    }
                     bottomBars
                 }
                 .padding(10)
@@ -296,7 +312,13 @@ struct ContentView: View {
         .sheet(item: $render) { r in RenderSheet(result: r) }
         .sheet(item: $drawing) { d in DrawingSheet(result: d) }
         .task { await document.load() }
-        .onChange(of: document.scene.revision) { viewport.show(document.scene) }
+        .onAppear { wireLiveTracer() }
+        .onChange(of: document.scene.revision) {
+            viewport.show(document.scene)
+            liveTracer.invalidate()
+        }
+        .onChange(of: document.looks) { liveTracer.invalidate() }
+        .onChange(of: quality) { liveTracer.invalidate() }
         .onChange(of: document.construction, initial: true) { viewport.construction = document.construction }
         // In Render the viewport is the studio: the scene's lighting and background, live.
         .onChange(of: workspace, initial: true) { syncStudio() }
@@ -309,6 +331,7 @@ struct ContentView: View {
         .onChange(of: workspace) {
             dialog = nil; feature = nil
             if workspace == .render, renderPanel == nil { renderPanel = .appearance }
+            if workspace != .render { liveTracer.stop() }
             if workspace == .drawing { makeSheet() }
             if workspace != .animation, preview != nil { togglePreview() }
             // Results colour the body in Simulation only.
@@ -839,6 +862,9 @@ struct ContentView: View {
         [
             ("Appearance", [RibbonItem(id: "appearance", icon: "tg_appearance", label: "Appearance") { renderPanel = .appearance }]),
             ("Scene", [RibbonItem(id: "scene", icon: "tg_environment_map", label: "Scene Settings") { renderPanel = .scene }]),
+            ("Ray Trace", [RibbonItem(id: "raytrace", icon: liveTracer.active ? "tg_stop" : "tg_ws_render",
+                                      label: liveTracer.active ? "Stop Ray Trace" : "Ray Trace",
+                                      enabled: !rendering && !document.scene.isEmpty) { liveTracer.toggle() }]),
             ("Render", [RibbonItem(id: "render", icon: "tg_render_image", label: rendering ? "Rendering…" : "Render", enabled: !rendering) { renderView() }]),
         ]
     }
@@ -1608,7 +1634,23 @@ struct ContentView: View {
         Task { await document.setLook(change, undo: undo, name: name) }
     }
 
+    private func wireLiveTracer() {
+        viewport.onViewportChanged = { [weak liveTracer] in liveTracer?.invalidate() }
+        liveTracer.isMoving = { [weak viewport] in viewport?.navigation.isAnimating ?? false }
+        liveTracer.onImageShown = { [weak viewport] shown in viewport?.setBackdropOnly(shown) }
+        liveTracer.startSession = { [weak viewport] in
+            guard workspace == .render, !rendering, !document.scene.isEmpty,
+                  let cam = viewport?.renderer?.camera,
+                  let points = viewport?.size,
+                  let sz = ProgressiveSchedule.viewportSize(points: points, scale: viewport?.renderer?.scale ?? 2),
+                  let session = await document.engine.startLiveTrace(camera: cam, width: sz.width, height: sz.height)
+            else { return nil }
+            return (session, quality.rawValue)
+        }
+    }
+
     private func renderView() {
+        liveTracer.stop()
         guard var camera = viewport.renderer?.camera else { return }
         let scale = viewport.renderer?.scale ?? 2
         let size = viewport.size * scale

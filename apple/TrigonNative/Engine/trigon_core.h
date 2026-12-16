@@ -7,6 +7,7 @@
 
 typedef struct Core TcCore;
 typedef struct TcScene TcScene;
+typedef struct TcLiveTrace TcLiveTrace;
 
 typedef struct {
     const char *name;
@@ -65,6 +66,12 @@ char *tc_drawing_with(TcCore *core, const char *out, const char *options);
 // path tracer to the PNG `out`. Blocks until done: call it off the main thread.
 char *tc_render(TcCore *core, const char *out, uint32_t width, uint32_t height, uint32_t samples,
                 const double *eye, const double *target, const double *up, double fov);
+// Progressive path tracing in the viewport: snapshots the scene and returns an opaque session
+// that steps off the main thread without blocking TcCore. Free with tc_live_trace_free.
+TcLiveTrace *tc_live_trace_start(TcCore *core, uint32_t width, uint32_t height,
+                                 const double *eye, const double *target, const double *up, double fov);
+uint32_t tc_live_trace_step(TcLiveTrace *trace, uint32_t samples, bool denoise, uint8_t *rgba_out, uint32_t rgba_len);
+void tc_live_trace_free(TcLiveTrace *trace);
 
 TcScene *tc_scene(const TcCore *core);
 uint32_t tc_scene_body_count(const TcScene *scene);
