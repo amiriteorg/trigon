@@ -643,3 +643,28 @@ fn a_decal_paints_the_face_it_lies_on() -> Result<(), String> {
     assert!(share[3] < 0.01, "off the surface, nothing: {}", share[3]);
     Ok(())
 }
+
+/// Depth of field: a thin lens keeps what lies at the focus distance sharp and blurs what does
+/// not. A plate 100 mm away has about one pixel of partly covered edge through a pinhole and
+/// in focus; focused 400 mm away through a wide lens, its edge spreads over many pixels.
+#[test]
+fn a_lens_blurs_what_is_out_of_focus() -> Result<(), String> {
+    let Some(gpu) = gpu()? else { return Ok(()) };
+    let scene = flat(&[cuboid(Vec3::new(-20.0, -20.0, -1.0), Vec3::new(20.0, 20.0, 0.0))], Material { base_color: [0.8; 3], ..Default::default() });
+    let env = Environment::constant([1.0; 3]).got()?;
+    let mut camera = Camera { fov: 0.6, distance: 100.0, ..Default::default() };
+    camera.set_view(StandardView::Top);
+    let base = Settings { camera, width: 64, height: 64, ..Default::default() };
+    let edge = |px: &[[f32; 4]]| px.iter().filter(|p| p[3] > 0.05 && p[3] < 0.95).count();
+    let pinhole = edge(&render(&gpu, &scene, &env, base.clone(), 64)?);
+    let focused = edge(&render(&gpu, &scene, &env, Settings { aperture: 8.0, focus_distance: 100.0, ..base.clone() }, 64)?);
+    let blurred = edge(&render(&gpu, &scene, &env, Settings { aperture: 8.0, focus_distance: 400.0, ..base }, 64)?);
+    eprintln!("edge pixels: pinhole {pinhole}, focused {focused}, blurred {blurred}");
+    if focused > pinhole * 2 {
+        return Err(format!("in focus the edge spread: {focused} pixels against {pinhole}"));
+    }
+    if blurred < pinhole * 3 {
+        return Err(format!("out of focus the edge stayed sharp: {blurred} pixels against {pinhole}"));
+    }
+    Ok(())
+}

@@ -33,6 +33,20 @@ struct Camera: Equatable {
         return Camera(eye: focus + back * distance, orientation: q, focus: focus)
     }
 
+    /// A camera at `eye` looking at `target`, `up` towards the top of the screen (a render
+    /// camera saved with a scene, put back in the viewport).
+    static func looking(from eye: SIMD3<Double>, at target: SIMD3<Double>, up: SIMD3<Double>, fov: Double) -> Camera {
+        let delta = eye - target
+        let back = simd_length(delta) > 1e-9 ? simd_normalize(delta) : SIMD3(0, 0, 1)
+        var right = simd_cross(up, back)
+        if simd_length(right) < 1e-9 { right = simd_cross(SIMD3(0, 1, 0), back) }
+        if simd_length(right) < 1e-9 { right = simd_cross(SIMD3(1, 0, 0), back) }
+        right = simd_normalize(right)
+        let upward = simd_cross(back, right)
+        let q = simd_quatd(simd_double3x3(columns: (right, upward, back)))
+        return Camera(eye: eye, orientation: q, fov: fov, focus: target)
+    }
+
     /// Frames a box: the whole of it in view, from the current direction.
     mutating func fit(min lo: SIMD3<Double>, max hi: SIMD3<Double>, aspect: Double, shift: Double = 0) {
         let centre = (lo + hi) / 2

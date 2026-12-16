@@ -169,10 +169,16 @@ struct ScenePanel: View {
     /// The scene shown while a slider is dragged (the viewport's studio follows the finger;
     /// the change is kept, one undo step, when the drag ends).
     var live: (LookScene) -> Void = { _ in }
+    /// The viewport's view, to keep as the render camera, and a way to go back to it.
+    var view: () -> RenderCamera? = { nil }
+    var goTo: (RenderCamera) -> Void = { _ in }
     var close: () -> Void
     @State private var intensity = 1.0
     @State private var rotation = 0.0
     @State private var exposure = 0.0
+    @State private var focal = 50.0
+    @State private var fStop = 2.8
+    @State private var focus = 0.0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -215,6 +221,8 @@ struct ScenePanel: View {
                 }
                 .labelsHidden().pickerStyle(.segmented)
             }
+            Rectangle().fill(Theme.border).frame(height: 1)
+            camera
         }
         .padding(14)
         .frame(width: Theme.panelWidth)
@@ -238,6 +246,84 @@ struct ScenePanel: View {
         intensity = looks.scene.intensity
         rotation = looks.scene.rotation
         exposure = looks.scene.exposure
+        if let c = looks.scene.camera, c.fov > 0 { focal = min(max(RenderCamera.focalLength(fov: c.fov), 14), 200) }
+        fStop = min(max(looks.scene.fStop ?? 2.8, 1.4), 22)
+        focus = looks.scene.focus
+    }
+
+    /// The render camera: a view kept with the scene (or the view as it is), its lens, and
+    /// what is in focus.
+    @ViewBuilder private var camera: some View {
+        row("Camera") {
+            HStack(spacing: 6) {
+                if let saved = looks.scene.camera {
+                    pill("Go To") { goTo(saved) }
+                    pill("Update") { keepView(fov: saved.fov) }
+                    pill("Clear") { set(["camera": NSNull()]) }
+                } else {
+                    pill("Keep This View") { keepView(fov: nil) }
+                }
+            }
+        }
+        if let saved = looks.scene.camera {
+            valueSlider("Lens", value: $focal, range: 14...200, text: { String(format: "%.0f mm", $0) }) { f in
+                var c = saved
+                c.fov = RenderCamera.fov(focalLength: f)
+                set(["camera": c.json])
+            }
+        } else {
+            Text("Renders the view as it is. Keep a view to render from it every time, with its own lens.")
+                .font(.system(size: 11)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+        }
+        row("Focus") {
+            Toggle("", isOn: Binding(get: { looks.scene.fStop != nil }, set: { on in
+                set(["depth_of_field": on ? ["f_stop": fStop, "focus_mm": focus] as [String: Any] : NSNull()])
+            }))
+            .labelsHidden().fixedSize().tint(Theme.accent)
+            .accessibilityLabel("Depth of field")
+            Text(looks.scene.fStop == nil ? "Everything sharp" : "Depth of field").font(.system(size: 11)).foregroundStyle(Theme.dim)
+            Spacer(minLength: 0)
+        }
+        if looks.scene.fStop != nil {
+            valueSlider("Aperture", value: $fStop, range: 1.4...22, text: { String(format: "f/%.1f", $0) }) { v in
+                set(["depth_of_field": ["f_stop": v, "focus_mm": focus]])
+            }
+            // As far as three times the camera's distance; the far end of the slider's first
+            // step is the target itself.
+            let far = max(10, looks.scene.focus, (looks.scene.camera?.distance ?? view()?.distance ?? 500) * 3)
+            valueSlider("Distance", value: $focus, range: 0...far, text: { $0 < 0.5 ? "Target" : LengthUnit.shown.format($0) }) { v in
+                set(["depth_of_field": ["f_stop": fStop, "focus_mm": v < 0.5 ? 0 : v]])
+            }
+        }
+    }
+
+    /// Keeps the viewport's view as the render camera, with `fov` when the lens is kept.
+    private func keepView(fov: Double?) {
+        guard var v = view() else { return }
+        if let fov { v.fov = fov }
+        set(["camera": v.json])
+    }
+
+    private func pill(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(.system(size: 12, weight: .medium))
+                .padding(.horizontal, 10).padding(.vertical, 5)
+                .background(Theme.field, in: Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// A slider that commits once, when the drag ends, showing its value as `text` gives it.
+    private func valueSlider(_ label: String, value: Binding<Double>, range: ClosedRange<Double>, text: @escaping (Double) -> String,
+                             commit: @escaping (Double) -> Void) -> some View {
+        row(label) {
+            HStack(spacing: 8) {
+                Slider(value: value, in: range) { editing in if !editing { commit(value.wrappedValue) } }
+                    .tint(Theme.accent)
+                Text(text(value.wrappedValue)).font(.system(size: 11).monospacedDigit())
+                    .foregroundStyle(Theme.dim).frame(width: 56, alignment: .trailing)
+            }
+        }
     }
 
     private func row<C: View>(_ label: String, @ViewBuilder _ content: () -> C) -> some View {

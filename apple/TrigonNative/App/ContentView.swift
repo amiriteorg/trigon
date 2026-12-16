@@ -934,13 +934,15 @@ struct ContentView: View {
     /// writes the movie.
     private func renderClip() {
         if preview != nil { togglePreview() }
-        guard var start = viewport.camera else { return }
+        guard let viewCamera = viewport.camera else { return }
+        let saved = document.looks.scene.camera
+        var start = saved.map { Camera.looking(from: $0.eye, at: $0.target, up: $0.up, fov: $0.fov) } ?? viewCamera
         let c = clip, kind = clipKind, m = motion, explode = explodeClip && clipKind == .turntable
         let aspect = viewport.size.x / max(viewport.size.y, 1)
-        // With the whole design in view, the clip frames it tightly, as a render does: a
-        // turntable by everything the design sweeps through as it turns (its points turned about
-        // the turntable's axis), a motion study with room for its parts to move.
-        if let (lo, hi) = viewport.framed(document.scene), start.shows(min: lo, max: hi, size: viewport.size) {
+        // With the whole design in view (and no saved render camera), the clip frames it tightly,
+        // as a render does: a turntable by everything the design sweeps through as it turns (its
+        // points turned about the turntable's axis), a motion study with room for its parts to move.
+        if saved == nil, let (lo, hi) = viewport.framed(document.scene), start.shows(min: lo, max: hi, size: viewport.size) {
             let axis = turntablePivot(start)
             var points = shownPoints(limit: 2_000)
             if kind == .turntable {
@@ -1319,7 +1321,10 @@ struct ContentView: View {
                                 close: { renderPanel = nil })
             case .scene:
                 ScenePanel(looks: document.looks, quality: $quality, set: { setLook(["scene": $0], name: "Scene") },
-                           live: { viewport.setStudio(Studio($0)) }, close: { renderPanel = nil })
+                           live: { viewport.setStudio(Studio($0)) },
+                           view: { viewport.renderer.map { r in RenderCamera(eye: r.camera.eye, target: r.camera.focus, up: r.camera.upward, fov: r.camera.fov) } },
+                           goTo: { c in viewport.fly(to: Camera.looking(from: c.eye, at: c.target, up: c.up, fov: c.fov)) },
+                           close: { renderPanel = nil })
             case nil:
                 EmptyView()
             }
@@ -1607,10 +1612,11 @@ struct ContentView: View {
         guard var camera = viewport.renderer?.camera else { return }
         let scale = viewport.renderer?.scale ?? 2
         let size = viewport.size * scale
-        // With the whole design in view, the render frames it tightly from the same direction
-        // (the viewport leaves room for its glass panels); zoomed in on a detail, it renders the
-        // view as it is.
-        if let (lo, hi) = viewport.framed(document.scene), camera.shows(min: lo, max: hi, size: viewport.size) {
+        // The scene's saved render camera when it has one; otherwise the viewport (framed tightly
+        // when the whole design is in view, since the viewport leaves room for its glass panels).
+        if let saved = document.looks.scene.camera {
+            camera = Camera.looking(from: saved.eye, at: saved.target, up: saved.up, fov: saved.fov)
+        } else if let (lo, hi) = viewport.framed(document.scene), camera.shows(min: lo, max: hi, size: viewport.size) {
             // The shown bodies' own points, so round parts frame as tightly as square ones.
             let points = shownPoints(limit: 20_000)
             camera = points.isEmpty ? camera.framing(min: lo, max: hi, aspect: size.x / max(size.y, 1))

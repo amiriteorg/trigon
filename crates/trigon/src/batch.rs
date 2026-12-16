@@ -109,15 +109,7 @@ fn opened(bytes: Vec<u8>) -> Result<Session, String> {
 pub fn saved_camera(session: &Session, studio: Option<&trigon_studio::Studio>) -> Option<solidcraft_viewport::Camera> {
     let scene = studio.and_then(|s| s.scene()).and_then(|sc| sc.camera.as_ref());
     match scene {
-        Some(c) => {
-            let mut camera =
-                solidcraft_viewport::Camera { target: cad_values::Vec3::new(c.target[0], c.target[1], c.target[2]), ..Default::default() };
-            camera.yaw = c.yaw;
-            camera.pitch = c.pitch;
-            camera.distance = c.distance;
-            camera.fov = c.fov;
-            Some(camera)
-        }
+        Some(c) => Some(trigon_render::camera::engine(c)),
         None => session.camera,
     }
 }
@@ -182,7 +174,7 @@ mod tests {
         assert_eq!(saved_camera(&session, None).map(|c| c.yaw), Some(0.1));
         let mut studio = trigon_studio::Studio::default();
         let mut scene = trigon_studio::Scene::default();
-        scene.camera = Some(trigon_studio::scene::Camera { target: [1.0, 2.0, 3.0], yaw: -0.6, pitch: 0.5, distance: 300.0, fov: 0.45 });
+        scene.camera = Some(trigon_studio::scene::Camera { target: [1.0, 2.0, 3.0], yaw: -0.6, pitch: 0.5, distance: 300.0, fov: 0.45, roll: 0.0 });
         studio.scenes.push(scene);
         let c = saved_camera(&session, Some(&studio));
         assert_eq!(c.map(|c| (c.target.x, c.target.y, c.target.z, c.yaw, c.pitch, c.distance, c.fov)), Some((1.0, 2.0, 3.0, -0.6, 0.5, 300.0, 0.45)));

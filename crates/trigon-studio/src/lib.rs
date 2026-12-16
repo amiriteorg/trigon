@@ -22,7 +22,7 @@ pub mod scene;
 
 pub use animation::{Animation, Pose};
 pub use material::{Material, Procedural};
-pub use scene::{Background, Lighting, Scene};
+pub use scene::{Background, Camera, DepthOfField, Lighting, Scene};
 
 const MAGIC: &[u8; 7] = b"TRIGON\0";
 /// The format this Trigon writes, and the newest it reads.

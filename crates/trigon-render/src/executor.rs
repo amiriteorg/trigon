@@ -321,6 +321,9 @@ impl Work {
             next_event: true,
             // A final render is developed denoised: far fewer samples look clean.
             denoise: true,
+            // The scene's lens, sized for the camera's field of view.
+            aperture: scene.and_then(|s| s.depth_of_field.as_ref()).map_or(0.0, |d| d.aperture_radius(self.request.camera.fov)),
+            focus_distance: scene.and_then(|s| s.depth_of_field.as_ref()).map_or(0.0, |d| d.focus_mm),
         }
     }
 }

@@ -57,6 +57,32 @@ struct LookScene: Equatable, Sendable {
     var groundShadow = true
     /// The scene's clip, if it has one.
     var clip: Clip?
+    /// The camera the scene renders from; none renders the view as it is.
+    var camera: RenderCamera?
+    /// The lens's f-number when only what is in focus is sharp; none keeps everything sharp.
+    var fStop: Double?
+    /// How far in front of the camera things are sharp, mm; 0 is the camera's target.
+    var focus = 0.0
+}
+
+/// A scene's render camera, as the viewport has it.
+struct RenderCamera: Equatable, Sendable {
+    var eye: SIMD3<Double>
+    var target: SIMD3<Double>
+    var up: SIMD3<Double>
+    /// Vertical field of view, radians.
+    var fov: Double
+
+    var json: [String: Any] {
+        ["eye": [eye.x, eye.y, eye.z], "target": [target.x, target.y, target.z], "up": [up.x, up.y, up.z], "fov": fov]
+    }
+
+    /// How far it is from its target, mm.
+    var distance: Double { simd_length(eye - target) }
+
+    /// The full-frame (24 mm high) focal length that sees `fov` vertically, mm, and back.
+    static func focalLength(fov: Double) -> Double { 12 / tan(fov / 2) }
+    static func fov(focalLength: Double) -> Double { 2 * atan(12 / focalLength) }
 }
 
 /// A turntable clip: the camera turns about the model over its frames.
@@ -125,6 +151,14 @@ struct Looks: Equatable, Sendable {
                 scene.clip = Clip(frames: (a["frames"] as? NSNumber)?.intValue ?? 72, fps: (a["fps"] as? NSNumber)?.intValue ?? 24,
                                   turn: d(a["turn_degrees"]) ?? 360)
             }
+            if let c = s["camera"] as? [String: Any], let eye = rgb(c["eye"]), let target = rgb(c["target"]), let up = rgb(c["up"]),
+               let fov = d(c["fov"]) {
+                scene.camera = RenderCamera(eye: eye, target: target, up: up, fov: fov)
+            }
+            if let dof = s["depth_of_field"] as? [String: Any] {
+                scene.fStop = d(dof["f_stop"])
+                scene.focus = d(dof["focus_mm"]) ?? 0
+            }
             if let b = s["background"] as? [String: Any], let kind = b["kind"] as? String {
                 scene.background = kind
                 if let c = rgb(b["color"]) { scene.backgroundColor = c }
@@ -185,6 +219,8 @@ struct Looks: Equatable, Sendable {
                 case "exposure_ev": back[key] = scene.exposure
                 case "background": back[key] = LookScene.backgroundJSON(scene.background, scene.backgroundColor)
                 case "animation": back[key] = scene.clip?.json ?? NSNull()
+                case "camera": back[key] = scene.camera?.json ?? NSNull()
+                case "depth_of_field": back[key] = scene.depthOfFieldJSON
                 default: break
                 }
             }
@@ -195,6 +231,9 @@ struct Looks: Equatable, Sendable {
 }
 
 extension LookScene {
+    /// The lens as `tc_set_look` takes it: null for everything sharp.
+    var depthOfFieldJSON: Any { fStop.map { ["f_stop": $0, "focus_mm": focus] as [String: Any] } ?? NSNull() }
+
     /// A background as `tc_set_look` takes it.
     /// The scene with one value changed, by the key the engine takes (`intensity`,
     /// `rotation_deg`, `exposure_ev`): what a slider shows while it is dragged.

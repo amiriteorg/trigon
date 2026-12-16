@@ -27,7 +27,9 @@ exposure and background only reach the path tracer. In Render, the viewport beco
 - [ ] Materials read as materials: metals mirror the environment, plastics show a soft gloss,
       glass is see-through, each with its roughness.
 - [x] Changing a material on a body or face shows at once, before any render.
-- [ ] A camera for the render: framing, focal length, depth of field, saved with the scene.
+- [x] A camera for the render: framing (Keep This View, Go To, Update, Clear), focal length
+      (14–200 mm) and thin-lens depth of field (f-stop and focus distance) in the Scene panel,
+      saved with the scene in `.trigon`.
 - [ ] Progressive path tracing in the viewport (refines while still), stoppable at any time.
 - [ ] Your own HDR environment from Files.
 - [x] Drag and drop: a material dragged from the library onto the model goes on the body it

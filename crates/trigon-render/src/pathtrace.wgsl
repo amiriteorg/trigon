@@ -22,8 +22,8 @@
 
 struct Params {
     eye: vec4<f32>,      // xyz: perspective eye or orthographic centre; w: 1 = orthographic
-    fwd: vec4<f32>,      // xyz: view direction scaled by the focal distance
-    right: vec4<f32>,    // xyz: right * half the view width
+    fwd: vec4<f32>,      // xyz: view direction scaled by the focal distance; w: lens radius (0: pinhole)
+    right: vec4<f32>,    // xyz: right * half the view width; w: focus distance along the view
     up: vec4<f32>,       // xyz: up * half the view height
     env_x: vec4<f32>,    // rows of the world -> environment rotation
     env_y: vec4<f32>,
@@ -773,6 +773,16 @@ fn trace_main(@builtin(global_invocation_id) gid: vec3<u32>) {
     } else {
         o = P.eye.xyz;
         d = normalize(P.fwd.xyz + P.right.xyz * nx + P.up.xyz * ny);
+        // A thin lens: the ray starts at a point on the lens and passes through where the
+        // pinhole ray meets the plane of focus, so only that plane is sharp.
+        if (P.fwd.w > 0.0) {
+            let axis = normalize(P.fwd.xyz);
+            let sharp = o + d * (P.right.w / dot(d, axis));
+            let r = P.fwd.w * sqrt(rng_next(&rng));
+            let a = 6.28318530718 * rng_next(&rng);
+            o = o + normalize(P.right.xyz) * (r * cos(a)) + normalize(P.up.xyz) * (r * sin(a));
+            d = normalize(sharp - o);
+        }
     }
     let eps = P.scalars.z;
     let nee = P.frame2.y != 0u;

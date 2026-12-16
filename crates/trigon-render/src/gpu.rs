@@ -51,6 +51,12 @@ pub struct Settings {
     pub next_event: bool,
     /// Denoise the developed image ([`crate::denoise`]); off keeps the plain sample average.
     pub denoise: bool,
+    /// The lens's radius in world units (mm): 0 is a pinhole, everything sharp. A perspective
+    /// camera only.
+    pub aperture: f64,
+    /// How far in front of the eye, along the view, things are sharp (mm); 0 is the camera's
+    /// distance to its target.
+    pub focus_distance: f64,
 }
 
 impl Default for Settings {
@@ -69,6 +75,8 @@ impl Default for Settings {
             sample_clamp: 0.0,
             next_event: true,
             denoise: false,
+            aperture: 0.0,
+            focus_distance: 0.0,
         }
     }
 }
@@ -535,10 +543,13 @@ impl Tracer {
             return Err(Error::InvalidRequest("the camera does not give finite rays".into()));
         }
         let count = |n: usize| u32::try_from(n).map_err(|_| Error::Limit("scene too large".into()));
+        // The lens: its radius, and the focus distance along the view (none for orthographic).
+        let aperture = if ortho || !settings.aperture.is_finite() { 0.0 } else { settings.aperture.max(0.0) };
+        let focus = if settings.focus_distance > 0.0 && settings.focus_distance.is_finite() { settings.focus_distance } else { cam.distance };
         Ok([
             f(eye, if ortho { 1.0 } else { 0.0 }),
-            f(fwd, 0.0),
-            f(right, 0.0),
+            f(fwd, aperture as f32),
+            f(right, focus as f32),
             f(up, 0.0),
             f(row(0), 0.0),
             f(row(1), 0.0),

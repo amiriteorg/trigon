@@ -23,6 +23,7 @@
 
 pub mod bsdf;
 pub mod bvh;
+pub mod camera;
 pub mod denoise;
 pub mod env;
 #[cfg(not(target_arch = "wasm32"))]

@@ -1,4 +1,5 @@
 import XCTest
+import simd
 
 final class LooksTests: XCTestCase {
     private let json: [String: Any] = [
@@ -38,5 +39,42 @@ final class LooksTests: XCTestCase {
         let scene = SceneSnapshot(revision: 1, bodies: [body])
         let dressed = scene.dressed { name in name == "Block" ? [FaceLook(face: 2, color: SIMD3(1, 0, 0), metallic: 1, roughness: 0.1)] : [] }
         XCTAssertEqual(dressed.bodies.first?.faceLooks.map(\.face), [2])
+    }
+}
+
+/// A scene's render camera and lens: read from the engine, undone to what they were, and a
+/// camera saved from the view put back in the viewport looking the same way.
+final class RenderCameraTests: XCTestCase {
+    func testTheSceneReadsAndUndoesItsCameraAndLens() throws {
+        let json: [String: Any] = ["scene": ["camera": ["eye": [100.0, -50.0, 40.0], "target": [0.0, 0.0, 5.0], "up": [0.0, 0.0, 1.0], "fov": 0.5],
+                                             "depth_of_field": ["f_stop": 2.8, "focus_mm": 120.0]]]
+        let looks = Looks(json: json)
+        let cam = try XCTUnwrap(looks.scene.camera)
+        XCTAssertEqual(cam.eye, SIMD3(100, -50, 40)); XCTAssertEqual(cam.fov, 0.5)
+        XCTAssertEqual(looks.scene.fStop, 2.8); XCTAssertEqual(looks.scene.focus, 120)
+        let back = try XCTUnwrap(looks.inverse(of: ["scene": ["camera": NSNull(), "depth_of_field": NSNull()]])?["scene"] as? [String: Any])
+        XCTAssertEqual((back["camera"] as? [String: Any])?["fov"] as? Double, 0.5)
+        XCTAssertEqual((back["depth_of_field"] as? [String: Any])?["f_stop"] as? Double, 2.8)
+        let none = try XCTUnwrap(Looks().inverse(of: ["scene": ["camera": cam.json]])?["scene"] as? [String: Any])
+        XCTAssertTrue(none["camera"] is NSNull, "undoing the first camera clears it")
+    }
+
+    func testALensIsItsFocalLength() {
+        XCTAssertEqual(RenderCamera.focalLength(fov: RenderCamera.fov(focalLength: 50)), 50, accuracy: 1e-9)
+        XCTAssertEqual(RenderCamera.fov(focalLength: 50) * 180 / .pi, 26.99, accuracy: 0.01, "a 50 mm lens sees 27° up and down")
+    }
+
+    func testASavedCameraLooksTheSameWayInTheViewport() {
+        let eye = SIMD3<Double>(80, -60, 50), target = SIMD3<Double>(1, 2, 3)
+        let cam = Camera.looking(from: eye, at: target, up: SIMD3(0, 0, 1), fov: 0.4)
+        XCTAssertEqual(simd_length(cam.eye - eye), 0, accuracy: 1e-9)
+        XCTAssertEqual(simd_dot(-cam.back, simd_normalize(target - eye)), 1, accuracy: 1e-9)
+        XCTAssertEqual(simd_dot(cam.right, SIMD3(0, 0, 1)), 0, accuracy: 1e-9, "level: its right runs flat")
+        XCTAssertGreaterThan(cam.upward.z, 0, "and its up is up")
+        XCTAssertEqual(cam.fov, 0.4)
+        // A degenerate up along the Y view axis still yields a finite, unit-length orientation.
+        let alongY = Camera.looking(from: SIMD3(0, 50, 0), at: .zero, up: SIMD3(0, 1, 0), fov: 0.5)
+        XCTAssertEqual(simd_length(alongY.right), 1, accuracy: 1e-9)
+        XCTAssertEqual(simd_length(alongY.upward), 1, accuracy: 1e-9)
     }
 }

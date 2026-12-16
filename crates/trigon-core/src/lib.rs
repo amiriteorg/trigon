@@ -1075,6 +1075,13 @@ impl Core {
                 "background": scene.background,
                 "ground_shadow": scene.ground_shadow,
                 "animation": scene.animation,
+                "camera": scene.camera.as_ref().map(|c| {
+                    let cam = trigon_render::camera::engine(c);
+                    let (_, up, _) = cam.basis();
+                    let (eye, t) = (cam.eye(), cam.target);
+                    json!({ "eye": [eye.x, eye.y, eye.z], "target": [t.x, t.y, t.z], "up": [up.x, up.y, up.z], "fov": cam.fov })
+                }),
+                "depth_of_field": scene.depth_of_field,
             },
             "presets": trigon_render::env::Environment::PRESETS,
         })
@@ -1143,6 +1150,25 @@ impl Core {
             }
             if let Some(b) = sc.get("background") {
                 scene.background = serde_json::from_value(b.clone()).map_err(|e| format!("background: {e}"))?;
+            }
+            // The render camera: {eye, target, up, fov} as the viewport has it, or null for the
+            // view at render time.
+            if let Some(c) = sc.get("camera") {
+                scene.camera = if c.is_null() {
+                    None
+                } else {
+                    let v = |k: &str| -> Result<[f64; 3], String> {
+                        serde_json::from_value(c[k].clone()).map_err(|_| format!("a render camera needs `{k}` as [x, y, z]"))
+                    };
+                    let fov = c["fov"].as_f64().ok_or("a render camera needs `fov`, radians")?;
+                    let view = ViewCamera { eye: v("eye")?, target: v("target")?, up: v("up")?, fov };
+                    Some(trigon_render::camera::saved(&view.to_engine()))
+                };
+            }
+            // The lens: {f_stop, focus_mm?}, or null for everything sharp.
+            if let Some(d) = sc.get("depth_of_field") {
+                scene.depth_of_field =
+                    if d.is_null() { None } else { Some(serde_json::from_value(d.clone()).map_err(|e| format!("depth of field: {e}"))?) };
             }
             // The scene's clip: {name?, frames, fps, turn_degrees, explode?, ease?}, or null for none.
             if let Some(a) = sc.get("animation") {
@@ -3437,6 +3463,47 @@ mod tests {
         let lump = 20.0 + (steady - 20.0) * (1.0 - (-600.0 / (8960.0 * 6.0e-6 * 385.0 / 0.065f64)).exp());
         let end = *hot.last().unwrap_or(&0.0);
         if (end - lump).abs() > 0.05 * (lump - 20.0) { Err(format!("after 600 s the hottest is {end:.1} C, the lump {lump:.1}")) } else { Ok(()) }
+    }
+
+    /// A scene keeps a render camera and a lens: set from the view, read back as the view had
+    /// it, cleared with null; a lens out of range is refused and the old one kept.
+    #[test]
+    fn a_scene_keeps_its_render_camera_and_lens() -> Result<(), String> {
+        let mut core = Core::default();
+        let camera = json!({ "eye": [120.0, -80.0, 60.0], "target": [5.0, 0.0, 2.0], "up": [0.0, 0.0, 1.0], "fov": 0.47 });
+        core.set_look(&json!({ "scene": { "camera": camera, "depth_of_field": { "f_stop": 2.8, "focus_mm": 150.0 } } }))?;
+        let scene = core.looks()["scene"].clone();
+        let near = |a: &Value, b: &Value| {
+            let (a, b) = (a.as_array().cloned().unwrap_or_default(), b.as_array().cloned().unwrap_or_default());
+            a.len() == 3 && b.len() == 3 && a.iter().zip(&b).all(|(x, y)| (x.as_f64().unwrap_or(f64::NAN) - y.as_f64().unwrap_or(0.0)).abs() < 1e-6)
+        };
+        if !near(&scene["camera"]["eye"], &camera["eye"]) || !near(&scene["camera"]["target"], &camera["target"]) {
+            return Err(format!("the camera came back as {}", scene["camera"]));
+        }
+        if scene["depth_of_field"] != json!({ "f_stop": 2.8, "focus_mm": 150.0 }) {
+            return Err(format!("the lens came back as {}", scene["depth_of_field"]));
+        }
+        // Saved to a .trigon file and opened again, the camera and lens come back.
+        let dir = std::env::temp_dir().join(format!("trigon-core-camera-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).got()?;
+        let path = dir.join("cam.trigon").display().to_string();
+        core.save(&path)?;
+        let mut reopened = Core::default();
+        reopened.open(&path)?;
+        let _ = std::fs::remove_dir_all(&dir);
+        let saved_scene = reopened.looks()["scene"].clone();
+        if !near(&saved_scene["camera"]["eye"], &camera["eye"]) || saved_scene["depth_of_field"] != json!({ "f_stop": 2.8, "focus_mm": 150.0 }) {
+            return Err(format!("reopening lost the camera or lens: {saved_scene}"));
+        }
+        if core.set_look(&json!({ "scene": { "depth_of_field": { "f_stop": 0.1 } } })).is_ok() {
+            return Err("an f/0.1 lens was taken".into());
+        }
+        if core.looks()["scene"]["depth_of_field"]["f_stop"] != json!(2.8) {
+            return Err("a refused lens changed the scene".into());
+        }
+        core.set_look(&json!({ "scene": { "camera": null, "depth_of_field": null } }))?;
+        let scene = core.looks()["scene"].clone();
+        if scene["camera"].is_null() && scene["depth_of_field"].is_null() { Ok(()) } else { Err(format!("not cleared: {scene}")) }
     }
 
     /// A design shown in inches is drawn in inches: its dimensions and the title block's units.
