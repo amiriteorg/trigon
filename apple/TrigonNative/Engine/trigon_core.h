@@ -78,3 +78,6 @@ void tc_string_free(char *s);
 // name or a wrong count.
 bool tc_environment_size(const char *name, bool irradiance, uint32_t *width, uint32_t *height);
 bool tc_environment_pixels(const char *name, bool irradiance, float *out, uint32_t count);
+// Lighting environment `name`'s dominant upper-hemisphere light: unit direction (three floats,
+// environment +Z-up frame), concentration in [0, 1] and angular spread in radians.
+bool tc_environment_key_light(const char *name, float *direction, float *concentration, float *spread);

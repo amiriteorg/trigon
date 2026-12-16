@@ -24,9 +24,9 @@ struct Params {
     eye: vec4<f32>,      // xyz: perspective eye or orthographic centre; w: 1 = orthographic
     fwd: vec4<f32>,      // xyz: view direction scaled by the focal distance; w: lens radius (0: pinhole)
     right: vec4<f32>,    // xyz: right * half the view width; w: focus distance along the view
-    up: vec4<f32>,       // xyz: up * half the view height
-    env_x: vec4<f32>,    // rows of the world -> environment rotation
-    env_y: vec4<f32>,
+    up: vec4<f32>,       // xyz: up * half the view height; w: 1 = ground shadow catcher on
+    env_x: vec4<f32>,    // rows of the world -> environment rotation; w: ground plane height along env_z
+    env_y: vec4<f32>,    // w: unoccluded upper-hemisphere sky irradiance (unscaled)
     env_z: vec4<f32>,
     size: vec4<u32>,     // width, height, first row of this dispatch, rows in it
     counts: vec4<u32>,   // triangle table offset, material table offset, triangles, nodes
@@ -805,6 +805,39 @@ fn trace_main(@builtin(global_invocation_id) gid: vec3<u32>) {
                     wgt = power(prev_pdf, env_pdf(de));
                 }
                 radiance += throughput * env_radiance(de) * wgt;
+            } else if (P.up.w > 0.5 && P.scalars.x > 0.0 && P.env_y.w > 0.0) {
+                // Ground shadow catcher: a floor resting under the model darkens the background
+                // (or adds alpha on a transparent render) by the fraction of upper-hemisphere
+                // environment irradiance the model blocks.
+                let gn = P.env_z.xyz;
+                let h0 = dot(o, gn);
+                let dz = dot(d, gn);
+                if (h0 > P.env_x.w && dz < -1e-5) {
+                    let tg = (P.env_x.w - h0) / dz;
+                    let pg = o + d * tg + gn * eps;
+                    var blocked = 0.0;
+                    for (var sy = 0u; sy < 2u; sy++) {
+                        for (var sx = 0u; sx < 2u; sx++) {
+                            let u1 = (f32(sy) + rng_next(&rng)) * 0.5;
+                            let u2 = (f32(sx) + rng_next(&rng)) * 0.5;
+                            let s = env_sample(u1, u2);
+                            if (s.z > 0.0 && s.w > 0.0) {
+                                let wi_w = env_world(s.xyz);
+                                let seen = transmittance(pg, wi_w, &rng);
+                                let occ = 1.0 - clamp(luminance(seen), 0.0, 1.0);
+                                if (occ > 0.0) {
+                                    let t = env_texel(s.xyz);
+                                    let lum = luminance(env[t.y * P.frame.w + t.x].xyz);
+                                    blocked += lum * s.z * occ / s.w;
+                                }
+                            }
+                        }
+                    }
+                    let shadow = blocked / (4.0 * P.env_y.w);
+                    if (shadow > 0.0 && shadow < 1e6) {
+                        coverage = shadow;
+                    }
+                }
             }
             break;
         }

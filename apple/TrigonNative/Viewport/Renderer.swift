@@ -48,12 +48,22 @@ private struct BackdropUniforms {
     var envLevels: Float
 }
 
+private struct ShadowUniforms {
+    var lightViewProj: simd_float4x4
+    var clip: SIMD4<Float>
+    var sectioned: UInt32
+    var pad0: UInt32 = 0
+    var pad1: UInt32 = 0
+    var pad2: UInt32 = 0
+}
+
 private struct GroundUniforms {
     var viewProj: simd_float4x4
+    var lightViewProj: simd_float4x4
     var centre: SIMD4<Float>
     var extent: SIMD4<Float>
-    var eye: SIMD3<Float>
-    var strength: Float
+    var quad: SIMD4<Float>
+    var eye: SIMD4<Float>
 }
 
 /// Draws the design with Metal. Built for Apple silicon: reverse-Z depth, 4× MSAA resolved in
@@ -142,16 +152,22 @@ final class Renderer: NSObject, MTKViewDelegate {
             if studio?.preset != oldValue?.preset {
                 environment = studio.flatMap { loadEnvironment($0.preset, irradiance: false) }
                 irradiance = studio.flatMap { loadEnvironment($0.preset, irradiance: true) }
+                keyLight = studio.flatMap { loadKeyLight($0.preset) }
             }
         }
     }
-    /// The studio's lighting environment as a mipmapped texture, and its diffuse light.
+    /// The studio's lighting environment as a mipmapped texture, its diffuse light, and its
+    /// dominant upper-hemisphere light (for casting a live ground shadow).
     private var environment: MTLTexture?
     private var irradiance: MTLTexture?
+    private var keyLight: (direction: SIMD3<Double>, concentration: Float, spread: Float)?
     /// Something to bind when there is no environment.
     private let blankEnvironment: MTLTexture
     private let backdropPipeline: MTLRenderPipelineState
     private let groundPipeline: MTLRenderPipelineState
+    private let shadowPipeline: MTLRenderPipelineState
+    private let shadowDepthState: MTLDepthStencilState
+    private let shadowMap: MTLTexture
     /// Where a swinging body is in its swing now (mm along its mode's largest movement).
     private var swing: Float = 0
     /// The model's bounds, for the studio's ground.
@@ -249,12 +265,30 @@ final class Renderer: NSObject, MTKViewDelegate {
         shade.destinationRGBBlendFactor = .oneMinusSourceAlpha
         shade.sourceAlphaBlendFactor = .zero
         shade.destinationAlphaBlendFactor = .one
+        let shadowDescriptor = MTLRenderPipelineDescriptor()
+        shadowDescriptor.vertexFunction = library.makeFunction(name: "shadow_vertex")
+        shadowDescriptor.fragmentFunction = library.makeFunction(name: "shadow_fragment")
+        shadowDescriptor.vertexDescriptor = vertexDescriptor
+        shadowDescriptor.depthAttachmentPixelFormat = .depth32Float
+        shadowDescriptor.rasterSampleCount = 1
+        let shadowDepth = MTLDepthStencilDescriptor()
+        shadowDepth.depthCompareFunction = .less
+        shadowDepth.isDepthWriteEnabled = true
+        let shadowTex = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth32Float, width: 1024, height: 1024, mipmapped: false)
+        shadowTex.usage = [.renderTarget, .shaderRead]
+        shadowTex.storageMode = .private
         let blankDescriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: 1, height: 1, mipmapped: false)
         guard let backdrop = try? device.makeRenderPipelineState(descriptor: backdropDescriptor),
               let ground = try? device.makeRenderPipelineState(descriptor: groundDescriptor),
+              let shadowPipe = try? device.makeRenderPipelineState(descriptor: shadowDescriptor),
+              let shadowDepthSt = device.makeDepthStencilState(descriptor: shadowDepth),
+              let shadowTexObj = device.makeTexture(descriptor: shadowTex),
               let blank = device.makeTexture(descriptor: blankDescriptor) else { return nil }
         backdropPipeline = backdrop
         groundPipeline = ground
+        shadowPipeline = shadowPipe
+        shadowDepthState = shadowDepthSt
+        shadowMap = shadowTexObj
         blankEnvironment = blank
         picturePipeline = picture
         self.pictureState = pictureState
@@ -391,6 +425,43 @@ final class Renderer: NSObject, MTKViewDelegate {
         return texture
     }
 
+    /// Dominant upper-hemisphere light of preset `preset`, for the viewport's cast ground shadow.
+    private func loadKeyLight(_ preset: String) -> (direction: SIMD3<Double>, concentration: Float, spread: Float)? {
+        var dir: [Float] = [0, 0, 1]
+        var conc: Float = 0.5, spread: Float = 0.16
+        guard tc_environment_key_light(preset, &dir, &conc, &spread) else { return nil }
+        return (SIMD3(Double(dir[0]), Double(dir[1]), Double(dir[2])), conc, spread)
+    }
+
+    /// Renders visible bodies into the shadow depth map from the studio's brightest light.
+    private func drawShadowPass(_ cmd: MTLCommandBuffer) -> ShadowProjection? {
+        guard let s = studio, s.groundShadow, let (lo, hi) = bounds, !bodies.isEmpty else { return nil }
+        let envDir = keyLight?.direction ?? SIMD3<Double>(0.4, -0.4, 0.8)
+        let lightDir = ShadowProjection.worldLight(envDirection: envDir, rotation: s.rotation)
+        let proj = ShadowProjection.build(min: lo, max: hi, lightDir: lightDir)
+        let pass = MTLRenderPassDescriptor()
+        pass.depthAttachment.texture = shadowMap
+        pass.depthAttachment.loadAction = .clear
+        pass.depthAttachment.clearDepth = 1.0
+        pass.depthAttachment.storeAction = .store
+        guard let enc = cmd.makeRenderCommandEncoder(descriptor: pass) else { return nil }
+        enc.setRenderPipelineState(shadowPipeline)
+        enc.setDepthStencilState(shadowDepthState)
+        enc.setCullMode(.none)
+        var su = ShadowUniforms(lightViewProj: proj.lightViewProj, clip: section ?? .zero, sectioned: section == nil ? 0 : 1)
+        enc.setVertexBytes(&su, length: MemoryLayout<ShadowUniforms>.stride, index: 1)
+        enc.setFragmentBytes(&su, length: MemoryLayout<ShadowUniforms>.stride, index: 1)
+        for b in bodies {
+            var sway: Float = b.motion == nil ? 0 : swing
+            enc.setVertexBuffer(b.vertices, offset: 0, index: 0)
+            enc.setVertexBuffer(b.motion ?? b.vertices, offset: 0, index: 5)
+            enc.setVertexBytes(&sway, length: 4, index: 6)
+            enc.drawIndexedPrimitives(type: .triangle, indexCount: b.indexCount, indexType: .uint32, indexBuffer: b.indices, indexBufferOffset: 0)
+        }
+        enc.endEncoding()
+        return proj
+    }
+
     /// `values` as IEEE half floats, for a half-float texture.
     private static func halfFloats(_ values: [Float]) -> [UInt16] {
         var src = values
@@ -406,9 +477,9 @@ final class Renderer: NSObject, MTKViewDelegate {
         return halves
     }
 
-    /// The studio's backdrop (the environment, a colour or a checker) and the soft shadow the
-    /// model lays on the floor (unless switched off), behind and under everything else.
-    private func drawStudio(_ enc: MTLRenderCommandEncoder, _ u: Uniforms) {
+    /// The studio's backdrop (the environment, a colour or a checker) and the ground shadow
+    /// (cast from the environment's brightest light plus soft contact shadow), unless switched off.
+    private func drawStudio(_ enc: MTLRenderCommandEncoder, _ u: Uniforms, shadow: ShadowProjection?) {
         guard let s = studio else { return }
         let env = environment ?? blankEnvironment
         var b = BackdropUniforms(inverseViewProj: u.viewProj.inverse, eye: u.eye, kind: 0, color: .zero,
@@ -423,15 +494,23 @@ final class Renderer: NSObject, MTKViewDelegate {
         enc.setFragmentBytes(&b, length: MemoryLayout<BackdropUniforms>.stride, index: 0)
         enc.setFragmentTexture(env, index: 0)
         enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
-        guard s.groundShadow, let (lo, hi) = bounds else { return }
+        guard s.groundShadow, let (lo, hi) = bounds, let proj = shadow else { return }
         let half = SIMD2<Float>(Float(hi.x - lo.x), Float(hi.y - lo.y)) * 0.5
-        var g = GroundUniforms(viewProj: u.viewProj,
-                               centre: SIMD4(Float((lo.x + hi.x) / 2), Float((lo.y + hi.y) / 2), Float(lo.z), 0),
-                               extent: SIMD4(max(half.x, 1), max(half.y, 1), 0, 0), eye: u.eye, strength: 0.42)
+        let conc = Double(keyLight?.concentration ?? 0.5)
+        let spread = Double(keyLight?.spread ?? 0.16)
+        let castStrength = Float(0.16 + 0.26 * conc)
+        let contactStrength = Float(0.28 - 0.12 * conc)
+        let penumbraScale = Float(tan(spread) * Double(proj.mapDepth) / max(Double(proj.mapWidth), 1.0))
+        var g = GroundUniforms(viewProj: u.viewProj, lightViewProj: proj.lightViewProj,
+                               centre: SIMD4(Float((lo.x + hi.x) / 2), Float((lo.y + hi.y) / 2), Float(lo.z), 0.0025),
+                               extent: SIMD4(max(half.x, 1), max(half.y, 1), castStrength, contactStrength),
+                               quad: SIMD4(proj.quadMin.x, proj.quadMin.y, proj.quadMax.x, proj.quadMax.y),
+                               eye: SIMD4(u.eye.x, u.eye.y, u.eye.z, penumbraScale))
         enc.setDepthStencilState(gridState)
         enc.setRenderPipelineState(groundPipeline)
         enc.setVertexBytes(&g, length: MemoryLayout<GroundUniforms>.stride, index: 0)
         enc.setFragmentBytes(&g, length: MemoryLayout<GroundUniforms>.stride, index: 0)
+        enc.setFragmentTexture(shadowMap, index: 0)
         enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
     }
 
@@ -502,7 +581,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         let ground = lightView ? ViewInk.lightGround : SIMD3(40.0 / 255, 40.0 / 255, 45.0 / 255)
         view.clearColor = MTLClearColor(red: ground.x, green: ground.y, blue: ground.z, alpha: 1)
         guard let pass = view.currentRenderPassDescriptor, let drawable = view.currentDrawable,
-              let cmd = queue.makeCommandBuffer(), let enc = cmd.makeRenderCommandEncoder(descriptor: pass) else { return }
+              let cmd = queue.makeCommandBuffer() else { return }
         let size = SIMD2<Double>(Double(view.drawableSize.width), Double(view.drawableSize.height))
         var u = uniforms(size: size)
         u.edgeWidth = Float(1.25 * scale)
@@ -517,7 +596,9 @@ final class Renderer: NSObject, MTKViewDelegate {
             view.enableSetNeedsDisplay = !swinging
             view.isPaused = !swinging
         }
-        drawStudio(enc, u)
+        let shadowProj = drawShadowPass(cmd)
+        guard let enc = cmd.makeRenderCommandEncoder(descriptor: pass) else { return }
+        drawStudio(enc, u, shadow: shadowProj)
         // The ground grid first, writing no depth: the model always covers it, as a ground
         // under it should, even where a part dips below the grid's plane.
         if studio == nil { drawLines(enc, gridLines, buffers: gridBuffers, state: gridState, viewProj: u.viewProj, size: size) }

@@ -412,3 +412,22 @@ pub extern "C" fn tc_environment_pixels(name: *const c_char, irradiance: bool, o
     unsafe { std::ptr::copy_nonoverlapping(rgba.as_ptr().cast::<f32>(), out, count as usize) };
     true
 }
+
+/// Lighting environment `name`'s dominant upper-hemisphere light: unit direction (`direction`,
+/// three floats in the environment's +Z-up frame), concentration in [0, 1] and angular spread in
+/// radians. False for an unknown name or null pointers.
+#[unsafe(no_mangle)]
+pub extern "C" fn tc_environment_key_light(name: *const c_char, direction: *mut f32, concentration: *mut f32, spread: *mut f32) -> bool {
+    let Some(name) = arg(name) else { return false };
+    if direction.is_null() || concentration.is_null() || spread.is_null() {
+        return false;
+    }
+    let Ok(Some((d, c, s))) = catch_unwind(|| crate::studio_key_light(name)) else { return false };
+    // SAFETY: pointers were checked non-null; `direction` points at three writable floats (the header).
+    unsafe {
+        std::ptr::copy_nonoverlapping(d.as_ptr(), direction, 3);
+        concentration.write(c);
+        spread.write(s);
+    }
+    true
+}

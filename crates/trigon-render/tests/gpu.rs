@@ -668,3 +668,51 @@ fn a_lens_blurs_what_is_out_of_focus() -> Result<(), String> {
     }
     Ok(())
 }
+
+/// Ground shadow catcher: a box on z = 0 casts a directional shadow on the floor away from the
+/// environment's brightest light, turning with the environment, and disappears when switched off.
+#[test]
+fn the_ground_catches_a_directional_shadow_that_turns_with_the_environment() -> Result<(), String> {
+    let Some(gpu) = gpu()? else { return Ok(()) };
+    // A tall pillar centered at x = 0, y = 0, sitting on z = 0..40, viewed straight down from +Z.
+    let scene = flat(&[cuboid(Vec3::new(-10.0, -10.0, 0.0), Vec3::new(10.0, 10.0, 40.0))], Material { base_color: [0.8; 3], ..Default::default() });
+    // `dark` has its key light at (+1, -1, +0.8), so the shadow falls towards (-X, +Y).
+    let env = Environment::preset("dark").got()?;
+    let mut camera = Camera { fov: 0.6, distance: 260.0, ..Default::default() };
+    camera.set_view(StandardView::Top);
+    let base = Settings { camera, width: 64, height: 64, ground_shadow: true, ..Default::default() };
+    let mean_cov = |px: &[[f32; 4]], xs: std::ops::Range<usize>, ys: std::ops::Range<usize>| -> f32 {
+        let mut s = 0.0f32;
+        let mut n = 0u32;
+        for y in ys {
+            for x in xs.clone() {
+                s += px[y * 64 + x][3];
+                n += 1;
+            }
+        }
+        s / n.max(1) as f32
+    };
+    // In StandardView::Top: +X is screen right (larger x), +Y is screen up (smaller y).
+    // Shadow from key (+X, -Y) falls toward (-X, +Y) = top-left quadrant outside the pillar.
+    let zero = render(&gpu, &scene, &env, base.clone(), 32)?;
+    let shadow_tl = mean_cov(&zero, 16..24, 16..24);
+    let lit_br = mean_cov(&zero, 40..48, 40..48);
+    // Turning the environment 180 degrees flips the shadow to the opposite quadrant (+X, -Y = bottom-right).
+    let flipped = render(&gpu, &scene, &env, Settings { environment_rotation: std::f64::consts::PI, ..base.clone() }, 32)?;
+    let flipped_tl = mean_cov(&flipped, 16..24, 16..24);
+    let flipped_br = mean_cov(&flipped, 40..48, 40..48);
+    // With ground_shadow off, the floor has zero shadow on both sides.
+    let off = render(&gpu, &scene, &env, Settings { ground_shadow: false, ..base }, 16)?;
+    let off_tl = mean_cov(&off, 16..24, 16..24);
+    eprintln!("ground shadow: 0deg (tl {shadow_tl:.3}, br {lit_br:.3}), 180deg (tl {flipped_tl:.3}, br {flipped_br:.3}), off {off_tl:.3}");
+    if !(shadow_tl > 0.25 && shadow_tl > lit_br * 2.0) {
+        return Err(format!("expected directional shadow in top-left: tl {shadow_tl:.3} vs br {lit_br:.3}"));
+    }
+    if !(flipped_br > 0.25 && flipped_br > flipped_tl * 2.0) {
+        return Err(format!("180deg turn should flip shadow to bottom-right: tl {flipped_tl:.3} vs br {flipped_br:.3}"));
+    }
+    if off_tl > 0.001 {
+        return Err(format!("ground_shadow=false still left coverage {off_tl:.4}"));
+    }
+    Ok(())
+}

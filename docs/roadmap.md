@@ -19,8 +19,11 @@ exposure and background only reach the path tracer. In Render, the viewport beco
       checker for transparent.
 - [x] A ground under the model with a soft contact shadow.
 - [x] Switching the ground shadow off (Scene panel, saved with the scene; older scenes keep it on).
-- [ ] A shadow cast from the environment's brightest light, and a ground in the path tracer
-      (renders have none yet, so the viewport's contact shadow is a viewport-only cue).
+- [x] A shadow cast from the environment's brightest light, and a ground in the path tracer:
+      the path tracer catches upper-hemisphere shadows on a seamless floor under the model
+      (colour and transparent backgrounds, rotating with the environment and following the Shadow
+      switch), and the viewport casts a live 1024×1024 PCSS soft shadow from the environment's
+      dominant light.
 - [ ] Rough metals as bright as the path tracer makes them: the viewport blurs reflections
       by roughness from a box-filtered map; a GGX-prefiltered map would match (bead-blasted
       aluminium's sides still read darker than in a render).

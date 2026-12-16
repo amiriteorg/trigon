@@ -57,6 +57,9 @@ pub struct Settings {
     /// How far in front of the eye, along the view, things are sharp (mm); 0 is the camera's
     /// distance to its target.
     pub focus_distance: f64,
+    /// Catch shadows on a horizontal floor resting under the scene's bottom (`false` by default
+    /// so material and furnace tests stay unobstructed).
+    pub ground_shadow: bool,
 }
 
 impl Default for Settings {
@@ -77,6 +80,7 @@ impl Default for Settings {
             denoise: false,
             aperture: 0.0,
             focus_distance: 0.0,
+            ground_shadow: false,
         }
     }
 }
@@ -546,14 +550,25 @@ impl Tracer {
         // The lens: its radius, and the focus distance along the view (none for orthographic).
         let aperture = if ortho || !settings.aperture.is_finite() { 0.0 } else { settings.aperture.max(0.0) };
         let focus = if settings.focus_distance > 0.0 && settings.focus_distance.is_finite() { settings.focus_distance } else { cam.distance };
+        // Ground shadow catcher: a horizontal floor at the lowest point of the scene along the
+        // environment's up axis (`row(2)`), normalised by unoccluded upper-hemisphere irradiance.
+        let ground_n = row(2);
+        let ground_z = scene
+            .triangles
+            .iter()
+            .flat_map(|t| t.v)
+            .map(|v| Vec3::new(f64::from(v[0]), f64::from(v[1]), f64::from(v[2])).dot(ground_n))
+            .fold(f64::INFINITY, f64::min);
+        let sky_irrad = env.sky_irradiance();
+        let ground_on = settings.ground_shadow && ground_z.is_finite() && sky_irrad > 0.0 && sky_irrad.is_finite();
         Ok([
             f(eye, if ortho { 1.0 } else { 0.0 }),
             f(fwd, aperture as f32),
             f(right, focus as f32),
-            f(up, 0.0),
-            f(row(0), 0.0),
-            f(row(1), 0.0),
-            f(row(2), 0.0),
+            f(up, if ground_on { 1.0 } else { 0.0 }),
+            f(row(0), if ground_on { ground_z as f32 } else { 0.0 }),
+            f(row(1), if ground_on { sky_irrad as f32 } else { 0.0 }),
+            f(ground_n, 0.0),
             [settings.width, settings.height, 0, settings.height],
             [tri, mat, count(scene.triangles.len())?, count(bvh.nodes.len())?],
             [0, settings.seed, settings.max_bounces, env.width()],

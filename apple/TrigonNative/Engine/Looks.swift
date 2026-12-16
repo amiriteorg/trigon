@@ -218,6 +218,7 @@ struct Looks: Equatable, Sendable {
                 case "rotation_deg": back[key] = scene.rotation
                 case "exposure_ev": back[key] = scene.exposure
                 case "background": back[key] = LookScene.backgroundJSON(scene.background, scene.backgroundColor)
+                case "ground_shadow": back[key] = scene.groundShadow
                 case "animation": back[key] = scene.clip?.json ?? NSNull()
                 case "camera": back[key] = scene.camera?.json ?? NSNull()
                 case "depth_of_field": back[key] = scene.depthOfFieldJSON

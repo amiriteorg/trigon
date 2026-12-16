@@ -40,6 +40,17 @@ pub struct Tables {
     pub total: f32,
 }
 
+/// The environment's dominant upper-hemisphere light, for casting a studio shadow.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct KeyLight {
+    /// Unit direction towards the light in the environment frame (+Z up).
+    pub direction: Vec3,
+    /// How concentrated the light is in [0, 1] (0: even overcast sky; 1: a tight sun).
+    pub concentration: f32,
+    /// Angular radius of the light, radians (smaller = crisper shadow edges).
+    pub spread: f32,
+}
+
 pub fn luminance(c: [f32; 3]) -> f32 {
     0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
 }
@@ -230,6 +241,130 @@ impl Environment {
     pub fn radiance(&self, d: Vec3) -> [f32; 3] {
         let (x, y, _) = self.pixel_of(d);
         self.texel(x, y)
+    }
+
+    /// Unoccluded diffuse irradiance from the upper hemisphere (`+Z`) onto a horizontal ground
+    /// plane, in luminance units (`∫_{z>0} L(ω) cos(θ) dω`). Exact for piecewise-constant texels.
+    pub fn sky_irradiance(&self) -> f64 {
+        let (w, h) = (f64::from(self.width), f64::from(self.height));
+        let half = PI * 0.5;
+        let mut total = 0.0;
+        for y in 0..self.height {
+            let t0 = PI * f64::from(y) / h;
+            if t0 >= half {
+                break;
+            }
+            let t1 = (PI * f64::from(y + 1) / h).min(half);
+            // ∫_{t0}^{t1} cos(t) sin(t) dt = (sin²(t1) - sin²(t0)) / 2, times dphi = 2π / W.
+            let ring = (PI / w) * (t1.sin().powi(2) - t0.sin().powi(2));
+            let row: f64 = (0..self.width).map(|x| f64::from(luminance(self.texel(x, y)))).sum();
+            total += ring * row;
+        }
+        total
+    }
+
+    /// The brightest light in the upper hemisphere (`+Z`), found by integrating floor irradiance
+    /// (`luminance * cos(θ) dω`) over a 20° cone so a dominant softbox or sun wins over a narrow
+    /// grazing rim. `None` when the upper hemisphere is black.
+    pub fn key_light(&self) -> Option<KeyLight> {
+        const NA: usize = 32;
+        const NE: usize = 8;
+        const N: usize = NA * NE;
+        let (w, h) = (f64::from(self.width), f64::from(self.height));
+        let half = PI * 0.5;
+        let mut bin_w = [0.0f64; N];
+        let mut bin_cos_omega = [0.0f64; N];
+        let mut bin_dir = [Vec3::ZERO; N];
+        let mut total_w = 0.0f64;
+        for y in 0..self.height {
+            let t0 = PI * f64::from(y) / h;
+            if t0 >= half {
+                break;
+            }
+            let t1 = (PI * f64::from(y + 1) / h).min(half);
+            let ring = (PI / w) * (t1.sin().powi(2) - t0.sin().powi(2));
+            let theta = 0.5 * (t0 + t1);
+            let ie = ((theta / half * NE as f64) as usize).min(NE - 1);
+            let (st, ct) = (theta.sin(), theta.cos());
+            for x in 0..self.width {
+                let phi = 2.0 * PI * (f64::from(x) + 0.5) / w;
+                let ia = ((f64::from(x) / w * NA as f64) as usize).min(NA - 1);
+                let b = ie * NA + ia;
+                let d = Vec3::new(st * phi.cos(), st * phi.sin(), ct);
+                let wt = f64::from(luminance(self.texel(x, y))) * ring;
+                bin_w[b] += wt;
+                bin_cos_omega[b] += ring;
+                bin_dir[b] += d * wt;
+                total_w += wt;
+            }
+        }
+        if total_w <= 0.0 || !total_w.is_finite() {
+            return None;
+        }
+        let mut centre = [Vec3::Z; N];
+        for ie in 0..NE {
+            let theta = half * (ie as f64 + 0.5) / NE as f64;
+            for ia in 0..NA {
+                let phi = 2.0 * PI * (ia as f64 + 0.5) / NA as f64;
+                let b = ie * NA + ia;
+                centre[b] = bin_dir[b].normalized().unwrap_or_else(|| Vec3::new(theta.sin() * phi.cos(), theta.sin() * phi.sin(), theta.cos()));
+            }
+        }
+        let cos_cone = 20f64.to_radians().cos();
+        let mean_density = total_w / PI;
+        let mut best = 0usize;
+        let mut best_excess = f64::NEG_INFINITY;
+        let mut best_cone_w = 0.0;
+        let mut best_cone_cos_omega = 0.0;
+        for i in 0..N {
+            let mut cw = 0.0;
+            let mut co = 0.0;
+            for j in 0..N {
+                if centre[i].dot(centre[j]) >= cos_cone {
+                    cw += bin_w[j];
+                    co += bin_cos_omega[j];
+                }
+            }
+            let excess = cw - mean_density * co;
+            if excess > best_excess || (excess == best_excess && cw > best_cone_w) {
+                best = i;
+                best_excess = excess;
+                best_cone_w = cw;
+                best_cone_cos_omega = co;
+            }
+        }
+        // Centroid direction and angular spread of the light above the sky mean inside the winning cone.
+        let mut dir_excess = Vec3::ZERO;
+        let mut dir_all = Vec3::ZERO;
+        for j in 0..N {
+            if centre[best].dot(centre[j]) >= cos_cone {
+                dir_all += bin_dir[j];
+                let ex = (bin_w[j] - mean_density * bin_cos_omega[j]).max(0.0);
+                dir_excess += centre[j] * ex;
+            }
+        }
+        let direction = dir_excess.normalized().or_else(|| dir_all.normalized()).unwrap_or(Vec3::Z);
+        let gain = if best_cone_cos_omega > 0.0 { (best_cone_w / best_cone_cos_omega) / mean_density } else { 1.0 };
+        let concentration = (((gain - 1.0) / (gain + 3.0)).clamp(0.0, 1.0)) as f32;
+        let (mut ang_ex, mut w_ex, mut ang_all, mut w_all) = (0.0, 0.0, 0.0, 0.0);
+        for j in 0..N {
+            if centre[best].dot(centre[j]) >= cos_cone {
+                let angle = direction.dot(centre[j]).clamp(-1.0, 1.0).acos();
+                let ex = (bin_w[j] - mean_density * bin_cos_omega[j]).max(0.0);
+                ang_ex += ex * angle;
+                w_ex += ex;
+                ang_all += bin_w[j] * angle;
+                w_all += bin_w[j];
+            }
+        }
+        let spread = if w_ex > 0.0 && concentration > 0.15 {
+            ang_ex / w_ex
+        } else if w_all > 0.0 {
+            ang_all / w_all
+        } else {
+            0.3
+        };
+        Some(KeyLight { direction, concentration, spread: spread.clamp(0.03, 0.40) as f32 })
     }
 
     /// The packed sampling tables.
@@ -433,6 +568,36 @@ mod tests {
         );
         assert!(dark.0 < softbox.0, "the dark stage is darkest");
         assert!(overcast.1 / overcast.0 < 3.0, "overcast is even: {overcast:?}");
+        Ok(())
+    }
+
+    /// Sky irradiance is π for unit radiance; key_light finds the sunset sun and dark key light,
+    /// while overcast reads nearly unconcentrated and overhead.
+    #[test]
+    fn sky_irradiance_and_key_light_describe_each_preset() -> std::result::Result<(), String> {
+        let unit = Environment::constant([1.0; 3]).got()?;
+        assert!((unit.sky_irradiance() - PI).abs() < 1e-9, "unit sky irradiance: {}", unit.sky_irradiance());
+        let black = Environment::constant([0.0; 3]).got()?;
+        assert_eq!(black.sky_irradiance(), 0.0);
+        assert!(black.key_light().is_none());
+
+        let sunset = Environment::preset("sunset").got()?.key_light().got()?;
+        let sun_dir = Vec3::new(1.0, -0.4, 0.12).normalized().got()?;
+        assert!(sunset.direction.dot(sun_dir) > 0.99, "sunset key {sunset:?} vs sun {sun_dir:?}");
+        assert!(sunset.concentration > 0.5, "sunset should be concentrated: {sunset:?}");
+
+        let dark = Environment::preset("dark").got()?.key_light().got()?;
+        let dark_key = Vec3::new(1.0, -1.0, 0.8).normalized().got()?;
+        assert!(dark.direction.dot(dark_key) > 0.96, "dark key {dark:?} vs key {dark_key:?}");
+        assert!(dark.concentration > 0.4, "dark should be concentrated: {dark:?}");
+
+        let overcast = Environment::preset("overcast").got()?.key_light().got()?;
+        assert!(overcast.direction.z > 0.85, "overcast should be overhead: {overcast:?}");
+        assert!(overcast.concentration < 0.15, "overcast should be nearly even: {overcast:?}");
+        assert!(sunset.spread < overcast.spread, "sunset sharper than overcast: {sunset:?} vs {overcast:?}");
+
+        let studio = Environment::preset("studio").got()?.key_light().got()?;
+        assert!(studio.direction.z > 0.3 && studio.concentration > overcast.concentration, "studio {studio:?}");
         Ok(())
     }
 }

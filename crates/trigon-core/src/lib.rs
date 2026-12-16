@@ -178,6 +178,13 @@ pub fn studio_map(name: &str, irradiance: bool) -> Option<(u32, u32, Vec<[f32; 4
     if irradiance { trigon_render::env::Environment::preset(name).map(|e| irradiance_of(&e)) } else { environment_map(name) }
 }
 
+/// Environment `name`'s dominant upper-hemisphere light: unit direction (environment frame, +Z up),
+/// concentration in [0, 1] and angular spread in radians.
+pub fn studio_key_light(name: &str) -> Option<([f32; 3], f32, f32)> {
+    let k = trigon_render::env::Environment::preset(name)?.key_light()?;
+    Some(([k.direction.x as f32, k.direction.y as f32, k.direction.z as f32], k.concentration, k.spread))
+}
+
 /// A study's results carried onto a body's scene vertices.
 #[derive(Clone, Debug, Default)]
 struct SimResults {
@@ -1431,7 +1438,7 @@ impl Core {
             camera: camera.to_engine(),
             width,
             height,
-            background: [0, 0, 0],
+            background: trigon_render::gpu::Settings::default().background,
             transparent_background: false,
         };
         let options = JobOptions { samples, max_depth: 8, ..Default::default() };
@@ -3504,6 +3511,20 @@ mod tests {
         core.set_look(&json!({ "scene": { "camera": null, "depth_of_field": null } }))?;
         let scene = core.looks()["scene"].clone();
         if scene["camera"].is_null() && scene["depth_of_field"].is_null() { Ok(()) } else { Err(format!("not cleared: {scene}")) }
+    }
+
+    /// Each preset reports a dominant upper-hemisphere light for the viewport's shadow map;
+    /// unknown presets return none.
+    #[test]
+    fn studio_presets_report_their_key_light() -> Result<(), String> {
+        for name in trigon_render::env::Environment::PRESETS {
+            let (dir, conc, spread) = studio_key_light(name).ok_or_else(|| format!("missing key light for {name}"))?;
+            let len = (dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]).sqrt();
+            if (len - 1.0).abs() > 1e-4 || dir[2] <= 0.0 || !(0.0..=1.0).contains(&conc) || spread <= 0.0 {
+                return Err(format!("bad key light for {name}: {dir:?} conc={conc} spread={spread}"));
+            }
+        }
+        if studio_key_light("unknown").is_some() { Err("unknown preset returned a key light".into()) } else { Ok(()) }
     }
 
     /// A design shown in inches is drawn in inches: its dimensions and the title block's units.

@@ -77,4 +77,34 @@ final class RenderCameraTests: XCTestCase {
         XCTAssertEqual(simd_length(alongY.right), 1, accuracy: 1e-9)
         XCTAssertEqual(simd_length(alongY.upward), 1, accuracy: 1e-9)
     }
+
+    func testGroundShadowUndoes() throws {
+        let looks = Looks(json: ["scene": ["ground_shadow": true]])
+        let back = try XCTUnwrap(looks.inverse(of: ["scene": ["ground_shadow": false]])?["scene"] as? [String: Any])
+        XCTAssertEqual(back["ground_shadow"] as? Bool, true)
+    }
+
+    func testShadowProjectionMapsCastShadowBehindOccluderAndRotates() {
+        let lo = SIMD3<Double>(-10, -10, 0), hi = SIMD3<Double>(10, 10, 40)
+        let envDir = simd_normalize(SIMD3<Double>(1, -1, 0.8))
+        let light0 = ShadowProjection.worldLight(envDirection: envDir, rotation: 0)
+        let proj = ShadowProjection.build(min: lo, max: hi, lightDir: light0)
+        // Top corner (10, -10, 40) casts a shadow onto z = 0 along -light0.
+        let top = SIMD3<Double>(10, -10, 40)
+        let t = (top.z - lo.z) / light0.z
+        let ground = SIMD3<Double>(top.x - light0.x * t, top.y - light0.y * t, lo.z)
+        let pTop = proj.lightViewProj * SIMD4<Float>(Float(top.x), Float(top.y), Float(top.z), 1)
+        let pGround = proj.lightViewProj * SIMD4<Float>(Float(ground.x), Float(ground.y), Float(ground.z), 1)
+        XCTAssertEqual(pTop.x, pGround.x, accuracy: 1e-4, "shadow lands on the exact same light-space X")
+        XCTAssertEqual(pTop.y, pGround.y, accuracy: 1e-4, "shadow lands on the exact same light-space Y")
+        XCTAssertGreaterThan(pGround.z, pTop.z + 0.05, "ground is strictly further from the light than the top corner")
+        XCTAssertTrue(pGround.x > -1 && pGround.x < 1 && pGround.y > -1 && pGround.y < 1 && pGround.z > 0 && pGround.z < 1)
+        XCTAssertTrue(Float(ground.x) >= proj.quadMin.x && Float(ground.x) <= proj.quadMax.x)
+        XCTAssertTrue(Float(ground.y) >= proj.quadMin.y && Float(ground.y) <= proj.quadMax.y)
+        // Rotating the environment by 180 degrees flips the light's XY direction.
+        let light180 = ShadowProjection.worldLight(envDirection: envDir, rotation: .pi)
+        XCTAssertEqual(light180.x, -light0.x, accuracy: 1e-9)
+        XCTAssertEqual(light180.y, -light0.y, accuracy: 1e-9)
+        XCTAssertEqual(light180.z, light0.z, accuracy: 1e-9)
+    }
 }

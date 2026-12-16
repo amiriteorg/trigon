@@ -390,31 +390,107 @@ fragment float4 backdrop_fragment(BackdropOut in [[stage_in]], constant Backdrop
     return float4(acesDisplay(c * b.envIntensity * b.exposure), 1);
 }
 
+struct ShadowUniforms {
+    float4x4 lightViewProj;
+    float4 clip;
+    uint sectioned;
+    uint pad0;
+    uint pad1;
+    uint pad2;
+};
+
+struct ShadowOut {
+    float4 position [[position]];
+    float3 world;
+};
+
+vertex ShadowOut shadow_vertex(VIn in [[stage_in]], uint vid [[vertex_id]],
+                               constant ShadowUniforms &s [[buffer(1)]],
+                               device const float *motion [[buffer(5)]],
+                               constant float &swing [[buffer(6)]]) {
+    float3 p = in.position;
+    if (swing != 0.0) p += float3(motion[3 * vid], motion[3 * vid + 1], motion[3 * vid + 2]) * swing;
+    ShadowOut o;
+    o.position = s.lightViewProj * float4(p, 1);
+    o.world = p;
+    return o;
+}
+
+fragment void shadow_fragment(ShadowOut in [[stage_in]], constant ShadowUniforms &s [[buffer(1)]]) {
+    if (s.sectioned != 0 && dot(in.world, s.clip.xyz) > s.clip.w) discard_fragment();
+}
+
+// Sixteen points on the unit disk (Vogel spiral), rotated per pixel so soft penumbrae read smoothly.
+constant float2 kShadowDisk[16] = {
+    float2( 0.1767,  0.0000), float2(-0.2255,  0.2055), float2( 0.0327, -0.3941), float2( 0.3052,  0.3490),
+    float2(-0.5205, -0.0972), float2( 0.4832, -0.3358), float2(-0.1844,  0.6165), float2(-0.2647, -0.6305),
+    float2( 0.6596,  0.3081), float2(-0.7524,  0.1753), float2( 0.5008, -0.6331), float2(-0.0298,  0.8442),
+    float2(-0.5210, -0.7130), float2( 0.8693,  0.2923), float2(-0.8808,  0.3547), float2( 0.5621, -0.8087),
+};
+
+constexpr sampler shadowSampler(coord::normalized, filter::linear, address::clamp_to_edge, compare_func::greater);
+constexpr sampler shadowDepthSampler(coord::normalized, filter::nearest, address::clamp_to_edge);
+
 struct GroundUniforms {
     float4x4 viewProj;
-    float4 centre;        // xy the model's middle, z the ground's height
-    float4 extent;        // xy half the model's footprint
-    float3 eye;
-    float strength;
+    float4x4 lightViewProj;
+    float4 centre;        // xy the model's middle, z the ground's height, w shadow depth bias
+    float4 extent;        // xy half the model's footprint, z cast shadow strength, w contact shadow strength
+    float4 quad;          // xy ground quad min XY, zw ground quad max XY
+    float4 eye;           // xyz camera eye, w tan(spread) * mapDepth / mapWidth (PCSS penumbra scale)
 };
 
 struct GroundOut { float4 position [[position]]; float3 world; };
 
 vertex GroundOut ground_vertex(uint vid [[vertex_id]], constant GroundUniforms &g [[buffer(0)]]) {
-    float2 corner = float2((vid & 1) ? 1.0 : -1.0, (vid & 2) ? 1.0 : -1.0);
-    float3 p = float3(g.centre.xy + corner * g.extent.xy * 3.0, g.centre.z);
+    float2 xy = float2((vid & 1) ? g.quad.z : g.quad.x, (vid & 2) ? g.quad.w : g.quad.y);
+    float3 p = float3(xy, g.centre.z);
     GroundOut o;
     o.position = g.viewProj * float4(p, 1);
     o.world = p;
     return o;
 }
 
-// A shadow catcher: nothing but the soft shadow the model lays on the floor under it, darkest
-// in the middle of its footprint and fading out past its edge. Seen from below, nothing.
-fragment float4 ground_fragment(GroundOut in [[stage_in]], constant GroundUniforms &g [[buffer(0)]]) {
+// A shadow catcher: soft contact shadow under the model's footprint combined with the directional
+// shadow cast from the environment's brightest light (distance-dependent PCSS soft penumbra).
+fragment float4 ground_fragment(GroundOut in [[stage_in]], constant GroundUniforms &g [[buffer(0)]],
+                                depth2d<float> shadowMap [[texture(0)]]) {
     if (g.eye.z < g.centre.z) discard_fragment();
     float2 q = (in.world.xy - g.centre.xy) / max(g.extent.xy, float2(1e-3));
-    float d = length(q);
-    float shadow = (1.0 - smoothstep(0.35, 1.45, d)) * g.strength;
+    float contact = (1.0 - smoothstep(0.35, 1.45, length(q))) * g.extent.w;
+    float castShadow = 0.0;
+    float4 lclip = g.lightViewProj * float4(in.world, 1.0);
+    float3 lndc = lclip.xyz / max(lclip.w, 1e-6);
+    float2 uv = float2(lndc.x * 0.5 + 0.5, 0.5 - lndc.y * 0.5);
+    if (uv.x > 0.002 && uv.x < 0.998 && uv.y > 0.002 && uv.y < 0.998 && lndc.z > 0.0 && lndc.z < 1.0) {
+        float angle = fract(52.9829189 * fract(dot(in.position.xy, float2(0.06711056, 0.00583715)))) * (2.0 * M_PI_F);
+        float c = cos(angle), s = sin(angle);
+        float2x2 spin = float2x2(c, s, -s, c);
+        float depth = lndc.z - g.centre.w;
+        float searchR = clamp(g.eye.w * 0.30, 0.008, 0.065);
+        float blockerSum = 0.0;
+        float blockers = 0.0;
+        for (int i = 0; i < 8; i++) {
+            float2 tap = uv + (spin * kShadowDisk[i * 2]) * searchR;
+            float d = shadowMap.sample(shadowDepthSampler, tap);
+            if (d < depth) {
+                blockerSum += d;
+                blockers += 1.0;
+            }
+        }
+        if (blockers > 0.0) {
+            float height = max(lndc.z - blockerSum / blockers, 0.0);
+            float penumbra = clamp(height * g.eye.w, 0.0025, 0.065);
+            float sum = 0.0;
+            for (int i = 0; i < 16; i++) {
+                float2 tap = uv + (spin * kShadowDisk[i]) * penumbra;
+                sum += shadowMap.sample_compare(shadowSampler, tap, depth);
+            }
+            float atten = 1.0 / (1.0 + height * 0.85);
+            castShadow = (sum / 16.0) * g.extent.z * atten;
+        }
+    }
+    float shadow = 1.0 - (1.0 - contact) * (1.0 - castShadow);
+    if (shadow < 0.002) discard_fragment();
     return float4(0, 0, 0, shadow);
 }

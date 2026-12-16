@@ -228,3 +228,90 @@ struct Camera: Equatable {
         orientation = simd_normalize(q * orientation)
     }
 }
+
+/// Orthographic shadow projection for casting the studio environment's brightest light onto the
+/// ground plane `z = min.z`: light view-projection matrix (Metal clip Z in [0, 1], 0 nearest
+/// the light) and world-space ground quad XY bounds covering both the model and its cast shadow.
+struct ShadowProjection: Equatable {
+    var lightViewProj: simd_float4x4
+    var quadMin: SIMD2<Float>
+    var quadMax: SIMD2<Float>
+    var mapWidth: Float
+    var mapDepth: Float
+
+    /// Rotates an environment-frame direction (+Z up) by `+rotation` radians about +Z (the
+    /// inverse of `Shaders.metal`'s `envUV` turn `Rz(-rotation)`), clamping grazing elevations so
+    /// low-sun shadows stay long and crisp without blowing up the shadow map.
+    static func worldLight(envDirection: SIMD3<Double>, rotation: Double) -> SIMD3<Double> {
+        let c = cos(rotation), s = sin(rotation)
+        let raw = SIMD3<Double>(c * envDirection.x - s * envDirection.y,
+                                s * envDirection.x + c * envDirection.y,
+                                envDirection.z)
+        let len = simd_length(raw)
+        if len < 1e-9 { return SIMD3(0, 0, 1) }
+        var d = raw / len
+        if d.z < 0.18 {
+            let xy = hypot(d.x, d.y)
+            if xy < 1e-9 { return SIMD3(0, 0, 1) }
+            let k = sqrt(1 - 0.18 * 0.18) / xy
+            d = SIMD3(d.x * k, d.y * k, 0.18)
+        }
+        return d
+    }
+
+    static func build(min lo: SIMD3<Double>, max hi: SIMD3<Double>, lightDir: SIMD3<Double>) -> ShadowProjection {
+        let l = worldLight(envDirection: lightDir, rotation: 0)
+        let refUp = abs(l.z) < 0.99 ? SIMD3<Double>(0, 0, 1) : SIMD3<Double>(0, 1, 0)
+        let right = simd_normalize(simd_cross(refUp, l))
+        let up = simd_cross(l, right)
+
+        let corners: [SIMD3<Double>] = [
+            SIMD3(lo.x, lo.y, lo.z), SIMD3(hi.x, lo.y, lo.z), SIMD3(lo.x, hi.y, lo.z), SIMD3(hi.x, hi.y, lo.z),
+            SIMD3(lo.x, lo.y, hi.z), SIMD3(hi.x, lo.y, hi.z), SIMD3(lo.x, hi.y, hi.z), SIMD3(hi.x, hi.y, hi.z),
+        ]
+        var minX = Double.infinity, maxX = -Double.infinity
+        var minY = Double.infinity, maxY = -Double.infinity
+        var minZ = Double.infinity, maxZ = -Double.infinity
+        var qMin = SIMD2<Double>(lo.x, lo.y)
+        var qMax = SIMD2<Double>(hi.x, hi.y)
+        for p in corners {
+            let lx = simd_dot(p, right), ly = simd_dot(p, up), lz = simd_dot(p, l)
+            minX = min(minX, lx); maxX = max(maxX, lx)
+            minY = min(minY, ly); maxY = max(maxY, ly)
+            minZ = min(minZ, lz); maxZ = max(maxZ, lz)
+            let t = (p.z - lo.z) / l.z
+            let g = SIMD3<Double>(p.x - l.x * t, p.y - l.y * t, lo.z)
+            qMin = simd_min(qMin, SIMD2(g.x, g.y))
+            qMax = simd_max(qMax, SIMD2(g.x, g.y))
+            let gLz = simd_dot(g, l)
+            minZ = min(minZ, gLz); maxZ = max(maxZ, gLz)
+        }
+        let spanXY = max(maxX - minX, maxY - minY, 1.0)
+        let padXY = spanXY * 0.22
+        let halfSpan = spanXY * 0.5 + padXY
+        let cx = 0.5 * (minX + maxX), cy = 0.5 * (minY + maxY)
+        let spanZ = max(maxZ - minZ, 1.0)
+        let padZ = spanZ * 0.1 + 1.0
+        let nearL = maxZ + padZ
+        let farL = minZ - padZ
+        let depth = nearL - farL
+
+        let sx = 1.0 / halfSpan
+        let sz = -1.0 / depth
+        let m = simd_float4x4(columns: (
+            SIMD4<Float>(Float(right.x * sx), Float(up.x * sx), Float(l.x * sz), 0),
+            SIMD4<Float>(Float(right.y * sx), Float(up.y * sx), Float(l.y * sz), 0),
+            SIMD4<Float>(Float(right.z * sx), Float(up.z * sx), Float(l.z * sz), 0),
+            SIMD4<Float>(Float(-cx * sx),     Float(-cy * sx),  Float(nearL / depth), 1)
+        ))
+        let modelHalf = SIMD2<Double>(max((hi.x - lo.x) * 0.5, 1.0), max((hi.y - lo.y) * 0.5, 1.0))
+        let qPad = max(modelHalf.x, modelHalf.y) * 2.0 + padXY
+        return ShadowProjection(
+            lightViewProj: m,
+            quadMin: SIMD2<Float>(Float(qMin.x - qPad), Float(qMin.y - qPad)),
+            quadMax: SIMD2<Float>(Float(qMax.x + qPad), Float(qMax.y + qPad)),
+            mapWidth: Float(halfSpan * 2.0),
+            mapDepth: Float(depth)
+        )
+    }
+}
