@@ -95,7 +95,7 @@ struct MaterialSwatch: View {
         }
         .frame(width: size, height: size)
         .shadow(color: glow ? base.opacity(0.8) : .clear, radius: glow ? size * 0.2 : 0)
-        .overlay(Circle().stroke(selected ? Theme.text : Theme.border, lineWidth: selected ? 2.5 : 1).padding(-2.5))
+        .overlay(Circle().stroke(selected ? Theme.text : Theme.border, lineWidth: selected ? 2.5 : 1).padding(-Theme.Space.xxs))
     }
 }
 
@@ -132,20 +132,20 @@ struct AppearancePanel: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Theme.Space.lg) {
             PanelHeader(icon: "tg_appearance", title: "Appearance", close: close)
             Text(body_.map { "On \($0)" } ?? "Tap a body or a face, then a material, or drag a material onto the model.")
-                .font(.system(size: 11)).foregroundStyle(Theme.dim)
+                .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
             if face != nil {
                 Picker("Apply to", selection: $faceOnly) { Text("This face").tag(true); Text("Whole body").tag(false) }
                     .labelsHidden().pickerStyle(.segmented)
             }
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
+                HStack(spacing: Theme.Space.sm) {
                     ForEach(looks.categories, id: \.self) { c in
                         Button { withAnimation(Theme.spring) { category = c } } label: {
-                            Text(LookMaterial.categoryName(c)).font(.system(size: 12, weight: category == c ? .semibold : .regular))
-                                .padding(.horizontal, 12).frame(height: 32)
+                            Text(LookMaterial.categoryName(c)).font(Theme.font(.body, weight: category == c ? .semibold : .regular))
+                                .padding(.horizontal, Theme.Space.xl).frame(height: 32)
                                 .background(category == c ? Theme.field : .clear, in: Capsule())
                                 .overlay(Capsule().stroke(Theme.border, lineWidth: category == c ? 0 : 1))
                                 .contentShape(Capsule())
@@ -156,12 +156,12 @@ struct AppearancePanel: View {
                 }
             }
             ScrollView {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 10) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Theme.Space.md), count: 4), spacing: Theme.Space.lg) {
                     ForEach(looks.materials(in: category)) { m in
                         Button { assign(m.id, onFace, nil) } label: {
-                            VStack(spacing: 4) {
+                            VStack(spacing: Theme.Space.xs) {
                                 MaterialSwatch(material: m, selected: currentLibrary?.id == m.id)
-                                Text(m.name).font(.system(size: 11)).lineLimit(2).minimumScaleFactor(0.8).multilineTextAlignment(.center)
+                                Text(m.name).font(Theme.font(.caption)).lineLimit(2).minimumScaleFactor(0.8).multilineTextAlignment(.center)
                                     .foregroundStyle(Theme.dim).frame(height: 28, alignment: .top)
                             }
                             .contentShape(Rectangle())
@@ -178,8 +178,8 @@ struct AppearancePanel: View {
             }
             .frame(maxHeight: 330)
             if let m = currentLibrary, body_ != nil {
-                HStack(spacing: 10) {
-                    Text("Colour").font(.system(size: 12)).foregroundStyle(Theme.dim)
+                HStack(spacing: Theme.Space.lg) {
+                    Text("Colour").font(Theme.font(.body)).foregroundStyle(Theme.dim)
                     ColorPicker("Colour of \(m.name)", selection: Binding(get: { Self.display(m.color) }, set: { c in
                         assign(m.id, onFace, Self.linear(c))
                     }), supportsOpacity: false)
@@ -189,10 +189,10 @@ struct AppearancePanel: View {
             }
             if current != nil {
                 Button(onFace ? "Use the body's material on this face" : "Use the design's own colour") { clear(onFace) }
-                    .font(.system(size: 11)).buttonStyle(.plain).foregroundStyle(Theme.dim)
+                    .font(Theme.font(.caption)).buttonStyle(.plain).foregroundStyle(Theme.dim)
             }
         }
-        .padding(14)
+        .padding(Theme.Space.panel)
         .frame(width: Theme.panelWidth)
         .foregroundStyle(Theme.text)
         .glassPane()
@@ -238,10 +238,10 @@ struct ScenePanel: View {
     @State private var focus = 0.0
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: Theme.Space.xl) {
             PanelHeader(icon: "tg_environment_map", title: "Scene", close: close)
             row("Lighting") {
-                HStack(spacing: 6) {
+                HStack(spacing: Theme.Space.sm) {
                     lightingMenu
                     pill("HDR…") { pickHDR() }
                         .accessibilityLabel("Choose HDR from Files")
@@ -284,7 +284,7 @@ struct ScenePanel: View {
             Rectangle().fill(Theme.border).frame(height: 1)
             camera
         }
-        .padding(14)
+        .padding(Theme.Space.panel)
         .frame(width: Theme.panelWidth)
         .foregroundStyle(Theme.text)
         .glassPane()
@@ -315,7 +315,7 @@ struct ScenePanel: View {
     /// what is in focus.
     @ViewBuilder private var camera: some View {
         row("Camera") {
-            HStack(spacing: 6) {
+            HStack(spacing: Theme.Space.sm) {
                 if let saved = looks.scene.camera {
                     pill("Go To") { goTo(saved) }
                     pill("Update") { keepView(fov: saved.fov) }
@@ -333,7 +333,7 @@ struct ScenePanel: View {
             }
         } else {
             Text("Renders the view as it is. Keep a view to render from it every time, with its own lens.")
-                .font(.system(size: 11)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+                .font(Theme.font(.caption)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
         }
         row("Focus") {
             Toggle("", isOn: Binding(get: { looks.scene.fStop != nil }, set: { on in
@@ -341,7 +341,7 @@ struct ScenePanel: View {
             }))
             .labelsHidden().fixedSize().tint(Theme.accent)
             .accessibilityLabel("Depth of field")
-            Text(looks.scene.fStop == nil ? "Everything sharp" : "Depth of field").font(.system(size: 11)).foregroundStyle(Theme.dim)
+            Text(looks.scene.fStop == nil ? "Everything sharp" : "Depth of field").font(Theme.font(.caption)).foregroundStyle(Theme.dim)
             Spacer(minLength: 0)
         }
         if looks.scene.fStop != nil {
@@ -378,12 +378,12 @@ struct ScenePanel: View {
             Divider()
             Button { pickHDR() } label: { Label("Choose HDR from Files…", systemImage: "folder") }
         } label: {
-            HStack(spacing: 6) {
-                Text(currentLabel).font(.system(size: 13)).lineLimit(1).truncationMode(.tail)
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.dim)
+            HStack(spacing: Theme.Space.sm) {
+                Text(currentLabel).font(Theme.font(.title)).lineLimit(1).truncationMode(.tail)
+                Image(systemName: "chevron.up.chevron.down").font(Theme.font(.footnote, weight: .semibold)).foregroundStyle(Theme.dim)
             }
             .foregroundStyle(Theme.text)
-            .padding(.horizontal, 10)
+            .padding(.horizontal, Theme.Space.lg)
             .frame(minHeight: 32)
             .background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.controlRadius))
             .contentShape(Rectangle())
@@ -403,8 +403,8 @@ struct ScenePanel: View {
 
     private func pill(_ title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title).font(.system(size: 12, weight: .medium))
-                .padding(.horizontal, 10).padding(.vertical, 5)
+            Text(title).font(Theme.font(.body, weight: .medium))
+                .padding(.horizontal, Theme.Space.lg).padding(.vertical, Theme.Space.sm)
                 .background(Theme.field, in: Capsule())
         }
         .buttonStyle(.plain)
@@ -414,18 +414,18 @@ struct ScenePanel: View {
     private func valueSlider(_ label: String, value: Binding<Double>, range: ClosedRange<Double>, text: @escaping (Double) -> String,
                              commit: @escaping (Double) -> Void) -> some View {
         row(label) {
-            HStack(spacing: 8) {
+            HStack(spacing: Theme.Space.md) {
                 Slider(value: value, in: range) { editing in if !editing { commit(value.wrappedValue) } }
                     .tint(Theme.accent)
-                Text(text(value.wrappedValue)).font(.system(size: 11).monospacedDigit())
+                Text(text(value.wrappedValue)).font(Theme.font(.caption, monospacedDigits: true))
                     .foregroundStyle(Theme.dim).frame(width: 56, alignment: .trailing)
             }
         }
     }
 
     private func row<C: View>(_ label: String, @ViewBuilder _ content: () -> C) -> some View {
-        HStack(spacing: 10) {
-            Text(label).font(.system(size: 12)).foregroundStyle(Theme.dim).frame(width: 76, alignment: .leading)
+        HStack(spacing: Theme.Space.lg) {
+            Text(label).font(Theme.font(.body)).foregroundStyle(Theme.dim).frame(width: 76, alignment: .leading)
             content().frame(maxWidth: .infinity, alignment: .leading)
         }
     }
@@ -433,11 +433,11 @@ struct ScenePanel: View {
     /// A slider that changes the scene once, when the drag ends (one undo step per change).
     private func slider(_ label: String, value: Binding<Double>, range: ClosedRange<Double>, key: String, format: String) -> some View {
         row(label) {
-            HStack(spacing: 8) {
+            HStack(spacing: Theme.Space.md) {
                 Slider(value: value, in: range) { editing in if !editing { set([key: value.wrappedValue]) } }
                     .tint(Theme.accent)
                     .onChange(of: value.wrappedValue) { _, v in live(looks.scene.with(key, v)) }
-                Text(String(format: format, value.wrappedValue)).font(.system(size: 11).monospacedDigit())
+                Text(String(format: format, value.wrappedValue)).font(Theme.font(.caption, monospacedDigits: true))
                     .foregroundStyle(Theme.dim).frame(width: 56, alignment: .trailing)
             }
         }
@@ -450,13 +450,13 @@ struct PanelHeader: View {
     let title: String
     var close: () -> Void
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Theme.Space.md) {
             SCIcon(name: icon, size: 20)
-            Text(title).font(.system(size: 15, weight: .semibold))
+            Text(title).font(Theme.font(.heading, weight: .semibold))
             Spacer()
             // A fingertip's target, the glyph small.
             Button(action: close) {
-                Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.dim)
+                Image(systemName: "xmark").font(Theme.font(.body, weight: .semibold)).foregroundStyle(Theme.dim)
                     .frame(width: 36, height: 36).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -575,29 +575,29 @@ struct RayTraceBar: View {
     @ObservedObject var tracer: LiveRayTracer
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Theme.Space.lg) {
             if tracer.refining {
                 ProgressView().controlSize(.small).tint(Theme.text)
             } else if tracer.samples >= tracer.target, tracer.samples > 0 {
-                Image(systemName: "checkmark.circle.fill").font(.system(size: 13)).foregroundStyle(Theme.accent)
+                Image(systemName: "checkmark.circle.fill").font(Theme.font(.title)).foregroundStyle(Theme.accent)
             } else {
-                Image(systemName: "pause.circle").font(.system(size: 13)).foregroundStyle(Theme.dim)
+                Image(systemName: "pause.circle").font(Theme.font(.title)).foregroundStyle(Theme.dim)
             }
             Text(statusText)
-                .font(.system(size: 12, weight: .medium).monospacedDigit())
+                .font(Theme.font(.body, weight: .medium, monospacedDigits: true))
                 .foregroundStyle(Theme.text)
             Button { tracer.stop() } label: {
                 Text("Stop")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(Theme.font(.body, weight: .semibold))
                     .foregroundStyle(Theme.text)
-                    .padding(.horizontal, 10).padding(.vertical, 4)
+                    .padding(.horizontal, Theme.Space.lg).padding(.vertical, Theme.Space.xs)
                     .background(Theme.field, in: Capsule())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Stop ray tracing")
         }
-        .padding(.horizontal, 14).padding(.vertical, 7)
-        .glassPane(20)
+        .padding(.horizontal, Theme.Space.panel).padding(.vertical, Theme.Space.md)
+        .glassPane(Theme.Radius.pill)
     }
 
     private var statusText: String {

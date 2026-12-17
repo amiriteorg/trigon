@@ -13,15 +13,15 @@ struct ParametersPanel: View {
     @State private var listHeight: CGFloat = 200
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Theme.Space.lg) {
             PanelHeader(icon: "tg_params", title: "Parameters", close: close)
             // Adding sits at the top, above the on-screen keyboard.
-            HStack(spacing: 6) {
+            HStack(spacing: Theme.Space.sm) {
                 field("Name", text: $newName).frame(width: 80)
                 field("Expression", text: $newExpression)
                 Button(action: addNew) {
-                    Image(systemName: "plus").font(.system(size: 12, weight: .semibold)).frame(width: 28, height: 26)
-                        .background(Theme.field, in: RoundedRectangle(cornerRadius: 5))
+                    Image(systemName: "plus").font(Theme.font(.body, weight: .semibold)).frame(width: 28, height: 26)
+                        .background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.Radius.field))
                 }
                 .buttonStyle(.plain)
                 .disabled(Parameter.add(name: newName, expression: newExpression) == nil)
@@ -30,7 +30,7 @@ struct ParametersPanel: View {
             .onSubmit(addNew)
             Rectangle().fill(Theme.border).frame(height: 1)
             ScrollView {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: Theme.Space.sm) {
                     section("User", rows.filter(\.isUser))
                     section("Model", rows.filter { !$0.isUser })
                 }
@@ -39,7 +39,7 @@ struct ParametersPanel: View {
             // As tall as its rows, up to a limit.
             .frame(height: min(420, listHeight))
         }
-        .padding(14)
+        .padding(Theme.Space.panel)
         .frame(width: Theme.panelWidth)
         .foregroundStyle(Theme.text)
         .glassPane()
@@ -55,20 +55,20 @@ struct ParametersPanel: View {
         SectionCaption(title)
         if list.isEmpty {
             Text(title == "User" ? "None yet: add one above, then use its name in any value." : "Nothing modelled yet.")
-                .font(.system(size: 11)).foregroundStyle(Theme.dim)
+                .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
         }
         ForEach(list) { row in ParameterRow(row: row, run: run) }
     }
 
     private func field(_ prompt: String, text: Binding<String>) -> some View {
         TextField(prompt, text: text)
-            .textFieldStyle(.plain).font(.system(size: 12))
+            .textFieldStyle(.plain).font(Theme.font(.body))
             .autocorrectionDisabled()
             #if os(iOS)
             .textInputAutocapitalization(.never)
             #endif
-            .padding(.horizontal, 7).padding(.vertical, 5)
-            .background(Theme.field, in: RoundedRectangle(cornerRadius: 5))
+            .padding(.horizontal, Theme.Space.md).padding(.vertical, Theme.Space.sm)
+            .background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.Radius.field))
     }
 }
 
@@ -79,23 +79,23 @@ private struct ParameterRow: View {
     @State private var text = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 6) {
-                Text(row.label).font(.system(size: 12)).lineLimit(1).frame(width: 110, alignment: .leading)
+        VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+            HStack(spacing: Theme.Space.sm) {
+                Text(row.label).font(Theme.font(.body)).lineLimit(1).frame(width: 110, alignment: .leading)
                 TextField("Expression", text: $text)
-                    .textFieldStyle(.plain).font(.system(size: 12).monospacedDigit())
+                    .textFieldStyle(.plain).font(Theme.font(.body, monospacedDigits: true))
                     .autocorrectionDisabled()
                     #if os(iOS)
                     .textInputAutocapitalization(.never)
                     #endif
-                    .padding(.horizontal, 7).padding(.vertical, 4)
-                    .background(Theme.field, in: RoundedRectangle(cornerRadius: 5))
+                    .padding(.horizontal, Theme.Space.md).padding(.vertical, Theme.Space.xs)
+                    .background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.Radius.field))
                     .onSubmit { if let (c, p) = Parameter.change(row, to: text) { run(c, p) } }
-                Text(row.valueText).font(.system(size: 11).monospacedDigit()).foregroundStyle(Theme.dim)
+                Text(row.valueText).font(Theme.font(.caption, monospacedDigits: true)).foregroundStyle(Theme.dim)
                     .lineLimit(1).frame(width: 64, alignment: .trailing)
                 if row.isUser {
                     Button { run("parameters.delete", ["name": row.name]) } label: {
-                        Image(systemName: "trash").font(.system(size: 11)).frame(width: 24, height: 24)
+                        Image(systemName: "trash").font(Theme.font(.caption)).frame(width: 24, height: 24)
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(row.deletable ? Theme.text : Theme.dim)
@@ -105,9 +105,9 @@ private struct ParameterRow: View {
                 }
             }
             if let e = row.error {
-                Text(e).font(.system(size: 11)).foregroundStyle(Theme.dim)
+                Text(e).font(Theme.font(.caption)).foregroundStyle(Theme.dim)
             } else if !row.comment.isEmpty {
-                Text(row.comment).font(.system(size: 11)).foregroundStyle(Theme.dim)
+                Text(row.comment).font(Theme.font(.caption)).foregroundStyle(Theme.dim)
             }
         }
         .onAppear { text = row.expression }

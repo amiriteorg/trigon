@@ -161,10 +161,10 @@ struct ContentView: View {
             CommandRing(viewport: viewport, open: { open($0) })
                 .ignoresSafeArea()
                 .zIndex(10)
-            VStack(spacing: 0) {
+            VStack(spacing: Theme.Space.none) {
                 // The application bar and the ribbon: one bar of graphite glass across the
                 // whole top, flush with the screen's (or window's) edge, as SolidCraft's.
-                VStack(spacing: 0) {
+                VStack(spacing: Theme.Space.none) {
                     AppBar(title: renamed?.deletingPathExtension().lastPathComponent ?? title,
                            rename: (renamed ?? fileURL).map { url in { name in renamed = try await DocumentRename.renameInBackground(url, to: name) } },
                            onUndo: { undo?.undo() }, onRedo: { undo?.redo() },
@@ -174,7 +174,7 @@ struct ContentView: View {
                            redoSteps: { n in for _ in 0..<n where undo?.canRedo == true { undo?.redo() } },
                            fileMenu: AnyView(fileMenu), notSaved: !document.savesChanges, search: $search)
                         #if os(macOS)
-                        .padding(.leading, 72) // the window's close, minimise and zoom buttons
+                        .padding(.leading, Theme.Layout.macWindowControlsInset) // the window's close, minimise and zoom buttons
                         #endif
                     Rectangle().fill(Theme.border).frame(height: 1)
                     Ribbon(tab: $tab, workspace: $workspace, renderGroups: workspaceGroups,
@@ -182,22 +182,22 @@ struct ContentView: View {
                            sketching: viewport.isSketching, threeD: viewport.sketch?.threeD ?? false,
                            tool: $viewport.drawing.tool, search: search, run: open,
                            finishSketch: { run("sketch.finish") }, endShape: { viewport.endShape() })
-                        .padding(.horizontal, 4)
+                        .padding(.horizontal, Theme.Space.xs)
                 }
                 .background { TopBarGlass().ignoresSafeArea(edges: .top) }
                 if workspace == .drawing {
                     // The Drawing workspace: the sheet fills the window beside its options.
-                    HStack(alignment: .top, spacing: 10) {
+                    HStack(alignment: .top, spacing: Theme.Space.lg) {
                         DrawingCanvas(pdf: sheetPDF, error: sheetError, making: makingSheet)
                         SheetPanel(options: $sheetOptions, note: sheetNote, pdf: sheetPDF, dxf: sheetDXF)
                     }
-                    .padding(10)
+                    .padding(Theme.Space.lg)
                 } else {
-                VStack(spacing: 10) {
+                VStack(spacing: Theme.Space.lg) {
                     HStack(alignment: .top) {
                         browser
                         Spacer()
-                        VStack(alignment: .trailing, spacing: 10) {
+                        VStack(alignment: .trailing, spacing: Theme.Space.lg) {
                             CubeHost(pose: viewport.cubePose,
                                      pick: { viewport.view(from: $0, scene: document.scene) },
                                      home: { viewport.setView("Isometric", scene: document.scene) },
@@ -220,10 +220,10 @@ struct ContentView: View {
                     }
                     bottomBars
                 }
-                .padding(10)
+                .padding(Theme.Space.lg)
                 // A panel slides in from the side it lives on, and out again; only when which panel
                 // is shown changes, not while one is used.
-                .animation(reduceMotion ? .easeInOut(duration: 0.15) : Theme.spring, value: panelID)
+                .animation(Theme.Motion.resolve(reduceMotion: reduceMotion), value: panelID)
                 }
             }
             #if os(macOS)
@@ -233,12 +233,12 @@ struct ContentView: View {
             if document.opening {
                 // While the engine builds the model: a glass pill over the empty viewport, so
                 // the wait reads as opening, not as an empty design.
-                HStack(spacing: 10) {
+                HStack(spacing: Theme.Space.lg) {
                     ProgressView().controlSize(.small).tint(Theme.text)
-                    Text("Opening \(title)…").font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.text)
+                    Text("Opening \(title)…").font(Theme.font(.title, weight: .medium)).foregroundStyle(Theme.text)
                 }
-                .padding(.horizontal, 18).padding(.vertical, 11)
-                .glassPane(22)
+                .padding(.horizontal, Theme.Space.xxl).padding(.vertical, Theme.Space.xl)
+                .glassPane(Theme.Radius.pill)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .allowsHitTesting(false)
                 .accessibilityLabel("Opening \(title)")
@@ -247,13 +247,13 @@ struct ContentView: View {
                 // Worded for people; it goes after a few seconds, on a tap, or with the next
                 // thing done.
                 Button { document.dismissMessage() } label: {
-                    HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        Image(systemName: "exclamationmark.circle").font(.system(size: 13))
-                        Text(EngineMessage.friendly(message)).font(.callout).multilineTextAlignment(.leading)
+                    HStack(alignment: .firstTextBaseline, spacing: Theme.Space.lg) {
+                        Image(systemName: "exclamationmark.circle").font(Theme.font(.title))
+                        Text(EngineMessage.friendly(message)).font(Theme.font(.title)).multilineTextAlignment(.leading)
                             .fixedSize(horizontal: false, vertical: true)
-                        Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.dim)
+                        Image(systemName: "xmark").font(Theme.font(.caption, weight: .semibold)).foregroundStyle(Theme.dim)
                     }
-                    .padding(.horizontal, 14).padding(.vertical, 9)
+                    .padding(.horizontal, Theme.Space.panel).padding(.vertical, Theme.Space.lg)
                     .frame(maxWidth: 620)
                     .glass()
                 }
@@ -262,11 +262,11 @@ struct ContentView: View {
                 .transition(.move(edge: .top).combined(with: .opacity))
                 .task(id: message) {
                     try? await Task.sleep(for: .seconds(EngineMessage.shownFor))
-                    if !Task.isCancelled, document.message == message { withAnimation { document.dismissMessage() } }
+                    if !Task.isCancelled, document.message == message { withAnimation(Theme.Motion.resolve(Theme.Motion.quick, reduceMotion: reduceMotion)) { document.dismissMessage() } }
                 }
                 // Under the ribbon, where the on-screen keyboard never covers it.
                 .frame(maxHeight: .infinity, alignment: .top)
-                .padding(.top, 165)
+                .padding(.top, Theme.Layout.toastTopOffset)
             }
         }
         .background(Theme.bar)
@@ -432,22 +432,22 @@ struct ContentView: View {
     /// Moving, copying or scaling what is selected (about the sketch's origin), and copying it
     /// to paste into another sketch.
     @ViewBuilder private func sketchTransformControls(_ ids: [String]) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: Theme.Space.sm) {
+            HStack(spacing: Theme.Space.sm) {
                 number("X", $sketchTransform.dx)
                 number("Y", $sketchTransform.dy)
                 number("°", $sketchTransform.angle)
             }
-            HStack(spacing: 6) {
+            HStack(spacing: Theme.Space.sm) {
                 sketchAction("Move", sketchTransform.move(ids, copy: false))
                 sketchAction("Copy here", sketchTransform.move(ids, copy: true))
             }
-            HStack(spacing: 6) {
-                Text("About").font(.system(size: 11)).foregroundStyle(Theme.dim)
+            HStack(spacing: Theme.Space.sm) {
+                Text("About").font(Theme.font(.caption)).foregroundStyle(Theme.dim)
                 number("X", $sketchTransform.pivot.x)
                 number("Y", $sketchTransform.pivot.y)
             }
-            HStack(spacing: 6) {
+            HStack(spacing: Theme.Space.sm) {
                 number("×", $sketchTransform.factor)
                 sketchAction("Scale", sketchTransform.scale(ids))
                 sketchAction("Copy", ("sketch.copy", ["entities": ids]))
@@ -456,22 +456,22 @@ struct ContentView: View {
     }
 
     private func number(_ label: String, _ value: Binding<Double>) -> some View {
-        HStack(spacing: 3) {
-            Text(label).font(.system(size: 11)).foregroundStyle(Theme.dim)
+        HStack(spacing: Theme.Space.xxs) {
+            Text(label).font(Theme.font(.caption)).foregroundStyle(Theme.dim)
             TextField(label, value: value, format: .number)
-                .textFieldStyle(.plain).font(.system(size: 12).monospacedDigit())
+                .textFieldStyle(.plain).font(Theme.font(.body, monospacedDigits: true))
                 #if os(iOS)
                 .keyboardType(.numbersAndPunctuation)
                 #endif
-                .padding(.horizontal, 6).padding(.vertical, 4)
-                .background(Theme.field, in: RoundedRectangle(cornerRadius: 5))
+                .padding(.horizontal, Theme.Space.sm).padding(.vertical, Theme.Space.xs)
+                .background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.Radius.field))
         }
     }
 
     private func sketchAction(_ title: String, _ command: (String, [String: Any])?) -> some View {
         Button { if let (name, params) = command { applyToSketch(name, params) } } label: {
-            Text(title).font(.system(size: 12, weight: .semibold)).frame(maxWidth: .infinity).padding(.vertical, 6)
-                .background(Theme.field, in: RoundedRectangle(cornerRadius: 6))
+            Text(title).font(Theme.font(.body, weight: .semibold)).frame(maxWidth: .infinity).padding(.vertical, Theme.Space.sm)
+                .background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.Radius.field))
         }
         .buttonStyle(.plain)
         .disabled(command == nil)
@@ -480,30 +480,30 @@ struct ContentView: View {
 
     /// Patterning what is selected: a row along X or round the origin, how many and how far.
     @ViewBuilder private func sketchPatternControls(_ ids: [String]) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Text("Pattern").font(.system(size: 12)).foregroundStyle(Theme.dim)
+        VStack(alignment: .leading, spacing: Theme.Space.sm) {
+            HStack(spacing: Theme.Space.sm) {
+                Text("Pattern").font(Theme.font(.body)).foregroundStyle(Theme.dim)
                 Picker("Pattern", selection: $sketchPattern.kind) {
                     ForEach(SketchPattern.Kind.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }
                 .labelsHidden().pickerStyle(.segmented)
             }
-            Stepper(value: $sketchPattern.count, in: 2...100) { Text("\(sketchPattern.count) in all").font(.system(size: 12)) }
+            Stepper(value: $sketchPattern.count, in: 2...100) { Text("\(sketchPattern.count) in all").font(Theme.font(.body)) }
             if sketchPattern.kind == .circular {
-                HStack(spacing: 6) {
-                    Text("Round").font(.system(size: 11)).foregroundStyle(Theme.dim)
+                HStack(spacing: Theme.Space.sm) {
+                    Text("Round").font(Theme.font(.caption)).foregroundStyle(Theme.dim)
                     number("X", $sketchPattern.center.x)
                     number("Y", $sketchPattern.center.y)
                 }
             }
             if sketchPattern.kind == .rectangular {
                 Stepper(value: $sketchPattern.spacing, in: 0.5...1000, step: 0.5) {
-                    Text(String(format: "%.1f mm apart", sketchPattern.spacing)).font(.system(size: 12))
+                    Text(String(format: "%.1f mm apart", sketchPattern.spacing)).font(Theme.font(.body))
                 }
             }
             Button { if let (name, params) = sketchPattern.command(ids) { applyToSketch(name, params) } } label: {
-                Text("Pattern").font(.system(size: 12, weight: .semibold)).frame(maxWidth: .infinity).padding(.vertical, 6)
-                    .background(Theme.field, in: RoundedRectangle(cornerRadius: 6))
+                Text("Pattern").font(Theme.font(.body, weight: .semibold)).frame(maxWidth: .infinity).padding(.vertical, Theme.Space.sm)
+                    .background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.Radius.field))
             }
             .buttonStyle(.plain)
             .disabled(sketchPattern.command(ids) == nil)
@@ -515,7 +515,7 @@ struct ContentView: View {
             s.curves.first { $0.id == id }.map { (id, $0.kind) } ?? (s.pointIDs.contains(id) ? (id, "point") : nil)
         }
         Text(picked.isEmpty ? "Tap curves or points to constrain or dimension them." : "\(picked.count) selected")
-            .font(.system(size: 12, weight: .semibold))
+            .font(Theme.font(.body, weight: .semibold))
         if !picked.isEmpty {
             // One thing at a time, so the panel stays clear of the model and the History.
             Picker("Do", selection: $sketchSelectionMode) {
@@ -524,16 +524,16 @@ struct ContentView: View {
             .labelsHidden().pickerStyle(.segmented)
             switch sketchSelectionMode {
             case .constrain:
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Theme.Space.sm), count: 3), spacing: Theme.Space.sm) {
                     ForEach(SketchConstraint.allCases) { c in
                         let command = c.command(picked)
                         Button { if let (name, params) = command { applyToSketch(name, params) } } label: {
-                            VStack(spacing: 3) {
+                            VStack(spacing: Theme.Space.xxs) {
                                 SCIcon(name: c.icon, size: 22)
-                                Text(c.rawValue).font(.system(size: 9)).lineLimit(1).minimumScaleFactor(0.7)
+                                Text(c.rawValue).font(Theme.font(.footnote)).lineLimit(1).minimumScaleFactor(0.7)
                             }
-                            .frame(maxWidth: .infinity).padding(.vertical, 5)
-                            .background(Theme.field.opacity(command == nil ? 0 : 1), in: RoundedRectangle(cornerRadius: 6))
+                            .frame(maxWidth: .infinity).padding(.vertical, Theme.Space.sm)
+                            .background(Theme.field.opacity(command == nil ? 0 : 1), in: RoundedRectangle(cornerRadius: Theme.Radius.field))
                         }
                         .buttonStyle(.plain)
                         .disabled(command == nil)
@@ -549,22 +549,22 @@ struct ContentView: View {
                     .labelsHidden().pickerStyle(.segmented)
                 }
                 if let (label, unit) = SketchConstraint.dimensionLabel(picked, parallel: parallel) {
-                    HStack(spacing: 6) {
-                        Text(label).font(.system(size: 12)).foregroundStyle(Theme.dim)
+                    HStack(spacing: Theme.Space.sm) {
+                        Text(label).font(Theme.font(.body)).foregroundStyle(Theme.dim)
                         TextField("10 or width / 2", text: $sketchDimension)
                             .autocorrectionDisabled()
                             #if os(iOS)
                             .textInputAutocapitalization(.never)
                             #endif
-                            .textFieldStyle(.plain).font(.system(size: 12).monospacedDigit())
-                            .padding(.horizontal, 8).padding(.vertical, 5)
-                            .background(Theme.field, in: RoundedRectangle(cornerRadius: 5))
+                            .textFieldStyle(.plain).font(Theme.font(.body, monospacedDigits: true))
+                            .padding(.horizontal, Theme.Space.md).padding(.vertical, Theme.Space.sm)
+                            .background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.Radius.field))
                             .onSubmit {
                                 if let (name, params) = SketchConstraint.dimension(picked, expression: sketchDimension, parallel: parallel, axis: pointAxis) {
                                     applyToSketch(name, params)
                                 }
                             }
-                        Text(unit).font(.system(size: 11)).foregroundStyle(Theme.dim)
+                        Text(unit).font(Theme.font(.caption)).foregroundStyle(Theme.dim)
                     }
                 }
             case .pattern:
@@ -572,14 +572,14 @@ struct ContentView: View {
             case .move:
                 sketchTransformControls(picked.map(\.id))
             }
-            HStack(spacing: 8) {
+            HStack(spacing: Theme.Space.md) {
                 Button("Construction") { applyToSketch("sketch.construction", ["curves": picked.map(\.id)]) }
                 if picked.allSatisfy({ $0.kind == "line" }) {
                     Button("Centerline") { applyToSketch("sketch.centerline", ["curves": picked.map(\.id)]) }
                 }
                 Button("Delete", role: .destructive) { applyToSketch("sketch.delete", ["entities": picked.map(\.id)]) }
             }
-            .font(.system(size: 12, weight: .semibold)).buttonStyle(.plain)
+            .font(Theme.font(.body, weight: .semibold)).buttonStyle(.plain)
         }
     }
 
@@ -773,8 +773,8 @@ struct ContentView: View {
 
     /// Selection and view bars above the history.
     private var bottomBars: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 10) {
+        VStack(spacing: Theme.Space.md) {
+            HStack(spacing: Theme.Space.lg) {
                 SelectionBar(filter: $viewport.filter, adding: $viewport.adding, count: viewport.selections.count,
                              clear: { viewport.clearSelection() },
                              selectAll: { viewport.selectBodies(document.scene.bodies.map(\.id)) },
@@ -1383,60 +1383,60 @@ struct ContentView: View {
             panel(fits: true) { FeatureInspector(document: document, feature: f) { feature = nil } }
         } else if let s = document.sketch {
             panel(fits: true) {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 8) { SCIcon(name: "tg_sketch", size: 18); Text(s.name).font(.system(size: 13, weight: .semibold)) }
+                VStack(alignment: .leading, spacing: Theme.Space.md) {
+                    HStack(spacing: Theme.Space.md) { SCIcon(name: "tg_sketch", size: 18); Text(s.name).font(Theme.font(.title, weight: .semibold)) }
                     Text(sketchPrompt)
-                        .font(.system(size: 11)).foregroundStyle(Theme.dim)
+                        .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
                     // Fusion's 3D Sketch option: curves may leave the plane, drawn through
                     // points on the model or the plane.
                     Toggle(isOn: Binding(get: { s.threeD }, set: { on in
                         applyToSketch("sketch.options", ["sketch_3d": on])
                         viewport.drawing.tool = on ? .line3d : .line
                         viewport.endShape()
-                    })) { Text("3D sketch").font(.system(size: 12)) }
+                    })) { Text("3D sketch").font(Theme.font(.body)) }
                     .tint(Theme.accent)
                     HStack {
                         Text("Closed profiles: \(s.profiles)" + (s.constraintStatus.map { " · \($0)" } ?? ""))
-                            .font(.system(size: 11)).foregroundStyle(Theme.dim)
+                            .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
                         Spacer()
                         // What Copy took, from this sketch or another.
                         Button("Paste") { applyToSketch("sketch.paste", [:]) }
-                            .font(.system(size: 11, weight: .semibold)).buttonStyle(.plain).foregroundStyle(Theme.dim)
+                            .font(Theme.font(.caption, weight: .semibold)).buttonStyle(.plain).foregroundStyle(Theme.dim)
                     }
                     if viewport.drawing.tool == .select {
                         sketchSelectionControls(s)
                     } else if viewport.drawing.tool == .slot {
                         Stepper(value: $viewport.drawing.width, in: 0.5...500, step: 0.5) {
-                            Text("Width " + LengthUnit.shown.format(viewport.drawing.width)).font(.system(size: 12))
+                            Text("Width " + LengthUnit.shown.format(viewport.drawing.width)).font(Theme.font(.body))
                         }
                     } else if [.offset, .fillet, .chamfer].contains(viewport.drawing.tool) {
                         Stepper(value: $viewport.drawing.amount, in: 0.1...500, step: 0.5) {
                             Text((viewport.drawing.tool == .fillet ? "Radius " : "Distance ") + LengthUnit.shown.format(viewport.drawing.amount))
-                                .font(.system(size: 12))
+                                .font(Theme.font(.body))
                         }
                     } else if viewport.drawing.tool == .spline || viewport.drawing.tool == .spline3d {
                         Button { viewport.finishSpline() } label: {
-                            Text("Done").font(.system(size: 12, weight: .semibold)).frame(maxWidth: .infinity).padding(.vertical, 6)
-                                .background(Theme.field, in: RoundedRectangle(cornerRadius: 6))
+                            Text("Done").font(Theme.font(.body, weight: .semibold)).frame(maxWidth: .infinity).padding(.vertical, Theme.Space.sm)
+                                .background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.Radius.field))
                         }
                         .buttonStyle(.plain)
                         .disabled(viewport.drawing.tool == .spline3d ? viewport.drawing.spline3D() == nil : viewport.drawing.spline(closed: false) == nil)
                     } else if viewport.drawing.tool == .text {
                         TextField("Text", text: $viewport.drawing.text)
-                            .textFieldStyle(.plain).font(.system(size: 12))
-                            .padding(.horizontal, 7).padding(.vertical, 5)
-                            .background(Theme.field, in: RoundedRectangle(cornerRadius: 5))
+                            .textFieldStyle(.plain).font(Theme.font(.body))
+                            .padding(.horizontal, Theme.Space.md).padding(.vertical, Theme.Space.sm)
+                            .background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.Radius.field))
                         Stepper(value: $viewport.drawing.textHeight, in: 0.5...200, step: 0.5) {
-                            Text("Height " + LengthUnit.shown.format(viewport.drawing.textHeight)).font(.system(size: 12))
+                            Text("Height " + LengthUnit.shown.format(viewport.drawing.textHeight)).font(Theme.font(.body))
                         }
                     } else if viewport.drawing.tool == .polygon || viewport.drawing.tool == .edgePolygon {
                         Stepper(value: $viewport.drawing.sides, in: 3...64) {
-                            Text("\(viewport.drawing.sides) sides").font(.system(size: 12))
+                            Text("\(viewport.drawing.sides) sides").font(Theme.font(.body))
                         }
                     }
                     if let shape = viewport.drawn {
                         Divider().overlay(Theme.border)
-                        Text("\(shape.tool.rawValue) just drawn").font(.system(size: 12, weight: .semibold))
+                        Text("\(shape.tool.rawValue) just drawn").font(Theme.font(.body, weight: .semibold))
                         ForEach(shape.sizes) { size in
                             SizeField(size: size) { text in
                                 let (command, params) = DrawnShape.dimension(size, to: text)
@@ -1445,7 +1445,7 @@ struct ContentView: View {
                         }
                     }
                 }
-                .padding(14)
+                .padding(Theme.Space.panel)
             }
         }
     }
@@ -1495,11 +1495,11 @@ struct ContentView: View {
                 }
             }
         } label: {
-            HStack(spacing: 3) {
-                Text("File").font(.system(size: 13))
-                Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold)).foregroundStyle(Theme.dim)
+            HStack(spacing: Theme.Space.xxs) {
+                Text("File").font(Theme.font(.title))
+                Image(systemName: "chevron.down").font(Theme.font(.micro, weight: .semibold)).foregroundStyle(Theme.dim)
             }
-            .padding(.horizontal, 10).frame(height: 32)
+            .padding(.horizontal, Theme.Space.lg).frame(height: 32)
             .contentShape(Rectangle())
         }
         .menuIndicator(.hidden)
@@ -1721,8 +1721,8 @@ struct RenderSheet: View {
         } content: {
             if let url = result.url, let image = loadImage(url) {
                 image.resizable().scaledToFit()
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                    .padding(16)
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.control))
+                    .padding(Theme.Space.xxl)
             } else {
                 ContentUnavailableView("No render", systemImage: "camera.aperture", description: Text(result.error ?? "The render did not finish."))
             }
@@ -1747,14 +1747,14 @@ struct SizeField: View {
 
     var body: some View {
         LabeledContent(size.label) {
-            HStack(spacing: 4) {
+            HStack(spacing: Theme.Space.xs) {
                 TextField(size.label, text: $text)
                     .multilineTextAlignment(.trailing)
                     .onSubmit { apply(text) }
                     #if os(iOS)
                     .keyboardType(.numbersAndPunctuation)
                     #endif
-                Text(LengthUnit.shown.symbol).foregroundStyle(.secondary)
+                Text(LengthUnit.shown.symbol).foregroundStyle(Theme.dim)
             }
         }
         .onAppear { text = String(format: "%.2f", LengthUnit.shown.shown(size.value)) }
@@ -1774,17 +1774,17 @@ struct FeatureInspector: View {
     @State private var problem: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Theme.Space.lg) {
             PanelHeader(icon: FeatureIcon.of(feature.kind), title: feature.name, close: close)
             if inputs.isEmpty {
-                Text("No values to change.").font(.system(size: 12)).foregroundStyle(Theme.dim)
+                Text("No values to change.").font(Theme.font(.body)).foregroundStyle(Theme.dim)
             }
             ForEach($inputs) { $input in
-                HStack(spacing: 6) {
-                    Text(input.label).font(.system(size: 12))
+                HStack(spacing: Theme.Space.sm) {
+                    Text(input.label).font(Theme.font(.body))
                     Spacer(minLength: 8)
                     TextField(input.label, text: $input.expression)
-                        .textFieldStyle(.plain).font(.system(size: 12).monospacedDigit())
+                        .textFieldStyle(.plain).font(Theme.font(.body, monospacedDigits: true))
                         .multilineTextAlignment(.trailing)
                         .autocorrectionDisabled()
                         .onSubmit { apply(input) }
@@ -1792,17 +1792,17 @@ struct FeatureInspector: View {
                         .keyboardType(.numbersAndPunctuation)
                         .textInputAutocapitalization(.never)
                         #endif
-                        .padding(.horizontal, 7).padding(.vertical, 5)
+                        .padding(.horizontal, Theme.Space.md).padding(.vertical, Theme.Space.sm)
                         .frame(width: 110)
-                        .background(Theme.field, in: RoundedRectangle(cornerRadius: 5))
-                    Text(input.unit).font(.system(size: 11)).foregroundStyle(Theme.dim).frame(width: 28, alignment: .leading)
+                        .background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.Radius.field))
+                    Text(input.unit).font(Theme.font(.caption)).foregroundStyle(Theme.dim).frame(width: 28, alignment: .leading)
                 }
             }
             if let problem = feature.error ?? feature.warning ?? problem {
-                Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(Theme.danger).font(.system(size: 12))
+                Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(Theme.danger).font(Theme.font(.body))
             }
         }
-        .padding(14)
+        .padding(Theme.Space.panel)
         .task(id: "\(feature.id)-\(document.scene.revision)-\(document.units.symbol)") { await load() }
     }
 
@@ -1877,22 +1877,22 @@ struct SheetFrame<Actions: View, Content: View>: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 14) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(title).font(.system(size: 15, weight: .semibold))
-                    if let detail { Text(detail).font(.system(size: 11)).foregroundStyle(Theme.dim) }
+        VStack(spacing: Theme.Space.none) {
+            HStack(spacing: Theme.Space.panel) {
+                VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+                    Text(title).font(Theme.font(.heading, weight: .semibold))
+                    if let detail { Text(detail).font(Theme.font(.caption)).foregroundStyle(Theme.dim) }
                 }
                 Spacer()
-                actions().font(.system(size: 14))
+                actions().font(Theme.font(.heading))
                 Button("Done") { dismiss() }
-                    .font(.system(size: 13, weight: .semibold))
-                    .padding(.horizontal, 14).padding(.vertical, 6)
+                    .font(Theme.font(.title, weight: .semibold))
+                    .padding(.horizontal, Theme.Space.panel).padding(.vertical, Theme.Space.sm)
                     .background(Theme.field, in: Capsule())
                     .keyboardShortcut(.cancelAction)
             }
             .buttonStyle(.plain)
-            .padding(.horizontal, 18).frame(height: 56)
+            .padding(.horizontal, Theme.Space.xxl).frame(height: 56)
             Rectangle().fill(Theme.border).frame(height: 1)
             content().frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -1916,11 +1916,11 @@ struct ShareSheetView: View {
         SheetFrame(title: "Export", detail: url.lastPathComponent) {
             ShareLink(item: url) { Image(systemName: "square.and.arrow.up") }
         } content: {
-            VStack(spacing: 12) {
-                Image(systemName: url.pathExtension == "dxf" ? "doc.text" : "doc.richtext").font(.system(size: 42)).foregroundStyle(Theme.dim)
-                ShareLink(item: url) { Text("Share \(url.lastPathComponent)").font(.system(size: 13, weight: .semibold)) }
+            VStack(spacing: Theme.Space.xl) {
+                Image(systemName: url.pathExtension == "dxf" ? "doc.text" : "doc.richtext").font(Theme.font(.heroGlyph)).foregroundStyle(Theme.dim)
+                ShareLink(item: url) { Text("Share \(url.lastPathComponent)").font(Theme.font(.title, weight: .semibold)) }
                     .buttonStyle(.plain)
-                    .padding(.horizontal, 16).padding(.vertical, 8)
+                    .padding(.horizontal, Theme.Space.xxl).padding(.vertical, Theme.Space.md)
                     .background(Theme.field, in: Capsule())
             }
         }
@@ -1936,23 +1936,23 @@ struct MeasurePanel: View {
     var close: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Theme.Space.lg) {
             PanelHeader(icon: "tg_measure", title: "Measure", close: close)
             Text(count == 0 ? "The whole design. Tap one or two faces or edges to measure them." : "\(count) picked. A third tap replaces the first.")
-                .font(.system(size: 11)).foregroundStyle(Theme.dim)
+                .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
             ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                 HStack {
-                    Text(row.0).font(.system(size: 12)).foregroundStyle(Theme.dim)
+                    Text(row.0).font(Theme.font(.body)).foregroundStyle(Theme.dim)
                     Spacer()
-                    Text(row.1).font(.system(size: 13).monospacedDigit()).textSelection(.enabled)
+                    Text(row.1).font(Theme.font(.title, monospacedDigits: true)).textSelection(.enabled)
                 }
             }
             if count > 0 {
-                Button("Clear", action: clear).font(.system(size: 12, weight: .semibold)).buttonStyle(.plain)
-                    .padding(.horizontal, 12).padding(.vertical, 5).background(Theme.field, in: Capsule())
+                Button("Clear", action: clear).font(Theme.font(.body, weight: .semibold)).buttonStyle(.plain)
+                    .padding(.horizontal, Theme.Space.xl).padding(.vertical, Theme.Space.sm).background(Theme.field, in: Capsule())
             }
         }
-        .padding(14)
+        .padding(Theme.Space.panel)
         .frame(width: 300, alignment: .leading)
         .foregroundStyle(Theme.text)
         .glassPane()
@@ -1967,18 +1967,18 @@ struct InterferencePanel: View {
     var close: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Theme.Space.lg) {
             PanelHeader(icon: "tg_interference", title: "Interference", close: close)
             if let clashes {
                 if clashes.isEmpty {
-                    Text("No bodies overlap.").font(.system(size: 12))
+                    Text("No bodies overlap.").font(Theme.font(.body))
                 } else {
                     ScrollView {
-                        VStack(alignment: .leading, spacing: 8) {
+                        VStack(alignment: .leading, spacing: Theme.Space.md) {
                             ForEach(clashes) { c in
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(c.title).font(.system(size: 12, weight: .semibold))
-                                    Text(c.detail).font(.system(size: 11).monospacedDigit()).foregroundStyle(Theme.dim)
+                                VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+                                    Text(c.title).font(Theme.font(.body, weight: .semibold))
+                                    Text(c.detail).font(Theme.font(.caption, monospacedDigits: true)).foregroundStyle(Theme.dim)
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             }
@@ -1986,13 +1986,13 @@ struct InterferencePanel: View {
                     }
                     .frame(maxHeight: 380)
                     .fixedSize(horizontal: false, vertical: true)
-                    Text("Each overlap is outlined in the viewport.").font(.system(size: 11)).foregroundStyle(Theme.dim)
+                    Text("Each overlap is outlined in the viewport.").font(Theme.font(.caption)).foregroundStyle(Theme.dim)
                 }
             } else {
-                HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Checking every pair…").font(.system(size: 12)) }
+                HStack(spacing: Theme.Space.md) { ProgressView().controlSize(.small); Text("Checking every pair…").font(Theme.font(.body)) }
             }
         }
-        .padding(14)
+        .padding(Theme.Space.panel)
         .frame(width: 300, alignment: .leading)
         .foregroundStyle(Theme.text)
         .glassPane()
@@ -2005,29 +2005,29 @@ struct AnalysisPanel: View {
     var close: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: Theme.Space.xl) {
             if analysis.kind == .zebra {
                 PanelHeader(icon: "tg_zebra", title: "Zebra Analysis", close: close)
                 Stepper(value: $analysis.stripes, in: 4...40, step: 2) {
-                    Text("\(analysis.stripes) stripes").font(.system(size: 12))
+                    Text("\(analysis.stripes) stripes").font(Theme.font(.body))
                 }
                 Text("Stripes that run on across an edge mean the faces join smoothly; a step or a kink means they do not.")
-                    .font(.system(size: 11)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+                    .font(Theme.font(.caption)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
             } else if analysis.kind == .curvature {
                 PanelHeader(icon: "tg_curvature_map", title: "Curvature Map", close: close)
-                HStack(spacing: 8) {
-                    Text("Radius").font(.system(size: 12)).foregroundStyle(Theme.dim)
+                HStack(spacing: Theme.Space.md) {
+                    Text("Radius").font(Theme.font(.body)).foregroundStyle(Theme.dim)
                     TextField("Radius", value: $analysis.radius, format: .number)
-                        .textFieldStyle(.plain).font(.system(size: 12).monospacedDigit())
+                        .textFieldStyle(.plain).font(Theme.font(.body, monospacedDigits: true))
                         #if os(iOS)
                         .keyboardType(.decimalPad)
                         #endif
-                    Text("mm").font(.system(size: 11)).foregroundStyle(Theme.dim)
+                    Text("mm").font(Theme.font(.caption)).foregroundStyle(Theme.dim)
                 }
-                .padding(.horizontal, 8).padding(.vertical, 5)
-                .background(Theme.field, in: RoundedRectangle(cornerRadius: 5))
+                .padding(.horizontal, Theme.Space.md).padding(.vertical, Theme.Space.sm)
+                .background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.Radius.field))
                 Text("Blue is flat; the colour runs through green and yellow to red where a face bends as tightly as this radius or more.")
-                    .font(.system(size: 11)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+                    .font(Theme.font(.caption)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
             } else {
                 PanelHeader(icon: "tg_draft_analysis", title: "Draft Analysis", close: close)
                 Picker("Pull", selection: $analysis.direction) {
@@ -2035,13 +2035,13 @@ struct AnalysisPanel: View {
                 }
                 .labelsHidden().pickerStyle(.segmented)
                 Stepper(value: $analysis.angle, in: 0...30, step: 0.5) {
-                    Text(String(format: "Draft %.1f°", analysis.angle)).font(.system(size: 12))
+                    Text(String(format: "Draft %.1f°", analysis.angle)).font(Theme.font(.body))
                 }
                 Text("Green and red faces release along the pull; yellow ones are steeper than the draft angle.")
-                    .font(.system(size: 11)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+                    .font(Theme.font(.caption)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(14)
+        .padding(Theme.Space.panel)
         .frame(width: 300, alignment: .leading)
         .foregroundStyle(Theme.text)
         .glassPane()
@@ -2053,21 +2053,21 @@ struct SectionPanel: View {
     var close: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: Theme.Space.xl) {
             PanelHeader(icon: "tg_section", title: "Section Analysis", close: close)
             Picker("Across", selection: $section.axis) {
                 Text("X").tag("X"); Text("Y").tag("Y"); Text("Z").tag("Z")
             }
             .labelsHidden().pickerStyle(.segmented)
-            HStack(spacing: 8) {
-                Text("Where").font(.system(size: 12)).foregroundStyle(Theme.dim)
+            HStack(spacing: Theme.Space.md) {
+                Text("Where").font(Theme.font(.body)).foregroundStyle(Theme.dim)
                 Slider(value: $section.at, in: 0...1).tint(Theme.accent)
-                Text(String(format: "%.0f%%", section.at * 100)).font(.system(size: 11).monospacedDigit()).foregroundStyle(Theme.dim).frame(width: 38)
+                Text(String(format: "%.0f%%", section.at * 100)).font(Theme.font(.caption, monospacedDigits: true)).foregroundStyle(Theme.dim).frame(width: 38)
             }
-            Toggle("Flip side", isOn: $section.flip).font(.system(size: 12)).tint(Theme.accent)
-            Text("A view of the inside: the design itself is unchanged.").font(.system(size: 11)).foregroundStyle(Theme.dim)
+            Toggle("Flip side", isOn: $section.flip).font(Theme.font(.body)).tint(Theme.accent)
+            Text("A view of the inside: the design itself is unchanged.").font(Theme.font(.caption)).foregroundStyle(Theme.dim)
         }
-        .padding(14)
+        .padding(Theme.Space.panel)
         .frame(width: 300, alignment: .leading)
         .foregroundStyle(Theme.text)
         .glassPane()
@@ -2101,9 +2101,9 @@ struct LiveSize: View {
     var body: some View {
         if let live = label.value {
             Text(live.text)
-                .font(.system(size: 12, weight: .semibold).monospacedDigit())
-                .padding(.horizontal, 8).padding(.vertical, 4)
-                .glassPane(8)
+                .font(Theme.font(.body, weight: .semibold, monospacedDigits: true))
+                .padding(.horizontal, Theme.Space.md).padding(.vertical, Theme.Space.xs)
+                .glassPane(Theme.Radius.chip)
                 .fixedSize()
                 .position(x: live.at.x + 56, y: live.at.y - 34)
                 .allowsHitTesting(false)
@@ -2149,10 +2149,10 @@ struct HoldMenuLayer: View {
     }
 
     private func list(_ menu: ViewportModel.HoldMenu) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            SectionCaption("Under your finger").padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 4)
+        VStack(alignment: .leading, spacing: Theme.Space.none) {
+            SectionCaption("Under your finger").padding(.horizontal, Theme.Space.xl).padding(.top, Theme.Space.lg).padding(.bottom, Theme.Space.xs)
             ScrollView {
-                VStack(spacing: 0) {
+                VStack(spacing: Theme.Space.none) {
                     ForEach(Array(menu.picks.enumerated()), id: \.offset) { i, pick in
                         row(pick, depth: i)
                     }
@@ -2160,19 +2160,19 @@ struct HoldMenuLayer: View {
             }
             .frame(maxHeight: CGFloat(min(menu.picks.count, 6)) * Self.rowHeight)
         }
-        .padding(.bottom, 6)
+        .padding(.bottom, Theme.Space.sm)
         .glassPane(Theme.paneRadius)
     }
 
     private func row(_ pick: Pick, depth: Int) -> some View {
         let name = names[pick.body] ?? "Body \(pick.body)"
-        return HStack(spacing: 8) {
+        return HStack(spacing: Theme.Space.md) {
             Button {
                 viewport.choose(pick.wholeBody)
             } label: {
-                HStack(spacing: 8) {
+                HStack(spacing: Theme.Space.md) {
                     Image("tg_body").resizable().frame(width: 16, height: 16).foregroundStyle(Theme.dim)
-                    Text(name).font(.system(size: 13)).lineLimit(1)
+                    Text(name).font(Theme.font(.title)).lineLimit(1)
                     Spacer(minLength: 0)
                 }
                 .frame(height: Self.rowHeight)
@@ -2181,13 +2181,13 @@ struct HoldMenuLayer: View {
             .buttonStyle(.plain)
             .accessibilityLabel(depth == 0 ? "\(name), in front" : "\(name), behind")
             Button("Face") { viewport.choose(pick) }
-                .font(.system(size: 12, weight: .medium))
-                .padding(.horizontal, 10).frame(height: 30)
+                .font(Theme.font(.body, weight: .medium))
+                .padding(.horizontal, Theme.Space.lg).frame(height: 30)
                 .background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.chipRadius))
                 .buttonStyle(.plain)
                 .accessibilityLabel("The face of \(name)")
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, Theme.Space.xl)
         .onHover { inside in viewport.preview(inside ? pick : nil) }
         .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in viewport.preview(pick) })
     }
@@ -2213,9 +2213,9 @@ struct CommandRing: View {
                             viewport.ring = nil
                             open(c)
                         } label: {
-                            VStack(spacing: 3) {
+                            VStack(spacing: Theme.Space.xxs) {
                                 SCIcon(name: c.spec.icon, size: 22)
-                                Text(c.rawValue).font(.system(size: 11, weight: .medium)).lineLimit(1).fixedSize()
+                                Text(c.rawValue).font(Theme.font(.caption, weight: .medium)).lineLimit(1).fixedSize()
                             }
                             .frame(width: 66, height: 58)
                             .glassPane(Theme.controlRadius)
@@ -2253,14 +2253,14 @@ struct ConstraintLayer: View {
 
     private func badge(_ m: ConstraintMarks.Placed) -> some View {
                 Text(m.text)
-                    .font(m.dimension ? .system(size: 12, weight: .semibold).monospacedDigit() : .system(size: 10, weight: .bold))
+                    .font(m.dimension ? Theme.font(.body, weight: .semibold, monospacedDigits: true) : Theme.font(.footnote, weight: .bold))
                     .foregroundStyle(m.dimension ? Theme.text : Theme.graphite)
-                    .padding(.horizontal, m.dimension ? 6 : 4).frame(minWidth: 18, minHeight: 18)
+                    .padding(.horizontal, m.dimension ? Theme.Space.sm : Theme.Space.xs).frame(minWidth: 18, minHeight: 18)
                     .background(m.dimension ? AnyShapeStyle(Theme.field) : AnyShapeStyle(Theme.text.opacity(0.85)),
-                                in: RoundedRectangle(cornerRadius: 5))
+                                in: RoundedRectangle(cornerRadius: Theme.Radius.field))
                     .fixedSize()
                     // A finger-sized target round a small mark.
-                    .padding(8)
+                    .padding(Theme.Space.md)
                     .contentShape(Rectangle())
     }
 }

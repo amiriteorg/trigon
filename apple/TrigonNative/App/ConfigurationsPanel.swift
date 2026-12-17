@@ -14,20 +14,20 @@ struct ConfigurationsPanel: View {
     @State private var newName = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Theme.Space.lg) {
             PanelHeader(icon: "tg_config", title: "Configurations", close: close)
             if table.isEmpty {
                 Text("Make variants of this design: add a parameter or a feature to configure, then a configuration for each variant.")
-                    .font(.system(size: 11)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+                    .font(Theme.font(.caption)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
             } else {
                 rows
             }
-            HStack(spacing: 8) {
+            HStack(spacing: Theme.Space.md) {
                 addColumn
                 if !table.isEmpty {
                     Button { let (c, p) = table.addRow(from: table.activeRow); run(c, p) } label: {
-                        Label("New", systemImage: "plus").font(.system(size: 12, weight: .medium))
-                            .padding(.horizontal, 10).frame(height: 28).background(Theme.field, in: RoundedRectangle(cornerRadius: 6))
+                        Label("New", systemImage: "plus").font(Theme.font(.body, weight: .medium))
+                            .padding(.horizontal, Theme.Space.lg).frame(height: 28).background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.Radius.field))
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("New configuration")
@@ -39,7 +39,7 @@ struct ConfigurationsPanel: View {
                 ForEach(table.columns) { column in CellRow(row: active, column: column, run: run) }
             }
         }
-        .padding(14)
+        .padding(Theme.Space.panel)
         .frame(width: Theme.panelWidth)
         .foregroundStyle(Theme.text)
         .glassPane()
@@ -52,18 +52,18 @@ struct ConfigurationsPanel: View {
 
     /// Each configuration: a tap makes it the design's.
     private var rows: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: Theme.Space.xs) {
             ForEach(table.rows) { row in
                 let active = row.name == table.active
                 Button { if !active { let (c, p) = ConfigTable.activate(row); run(c, p) } } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: active ? "checkmark.circle.fill" : "circle").font(.system(size: 14))
+                    HStack(spacing: Theme.Space.md) {
+                        Image(systemName: active ? "checkmark.circle.fill" : "circle").font(Theme.font(.heading))
                             .foregroundStyle(active ? Theme.text : Theme.dim)
-                        Text(row.name).font(.system(size: 13, weight: active ? .semibold : .regular)).lineLimit(1)
+                        Text(row.name).font(Theme.font(.title, weight: active ? .semibold : .regular)).lineLimit(1)
                         Spacer(minLength: 0)
                     }
-                    .padding(.horizontal, 10).frame(height: 34)
-                    .background(active ? Theme.selected : Theme.field, in: RoundedRectangle(cornerRadius: 7))
+                    .padding(.horizontal, Theme.Space.lg).frame(height: 34)
+                    .background(active ? Theme.selected : Theme.field, in: RoundedRectangle(cornerRadius: Theme.Radius.field))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -104,8 +104,8 @@ struct ConfigurationsPanel: View {
                 Text("Add a parameter first (Utilities > Parameters)")
             }
         } label: {
-            Label("Add Column", systemImage: "tablecells.badge.ellipsis").font(.system(size: 12, weight: .medium))
-                .padding(.horizontal, 10).frame(height: 28).background(Theme.field, in: RoundedRectangle(cornerRadius: 6))
+            Label("Add Column", systemImage: "tablecells.badge.ellipsis").font(Theme.font(.body, weight: .medium))
+                .padding(.horizontal, Theme.Space.lg).frame(height: 28).background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.Radius.field))
         }
         .menuStyle(.button).buttonStyle(.plain)
     }
@@ -120,30 +120,30 @@ private struct CellRow: View {
     @State private var text = ""
 
     var body: some View {
-        HStack(spacing: 6) {
-            Text(column.label).font(.system(size: 12)).lineLimit(1).frame(width: 110, alignment: .leading)
+        HStack(spacing: Theme.Space.sm) {
+            Text(column.label).font(Theme.font(.body)).lineLimit(1).frame(width: 110, alignment: .leading)
             switch column.kind {
             case .parameter:
                 TextField("Expression", text: $text)
-                    .textFieldStyle(.plain).font(.system(size: 12).monospacedDigit())
+                    .textFieldStyle(.plain).font(Theme.font(.body, monospacedDigits: true))
                     .autocorrectionDisabled()
                     #if os(iOS)
                     .textInputAutocapitalization(.never)
                     #endif
-                    .padding(.horizontal, 7).padding(.vertical, 4)
-                    .background(Theme.field, in: RoundedRectangle(cornerRadius: 5))
+                    .padding(.horizontal, Theme.Space.md).padding(.vertical, Theme.Space.xs)
+                    .background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.Radius.field))
                     .onSubmit { apply(text) }
             case .suppression:
                 Toggle("Included", isOn: Binding(get: { !row.suppresses(column.key) }, set: { apply($0 ? "false" : "true") }))
                     .labelsHidden().toggleStyle(.switch).tint(Theme.accent)
-                Text(row.suppresses(column.key) ? "Suppressed" : "Included").font(.system(size: 11)).foregroundStyle(Theme.dim)
+                Text(row.suppresses(column.key) ? "Suppressed" : "Included").font(Theme.font(.caption)).foregroundStyle(Theme.dim)
                 Spacer(minLength: 0)
             case .other:
-                Text(row.values[column.key] ?? "").font(.system(size: 11)).foregroundStyle(Theme.dim)
+                Text(row.values[column.key] ?? "").font(Theme.font(.caption)).foregroundStyle(Theme.dim)
                 Spacer(minLength: 0)
             }
             if let (c, p) = ConfigTable.removeColumn(column) {
-                Button { run(c, p) } label: { Image(systemName: "minus.circle").font(.system(size: 12)).frame(width: 24, height: 24) }
+                Button { run(c, p) } label: { Image(systemName: "minus.circle").font(Theme.font(.body)).frame(width: 24, height: 24) }
                     .buttonStyle(.plain).foregroundStyle(Theme.dim)
                     .accessibilityLabel("Stop configuring \(column.label)")
             }

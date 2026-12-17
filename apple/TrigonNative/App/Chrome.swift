@@ -38,8 +38,8 @@ struct AppBar: View {
     var body: some View {
         // Three columns: the left and right ones share what the name leaves, so the name sits in
         // the middle and never covers a button however narrow the window is.
-        HStack(spacing: 8) {
-            HStack(spacing: 2) {
+        HStack(spacing: Theme.Space.md) {
+            HStack(spacing: Theme.Space.xxs) {
                 ViewThatFits(in: .horizontal) {
                     mark(named: true)
                     mark(named: false)
@@ -59,14 +59,14 @@ struct AppBar: View {
                 renameProblem = nil
                 renaming = true
             } label: {
-                HStack(spacing: 5) {
-                    Text(title).font(.system(size: 12, weight: .medium)).lineLimit(1).truncationMode(.middle)
-                    if rename != nil { Image(systemName: "pencil").font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.dim) }
+                HStack(spacing: Theme.Space.sm) {
+                    Text(title).font(Theme.font(.body, weight: .medium)).lineLimit(1).truncationMode(.middle)
+                    if rename != nil { Image(systemName: "pencil").font(Theme.font(.footnote, weight: .semibold)).foregroundStyle(Theme.dim) }
                     if notSaved {
-                        Text("Not saved").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.danger).fixedSize()
+                        Text("Not saved").font(Theme.font(.caption, weight: .semibold)).foregroundStyle(Theme.danger).fixedSize()
                     }
                 }
-                .padding(.horizontal, 16).padding(.vertical, 5)
+                .padding(.horizontal, Theme.Space.xxl).padding(.vertical, Theme.Space.sm)
                 .background(Theme.field, in: Capsule())
                 .overlay(Capsule().stroke(Theme.border))
                 .contentShape(Capsule())
@@ -96,28 +96,28 @@ struct AppBar: View {
             } message: {
                 Text(renameProblem ?? "The file is renamed where it is.")
             }
-            HStack(spacing: 5) {
-                Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(Theme.dim)
-                TextField("Search commands", text: $search).textFieldStyle(.plain).font(.system(size: 12))
+            HStack(spacing: Theme.Space.sm) {
+                Image(systemName: "magnifyingglass").font(Theme.font(.caption)).foregroundStyle(Theme.dim)
+                TextField("Search commands", text: $search).textFieldStyle(.plain).font(Theme.font(.body))
             }
-            .padding(.horizontal, 10).padding(.vertical, 5)
+            .padding(.horizontal, Theme.Space.lg).padding(.vertical, Theme.Space.sm)
             .frame(minWidth: 110, maxWidth: 190)
             .background(Theme.field, in: Capsule())
             .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .buttonStyle(.plain)
         .foregroundStyle(Theme.text)
-        .padding(.horizontal, 12)
+        .padding(.horizontal, Theme.Space.xl)
         .frame(height: 40)
     }
 
     /// The app's mark, with its name where there is room.
     private func mark(named: Bool) -> some View {
-        HStack(spacing: 7) {
+        HStack(spacing: Theme.Space.md) {
             Image("TrigonLogo").resizable().interpolation(.high).frame(width: 24, height: 24)
-            if named { Text("Trigon").font(.system(size: 14, weight: .semibold)).tracking(0.2).fixedSize() }
+            if named { Text("Trigon").font(Theme.font(.heading, weight: .semibold)).tracking(0.2).fixedSize() }
         }
-        .padding(.trailing, named ? 12 : 6)
+        .padding(.trailing, named ? Theme.Space.xl : Theme.Space.sm)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Trigon")
     }
@@ -148,7 +148,7 @@ struct RibbonButtonStyle: ButtonStyle {
         configuration.label
             .background(Theme.text.opacity(configuration.isPressed ? 0.14 : 0), in: RoundedRectangle(cornerRadius: Theme.chipRadius))
             .scaleEffect(configuration.isPressed ? 0.94 : 1)
-            .animation(.spring(response: 0.2, dampingFraction: 0.7), value: configuration.isPressed)
+            .animation(Theme.Motion.press, value: configuration.isPressed)
             #if os(iOS)
             .hoverEffect(.highlight)
             #endif
@@ -196,16 +196,16 @@ struct RibbonGroup: View {
     }
 
     var body: some View {
-        VStack(spacing: 2) {
-            HStack(spacing: 1) {
+        VStack(spacing: Theme.Space.xxs) {
+            HStack(spacing: Theme.Space.xxs) {
                 ForEach(items.prefix(shown)) { item in
                     Button(action: item.action) {
                         SCIcon(name: item.icon, size: 25)
                             .frame(width: 40, height: 36)
                             .overlay(alignment: .bottom) {
                                 if let badge = item.badge {
-                                    Text(badge).font(.system(size: 8, weight: .bold)).foregroundStyle(Theme.text)
-                                        .padding(.horizontal, 3).background(Theme.graphite.opacity(0.85), in: Capsule())
+                                    Text(badge).font(Theme.font(.micro, weight: .bold)).foregroundStyle(Theme.text)
+                                        .padding(.horizontal, Theme.Space.xxs).background(Theme.graphite.opacity(0.85), in: Capsule())
                                 }
                             }
                             .contentShape(Rectangle())
@@ -223,12 +223,12 @@ struct RibbonGroup: View {
                         .disabled(!item.enabled)
                 }
             } label: {
-                HStack(spacing: 3) {
-                    Text(title.uppercased()).font(.system(size: 10, weight: .medium)).tracking(0.6)
-                    Image(systemName: "chevron.down").font(.system(size: 7, weight: .bold))
+                HStack(spacing: Theme.Space.xxs) {
+                    Text(title.uppercased()).font(Theme.font(.footnote, weight: .medium)).tracking(0.6)
+                    Image(systemName: "chevron.down").font(Theme.font(.micro, weight: .bold))
                 }
                 .foregroundStyle(Theme.dim)
-                .padding(.horizontal, 6).padding(.vertical, 2)
+                .padding(.horizontal, Theme.Space.sm).padding(.vertical, Theme.Space.xxs)
                 .contentShape(Rectangle())
             }
             .menuIndicator(.hidden)
@@ -236,8 +236,8 @@ struct RibbonGroup: View {
             .buttonStyle(.plain)
             .fixedSize()
         }
-        .padding(.horizontal, 6)
-        .overlay(alignment: .trailing) { Rectangle().fill(Theme.border).frame(width: 1).padding(.vertical, 8) }
+        .padding(.horizontal, Theme.Space.sm)
+        .overlay(alignment: .trailing) { Rectangle().fill(Theme.border).frame(width: 1).padding(.vertical, Theme.Space.md) }
     }
 }
 
@@ -265,7 +265,7 @@ struct RibbonTabs: View {
     @Binding var tab: RibbonTab
     let sketching: Bool
     var body: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: Theme.Space.xxs) {
             if sketching { tabButton("Sketch", selected: true) {} }
             ForEach(RibbonTab.allCases) { t in tabButton(t.rawValue, selected: !sketching && tab == t) { tab = t } }
         }
@@ -280,13 +280,13 @@ struct RibbonTabs: View {
     fileprivate func tabButton(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title.uppercased())
-                .font(.system(size: 11, weight: selected ? .semibold : .medium))
+                .font(Theme.font(.caption, weight: selected ? .semibold : .medium))
                 .tracking(0.6)
                 .lineLimit(1).fixedSize()
                 .foregroundStyle(selected ? Theme.text : Theme.dim)
-                .padding(.horizontal, 10).frame(height: 26)
+                .padding(.horizontal, Theme.Space.lg).frame(height: 26)
                 .overlay(alignment: .bottom) {
-                    Rectangle().fill(selected ? Theme.accent : .clear).frame(height: 2).padding(.horizontal, 8)
+                    Rectangle().fill(selected ? Theme.accent : .clear).frame(height: 2).padding(.horizontal, Theme.Space.md)
                 }
                 .contentShape(Rectangle())
         }
@@ -314,7 +314,7 @@ struct Ribbon: View {
     var endShape: () -> Void
 
     var body: some View {
-        HStack(alignment: .top, spacing: 0) {
+        HStack(alignment: .top, spacing: Theme.Space.none) {
             Menu {
                 ForEach(Workspace.allCases) { w in
                     Button { workspace = w } label: {
@@ -323,13 +323,13 @@ struct Ribbon: View {
                     .disabled(!w.available || sketching)
                 }
             } label: {
-                VStack(spacing: 2) {
+                VStack(spacing: Theme.Space.xxs) {
                     SCIcon(name: workspace.icon, size: 26)
-                    HStack(spacing: 3) {
-                        Text(workspace.rawValue.uppercased()).font(.system(size: 11, weight: .semibold)).tracking(0.6)
-                        Image(systemName: "chevron.down").font(.system(size: 7, weight: .bold))
+                    HStack(spacing: Theme.Space.xxs) {
+                        Text(workspace.rawValue.uppercased()).font(Theme.font(.caption, weight: .semibold)).tracking(0.6)
+                        Image(systemName: "chevron.down").font(Theme.font(.micro, weight: .bold))
                     }
-                    Text("workspace").font(.system(size: 9)).foregroundStyle(Theme.dim)
+                    Text("workspace").font(Theme.font(.footnote)).foregroundStyle(Theme.dim)
                 }
                 .foregroundStyle(Theme.text)
                 .frame(width: 96, height: 78)
@@ -337,22 +337,22 @@ struct Ribbon: View {
             }
             .menuIndicator(.hidden)
             .buttonStyle(.plain)
-            .overlay(alignment: .trailing) { Rectangle().fill(Theme.border).frame(width: 1).padding(.vertical, 8) }
-            VStack(alignment: .leading, spacing: 0) {
+            .overlay(alignment: .trailing) { Rectangle().fill(Theme.border).frame(width: 1).padding(.vertical, Theme.Space.md) }
+            VStack(alignment: .leading, spacing: Theme.Space.none) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     if workspace == .design {
-                        RibbonTabs(tab: $tab, sketching: sketching).padding(.leading, 4)
+                        RibbonTabs(tab: $tab, sketching: sketching).padding(.leading, Theme.Space.xs)
                     } else {
-                        RibbonTabs.single("Setup").padding(.leading, 4)
+                        RibbonTabs.single("Setup").padding(.leading, Theme.Space.xs)
                     }
                 }
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(alignment: .top, spacing: 0) {
+                    HStack(alignment: .top, spacing: Theme.Space.none) {
                         if workspace != .design {
                             ForEach(renderGroups, id: \.0) { title, items in RibbonGroup(title: title, items: items) }
                         } else if sketching { sketchGroups } else { groups }
                     }
-                    .padding(.leading, 2)
+                    .padding(.leading, Theme.Space.xxs)
                 }
             }
         }
@@ -406,7 +406,7 @@ struct Ribbon: View {
     @ViewBuilder private var sketchGroups: some View {
         sketchGroup("CREATE", [SketchTool.select] + SketchTool.tools(threeD: threeD).filter { $0 != .select && !$0.modifies })
         sketchGroup("MODIFY", SketchTool.allCases.filter(\.modifies))
-        VStack(spacing: 2) {
+        VStack(spacing: Theme.Space.xxs) {
             Button(action: finishSketch) {
                 SCIcon(name: "tg_finish", size: 25).frame(width: 44, height: 36).contentShape(Rectangle())
             }
@@ -414,19 +414,19 @@ struct Ribbon: View {
             .keyboardShortcut(.return, modifiers: .command)
             .help("Finish Sketch")
             .accessibilityLabel("Finish Sketch")
-            SectionCaption("FINISH SKETCH").padding(.vertical, 2)
+            SectionCaption("FINISH SKETCH").padding(.vertical, Theme.Space.xxs)
         }
-        .padding(.horizontal, 6)
+        .padding(.horizontal, Theme.Space.sm)
     }
 
     private func sketchGroup(_ title: String, _ tools: [SketchTool]) -> some View {
-        VStack(spacing: 2) {
-            HStack(spacing: 1) {
+        VStack(spacing: Theme.Space.xxs) {
+            HStack(spacing: Theme.Space.xxs) {
                 ForEach(tools) { t in
                     Button { tool = t; endShape() } label: {
                         SCIcon(name: t.icon, size: 25)
                             .frame(width: 40, height: 36)
-                            .background(tool == t ? Theme.text.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 7))
+                            .background(tool == t ? Theme.text.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.field))
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(RibbonButtonStyle())
@@ -434,10 +434,10 @@ struct Ribbon: View {
                     .accessibilityLabel(t.rawValue)
                 }
             }
-            SectionCaption(title).padding(.vertical, 2)
+            SectionCaption(title).padding(.vertical, Theme.Space.xxs)
         }
-        .padding(.horizontal, 6)
-        .overlay(alignment: .trailing) { Rectangle().fill(Theme.border).frame(width: 1).padding(.vertical, 8) }
+        .padding(.horizontal, Theme.Space.sm)
+        .overlay(alignment: .trailing) { Rectangle().fill(Theme.border).frame(width: 1).padding(.vertical, Theme.Space.md) }
     }
 }
 
@@ -475,16 +475,16 @@ struct BrowserPanel: View {
     @State private var open: Set<String> = ["Bodies"]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: Theme.Space.none) {
             HStack {
                 SectionCaption("BROWSER")
                 Spacer()
-                Text("\(bodies.count) bod\(bodies.count == 1 ? "y" : "ies")").font(.system(size: 11)).foregroundStyle(Theme.dim)
+                Text("\(bodies.count) bod\(bodies.count == 1 ? "y" : "ies")").font(Theme.font(.caption)).foregroundStyle(Theme.dim)
             }
-            .padding(.horizontal, 12).frame(height: 30)
+            .padding(.horizontal, Theme.Space.xl).frame(height: 30)
             Divider().overlay(Theme.border)
             ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: Theme.Space.none) {
                     row(name, icon: "tg_component", depth: 0)
                     row("Origin", icon: "tg_origin", depth: 1)
                     folder("Bodies", count: bodies.count, visible: bodies.isEmpty ? nil : bodies.contains(where: \.visible),
@@ -517,7 +517,7 @@ struct BrowserPanel: View {
                                 row(o.name, icon: "tg_component", depth: 2)
                                     .overlay(alignment: .trailing) {
                                         if o.grounded {
-                                            Image(systemName: "pin.fill").font(.system(size: 10)).foregroundStyle(Theme.dim).padding(.trailing, 12)
+                                            Image(systemName: "pin.fill").font(Theme.font(.footnote)).foregroundStyle(Theme.dim).padding(.trailing, Theme.Space.xl)
                                                 .accessibilityLabel("Grounded")
                                         }
                                     }
@@ -571,7 +571,7 @@ struct BrowserPanel: View {
                         }
                     }
                 }
-                .padding(.vertical, 4)
+                .padding(.vertical, Theme.Space.xs)
             }
             .frame(maxHeight: 420)
             .fixedSize(horizontal: false, vertical: true)
@@ -589,9 +589,9 @@ struct BrowserPanel: View {
     @ViewBuilder private func problemMark(_ f: Feature) -> some View {
         if f.error != nil || f.warning != nil {
             Image(systemName: f.error != nil ? "exclamationmark.triangle.fill" : "exclamationmark.circle")
-                .font(.system(size: 11))
+                .font(Theme.font(.caption))
                 .foregroundStyle(f.error != nil ? Theme.danger : Theme.dim)
-                .padding(.trailing, 12)
+                .padding(.trailing, Theme.Space.xl)
                 .accessibilityLabel(f.error != nil ? "Fails to build" : "Warning")
         }
     }
@@ -619,24 +619,24 @@ struct BrowserPanel: View {
 
     private func row(_ title: String, icon: String, depth: Int, dim: Bool = false, strike: Bool = false,
                      eye: (Bool, () -> Void)? = nil, lit: Lit? = nil) -> some View {
-        HStack(spacing: 4) {
+        HStack(spacing: Theme.Space.xs) {
             // The eye on the left, as SolidCraft and Fusion have it; rows without one line up.
             if let (shown, flip) = eye { eyeButton(shown, flip) } else { Color.clear.frame(width: 40, height: 34) }
             SCIcon(name: icon, size: 15).opacity(dim ? 0.5 : 1)
-            Text(title).font(.system(size: 12)).lineLimit(1).strikethrough(strike).opacity(dim ? 0.5 : 1)
+            Text(title).font(Theme.font(.body)).lineLimit(1).strikethrough(strike).opacity(dim ? 0.5 : 1)
             Spacer(minLength: 4)
         }
-        .padding(.leading, CGFloat(depth * 12)).padding(.trailing, 8)
+        .padding(.leading, CGFloat(depth) * Theme.Space.xl).padding(.trailing, Theme.Space.md)
         .frame(minHeight: 30)
         .background {
             if let lit {
-                RoundedRectangle(cornerRadius: 6)
+                RoundedRectangle(cornerRadius: Theme.Radius.field)
                     .fill(Theme.text.opacity(lit == .selected ? 0.16 : 0.06))
                     .overlay(alignment: .leading) {
                         // A bar on the leading edge says "selected" without colour alone.
-                        if lit == .selected { Capsule().fill(Theme.text).frame(width: 3).padding(.vertical, 6) }
+                        if lit == .selected { Capsule().fill(Theme.text).frame(width: 3).padding(.vertical, Theme.Space.sm) }
                     }
-                    .padding(.horizontal, 4)
+                    .padding(.horizontal, Theme.Space.xs)
             }
         }
         .contentShape(Rectangle())
@@ -646,7 +646,7 @@ struct BrowserPanel: View {
     private func eyeButton(_ shown: Bool, _ flip: @escaping () -> Void) -> some View {
         Button(action: flip) {
             Image(systemName: shown ? "eye" : "eye.slash")
-                .font(.system(size: 12))
+                .font(Theme.font(.body))
                 .foregroundStyle(shown ? Theme.text : Theme.dim)
                 .frame(width: 40, height: 34)
                 .contentShape(Rectangle())
@@ -657,16 +657,16 @@ struct BrowserPanel: View {
 
     private func folder<Content: View>(_ title: String, count: Int, visible: Bool? = nil, toggle: ((Bool) -> Void)? = nil,
                                        @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 4) {
+        VStack(alignment: .leading, spacing: Theme.Space.none) {
+            HStack(spacing: Theme.Space.xs) {
                 if let visible, let toggle { eyeButton(visible) { toggle(!visible) } } else { Color.clear.frame(width: 40, height: 34) }
                 SCIcon(name: open.contains(title) ? "tg_disclosure_open" : "tg_disclosure_closed", size: 9)
                 SCIcon(name: "tg_folder", size: 15)
-                Text(title).font(.system(size: 12))
-                Text("\(count)").font(.system(size: 11)).foregroundStyle(Theme.dim)
+                Text(title).font(Theme.font(.body))
+                Text("\(count)").font(Theme.font(.caption)).foregroundStyle(Theme.dim)
                 Spacer(minLength: 4)
             }
-            .padding(.leading, 12).padding(.trailing, 8)
+            .padding(.leading, Theme.Space.xl).padding(.trailing, Theme.Space.md)
             .frame(minHeight: 30)
             .contentShape(Rectangle())
             .onTapGesture { if open.contains(title) { open.remove(title) } else { open.insert(title) } }
@@ -749,7 +749,7 @@ struct NavBar: View {
     var fit: () -> Void
     var view: (String) -> Void
     var body: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: Theme.Space.xxs) {
             BarTile(icon: .symbol("rotate.3d"), label: "Orbit", on: mode == .orbit) { mode = .orbit }
                 .help("Orbit: drag to turn the model")
             BarTile(icon: .symbol("arrow.up.and.down.and.arrow.left.and.right"), label: "Pan", on: mode == .pan) { mode = .pan }
@@ -769,7 +769,7 @@ struct NavBar: View {
             .accessibilityLabel("Views")
         }
         .buttonStyle(.plain)
-        .padding(4)
+        .padding(Theme.Space.xs)
         .glassPane()
     }
 }
@@ -803,18 +803,18 @@ struct BarTileLabel: View {
         Group {
             switch icon {
             case let .trigon(name): SCIcon(name: name, size: 22)
-            case let .symbol(name): Image(systemName: name).font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.text)
+            case let .symbol(name): Image(systemName: name).font(Theme.font(.heading, weight: .medium)).foregroundStyle(Theme.text)
             }
         }
         .frame(width: 42, height: 38)
-        .background(on ? Theme.selected : .clear, in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.border.opacity(on ? 1 : 0), lineWidth: 1))
+        .background(on ? Theme.selected : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.control).stroke(Theme.border.opacity(on ? 1 : 0), lineWidth: 1))
         .contentShape(Rectangle())
     }
 }
 
 struct BarDivider: View {
-    var body: some View { Rectangle().fill(Theme.border).frame(width: 1, height: 24).padding(.horizontal, 5) }
+    var body: some View { Rectangle().fill(Theme.border).frame(width: 1, height: 24).padding(.horizontal, Theme.Space.sm) }
 }
 
 /// The selection's bar beside the navigation bar: what a tap selects (Auto, Bodies, Faces,
@@ -831,7 +831,7 @@ struct SelectionBar: View {
     var escapeClears = true
 
     var body: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: Theme.Space.xxs) {
             ForEach(SelectionFilter.allCases) { f in
                 BarTile(icon: .symbol(f.symbol), label: "Select \(f.rawValue)", on: filter == f) { filter = f }
                     .help("Select \(f.rawValue.lowercased())")
@@ -840,14 +840,14 @@ struct SelectionBar: View {
             BarTile(icon: .symbol("plus.square.on.square"), label: adding ? "Adding to selection" : "Add to selection", on: adding) { adding.toggle() }
                 .help("Add to the selection with each tap (⇧ or ⌘ for one)")
             // How much is selected, and Clear; the slot keeps its width so the bars never shift.
-            HStack(spacing: 0) {
+            HStack(spacing: Theme.Space.none) {
                 Text(count > 0 ? "\(count)" : "")
-                    .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                    .font(Theme.font(.body, weight: .semibold, monospacedDigits: true))
                     .foregroundStyle(Theme.text)
                     .frame(width: 22)
                     .accessibilityLabel("\(count) selected")
                 Button(action: clear) {
-                    Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.text)
+                    Image(systemName: "xmark").font(Theme.font(.caption, weight: .semibold)).foregroundStyle(Theme.text)
                         .frame(width: 40, height: 40).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -857,7 +857,7 @@ struct SelectionBar: View {
                 .accessibilityLabel("Clear selection")
             }
         }
-        .padding(4)
+        .padding(Theme.Space.xs)
         .glassPane()
         .background {
             // Esc clears, ⌘A selects every body (hidden buttons, so the shortcuts work anywhere).
@@ -922,9 +922,9 @@ struct HistoryBar: View {
     var body: some View {
         let active = features.filter { !$0.rolledBack }.count
         let shown = scrubTo ?? active
-        HStack(spacing: 10) {
+        HStack(spacing: Theme.Space.lg) {
             SectionCaption("HISTORY")
-            HStack(spacing: 0) {
+            HStack(spacing: Theme.Space.none) {
                 step("backward.end.fill", "To the start") { roll(0) }
                 step("backward.fill", "Step back") { roll(max(0, active - 1)) }
                 step("forward.fill", "Step forward") { roll(min(features.count, active + 1)) }
@@ -946,17 +946,17 @@ struct HistoryBar: View {
                                 }
                             } label: {
                                 SCIcon(name: FeatureIcon.of(f.kind), size: 22)
-                                    .padding(5)
+                                    .padding(Theme.Space.sm)
                                     .background(f.error != nil ? Theme.danger.opacity(0.35) : Theme.field, in: RoundedRectangle(cornerRadius: Theme.chipRadius))
                                     .opacity(i >= shown || f.suppressed ? 0.35 : 1)
                                     .overlay(RoundedRectangle(cornerRadius: Theme.chipRadius)
                                         .stroke(Theme.text, lineWidth: moving?.id == f.id ? 2 : 0))
-                                    .animation(.easeOut(duration: 0.12), value: shown)
+                                    .animation(Theme.Motion.quick, value: shown)
                             }
                             .help(f.name)
                             // Held and dragged onto another chip, the feature moves there.
                             .draggable(FeatureAction.dragPayload(f.name)) {
-                                SCIcon(name: FeatureIcon.of(f.kind), size: 22).padding(5)
+                                SCIcon(name: FeatureIcon.of(f.kind), size: 22).padding(Theme.Space.sm)
                                     .background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.chipRadius))
                             }
                             .dropDestination(for: String.self) { items, _ in
@@ -974,33 +974,33 @@ struct HistoryBar: View {
                         }
                     }
                     .padding(.horizontal, Self.inset)
-                    .padding(.trailing, 12) // room for the marker after the last feature
+                    .padding(.trailing, Theme.Space.xl) // room for the marker after the last feature
                     // The marker slides over the strip (one view throughout, so a drag never breaks),
                     // in the gap after the last feature in effect.
                     .overlay(alignment: .leading) {
                         marker(active: active)
                             .offset(x: Self.inset + CGFloat(shown) * Self.stepWidth - Self.gap / 2 - 13)
-                            .animation(dragFrom == nil ? .spring(duration: 0.25) : .interactiveSpring(duration: 0.12), value: shown)
+                            .animation(dragFrom == nil ? Theme.Motion.spring : Theme.Motion.interactive, value: shown)
                     }
                     .coordinateSpace(.named("history"))
                 }
-                .onChange(of: shown) { withAnimation(.easeOut(duration: 0.15)) { reader.scrollTo(max(0, shown - 1), anchor: .center) } }
+                .onChange(of: shown) { withAnimation(Theme.Motion.quick) { reader.scrollTo(max(0, shown - 1), anchor: .center) } }
             }
         }
         .buttonStyle(.plain)
         .foregroundStyle(Theme.text)
-        .padding(.horizontal, 12).padding(.vertical, 4)
+        .padding(.horizontal, Theme.Space.xl).padding(.vertical, Theme.Space.xs)
         .glassPane()
         // Moving a feature: what to do, above the strip (the strip itself keeps its layout, so
         // the chips stay where the finger expects them).
         .overlay(alignment: .topLeading) {
             if let m = moving {
-                HStack(spacing: 10) {
-                    Text("Tap where \(m.name) goes").font(.system(size: 12, weight: .semibold))
-                    Button("Cancel") { moving = nil }.font(.system(size: 12)).foregroundStyle(Theme.dim)
+                HStack(spacing: Theme.Space.lg) {
+                    Text("Tap where \(m.name) goes").font(Theme.font(.body, weight: .semibold))
+                    Button("Cancel") { moving = nil }.font(Theme.font(.body)).foregroundStyle(Theme.dim)
                 }
                 .fixedSize()
-                .padding(.horizontal, 12).frame(height: 36)
+                .padding(.horizontal, Theme.Space.xl).frame(height: 36)
                 .glassPane(Theme.controlRadius)
                 .offset(y: -44)
                 .transition(.opacity)
@@ -1013,7 +1013,7 @@ struct HistoryBar: View {
     /// History's marker: a handle to drag through the timeline, one feature per step, with a
     /// tick at each; the model rolls as it goes.
     private func marker(active: Int) -> some View {
-        VStack(spacing: 2) {
+        VStack(spacing: Theme.Space.xxs) {
             Circle().fill(Theme.text).frame(width: 9, height: 9)
             Capsule().fill(Theme.text).frame(width: 3, height: 22)
         }
@@ -1048,7 +1048,7 @@ struct HistoryBar: View {
     /// A history step button: drawn small, big enough for a finger.
     private func step(_ icon: String, _ label: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: icon).font(.system(size: 11)).frame(width: 34, height: 34).contentShape(Rectangle())
+            Image(systemName: icon).font(Theme.font(.caption)).frame(width: 34, height: 34).contentShape(Rectangle())
         }
         .accessibilityLabel(label)
         .disabled(features.isEmpty)
@@ -1080,12 +1080,12 @@ struct DialogPanel: View {
     var problem: String? = nil
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: Theme.Space.lg) {
+            HStack(spacing: Theme.Space.md) {
                 SCIcon(name: dialog.command.icon, size: 20)
-                Text(dialog.command.rawValue).font(.system(size: 13, weight: .semibold))
+                Text(dialog.command.rawValue).font(Theme.font(.title, weight: .semibold))
                 Spacer()
-                Button(action: cancel) { Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)) }.buttonStyle(.plain)
+                Button(action: cancel) { Image(systemName: "xmark").font(Theme.font(.caption, weight: .semibold)) }.buttonStyle(.plain)
             }
             ForEach(dialog.command.spec.picks, id: \.key) { pick in
                 field(pick.label) {
@@ -1095,37 +1095,37 @@ struct DialogPanel: View {
                         Text(n == 0 ? pick.empty : pick.accepts == .sketches
                              ? (dialog.fields[pick.key] ?? []).compactMap(\.sketch).joined(separator: ", ") : "\(n) selected")
                             .lineLimit(1)
-                            .font(.system(size: 12))
+                            .font(Theme.font(.body))
                             .foregroundStyle(n == 0 ? Theme.dim : Theme.text)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 8).padding(.vertical, 5)
-                            .background(Theme.accent.opacity(active ? 0.22 : 0), in: RoundedRectangle(cornerRadius: 5))
-                            .overlay(RoundedRectangle(cornerRadius: 5).stroke(active ? Theme.accent : Theme.border))
+                            .padding(.horizontal, Theme.Space.md).padding(.vertical, Theme.Space.sm)
+                            .background(Theme.accent.opacity(active ? 0.22 : 0), in: RoundedRectangle(cornerRadius: Theme.Radius.field))
+                            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.field).stroke(active ? Theme.accent : Theme.border))
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 }
                 if pick.accepts == .profiles {
                     Text(profileCount == 0 ? "Finish a sketch with a closed profile first." : "Tap the profiles to \(dialog.command.rawValue.lowercased()); none picked takes them all.")
-                        .font(.system(size: 11)).foregroundStyle(Theme.dim)
+                        .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
                 }
             }
             ForEach(dialog.command.values, id: \.0) { name, _, unit in
                 field(name) {
-                    HStack(spacing: 4) {
+                    HStack(spacing: Theme.Space.xs) {
                         // A length in the units shown; kept (and sent) in mm.
                         TextField(name, value: Binding(get: { dialog.shown(name) }, set: { dialog.setShown(name, $0) }),
                                   format: .number.precision(.fractionLength(0...4)).grouping(.never))
                             .textFieldStyle(.plain)
-                            .font(.system(size: 12).monospacedDigit())
+                            .font(Theme.font(.body, monospacedDigits: true))
                             #if os(iOS)
                             // With a minus key: a taper, an offset or an angle can be negative.
                             .keyboardType(.numbersAndPunctuation)
                             #endif
-                        Text(CommandDialog.unitLabel(unit)).font(.system(size: 11)).foregroundStyle(Theme.dim)
+                        Text(CommandDialog.unitLabel(unit)).font(Theme.font(.caption)).foregroundStyle(Theme.dim)
                     }
-                    .padding(.horizontal, 8).padding(.vertical, 5)
-                    .background(Theme.field, in: RoundedRectangle(cornerRadius: 5))
+                    .padding(.horizontal, Theme.Space.md).padding(.vertical, Theme.Space.sm)
+                    .background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.Radius.field))
                 }
             }
             ForEach(dialog.command.choices, id: \.0) { key, label, _ in
@@ -1144,27 +1144,27 @@ struct DialogPanel: View {
             }
             if let problem {
                 Label(problem, systemImage: "exclamationmark.triangle.fill")
-                    .font(.system(size: 11)).foregroundStyle(Theme.danger)
+                    .font(Theme.font(.caption)).foregroundStyle(Theme.danger)
                     .fixedSize(horizontal: false, vertical: true)
                     .transition(.opacity)
             }
             HStack {
                 Spacer()
                 Button("Cancel", action: cancel)
-                    .padding(.horizontal, 14).padding(.vertical, 6)
-                    .background(Theme.field, in: RoundedRectangle(cornerRadius: 6))
+                    .padding(.horizontal, Theme.Space.panel).padding(.vertical, Theme.Space.sm)
+                    .background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.Radius.field))
                     .keyboardShortcut(.cancelAction)
                 Button("OK", action: ok)
-                    .padding(.horizontal, 18).padding(.vertical, 6)
+                    .padding(.horizontal, Theme.Space.xxl).padding(.vertical, Theme.Space.sm)
                     .foregroundStyle(canOK ? Theme.graphite : Theme.dim)
-                    .background(canOK ? Theme.accent : Theme.field, in: RoundedRectangle(cornerRadius: 6))
+                    .background(canOK ? Theme.accent : Theme.field, in: RoundedRectangle(cornerRadius: Theme.Radius.field))
                     .disabled(!canOK)
                     .keyboardShortcut(.return, modifiers: [])
             }
             .buttonStyle(.plain)
-            .font(.system(size: 12, weight: .semibold))
+            .font(Theme.font(.body, weight: .semibold))
         }
-        .padding(14)
+        .padding(Theme.Space.panel)
         .frame(width: Theme.panelWidth)
         .foregroundStyle(Theme.text)
         .glassPane()
@@ -1181,8 +1181,8 @@ struct DialogPanel: View {
     }
 
     private func field<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
-        HStack(alignment: .center, spacing: 10) {
-            Text(label).font(.system(size: 12)).foregroundStyle(Theme.dim).frame(width: 84, alignment: .leading)
+        HStack(alignment: .center, spacing: Theme.Space.lg) {
+            Text(label).font(Theme.font(.body)).foregroundStyle(Theme.dim).frame(width: 84, alignment: .leading)
             content()
         }
     }
@@ -1203,12 +1203,12 @@ struct ChoiceMenu<Value: Hashable>: View {
                 ForEach(options.indices, id: \.self) { i in Text(options[i].1).tag(options[i].0) }
             }
         } label: {
-            HStack(spacing: 6) {
-                Text(current).font(.system(size: 13)).lineLimit(1)
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.dim)
+            HStack(spacing: Theme.Space.sm) {
+                Text(current).font(Theme.font(.title)).lineLimit(1)
+                Image(systemName: "chevron.up.chevron.down").font(Theme.font(.footnote, weight: .semibold)).foregroundStyle(Theme.dim)
             }
             .foregroundStyle(Theme.text)
-            .padding(.horizontal, 10)
+            .padding(.horizontal, Theme.Space.lg)
             .frame(minHeight: 32)
             .background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.controlRadius))
             .contentShape(Rectangle())

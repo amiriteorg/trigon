@@ -46,9 +46,18 @@ extension Color {
     }
 }
 
+// MARK: Design System
+
 /// Graphite and liquid glass, as trigon.sh: neutral greys with no colour cast, the chrome
 /// as glass panes over the model, and a silver accent instead of a hue.
+///
+/// Single source of truth for Trigon's design system (see `docs/design-system.md`):
+/// every panel, dialog, bar and overlay uses only `Theme` colours, `Theme.font(...)`,
+/// `Theme.Space`, `Theme.Radius`, `Theme.Layout` and `Theme.Motion`. `DesignSystemTests`
+/// fails the test suite if raw sizes or styles appear outside this block.
 enum Theme {
+    // MARK: Colours
+
     /// The graphite of Trigon's icon tile, #28282D.
     // Each colour in both appearances: the dark ones as Trigon has been, the light ones their
     // mirror (a pale graphite ground, near-black ink).
@@ -68,16 +77,132 @@ enum Theme {
     static let knob = Color.adaptive(light: .white, dark: Color(white: 0.92))
     /// Errors and destructive actions, the one colour that is not grey (a muted red).
     static let danger = Color(red: 0.898, green: 0.404, blue: 0.373)
+    /// Continuous blue-to-red spectrum for simulation stress, displacement and temperature legends.
+    static let scaleGradient = LinearGradient(
+        colors: [
+            Color(red: 0.10, green: 0.25, blue: 0.90),
+            Color(red: 0.05, green: 0.75, blue: 0.95),
+            Color(red: 0.20, green: 0.85, blue: 0.30),
+            Color(red: 0.98, green: 0.85, blue: 0.15),
+            Color(red: 0.90, green: 0.15, blue: 0.10),
+        ],
+        startPoint: .leading,
+        endPoint: .trailing
+    )
 
-    /// One width for every right-hand panel, and the Browser's.
-    static let panelWidth: CGFloat = 320
-    static let browserWidth: CGFloat = 264
-    /// Corner radii: panes, controls, chips (concentric with a pane's 4–6 pt inset).
-    static let paneRadius: CGFloat = 16
-    static let controlRadius: CGFloat = 10
-    static let chipRadius: CGFloat = 8
+    // MARK: Type Scale
+
+    /// Written type scale for every panel, dialog, bar and overlay.
+    enum TypeScale: CGFloat, CaseIterable {
+        /// Tiny format badges and disclosure chevrons (8 pt).
+        case micro = 8
+        /// Ribbon group captions, small markers and subtle icons (10 pt).
+        case footnote = 10
+        /// Section captions, helper text, units and secondary readouts (11 pt).
+        case caption = 11
+        /// Body text, form labels, inputs, rows, chips and pills (12 pt).
+        case body = 12
+        /// Panel/dialog headers, primary actions and featured readouts (13 pt).
+        case title = 13
+        /// App wordmark, sheet headers and medium symbols (15 pt).
+        case heading = 15
+        /// View cube faces and display labels (20 pt).
+        case display = 20
+        /// Hero preview and empty-state symbols (42 pt).
+        case heroGlyph = 42
+    }
+
+    /// Returns a font from Trigon's written type scale.
+    static func font(_ scale: TypeScale, weight: Font.Weight = .regular, monospacedDigits: Bool = false) -> Font {
+        let base = Font.system(size: scale.rawValue, weight: weight)
+        return monospacedDigits ? base.monospacedDigit() : base
+    }
+
+    // MARK: Spacing
+
+    /// Written spacing and padding scale (2 pt rhythm).
+    enum Space {
+        /// Flush layout with no gap (0 pt).
+        static let none: CGFloat = 0
+        /// Hairline gap between tightly paired elements (2 pt).
+        static let xxs: CGFloat = 2
+        /// Tight icon-to-label gap and compact vertical pill padding (4 pt).
+        static let xs: CGFloat = 4
+        /// Field vertical padding and compact group spacing (6 pt).
+        static let sm: CGFloat = 6
+        /// Standard control spacing and inline padding (8 pt).
+        static let md: CGFloat = 8
+        /// Panel section/row spacing and control horizontal padding (10 pt).
+        static let lg: CGFloat = 10
+        /// Bar horizontal padding and relaxed section spacing (12 pt).
+        static let xl: CGFloat = 12
+        /// Standard right-hand panel and dialog inner padding (14 pt).
+        static let panel: CGFloat = 14
+        /// Sheet outer padding and wide pill horizontal padding (16 pt).
+        static let xxl: CGFloat = 16
+    }
+
+    // MARK: Radii
+
+    /// Written corner radii, concentric from floating panes inward to controls and fields.
+    enum Radius {
+        /// Text fields, pick boxes and inline tags (6 pt).
+        static let field: CGFloat = 6
+        /// Timeline chips, ribbon buttons and compact popovers (8 pt).
+        static let chip: CGFloat = 8
+        /// Segmented controls, toolbar pills and command ring buttons (10 pt).
+        static let control: CGFloat = 10
+        /// Floating panels, dialogs and the Browser (16 pt).
+        static let pane: CGFloat = 16
+        /// Large floating pill overlays and the View Cube frame (20 pt).
+        static let pill: CGFloat = 20
+    }
+
+    /// Corner radii aliases kept for concise call sites.
+    static let paneRadius: CGFloat = Radius.pane
+    static let controlRadius: CGFloat = Radius.control
+    static let chipRadius: CGFloat = Radius.chip
+
+    // MARK: Layout
+
+    /// Structural chrome dimensions shared across workspaces.
+    enum Layout {
+        /// One width for every right-hand panel and dialog.
+        static let panelWidth: CGFloat = 320
+        /// Width of the left-hand Browser panel.
+        static let browserWidth: CGFloat = 264
+        /// Leading clearance on macOS for the window's close, minimise and zoom buttons.
+        static let macWindowControlsInset: CGFloat = 72
+        /// Top clearance beneath the app bar and ribbon for floating status banners.
+        static let toastTopOffset: CGFloat = 165
+    }
+
+    static let panelWidth: CGFloat = Layout.panelWidth
+    static let browserWidth: CGFloat = Layout.browserWidth
+
+    // MARK: Motion
+
+    /// Shared motion tokens for panels, menus, controls and Reduce Motion.
+    enum Motion {
+        /// Panels, menus, selection and toggles (0.32 s, 0.86 damping).
+        static let spring = Animation.spring(response: 0.32, dampingFraction: 0.86)
+        /// Tactile press feedback on ribbon and bar buttons (0.20 s, 0.70 damping).
+        static let press = Animation.spring(response: 0.20, dampingFraction: 0.70)
+        /// Subtle fades, scroll alignment and marker transitions (0.15 s).
+        static let quick = Animation.easeOut(duration: 0.15)
+        /// Direct-manipulation drag tracking and keyboard lift (0.22 s).
+        static let interactive = Animation.interactiveSpring(response: 0.22, dampingFraction: 0.86)
+        /// Cross-fade fallback when Reduce Motion is enabled (0.15 s).
+        static let reduced = Animation.easeInOut(duration: 0.15)
+
+        /// Returns `animation`, or `reduced` when Reduce Motion is active.
+        static func resolve(_ animation: Animation = spring, reduceMotion: Bool) -> Animation {
+            reduceMotion ? reduced : animation
+        }
+    }
+
     /// The one spring panels, chips and pressed controls move with.
-    static let spring = Animation.spring(response: 0.32, dampingFraction: 0.86)
+    static let spring = Motion.spring
 }
 
 /// A section's small capitals in a panel ("JOINTS", "SIMULATE"): one style everywhere.
@@ -85,7 +210,7 @@ struct SectionCaption: View {
     let text: String
     init(_ text: String) { self.text = text }
     var body: some View {
-        Text(text.uppercased()).font(.system(size: 11, weight: .semibold)).tracking(0.6).foregroundStyle(Theme.dim)
+        Text(text.uppercased()).font(Theme.font(.caption, weight: .semibold)).tracking(0.6).foregroundStyle(Theme.dim)
     }
 }
 
@@ -95,7 +220,7 @@ struct TrigonToggleStyle: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack {
             configuration.label
-            Spacer(minLength: 8)
+            Spacer(minLength: Theme.Space.md)
             ZStack(alignment: configuration.isOn ? .trailing : .leading) {
                 Capsule().fill(configuration.isOn ? Theme.accent : Theme.selected).frame(width: 46, height: 28)
                 Circle().fill(configuration.isOn ? Theme.graphite : Theme.knob).frame(width: 22, height: 22).padding(3)
@@ -113,7 +238,7 @@ struct TrigonToggleStyle: ToggleStyle {
 
 extension View {
     /// A pane of Liquid Glass (a graphite material before iPadOS and macOS 26).
-    @ViewBuilder func glassPane(_ radius: CGFloat = 14) -> some View {
+    @ViewBuilder func glassPane(_ radius: CGFloat = Theme.Radius.pane) -> some View {
         if #available(iOS 26, macOS 26, *) {
             self.glassEffect(.regular.tint(Theme.graphite.opacity(0.72)), in: RoundedRectangle(cornerRadius: radius))
         } else {
@@ -123,6 +248,8 @@ extension View {
         }
     }
 }
+
+// MARK: - End Design System
 
 /// What a selection field takes.
 enum Accepts: Equatable {

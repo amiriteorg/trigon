@@ -33,7 +33,7 @@ struct RoboticsPanel: View {
     private var time: Double? { player.time }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: Theme.Space.xl) {
             PanelHeader(icon: "tg_ws_robot", title: "Robot", close: close)
             jointsSection
             Rectangle().fill(Theme.border).frame(height: 1)
@@ -41,7 +41,7 @@ struct RoboticsPanel: View {
             Rectangle().fill(Theme.border).frame(height: 1)
             filesSection
         }
-        .padding(14)
+        .padding(Theme.Space.panel)
         .frame(width: Theme.panelWidth)
         .foregroundStyle(Theme.text)
         .glassPane()
@@ -58,14 +58,14 @@ struct RoboticsPanel: View {
         SectionCaption("JOINTS")
         if joints.isEmpty {
             Text("No joints yet: import a URDF robot below, or join parts in Design (Assemble > Joint).")
-                .font(.system(size: 11)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+                .font(Theme.font(.caption)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
         }
         ForEach(joints) { j in
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Theme.Space.xxs) {
                 HStack {
-                    Text(j.name).font(.system(size: 12)).lineLimit(1)
+                    Text(j.name).font(Theme.font(.body)).lineLimit(1)
                     Spacer()
-                    Text(String(format: "%.1f %@", dragging[j.name] ?? j.value, j.unit)).font(.system(size: 11).monospacedDigit()).foregroundStyle(Theme.dim)
+                    Text(String(format: "%.1f %@", dragging[j.name] ?? j.value, j.unit)).font(Theme.font(.caption, monospacedDigits: true)).foregroundStyle(Theme.dim)
                 }
                 Slider(value: Binding(get: { dragging[j.name] ?? j.value }, set: { dragging[j.name] = $0 }), in: j.range) { editing in
                     // Driven once, when let go: one undo step.
@@ -84,21 +84,21 @@ struct RoboticsPanel: View {
 
     @ViewBuilder private var simulateSection: some View {
         SectionCaption("SIMULATE")
-        Stepper(value: $seconds, in: 0.5...30, step: 0.5) { Text(String(format: "%.1f s", seconds)).font(.system(size: 12)) }
-        Toggle("Gravity", isOn: $gravity).font(.system(size: 12)).tint(Theme.accent)
-        HStack(spacing: 8) {
+        Stepper(value: $seconds, in: 0.5...30, step: 0.5) { Text(String(format: "%.1f s", seconds)).font(Theme.font(.body)) }
+        Toggle("Gravity", isOn: $gravity).font(Theme.font(.body)).tint(Theme.accent)
+        HStack(spacing: Theme.Space.md) {
             Button(running ? "Stop" : "Run") { if running { stop(rest: false) } else { start() } }
-                .buttonStyle(.plain).font(.system(size: 12, weight: .semibold))
-                .padding(.horizontal, 14).frame(height: 30).background(Theme.field, in: RoundedRectangle(cornerRadius: 7))
+                .buttonStyle(.plain).font(Theme.font(.body, weight: .semibold))
+                .padding(.horizontal, Theme.Space.panel).frame(height: 30).background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.Radius.field))
                 .disabled(joints.isEmpty)
             if run != nil {
-                Button("Reset") { stop(rest: true) }.buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(Theme.dim)
+                Button("Reset") { stop(rest: true) }.buttonStyle(.plain).font(Theme.font(.body)).foregroundStyle(Theme.dim)
             }
             Spacer()
-            if let time { Text(String(format: "t = %.2f s", time)).font(.system(size: 11).monospacedDigit()).foregroundStyle(Theme.dim) }
+            if let time { Text(String(format: "t = %.2f s", time)).font(Theme.font(.caption, monospacedDigits: true)).foregroundStyle(Theme.dim) }
         }
         if let run, run.impacts > 0 {
-            Text("\(run.impacts) end-stop impact\(run.impacts == 1 ? "" : "s")").font(.system(size: 11)).foregroundStyle(Theme.dim)
+            Text("\(run.impacts) end-stop impact\(run.impacts == 1 ? "" : "s")").font(Theme.font(.caption)).foregroundStyle(Theme.dim)
         }
     }
 
@@ -106,12 +106,12 @@ struct RoboticsPanel: View {
 
     @ViewBuilder private var filesSection: some View {
         SectionCaption("ROBOT FILES")
-        Button { importing = true } label: { Label("Import URDF…", systemImage: "square.and.arrow.down").font(.system(size: 12)) }
+        Button { importing = true } label: { Label("Import URDF…", systemImage: "square.and.arrow.down").font(Theme.font(.body)) }
             .buttonStyle(.plain)
-        Text("Pick the .urdf file, or its folder when it uses mesh files.").font(.system(size: 11)).foregroundStyle(Theme.dim)
-        HStack(spacing: 10) {
+        Text("Pick the .urdf file, or its folder when it uses mesh files.").font(Theme.font(.caption)).foregroundStyle(Theme.dim)
+        HStack(spacing: Theme.Space.lg) {
             ForEach(RobotFile.allCases) { kind in
-                Button { Task { await export(kind) } } label: { Label(kind.rawValue, systemImage: "square.and.arrow.up").font(.system(size: 12)) }
+                Button { Task { await export(kind) } } label: { Label(kind.rawValue, systemImage: "square.and.arrow.up").font(Theme.font(.body)) }
                     .buttonStyle(.plain)
             }
         }

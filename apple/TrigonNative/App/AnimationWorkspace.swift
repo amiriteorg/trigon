@@ -30,7 +30,7 @@ struct AnimationPanel: View {
     var close: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: Theme.Space.xl) {
             PanelHeader(icon: "tg_ws_animate", title: "Animation", close: close)
             Picker("Clip", selection: $kind) { ForEach(ClipKind.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
                 .labelsHidden().pickerStyle(.segmented).disabled(playing || progress != nil)
@@ -61,35 +61,35 @@ struct AnimationPanel: View {
                 }
                 if explode {
                     Text("The parts move out to the latest exploded view and back as it turns (Assemble ▸ Exploded View makes one); in the rendered clip.")
-                        .font(.system(size: 11)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+                        .font(Theme.font(.caption)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
                 }
             } else if joints.isEmpty {
                 Text("No joints yet: make components and join them (Solid ▸ Assemble), then drive one here.")
-                    .font(.system(size: 11)).foregroundStyle(Theme.dim)
+                    .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
             } else {
                 row("Joint") {
                     Picker("Joint", selection: $motion.joint) { ForEach(joints, id: \.self) { Text($0).tag($0) } }
                         .labelsHidden().pickerStyle(.menu).tint(Theme.text)
                 }
-                HStack(spacing: 10) {
+                HStack(spacing: Theme.Space.lg) {
                     number("From", $motion.from)
                     number("To", $motion.to)
                 }
-                Text("Degrees for a turn, millimetres for a slide.").font(.system(size: 11)).foregroundStyle(Theme.dim)
+                Text("Degrees for a turn, millimetres for a slide.").font(Theme.font(.caption)).foregroundStyle(Theme.dim)
             }
-            Text(String(format: "%d frames, %.1f s", clip.frames, clip.seconds)).font(.system(size: 11)).foregroundStyle(Theme.dim)
-            HStack(spacing: 8) {
+            Text(String(format: "%d frames, %.1f s", clip.frames, clip.seconds)).font(Theme.font(.caption)).foregroundStyle(Theme.dim)
+            HStack(spacing: Theme.Space.md) {
                 Button(action: play) {
                     Label(playing ? "Stop" : "Preview", systemImage: playing ? "stop.fill" : "play.fill")
-                        .font(.system(size: 13, weight: .semibold)).frame(maxWidth: .infinity).padding(.vertical, 8)
-                        .background(Theme.field, in: RoundedRectangle(cornerRadius: 8))
+                        .font(Theme.font(.title, weight: .semibold)).frame(maxWidth: .infinity).padding(.vertical, Theme.Space.md)
+                        .background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.Radius.chip))
                 }
                 .disabled(progress != nil || !ready)
                 Button(action: progress == nil ? render : cancel) {
                     Text(progress.map { "Cancel \($0.done)/\($0.total)" } ?? "Render Clip")
-                        .font(.system(size: 13, weight: .semibold)).frame(maxWidth: .infinity).padding(.vertical, 8)
+                        .font(Theme.font(.title, weight: .semibold)).frame(maxWidth: .infinity).padding(.vertical, Theme.Space.md)
                         .foregroundStyle(Theme.graphite)
-                        .background(Theme.accent, in: RoundedRectangle(cornerRadius: 8))
+                        .background(Theme.accent, in: RoundedRectangle(cornerRadius: Theme.Radius.chip))
                 }
                 .disabled(progress == nil && !ready)
             }
@@ -99,11 +99,11 @@ struct AnimationPanel: View {
             }
             if let movie {
                 ShareLink(item: movie) { Label("Share \(movie.lastPathComponent)", systemImage: "square.and.arrow.up") }
-                    .font(.system(size: 12, weight: .semibold)).buttonStyle(.plain)
+                    .font(Theme.font(.body, weight: .semibold)).buttonStyle(.plain)
             }
-            if let error { Text(error).font(.system(size: 11)).foregroundStyle(Theme.dim) }
+            if let error { Text(error).font(Theme.font(.caption)).foregroundStyle(Theme.dim) }
         }
-        .padding(14)
+        .padding(Theme.Space.panel)
         .frame(width: Theme.panelWidth)
         .foregroundStyle(Theme.text)
         .glassPane()
@@ -115,18 +115,18 @@ struct AnimationPanel: View {
     private func number(_ label: String, _ value: Binding<Double>) -> some View {
         row(label) {
             TextField(label, value: value, format: .number)
-                .textFieldStyle(.plain).font(.system(size: 12).monospacedDigit())
+                .textFieldStyle(.plain).font(Theme.font(.body, monospacedDigits: true))
                 #if os(iOS)
                 .keyboardType(.numbersAndPunctuation)
                 #endif
-                .padding(.horizontal, 7).padding(.vertical, 5)
-                .background(Theme.field, in: RoundedRectangle(cornerRadius: 5))
+                .padding(.horizontal, Theme.Space.md).padding(.vertical, Theme.Space.sm)
+                .background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.Radius.field))
         }
     }
 
     private func row<C: View>(_ label: String, @ViewBuilder _ content: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(label).font(.system(size: 11)).foregroundStyle(Theme.dim)
+        VStack(alignment: .leading, spacing: Theme.Space.sm) {
+            Text(label).font(Theme.font(.caption)).foregroundStyle(Theme.dim)
             content()
         }
     }

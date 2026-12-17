@@ -68,8 +68,10 @@ exposure and background only reach the path tracer. In Render, the viewport beco
 
 ## 2. One coherent look
 
-- [ ] A written design system (type scale, spacing, radii, colours, motion) in `Theme`, and every
-      panel, dialog and bar using only it; a check that fails on raw sizes outside it.
+- [x] A written design system (type scale, spacing, radii, colours, motion) in `Theme`, and every
+      panel, dialog and bar using only it; a check that fails on raw sizes outside it
+      (`docs/design-system.md`, `Theme` tokens in `Commands.swift`, and `DesignSystemTests` in
+      `AppearanceTests.swift`).
 - [ ] One panel anatomy everywhere: header, sections with captions, fields, actions at the foot.
 - [ ] Icons: one family, one stroke weight, one optical size, for every command.
 - [x] Light appearance as well as dark (File ▸ Appearance: Dark, Light or System; Dark by

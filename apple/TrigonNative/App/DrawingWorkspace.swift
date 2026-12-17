@@ -70,13 +70,13 @@ struct DrawingCanvas: View {
                 ContentUnavailableView("No drawing", systemImage: "doc.richtext", description: Text(error))
             }
             if making {
-                ProgressView("Drawing…").padding(16).glassPane()
+                ProgressView("Drawing…").padding(Theme.Space.xxl).glassPane()
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.graphite.opacity(0.92), in: RoundedRectangle(cornerRadius: 14))
-        .clipShape(RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.border))
+        .background(Theme.graphite.opacity(0.92), in: RoundedRectangle(cornerRadius: Theme.Radius.pane))
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.pane))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.pane).stroke(Theme.border))
     }
 }
 
@@ -88,12 +88,12 @@ struct SheetPanel: View {
     let dxf: URL?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: Theme.Space.xl) {
+            HStack(spacing: Theme.Space.md) {
                 SCIcon(name: "tg_ws_drawing", size: 20)
-                Text("Sheet").font(.system(size: 13, weight: .semibold))
+                Text("Sheet").font(Theme.font(.title, weight: .semibold))
                 Spacer()
-                if !note.isEmpty { Text(note).font(.system(size: 11)).foregroundStyle(Theme.dim) }
+                if !note.isEmpty { Text(note).font(Theme.font(.caption)).foregroundStyle(Theme.dim) }
             }
             row("Size") {
                 Picker("Size", selection: $options.sheet) { ForEach(SheetOptions.sheets, id: \.self) { Text($0).tag($0) } }
@@ -124,11 +124,11 @@ struct SheetPanel: View {
                 }
                 if options.sectionKind == "offset" {
                     ForEach($options.sectionSteps) { $step in
-                        HStack(spacing: 6) {
+                        HStack(spacing: Theme.Space.sm) {
                             number("Step at", $step.at, "mm")
                             number("to", $step.depth, "mm")
                             Button { options.sectionSteps.removeAll { $0.id == step.id } } label: {
-                                Image(systemName: "minus.circle").font(.system(size: 12)).frame(width: 24, height: 24)
+                                Image(systemName: "minus.circle").font(Theme.font(.body)).frame(width: 24, height: 24)
                             }
                             .buttonStyle(.plain).foregroundStyle(Theme.dim)
                             .disabled(options.sectionSteps.count < 2)
@@ -138,24 +138,24 @@ struct SheetPanel: View {
                     Button {
                         let last = options.sectionSteps.map(\.at).max() ?? 0
                         options.sectionSteps.append(SectionStep(at: last + 10, depth: 0))
-                    } label: { Label("Add step", systemImage: "plus").font(.system(size: 12, weight: .medium)) }
+                    } label: { Label("Add step", systemImage: "plus").font(Theme.font(.body, weight: .medium)) }
                     .buttonStyle(.plain)
                 }
             }
-            Toggle("Overall dimensions", isOn: $options.dimensions).font(.system(size: 12)).tint(Theme.accent)
-            Toggle("Hole diameters", isOn: $options.holes).font(.system(size: 12)).tint(Theme.accent)
-            Toggle("Parts list", isOn: $options.partsList).font(.system(size: 12)).tint(Theme.accent)
-            Toggle("Hole table", isOn: $options.holeTable).font(.system(size: 12)).tint(Theme.accent)
-            Toggle("Detail view", isOn: $options.detail).font(.system(size: 12)).tint(Theme.accent)
+            Toggle("Overall dimensions", isOn: $options.dimensions).font(Theme.font(.body)).tint(Theme.accent)
+            Toggle("Hole diameters", isOn: $options.holes).font(Theme.font(.body)).tint(Theme.accent)
+            Toggle("Parts list", isOn: $options.partsList).font(Theme.font(.body)).tint(Theme.accent)
+            Toggle("Hole table", isOn: $options.holeTable).font(Theme.font(.body)).tint(Theme.accent)
+            Toggle("Detail view", isOn: $options.detail).font(Theme.font(.body)).tint(Theme.accent)
             Rectangle().fill(Theme.border).frame(height: 1)
-            HStack(spacing: 10) {
+            HStack(spacing: Theme.Space.lg) {
                 if let pdf { ShareLink(item: pdf) { Label("PDF", systemImage: "square.and.arrow.up") } }
                 if let dxf { ShareLink(item: dxf) { Label("DXF", systemImage: "square.and.arrow.up") } }
             }
-            .font(.system(size: 12, weight: .semibold))
+            .font(Theme.font(.body, weight: .semibold))
             .buttonStyle(.plain)
         }
-        .padding(14)
+        .padding(Theme.Space.panel)
         .frame(width: Theme.panelWidth)
         .foregroundStyle(Theme.text)
         .glassPane()
@@ -163,23 +163,23 @@ struct SheetPanel: View {
 
     /// A number in mm with its label.
     private func number(_ label: String, _ value: Binding<Double>, _ unit: String) -> some View {
-        HStack(spacing: 4) {
-            Text(label).font(.system(size: 11)).foregroundStyle(Theme.dim)
+        HStack(spacing: Theme.Space.xs) {
+            Text(label).font(Theme.font(.caption)).foregroundStyle(Theme.dim)
             TextField(label, value: value, format: .number)
-                .textFieldStyle(.plain).font(.system(size: 12).monospacedDigit())
+                .textFieldStyle(.plain).font(Theme.font(.body, monospacedDigits: true))
                 #if os(iOS)
                 .keyboardType(.numbersAndPunctuation)
                 #endif
                 .frame(minWidth: 36)
-            Text(unit).font(.system(size: 11)).foregroundStyle(Theme.dim)
+            Text(unit).font(Theme.font(.caption)).foregroundStyle(Theme.dim)
         }
-        .padding(.horizontal, 7).padding(.vertical, 4)
-        .background(Theme.field, in: RoundedRectangle(cornerRadius: 5))
+        .padding(.horizontal, Theme.Space.md).padding(.vertical, Theme.Space.xs)
+        .background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.Radius.field))
     }
 
     private func row<C: View>(_ label: String, @ViewBuilder _ content: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(label).font(.system(size: 11)).foregroundStyle(Theme.dim)
+        VStack(alignment: .leading, spacing: Theme.Space.sm) {
+            Text(label).font(Theme.font(.caption)).foregroundStyle(Theme.dim)
             content()
         }
     }

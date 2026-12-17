@@ -38,7 +38,7 @@ struct ClearOfKeyboard: ViewModifier {
         .fixedSize(horizontal: true, vertical: false)
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { top = $0 }
         .offset(y: -lift)
-        .animation(.easeOut(duration: 0.25), value: lift)
+        .animation(Theme.Motion.interactive, value: lift)
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
             guard let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
             // Off screen (hidden), or only the shortcut bar of a hardware keyboard: no lift.

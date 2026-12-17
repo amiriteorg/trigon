@@ -65,7 +65,7 @@ struct ViewCube: View {
             }
             Button(action: home) {
                 Image(systemName: "house")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(Theme.font(.body, weight: .semibold))
                     .foregroundStyle(Theme.text)
                     .frame(width: 40, height: 40)
                     .contentShape(Rectangle())
@@ -75,7 +75,7 @@ struct ViewCube: View {
             .accessibilityLabel("Home view")
         }
         .frame(width: side, height: side)
-        .glassPane(18)
+        .glassPane(Theme.Radius.pill)
         .help(hovered.map(CubeGeometry.name(of:)) ?? "")
     }
 
@@ -135,7 +135,7 @@ struct ViewCube: View {
             let face = CubeGeometry.faces[k]
             guard facing > 0.3 else { continue }
             let ink = lit ? (scheme == .dark ? Color(white: 0.08) : .white) : rim.opacity(0.9)
-            let label = ctx.resolve(Text(face.label).font(.system(size: 20, weight: .semibold)).foregroundColor(ink))
+            let label = ctx.resolve(Text(face.label).font(Theme.font(.display, weight: .semibold)).foregroundColor(ink))
             let size = label.measure(in: CGSize(width: 400, height: 100))
             let width = 2 * (1 - CubeGeometry.chamfer) * 0.84
             let k2 = min(width / max(size.width, 1), 0.42 / max(size.height, 1))

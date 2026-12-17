@@ -26,3 +26,77 @@ final class AppearanceTests: XCTestCase {
         XCTAssertEqual(ViewInk.line(SIMD4<Float>(1, 1, 1, 1), light: false), SIMD4<Float>(1, 1, 1, 1), "dark: as drawn")
     }
 }
+
+/// Enforces Trigon's written design system (`Theme` in `Commands.swift`, `docs/design-system.md`):
+/// verifies token monotonicity and fails on any raw font size, corner radius, spacing, padding,
+/// chrome colour, or animation curve in `apple/TrigonNative/App/` outside `Theme`.
+final class DesignSystemTests: XCTestCase {
+    func testThemeScalesAreOrderedAndPositive() {
+        let sizes = Theme.TypeScale.allCases.map(\.rawValue)
+        XCTAssertEqual(sizes, sizes.sorted())
+        XCTAssertGreaterThan(sizes.first ?? 0, 0)
+
+        let spaces = [Theme.Space.none, Theme.Space.xxs, Theme.Space.xs, Theme.Space.sm, Theme.Space.md,
+                      Theme.Space.lg, Theme.Space.xl, Theme.Space.panel, Theme.Space.xxl]
+        XCTAssertEqual(spaces, spaces.sorted())
+        XCTAssertEqual(spaces.first, 0)
+
+        let radii = [Theme.Radius.field, Theme.Radius.chip, Theme.Radius.control, Theme.Radius.pane, Theme.Radius.pill]
+        XCTAssertEqual(radii, radii.sorted())
+        XCTAssertGreaterThan(radii.first ?? 0, 0)
+        XCTAssertEqual(Theme.paneRadius, Theme.Radius.pane)
+        XCTAssertEqual(Theme.controlRadius, Theme.Radius.control)
+        XCTAssertEqual(Theme.chipRadius, Theme.Radius.chip)
+        XCTAssertEqual(Theme.panelWidth, Theme.Layout.panelWidth)
+        XCTAssertEqual(Theme.browserWidth, Theme.Layout.browserWidth)
+    }
+
+    func testNoRawDesignSizesOrStylesOutsideTheme() throws {
+        let testsDir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        let appDir = testsDir.deletingLastPathComponent().appendingPathComponent("TrigonNative/App", isDirectory: true)
+        let files = try FileManager.default.contentsOfDirectory(at: appDir, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "swift" }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+        XCTAssertGreaterThanOrEqual(files.count, 10, "expected SwiftUI app views under \(appDir.path)")
+
+        let rules: [(name: String, regex: NSRegularExpression)] = try [
+            ("raw font size", #"\.system\(\s*size:"#.regex()),
+            ("raw system text style", #"(?<!Theme)\.font\(\s*\.(callout|caption|caption2|headline|subheadline|footnote|body|title|title2|title3|largeTitle)\b"#.regex()),
+            ("raw corner radius", #"cornerRadius:\s*[0-9]"#.regex()),
+            ("raw glassPane radius", #"\bglassPane\(\s*[0-9]"#.regex()),
+            ("raw spacing", #"\bspacing:\s*[0-9]"#.regex()),
+            ("raw padding", #"\.padding\(\s*(?:[^()]*?[,?:]\s*)?-?[0-9]"#.regex()),
+            ("raw animation curve", #"(?:\.animation|withAnimation)\([^)\n]*(?<![A-Za-z0-9_])\.(?:spring|easeIn|easeOut|easeInOut|linear|interactiveSpring|bouncy|smooth|snappy)\b"#.regex()),
+            ("raw chrome foreground colour", #"foregroundStyle\(\s*\.(?:secondary|primary|white|black|red|blue|green|orange|yellow|gray)\b"#.regex()),
+        ]
+
+        var violations: [String] = []
+        for file in files {
+            let source = try String(contentsOf: file, encoding: .utf8)
+            var inDesignSystem = false
+            for (index, rawLine) in source.components(separatedBy: .newlines).enumerated() {
+                let lineNo = index + 1
+                if file.lastPathComponent == "Commands.swift" {
+                    if rawLine.contains("// MARK: Design System") { inDesignSystem = true; continue }
+                    if rawLine.contains("// MARK: - End Design System") { inDesignSystem = false; continue }
+                    if inDesignSystem { continue }
+                }
+                let code = rawLine.components(separatedBy: "//").first ?? rawLine
+                let range = NSRange(code.startIndex..<code.endIndex, in: code)
+                for rule in rules where rule.regex.firstMatch(in: code, range: range) != nil {
+                    violations.append("\(file.lastPathComponent):\(lineNo): \(rule.name) -> \(code.trimmingCharacters(in: .whitespaces))")
+                }
+            }
+        }
+        XCTAssertTrue(
+            violations.isEmpty,
+            "Found \(violations.count) raw size/style violation(s) outside Theme:\n" + violations.prefix(25).joined(separator: "\n")
+        )
+    }
+}
+
+private extension String {
+    func regex() throws -> NSRegularExpression {
+        try NSRegularExpression(pattern: self)
+    }
+}
