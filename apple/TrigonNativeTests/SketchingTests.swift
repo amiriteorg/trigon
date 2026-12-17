@@ -447,4 +447,60 @@ final class SketchingTests: XCTestCase {
         XCTAssertEqual(SketchConstraint.dimension([("p1", "point"), ("p2", "point")], expression: "30")?.1["type"] as? String, "distance")
         XCTAssertEqual(SketchConstraint.dimension([("p1", "point"), ("l1", "line")], expression: "5")?.1["type"] as? String, "auto")
     }
+
+    /// Dragging a point or curve in Select mode picks points first, carries companions, excludes
+    /// the dragged point from snap targets, emits coincident snap on drop, and formats ΔX/ΔY.
+    func testSketchDragPicksPointsFirstSnapsAndFormatsDelta() throws {
+        let json: [String: Any] = [
+            "active": true,
+            "plane": ["origin": [0, 0, 0], "x": [1, 0, 0], "y": [0, 1, 0]],
+            "curves": [
+                ["id": "l1", "kind": "line", "points": [[0, 0, 0], [10, 0, 0]]],
+                ["id": "l2", "kind": "line", "points": [[20, 5, 0], [30, 5, 0]]],
+            ],
+            "points": [
+                ["id": "p1", "at": [0, 0, 0], "local": [0, 0], "determined": true],
+                ["id": "p2", "at": [10, 0, 0], "local": [10, 0], "determined": false],
+                ["id": "p3", "at": [20, 5, 0], "local": [20, 5], "determined": false],
+            ],
+        ]
+        let s = try XCTUnwrap(SketchInfo(json: json))
+        XCTAssertEqual(s.pointDetermined, [true, false, false])
+        let flat = { (q: SIMD3<Double>) -> SIMD2<Double>? in SIMD2(q.x * 10, q.y * 10) }
+
+        // Grabbing near p2 prefers the point over line l1.
+        var drag = try XCTUnwrap(SketchDrag.begin(at: SIMD2(9.8, 0.2), screen: SIMD2(98, 2), in: s, selected: ["p2", "l2"], project: flat))
+        XCTAssertTrue(drag.isPoint)
+        XCTAssertEqual(drag.entity, "p2")
+        XCTAssertEqual(drag.with, ["l2"])
+        XCTAssertEqual(drag.params(to: SIMD2(15, 4))["to"] as? [Double], [15, 4])
+
+        // Grabbing mid-line grabs the curve l1.
+        let lineDrag = try XCTUnwrap(SketchDrag.begin(at: SIMD2(5, 0), screen: SIMD2(50, 0), in: s, selected: [], project: flat))
+        XCTAssertFalse(lineDrag.isPoint)
+        XCTAssertEqual(lineDrag.entity, "l1")
+
+        // SnapTargets excluding p2 omits p2 (10, 0) and l1, while keeping p3 (20, 5).
+        let targets = SnapTargets(s, excludingPointID: "p2")
+        XCTAssertFalse(targets.points.contains(SIMD2(10, 0)))
+        XCTAssertTrue(targets.points.contains(SIMD2(20, 5)))
+        XCTAssertEqual(s.pointID(at: SIMD2(20, 5), excluding: "p2"), "p3")
+
+        // Dropping onto p3 emits a coincident constraint for sketch.drag_end.
+        drag.snapPointID = "p3"
+        let end = drag.endParams()
+        let constraint = try XCTUnwrap(end["constraint"] as? [String: Any])
+        XCTAssertEqual(constraint["command"] as? String, "sketch.constraint.coincident")
+        XCTAssertEqual((constraint["params"] as? [String: Any])?["b"] as? String, "p3")
+
+        // Live drag label shows ΔX, ΔY or "Fixed" when constraints hold it at reached == 0.
+        XCTAssertTrue(drag.liveLabel(to: SIMD2(15, -2), unit: .mm).contains("+5"))
+        drag.reached = 0
+        XCTAssertEqual(drag.liveLabel(to: SIMD2(15, 0), unit: .mm), "Fixed")
+
+        // Exact point placement builds sketch.move_point.
+        let mp = SketchTransform.movePoint("p2", to: SIMD2(12, 8))
+        XCTAssertEqual(mp.0, "sketch.move_point")
+        XCTAssertEqual(mp.1["to"] as? [Double], [12, 8])
+    }
 }

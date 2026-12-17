@@ -31,7 +31,7 @@ final class ViewportModel: ObservableObject {
     /// not the whole screen.
     let cubePose = CubePose()
     /// The sketch being edited (nil outside one), and the tool drawing on it.
-    @Published private(set) var sketch: SketchInfo? { didSet { snapTargets = sketch.map(SnapTargets.init) ?? SnapTargets() } }
+    @Published private(set) var sketch: SketchInfo? { didSet { snapTargets = sketch.map { SnapTargets($0) } ?? SnapTargets() } }
     /// The sketch tool's state. Published only when what the panels show changes (the tool, the
     /// shape so far, its settings), not as the finger moves: the cursor and the grid step change
     /// every move and are drawn by the viewport alone.
@@ -143,6 +143,19 @@ final class ViewportModel: ObservableObject {
     private var pulling = false
     /// Where finished sketch shapes go: the document runs them in the engine.
     var onCommand: ((String, [String: Any]) -> Void)?
+    /// Live interactive sketch drag callbacks (point/curve dragging in Select mode).
+    var onSketchDrag: (([String: Any]) async -> (at: SIMD2<Double>?, reached: Double, sketch: SketchInfo?))?
+    var onSketchDragEnd: (([String: Any]) async -> Void)?
+    var onSketchDragCancel: (() async -> Void)?
+    /// Active point/curve drag while dragging with the Select tool.
+    private var sketchDrag: SketchDrag?
+    private var dragDownScreen: SIMD2<Double>?
+    private var dragInFlight = false
+    private var pendingDragTarget: (local: SIMD2<Double>, screen: SIMD2<Double>)?
+    /// Active 3D wire vertex drag in a 3D sketch.
+    private var wireDrag: (wire: String, index: Int, startWorld: SIMD3<Double>, currentWorld: SIMD3<Double>)?
+    /// Sketch point or curve under the pointer when hovering in Select mode.
+    private var hoveredSketchEntity: String?
     /// While a command's dialog is open, picks go to it (it says which it takes) instead of
     /// selecting; what it holds is highlighted.
     var dialogTakes: ((Pick) -> Bool)?
@@ -292,7 +305,10 @@ final class ViewportModel: ObservableObject {
         sketch = next
         // A flat sketch turns the view square to its plane; a 3D sketch keeps the view in space.
         if entering, let next, !next.threeD { face(next) }
-        if next == nil { drawing.anchor = nil; drawing.cursor = nil; drawing.through = []; drawing.selected = []; drawn = nil; drawing.points3 = []; drawing.cursor3 = nil }
+        if next == nil {
+            drawing.anchor = nil; drawing.cursor = nil; drawing.through = []; drawing.selected = []; drawn = nil; drawing.points3 = []; drawing.cursor3 = nil
+            sketchDrag = nil; dragDownScreen = nil; pendingDragTarget = nil; wireDrag = nil; hoveredSketchEntity = nil; live = nil; snapped = nil
+        }
         updateOverlays()
         redraw()
     }
@@ -365,7 +381,23 @@ final class ViewportModel: ObservableObject {
             redraw()
             return
         }
-        if drawing.tool == .select || drawing.tool.modifies { return }
+        if drawing.tool == .select {
+            guard let s = sketch, let cam = renderer?.camera else { return }
+            let project = { (q: SIMD3<Double>) in cam.project(q, size: self.size) }
+            if s.threeD, let hit = s.wirePoint(near: p, radius: 18, project: project) {
+                wireDrag = (hit.wire, hit.index, hit.world, hit.world)
+                dragDownScreen = p
+                return
+            }
+            if let q = sketchPoint(p, grid: false),
+               let drag = SketchDrag.begin(at: q, screen: p, in: s, selected: drawing.selected, hitRadius: 18, project: project) {
+                sketchDrag = drag
+                dragDownScreen = p
+                pendingDragTarget = nil
+            }
+            return
+        }
+        if drawing.tool.modifies { return }
         guard let q = sketchPoint(p) else { return }
         shapeStartedThisTouch = drawing.anchor == nil
         if drawing.anchor == nil { drawing.anchor = q }
@@ -375,6 +407,23 @@ final class ViewportModel: ObservableObject {
         redraw()
     }
 
+    /// Pointer hover in Sketch mode (macOS mouseMoved / iPad trackpad): highlights grabbable
+    /// points and curves in Select mode, or updates the rubber band for drawing tools.
+    func sketchHover(_ p: SIMD2<Double>) {
+        if drawing.tool == .select {
+            guard let s = sketch, let cam = renderer?.camera else { return }
+            let project = { (q: SIMD3<Double>) in cam.project(q, size: self.size) }
+            let hit = s.point(near: p, radius: 16, project: project) ?? s.curve(near: p, radius: 16, project: project)
+            if hit != hoveredSketchEntity {
+                hoveredSketchEntity = hit
+                updateOverlays()
+                redraw()
+            }
+            return
+        }
+        sketchMove(p)
+    }
+
     func sketchMove(_ p: SIMD2<Double>) {
         if drawing.tool.isThreeD {
             drawing.cursor3 = point3(p)
@@ -382,10 +431,92 @@ final class ViewportModel: ObservableObject {
             redraw()
             return
         }
-        if drawing.tool == .select || drawing.tool.modifies { return }
+        if drawing.tool == .select {
+            if let w = wireDrag, let renderer {
+                let cam = renderer.camera
+                let (o, d) = cam.ray(through: p, size: size)
+                let denom = simd_dot(d, cam.back)
+                if abs(denom) > 1e-9 {
+                    let t = simd_dot(w.startWorld - o, cam.back) / denom
+                    if t > 0 {
+                        wireDrag?.currentWorld = o + d * t
+                        updateOverlays()
+                        redraw()
+                    }
+                }
+                return
+            }
+            guard var drag = sketchDrag, let s = sketch, let renderer else { return }
+            if !drag.moved, let down = dragDownScreen, simd_distance(p, down) <= 4 { return }
+            drag.moved = true
+            guard let raw = sketchPoint(p, grid: false) else { return }
+            let cam = renderer.camera
+            let worldRaw = s.world(raw)
+            let mmPerPoint = cam.scale(atDepth: max(cam.depth(of: worldRaw), 1e-6), height: size.y)
+            let step = SketchDrawing.gridStep(mmPerPoint: mmPerPoint)
+            let targets = drag.isPoint ? SnapTargets(s, excludingPointID: drag.entity) : snapTargets
+            let found = SketchSnap.find(raw, in: targets, tolerance: SketchDrawing.snap * mmPerPoint, anchor: drag.startLocal, step: step)
+            snapped = found
+            drag.snapPointID = (drag.isPoint && found.kind == .point) ? s.pointID(at: found.point, excluding: drag.entity) : nil
+            sketchDrag = drag
+            live = (drag.liveLabel(to: found.point), p)
+            enqueueSketchDrag(to: found.point, screen: p)
+            updateOverlays()
+            redraw()
+            return
+        }
+        if drawing.tool.modifies { return }
         guard let q = sketchPoint(p) else { return }
         drawing.cursor = q
         showLive(p)
+        updateOverlays()
+        redraw()
+    }
+
+    private func enqueueSketchDrag(to local: SIMD2<Double>, screen: SIMD2<Double>) {
+        if dragInFlight {
+            pendingDragTarget = (local, screen)
+            return
+        }
+        guard let drag = sketchDrag, let onDrag = onSketchDrag else { return }
+        dragInFlight = true
+        let params = drag.params(to: local)
+        Task { @MainActor [weak self] in
+            let reply = await onDrag(params)
+            guard let self else { return }
+            self.dragInFlight = false
+            if var active = self.sketchDrag {
+                if let at = reply.at { active.fromLocal = at }
+                active.reached = reply.reached
+                self.sketchDrag = active
+                self.live = (active.liveLabel(to: local), screen)
+            }
+            if let updated = reply.sketch {
+                self.sketch = updated
+                self.updateOverlays()
+                self.redraw()
+            }
+            if let next = self.pendingDragTarget, self.sketchDrag != nil {
+                self.pendingDragTarget = nil
+                self.enqueueSketchDrag(to: next.local, screen: next.screen)
+            }
+        }
+    }
+
+    /// Cancels an active live sketch drag (e.g. a second finger dropped down to zoom mid-drag).
+    func sketchCancel() {
+        wireDrag = nil
+        dragDownScreen = nil
+        pendingDragTarget = nil
+        guard let drag = sketchDrag else { return }
+        sketchDrag = nil
+        live = nil
+        snapped = nil
+        if drag.moved {
+            Task { @MainActor [weak self] in
+                await self?.onSketchDragCancel?()
+            }
+        }
         updateOverlays()
         redraw()
     }
@@ -402,11 +533,41 @@ final class ViewportModel: ObservableObject {
             return
         }
         if drawing.tool == .select {
+            dragDownScreen = nil
+            if let w = wireDrag {
+                wireDrag = nil
+                if dragged, simd_distance(w.currentWorld, w.startWorld) > 1e-6 {
+                    let q = w.currentWorld
+                    onCommand?("sketch.move3d", ["wire": w.wire, "index": w.index, "to": [q.x, q.y, q.z]])
+                }
+                updateOverlays()
+                redraw()
+                return
+            }
+            if let drag = sketchDrag, dragged || drag.moved {
+                let endParams = drag.endParams()
+                let finalTarget = pendingDragTarget
+                sketchDrag = nil
+                pendingDragTarget = nil
+                live = nil
+                snapped = nil
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    if let target = finalTarget, let onDrag = self.onSketchDrag {
+                        _ = await onDrag(drag.params(to: target.local))
+                    }
+                    await self.onSketchDragEnd?(endParams)
+                }
+                updateOverlays()
+                redraw()
+                return
+            }
+            sketchDrag = nil
             // A tap picks the point under it (a corner, an end, a centre), else the curve, or
             // takes it out again; a tap on nothing clears.
             guard !dragged, let s = sketch, let cam = renderer?.camera else { return }
             let project = { (q: SIMD3<Double>) in cam.project(q, size: self.size) }
-            if let id = s.point(near: p, radius: 14, project: project) ?? s.curve(near: p, radius: 16, project: project) {
+            if let id = s.point(near: p, radius: 18, project: project) ?? s.curve(near: p, radius: 18, project: project) {
                 if let i = drawing.selected.firstIndex(of: id) { drawing.selected.remove(at: i) } else { drawing.selected.append(id) }
             } else {
                 drawing.selected = []
@@ -558,7 +719,7 @@ final class ViewportModel: ObservableObject {
         // triangle on a midpoint, a cross on a curve).
         var guides: [[SIMD3<Double>]] = []
         var mark: [[SIMD3<Double>]] = []
-        if let found = snapped, drawing.tool != .select, !drawing.tool.modifies {
+        if let found = snapped, (drawing.tool != .select || sketchDrag != nil), !drawing.tool.modifies {
             let cam = renderer.camera
             let at = s.world(found.point)
             let k = cam.scale(atDepth: max(cam.depth(of: at), 1e-6), height: size.y)
@@ -600,14 +761,43 @@ final class ViewportModel: ObservableObject {
             (segments(s.wires.filter { !$0.reference }.map(\.points)), SIMD4(0.97, 0.98, 1.0, 1), 2.25),
             (segments(s.wires.filter(\.reference).map(\.points)), SIMD4(0.55, 0.58, 0.62, 0.7), 1),
             (segments(drawing.preview(on: s)), SIMD4(0.97, 0.98, 1.0, 1), 2),
+            // Hovered or actively dragged curve highlight.
+            (segments(s.curves.filter { $0.id == hoveredSketchEntity || $0.id == sketchDrag?.entity }.map(\.points)), SIMD4(1.0, 1.0, 1.0, 0.9), 4),
             (segments(s.curves.filter { drawing.selected.contains($0.id) }.map(\.points)), SIMD4(1.0, 1.0, 1.0, 1), 5),
-            // Picked points: a square round each, at screen size.
-            (segments(s.points.indices.filter { $0 < s.pointIDs.count && drawing.selected.contains(s.pointIDs[$0]) }.map { i -> [SIMD3<Double>] in
+            // Grabbable sketch vertex handles: free points bright, held ones muted; selected/dragged/hovered emphasized.
+            (segments(s.points.indices.filter { i in
+                let det = i < s.pointDetermined.count && s.pointDetermined[i]
+                let id = i < s.pointIDs.count ? s.pointIDs[i] : ""
+                return !det && !drawing.selected.contains(id) && id != sketchDrag?.entity && id != hoveredSketchEntity
+            }.map { i -> [SIMD3<Double>] in
                 let c = s.points[i].world
-                let k = renderer.camera.scale(atDepth: max(renderer.camera.depth(of: c), 1e-6), height: size.y) * 6
+                let k = renderer.camera.scale(atDepth: max(renderer.camera.depth(of: c), 1e-6), height: size.y) * (drawing.tool == .select ? 4.0 : 2.8)
                 let (x, y) = (s.xAxis * k, s.yAxis * k)
                 return [c - x - y, c + x - y, c + x + y, c - x + y, c - x - y]
-            }), SIMD4(1.0, 1.0, 1.0, 1), 2.5),
+            }), SIMD4(0.97, 0.98, 1.0, 0.95), 2.0),
+            (segments(s.points.indices.filter { i in
+                let det = i < s.pointDetermined.count && s.pointDetermined[i]
+                let id = i < s.pointIDs.count ? s.pointIDs[i] : ""
+                return det && !drawing.selected.contains(id) && id != sketchDrag?.entity && id != hoveredSketchEntity
+            }.map { i -> [SIMD3<Double>] in
+                let c = s.points[i].world
+                let k = renderer.camera.scale(atDepth: max(renderer.camera.depth(of: c), 1e-6), height: size.y) * 3.0
+                let (x, y) = (s.xAxis * k, s.yAxis * k)
+                return [c - x - y, c + x - y, c + x + y, c - x + y, c - x - y]
+            }), SIMD4(0.62, 0.66, 0.72, 0.85), 1.75),
+            // Picked, hovered or dragged points: larger bright square handle.
+            (segments(s.points.indices.filter { i in
+                guard i < s.pointIDs.count else { return false }
+                let id = s.pointIDs[i]
+                return drawing.selected.contains(id) || id == sketchDrag?.entity || id == hoveredSketchEntity
+            }.map { i -> [SIMD3<Double>] in
+                let c = s.points[i].world
+                let k = renderer.camera.scale(atDepth: max(renderer.camera.depth(of: c), 1e-6), height: size.y) * 6.5
+                let (x, y) = (s.xAxis * k, s.yAxis * k)
+                return [c - x - y, c + x - y, c + x + y, c - x + y, c - x - y]
+            }), SIMD4(1.0, 1.0, 1.0, 1), 2.75),
+            // Live 3D wire vertex drag rubber-band preview.
+            (segments(wireDrag.map { [[$0.startWorld, $0.currentWorld]] } ?? []), SIMD4(1.0, 1.0, 1.0, 0.9), 2.5),
             (segments(pointMarkers), SIMD4(1, 1, 1, 1), 3),
         ]
     }

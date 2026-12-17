@@ -41,6 +41,8 @@ struct SketchInfo: Equatable, Sendable {
     var points: [(world: SIMD3<Double>, local: SIMD2<Double>)] = []
     /// Each point's id, in the order of `points` (empty when the engine gave none).
     var pointIDs: [String] = []
+    /// Whether each point is fully constrained by constraints/dimensions.
+    var pointDetermined: [Bool] = []
     var profiles = 0
 
     var normal: SIMD3<Double> { simd_normalize(simd_cross(xAxis, yAxis)) }
@@ -68,12 +70,13 @@ struct SketchInfo: Equatable, Sendable {
                   reference: c["reference"] as? Bool ?? false, id: c["id"] as? String ?? "", kind: c["kind"] as? String ?? "line",
                   determined: c["determined"] as? Bool ?? false)
         }
-        let rawPoints = (json["points"] as? [[String: Any]] ?? []).compactMap { p -> (SIMD3<Double>, SIMD2<Double>, String)? in
+        let rawPoints = (json["points"] as? [[String: Any]] ?? []).compactMap { p -> (SIMD3<Double>, SIMD2<Double>, String, Bool)? in
             guard let w = v3(p["at"]), let l = p["local"] as? [NSNumber], l.count == 2 else { return nil }
-            return (w, SIMD2(l[0].doubleValue, l[1].doubleValue), p["id"] as? String ?? "")
+            return (w, SIMD2(l[0].doubleValue, l[1].doubleValue), p["id"] as? String ?? "", p["determined"] as? Bool ?? false)
         }
         points = rawPoints.map { ($0.0, $0.1) }
         pointIDs = rawPoints.map(\.2)
+        pointDetermined = rawPoints.map(\.3)
         profiles = json["profiles"] as? Int ?? 0
         wires = (json["wires"] as? [[String: Any]] ?? []).map { w in
             Wire(id: w["id"] as? String ?? "", points: (w["points"] as? [Any] ?? []).compactMap(v3), reference: w["reference"] as? Bool ?? false)
@@ -525,6 +528,99 @@ extension SketchInfo {
         }
         return best?.0
     }
+
+    /// Sketch-local coordinates of the point with id `id`, or nil when absent.
+    func pointLocal(id: String) -> SIMD2<Double>? {
+        guard let i = pointIDs.firstIndex(of: id), i < points.count else { return nil }
+        return points[i].local
+    }
+
+    /// The id of another sketch point sitting at `local` (within `tol` mm), excluding `excluding`.
+    func pointID(at local: SIMD2<Double>, excluding: String?, tolerance tol: Double = 1e-3) -> String? {
+        for (i, p) in points.enumerated() where i < pointIDs.count && !pointIDs[i].isEmpty && pointIDs[i] != excluding {
+            if simd_distance(p.local, local) <= tol { return pointIDs[i] }
+        }
+        return nil
+    }
+
+    /// The nearest 3D wire vertex within `radius` screen points, for dragging in a 3D sketch.
+    func wirePoint(near s: SIMD2<Double>, radius: Double, project: (SIMD3<Double>) -> SIMD2<Double>?) -> (wire: String, index: Int, world: SIMD3<Double>)? {
+        var best: ((String, Int, SIMD3<Double>), Double)?
+        for w in wires where !w.id.isEmpty && !w.reference {
+            for (idx, pt) in w.points.enumerated() {
+                guard let q = project(pt) else { continue }
+                let d = simd_distance(q, s)
+                if d <= radius, d < (best?.1 ?? .infinity) { best = ((w.id, idx, pt), d) }
+            }
+        }
+        return best?.0
+    }
+}
+
+/// Interactive drag state while moving a sketch point or curve with the Select tool.
+struct SketchDrag: Equatable {
+    var entity: String
+    var isPoint: Bool
+    var startLocal: SIMD2<Double>
+    var fromLocal: SIMD2<Double>
+    /// Companion selected entities moving together as one translation.
+    var with: [String] = []
+    /// True once pointer/touch movement passed drag slop and entered live dragging.
+    var moved = false
+    /// Engine-reported progress (0..1) of the last drag frame.
+    var reached = 1.0
+    /// Another sketch point that a dragged point snapped directly onto (for auto-coincident on release).
+    var snapPointID: String?
+
+    /// Hit-tests points first (generous 18 pt radius), then curves, returning a drag target.
+    static func begin(at local: SIMD2<Double>, screen: SIMD2<Double>, in sketch: SketchInfo, selected: [String],
+                      hitRadius: Double = 18, project: (SIMD3<Double>) -> SIMD2<Double>?) -> SketchDrag? {
+        if let pid = sketch.point(near: screen, radius: hitRadius, project: project) {
+            let pLocal = sketch.pointLocal(id: pid) ?? local
+            let companions = selected.contains(pid) ? selected.filter { $0 != pid } : []
+            return SketchDrag(entity: pid, isPoint: true, startLocal: pLocal, fromLocal: pLocal, with: companions)
+        }
+        if let cid = sketch.curve(near: screen, radius: hitRadius, project: project) {
+            let companions = selected.contains(cid) ? selected.filter { $0 != cid } : []
+            return SketchDrag(entity: cid, isPoint: false, startLocal: local, fromLocal: local, with: companions)
+        }
+        return nil
+    }
+
+    /// Parameters for one live `trigon.sketch_drag` frame moving toward `to`.
+    func params(to: SIMD2<Double>) -> [String: Any] {
+        var out: [String: Any] = [
+            "entity": entity,
+            "from": [fromLocal.x, fromLocal.y],
+            "to": [to.x, to.y],
+        ]
+        if !with.isEmpty { out["with"] = with }
+        return out
+    }
+
+    /// Parameters for `trigon.sketch_drag_end`, adding a coincident snap when a point dropped onto another point.
+    func endParams() -> [String: Any] {
+        if isPoint, let target = snapPointID, target != entity {
+            return ["constraint": ["command": "sketch.constraint.coincident", "params": ["a": entity, "b": target]]]
+        }
+        return [:]
+    }
+
+    /// Live readout shown by the finger while dragging: ΔX, ΔY in the design's unit, or "Fixed" when held.
+    func liveLabel(to: SIMD2<Double>, unit: LengthUnit = .shown) -> String {
+        let delta = to - startLocal
+        if reached < 0.02 && simd_length(delta) > 0.5 {
+            return "Fixed"
+        }
+        func fmt(_ v: Double) -> String {
+            let r = (unit.shown(v) * 100).rounded() / 100
+            let sign = r > 0 ? "+" : (r < 0 ? "−" : "")
+            let mag = abs(r)
+            let body = mag == mag.rounded() ? String(format: "%.0f", mag) : String(format: "%g", mag)
+            return "\(sign)\(body)"
+        }
+        return "Δ \(fmt(delta.x)), \(fmt(delta.y)) \(unit.symbol)"
+    }
 }
 
 /// The selected curves moved by `dx`, `dy` and turned `angle` degrees about `pivot` (or copied
@@ -545,6 +641,11 @@ struct SketchTransform: Equatable {
     func scale(_ ids: [String]) -> (String, [String: Any])? {
         guard !ids.isEmpty, factor > 0, factor != 1 else { return nil }
         return ("sketch.scale", ["entities": ids, "base": [pivot.x, pivot.y], "factor": factor])
+    }
+
+    /// Moves a single sketch point to exact `[to.x, to.y]` millimetres.
+    static func movePoint(_ id: String, to: SIMD2<Double>) -> (String, [String: Any]) {
+        ("sketch.move_point", ["point": id, "to": [to.x, to.y]])
     }
 }
 
@@ -817,12 +918,23 @@ struct SnapTargets {
     init() {}
 
     /// The targets of the sketch being edited: its points, each line's middle, each circle's,
-    /// arc's and ellipse's centre, and every curve's pieces.
-    init(_ sketch: SketchInfo) {
-        points = sketch.points.map(\.local)
+    /// arc's and ellipse's centre, and every curve's pieces. Optionally excludes `excludingPointID`
+    /// so a point being dragged snaps to other geometry rather than its own previous position.
+    init(_ sketch: SketchInfo, excludingPointID: String? = nil) {
+        let excludedLocal = excludingPointID.flatMap { sketch.pointLocal(id: $0) }
+        points = sketch.points.enumerated().compactMap { i, pt in
+            if let ex = excludingPointID, i < sketch.pointIDs.count, sketch.pointIDs[i] == ex { return nil }
+            if let exLocal = excludedLocal, simd_distance(pt.local, exLocal) < 1e-6 { return nil }
+            return pt.local
+        }
         for c in sketch.curves where !c.reference || c.kind != "line" {
             let p = c.points.map(sketch.local)
             guard p.count >= 2 else { continue }
+            // When dragging an endpoint, skip segments incident on it so it does not snap to its own edge.
+            if let exLocal = excludedLocal,
+               (simd_distance(p[0], exLocal) < 1e-6 || simd_distance(p[p.count - 1], exLocal) < 1e-6) {
+                continue
+            }
             segments += zip(p, p.dropFirst()).map { ($0, $1) }
             switch c.kind {
             case "line" where p.count == 2:

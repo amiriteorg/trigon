@@ -107,6 +107,7 @@ final class TouchViewport: MTKView {
         case 2:
             cancelHold()
             // A second finger: whatever the first was doing becomes a grab with both.
+            if model.isSketching { model.sketchCancel() }
             if model.navigation.isOrbiting { model.endOrbit(); model.navigation.stop() }
             let ps = pair
             model.beginGrab(ps[0], ps[1])
@@ -197,6 +198,7 @@ final class TouchViewport: MTKView {
         for t in touches { fingers[t] = nil }
         cancelHold()
         held = false
+        model?.sketchCancel()
         model?.endGrab()
         model?.navigation.stop()
         downAt = nil
@@ -205,8 +207,10 @@ final class TouchViewport: MTKView {
 
     @objc private func hovered(_ g: UIHoverGestureRecognizer) {
         let p = g.location(in: self)
+        let pt = SIMD2(Double(p.x), Double(p.y))
         switch g.state {
-        case .began, .changed: model?.hover(SIMD2(Double(p.x), Double(p.y)))
+        case .began, .changed:
+            if model?.isSketching == true { model?.sketchHover(pt) } else { model?.hover(pt) }
         default: model?.hover(nil)
         }
     }
@@ -255,7 +259,7 @@ final class PointerViewport: MTKView {
     }
 
     override func mouseMoved(with e: NSEvent) {
-        if model?.isSketching == true { model?.sketchMove(at(e)) } else { model?.hover(at(e)) }
+        if model?.isSketching == true { model?.sketchHover(at(e)) } else { model?.hover(at(e)) }
     }
     override func mouseExited(with e: NSEvent) { model?.hover(nil) }
 

@@ -280,8 +280,44 @@ final class TrigonDocument: ReferenceFileDocument {
         scene = await engine.scene().dressed(looks.faceLooks)
     }
 
+    /// One live frame of dragging a sketch point or curve: solves the sketch in place with no
+    /// intermediate undo step and returns the updated sketch inline.
+    func dragSketch(_ params: [String: Any]) async -> (at: SIMD2<Double>?, reached: Double, sketch: SketchInfo?) {
+        guard let reply = try? await engine.execute("trigon.sketch_drag", params) as? [String: Any] else {
+            return (nil, 0, nil)
+        }
+        let at: SIMD2<Double>? = (reply["at"] as? [NSNumber]).flatMap { $0.count == 2 ? SIMD2($0[0].doubleValue, $0[1].doubleValue) : nil }
+        let reached = (reply["reached"] as? NSNumber)?.doubleValue ?? 1.0
+        let updated = (reply["sketch"] as? [String: Any]).flatMap(SketchInfo.init)
+        if let updated { sketch = updated }
+        return (at, reached, updated)
+    }
+
+    /// Finishes a live sketch drag, committing it as a single undo step and refreshing the model.
+    func endSketchDrag(_ params: [String: Any], undo: UndoManager?) async {
+        do {
+            let (_, recorded) = try await engine.executeRecording("trigon.sketch_drag_end", params)
+            message = nil
+            if let undo, recorded { registerUndo(undo, name: "Drag Sketch Geometry") }
+        } catch {
+            message = error.localizedDescription
+        }
+        await refresh()
+    }
+
+    /// Cancels a live sketch drag and restores the sketch to its pre-drag state.
+    func cancelSketchDrag() async {
+        if let reply = try? await engine.execute("trigon.sketch_drag_cancel", [:]) as? [String: Any],
+           let restored = (reply["sketch"] as? [String: Any]).flatMap(SketchInfo.init) {
+            sketch = restored
+        } else {
+            await refresh()
+        }
+    }
+
     /// The Edit menu's name for a command's step: "Undo Extrude", "Undo Line".
     static func actionName(_ command: String) -> String {
+        if command == "trigon.sketch_drag_end" || command == "sketch.drag" { return "Drag Sketch Geometry" }
         let last = command.split(separator: ".").last.map(String.init) ?? command
         return last.replacingOccurrences(of: "_", with: " ").capitalized
     }

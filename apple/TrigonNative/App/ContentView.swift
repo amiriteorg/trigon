@@ -94,6 +94,8 @@ struct ContentView: View {
     @State private var section = SectionCut()
     @State private var sketchPattern = SketchPattern()
     @State private var sketchTransform = SketchTransform()
+    @State private var pointCoord = SIMD2<Double>.zero
+    @State private var pointCoordID: String?
     @State private var sketchSelectionMode = SketchSelectionMode.constrain
     /// Dark (as Trigon has been), light, or as the system is: kept across launches.
     @AppStorage("trigon.appearance") private var appearanceRaw = TrigonAppearance.dark.rawValue
@@ -404,6 +406,15 @@ struct ContentView: View {
                     viewport.drawn = answer.flatMap { DrawnShape(tool: tool, params: params, result: $0) }
                 }
             }
+            viewport.onSketchDrag = { params in
+                await document.dragSketch(params)
+            }
+            viewport.onSketchDragEnd = { params in
+                await document.endSketchDrag(params, undo: undo)
+            }
+            viewport.onSketchDragCancel = {
+                await document.cancelSketchDrag()
+            }
             viewport.show(document.scene)
             viewport.show(sketch: document.sketch)
         }
@@ -443,12 +454,23 @@ struct ContentView: View {
     /// With the Select tool: what is picked, the constraints it can take, its dimension, and
     /// Delete and Construction.
     /// Moving, copying or scaling what is selected (about the sketch's origin), and copying it
-    /// to paste into another sketch.
-    @ViewBuilder private func sketchTransformControls(_ ids: [String]) -> some View {
+    /// to paste into another sketch. When a single point is picked, also lets you place it at
+    /// exact sketch coordinates.
+    @ViewBuilder private func sketchTransformControls(_ picked: [(id: String, kind: String)], sketch s: SketchInfo) -> some View {
+        let ids = picked.map(\.id)
+        let singlePoint = picked.count == 1 && picked[0].kind == "point" ? picked[0].id : nil
         VStack(alignment: .leading, spacing: Theme.Space.sm) {
+            if let pid = singlePoint {
+                HStack(spacing: Theme.Space.sm) {
+                    Text("Point").font(Theme.font(.caption)).foregroundStyle(Theme.dim)
+                    number("X", $pointCoord.x)
+                    number("Y", $pointCoord.y)
+                }
+                sketchAction("Move Point", SketchTransform.movePoint(pid, to: pointCoord))
+            }
             HStack(spacing: Theme.Space.sm) {
-                number("X", $sketchTransform.dx)
-                number("Y", $sketchTransform.dy)
+                number("ΔX", $sketchTransform.dx)
+                number("ΔY", $sketchTransform.dy)
                 number("°", $sketchTransform.angle)
             }
             HStack(spacing: Theme.Space.sm) {
@@ -466,6 +488,15 @@ struct ContentView: View {
                 sketchAction("Copy", ("sketch.copy", ["entities": ids]))
             }
         }
+        .onAppear { syncPointCoord(singlePoint, in: s) }
+        .onChange(of: singlePoint) { _, next in syncPointCoord(next, in: s) }
+    }
+
+    private func syncPointCoord(_ id: String?, in s: SketchInfo) {
+        guard let id else { pointCoordID = nil; return }
+        guard let local = s.pointLocal(id: id) else { return }
+        pointCoordID = id
+        pointCoord = SIMD2((local.x * 1000).rounded() / 1000, (local.y * 1000).rounded() / 1000)
     }
 
     private func number(_ label: String, _ value: Binding<Double>) -> some View {
@@ -528,7 +559,7 @@ struct ContentView: View {
             s.curves.first { $0.id == id }.map { (id, $0.kind) } ?? (s.pointIDs.contains(id) ? (id, "point") : nil)
         }
         if picked.isEmpty {
-            EmptyHint(icon: "hand.tap", title: "No curves selected", detail: "Tap curves or points in the sketch to add constraints, dimensions, patterns, or moves.")
+            EmptyHint(icon: "hand.tap", title: "Drag or tap geometry", detail: "Drag any point or curve to move it live, or tap to add constraints, dimensions, patterns, or exact moves.")
         } else {
             Text("\(picked.count) selected").font(Theme.font(.body, weight: .semibold))
         }
@@ -586,7 +617,7 @@ struct ContentView: View {
             case .pattern:
                 sketchPatternControls(picked.map(\.id))
             case .move:
-                sketchTransformControls(picked.map(\.id))
+                sketchTransformControls(picked, sketch: s)
             }
             HStack(spacing: Theme.Space.md) {
                 Button("Construction") { applyToSketch("sketch.construction", ["curves": picked.map(\.id)]) }
@@ -608,7 +639,7 @@ struct ContentView: View {
     /// What to do next with the sketch tool: tap its next point.
     private var sketchPrompt: String {
         let d = viewport.drawing, steps = d.tool.steps
-        if d.tool == .select { return "Tap a curve or point to pick it, again to let it go." }
+        if d.tool == .select { return "Drag a point or curve to move it, or tap to select for constraints and dimensions." }
         let next = d.tool.modifies ? d.selected.count : d.anchor == nil ? 0 : 1 + d.through.count
         let what = steps[min(next, steps.count - 1)]
         return next == 0 ? "\(d.tool.rawValue): tap \(what)\(d.tool.clicks == 2 ? ", or drag" : "")." : "Tap \(what)."

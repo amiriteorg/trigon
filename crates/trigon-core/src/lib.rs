@@ -38,6 +38,9 @@ pub struct Core {
     /// While a motion study is posed: the design as it was, and how far back undo went and
     /// what redo held, for `trigon.motion_rest`.
     motion_rest: Option<MotionRest>,
+    /// While a live sketch drag is in progress: the design and undo stack before the first
+    /// `trigon.sketch_drag` frame, folded into one undo step on `trigon.sketch_drag_end`.
+    sketch_drag_rest: Option<MotionRest>,
     /// Undo steps commands have recorded, for `trigon.history`.
     undo_steps: u64,
     /// The curvature map's radius, mm, while it is shown.
@@ -390,6 +393,11 @@ impl Core {
         // While a pose is shown, a command that changes the design or its history (an edit,
         // undo, redo) is for the design at rest: rest first and run it there, or rest would
         // later put back the design from before the pose and drop it. Queries run on the pose.
+        if self.sketch_drag_rest.is_some()
+            && !matches!(command, "trigon.sketch_drag" | "trigon.sketch_drag_end" | "trigon.sketch_drag_cancel" | "trigon.history")
+        {
+            let _ = self.sketch_drag_end(&json!({}));
+        }
         if self.motion_rest.is_some() && !matches!(command, "trigon.motion_pose" | "trigon.robot_pose" | "trigon.motion_rest" | "trigon.preview") {
             let state = |s: &Session| (std::sync::Arc::as_ptr(&s.doc), top_of(&s.undo), top_of(&s.redo), s.undo.len(), s.redo.len());
             let before = state(&self.session);
@@ -413,6 +421,9 @@ impl Core {
         match command {
             // Trigon's own commands, built on the engine's.
             "trigon.sketch_on_face" => self.sketch_on_face(params),
+            "trigon.sketch_drag" => self.sketch_drag(params),
+            "trigon.sketch_drag_end" => self.sketch_drag_end(params),
+            "trigon.sketch_drag_cancel" => Ok(self.sketch_drag_cancel()),
             "trigon.decal" => self.decal(params),
             "trigon.delete_component" => self.delete_component(params),
             "trigon.config_set" => self.config_set(params),
@@ -613,6 +624,87 @@ impl Core {
         self.session.redo = rest.redo;
         self.session.refresh();
         json!({ "rested": true })
+    }
+
+    /// One live frame of dragging a sketch point or curve, `{entity, from: [x, y], to: [x, y],
+    /// with?: [id...]}`: solves the sketch in place without rebuilding downstream 3D features and
+    /// without pushing intermediate undo steps. Returns `{at, reached, retry, sketch}` so the
+    /// viewport can redraw immediately in one call.
+    fn sketch_drag(&mut self, p: &Value) -> Result<Value, String> {
+        if self.sketch_drag_rest.is_none() {
+            let redo = std::mem::take(&mut self.session.redo);
+            let before = solidcraft_engine::Snapshot::of(&self.session, "Drag Sketch Geometry");
+            self.sketch_drag_rest = Some(MotionRest { before, undo: self.session.undo.clone(), redo });
+        }
+        let mut live_params = p.as_object().cloned().unwrap_or_default();
+        live_params.insert("live".into(), Value::Bool(true));
+        let reply = self.session.execute("sketch.drag", &Value::Object(live_params)).map_err(|e| e.to_string())?;
+        if let Some(rest) = &self.sketch_drag_rest {
+            let undo = &self.session.undo;
+            let n = rest.undo.len();
+            let kept =
+                n == 0 || (undo.len() >= n && doc_addr(&undo[0]) == doc_addr(&rest.undo[0]) && doc_addr(&undo[n - 1]) == doc_addr(&rest.undo[n - 1]));
+            if kept {
+                self.session.undo.truncate(n);
+            } else {
+                self.session.undo = rest.undo.clone();
+            }
+            self.session.redo.clear();
+        }
+        Ok(json!({
+            "at": reply["at"],
+            "reached": reply["reached"],
+            "retry": reply["retry"],
+            "sketch": self.sketch(),
+        }))
+    }
+
+    /// Finishes a live sketch drag: optionally adds a snapped `constraint`, evaluates the model
+    /// once, and collapses the entire drag gesture into a single undo step (zero steps if nothing
+    /// moved).
+    fn sketch_drag_end(&mut self, p: &Value) -> Result<Value, String> {
+        let rest = self.sketch_drag_rest.take();
+        let reply = if self.session.live_drag_open() || p.get("constraint").is_some_and(|c| !c.is_null()) {
+            self.session.execute("sketch.drag_end", p).map_err(|e| e.to_string())?
+        } else {
+            json!({ "constraint": Value::Null })
+        };
+        let moved = if let Some(rest) = rest {
+            let changed = *self.session.doc != *rest.before.doc;
+            self.session.undo = rest.undo;
+            if changed {
+                self.session.undo.push(rest.before);
+                self.session.redo.clear();
+            } else {
+                self.session.redo = rest.redo;
+            }
+            changed
+        } else {
+            false
+        };
+        Ok(json!({
+            "moved": moved,
+            "constraint": reply["constraint"],
+            "sketch": self.sketch(),
+        }))
+    }
+
+    /// Aborts a live sketch drag (e.g. a second finger dropped down to zoom mid-drag), restoring
+    /// the sketch and undo/redo stacks to their exact pre-drag state.
+    fn sketch_drag_cancel(&mut self) -> Value {
+        let Some(rest) = self.sketch_drag_rest.take() else {
+            return json!({ "cancelled": false, "sketch": self.sketch() });
+        };
+        self.session.doc = rest.before.doc;
+        self.session.active_sketch = rest.before.active_sketch;
+        self.session.pending_moves = rest.before.pending_moves;
+        if self.session.live_drag_open() {
+            let _ = self.session.execute("sketch.drag_end", &json!({}));
+        }
+        self.session.undo = rest.undo;
+        self.session.redo = rest.redo;
+        self.session.refresh();
+        json!({ "cancelled": true, "sketch": self.sketch() })
     }
 
     /// New Sketch on a face, `{face: [x, y, z]}` (a point on it): a flat face is the sketch's
@@ -1337,7 +1429,7 @@ impl Core {
     /// `{"active": false}` when no sketch is being edited.
     pub fn sketch(&self) -> Value {
         let Some(id) = self.session.active_sketch else { return json!({ "active": false }) };
-        let world = self.world();
+        let world = if self.session.live_drag_open() { self.session.model.state() } else { self.world() };
         let Some(ss) = world.sketches.iter().find(|s| s.feature == id) else { return json!({ "active": false }) };
         let w = |p: cad_values::Vec2| {
             let q = ss.plane.to_world(p);
@@ -1373,7 +1465,20 @@ impl Core {
                 })
             })
             .collect();
-        let points: Vec<Value> = ss.sketch.points.iter().map(|p| json!({ "id": p.id, "at": w(p.pos), "local": [p.pos.x, p.pos.y] })).collect();
+        let points: Vec<Value> = ss
+            .sketch
+            .points
+            .iter()
+            .enumerate()
+            .map(|(i, p)| {
+                json!({
+                    "id": p.id,
+                    "at": w(p.pos),
+                    "local": [p.pos.x, p.pos.y],
+                    "determined": ss.report.point_determined.get(i).copied().unwrap_or(false),
+                })
+            })
+            .collect();
         // Its 3D curves (wires): drawn ones and those taken from the model, as polylines in the
         // component's frame, which is the world's for the design's own sketches.
         let wires: Vec<Value> = ss
@@ -6651,6 +6756,105 @@ mod tests {
             if rgba[mid + 3] != 255 {
                 return Err(format!("expected opaque center pixel, got alpha {}", rgba[mid + 3]));
             }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn live_sketch_drag_moves_points_and_curves_in_one_undo_step() -> Result<(), String> {
+        let mut core = Core::default();
+        core.execute("sketch.create", &json!({ "plane": "XY" }))?;
+        let line = core.execute("sketch.line", &json!({ "points": [[5.0, 0.0], [25.0, 0.0]], "infer": false }))?;
+        let line_id = line["curves"][0].as_str().ok_or("missing line id")?.to_owned();
+        let sk_before = core.sketch();
+        let p_start_id = sk_before["points"]
+            .as_array()
+            .and_then(|pts| pts.iter().find(|p| p["local"][0].as_f64().is_some_and(|x| (x - 5.0).abs() < 1e-6)))
+            .and_then(|p| p["id"].as_str())
+            .ok_or("missing start point")?
+            .to_owned();
+        let p_end_id = sk_before["points"]
+            .as_array()
+            .and_then(|pts| pts.iter().find(|p| p["local"][0].as_f64().is_some_and(|x| (x - 25.0).abs() < 1e-6)))
+            .and_then(|p| p["id"].as_str())
+            .ok_or("missing end point")?
+            .to_owned();
+        let undo_before = core.execute("trigon.history", &json!({}))?["undo"].as_u64().unwrap_or(0);
+        let steps_before = core.execute("trigon.history", &json!({}))?["steps"].as_u64().unwrap_or(0);
+
+        // Multi-frame live drag of the endpoint: zero intermediate undo steps.
+        let f1 = core.execute("trigon.sketch_drag", &json!({ "entity": p_end_id, "from": [25.0, 0.0], "to": [30.0, 4.0] }))?;
+        let at1 = [f1["at"][0].as_f64().unwrap_or(0.0), f1["at"][1].as_f64().unwrap_or(0.0)];
+        let f2 = core.execute("trigon.sketch_drag", &json!({ "entity": p_end_id, "from": at1, "to": [37.0, 12.0] }))?;
+        let hist_mid = core.execute("trigon.history", &json!({}))?;
+        if hist_mid["undo"].as_u64().unwrap_or(99) != undo_before || hist_mid["steps"].as_u64().unwrap_or(99) != steps_before {
+            return Err(format!("live drag leaked undo step before drag_end: {hist_mid}"));
+        }
+        let moved_pt = f2["sketch"]["points"]
+            .as_array()
+            .and_then(|pts| pts.iter().find(|p| p["id"] == p_end_id))
+            .ok_or("missing dragged point in inline sketch")?;
+        let mx = moved_pt["local"][0].as_f64().unwrap_or(0.0);
+        let my = moved_pt["local"][1].as_f64().unwrap_or(0.0);
+        if (mx - 37.0).abs() > 1e-3 || (my - 12.0).abs() > 1e-3 {
+            return Err(format!("expected endpoint at (37, 12), got ({mx}, {my})"));
+        }
+
+        // Ending the drag records exactly one undo step, and undo restores (25, 0).
+        let ended = core.execute("trigon.sketch_drag_end", &json!({}))?;
+        if ended["moved"] != json!(true) {
+            return Err(format!("expected moved: true, got {ended}"));
+        }
+        let hist_after = core.execute("trigon.history", &json!({}))?;
+        if hist_after["undo"].as_u64().unwrap_or(0) != undo_before + 1 || hist_after["steps"].as_u64().unwrap_or(0) != steps_before + 1 {
+            return Err(format!("expected +1 undo step after drag_end, got {hist_after} (before {undo_before}/{steps_before})"));
+        }
+        core.execute("edit.undo", &json!({}))?;
+        let sk_undone = core.sketch();
+        let undone_pt = sk_undone["points"].as_array().and_then(|pts| pts.iter().find(|p| p["id"] == p_end_id)).ok_or("missing point after undo")?;
+        if (undone_pt["local"][0].as_f64().unwrap_or(0.0) - 25.0).abs() > 1e-3 || undone_pt["local"][1].as_f64().unwrap_or(0.0).abs() > 1e-3 {
+            return Err(format!("undo did not restore endpoint: {undone_pt}"));
+        }
+
+        // Dragging the whole free line slides both endpoints, and cancel restores them with 0 undo steps.
+        let undo_before_cancel = core.execute("trigon.history", &json!({}))?["undo"].as_u64().unwrap_or(0);
+        let dragged_line = core.execute("trigon.sketch_drag", &json!({ "entity": line_id, "from": [15.0, 0.0], "to": [15.0, 15.0] }))?;
+        let moved_start_y = dragged_line["sketch"]["points"]
+            .as_array()
+            .and_then(|pts| pts.iter().find(|p| p["id"] == p_start_id))
+            .and_then(|p| p["local"][1].as_f64())
+            .unwrap_or(0.0);
+        if (moved_start_y - 15.0).abs() > 1e-3 {
+            return Err(format!("expected free line start to slide to y=15, got {moved_start_y}"));
+        }
+        let cancelled = core.execute("trigon.sketch_drag_cancel", &json!({}))?;
+        if cancelled["cancelled"] != json!(true) {
+            return Err(format!("expected cancelled: true, got {cancelled}"));
+        }
+        let restored_y = core.sketch()["points"]
+            .as_array()
+            .and_then(|pts| pts.iter().find(|p| p["id"] == p_start_id))
+            .and_then(|p| p["local"][1].as_f64())
+            .unwrap_or(99.0);
+        let undo_after_cancel = core.execute("trigon.history", &json!({}))?["undo"].as_u64().unwrap_or(99);
+        if restored_y.abs() > 1e-3 || undo_after_cancel != undo_before_cancel {
+            return Err(format!("cancel failed: y={restored_y}, undo={undo_after_cancel} vs {undo_before_cancel}"));
+        }
+
+        // Dragging a point onto a second line's endpoint with a coincident snap constraint joins them in 1 step.
+        let line2 = core.execute("sketch.line", &json!({ "points": [[40.0, 10.0], [55.0, 10.0]], "infer": false }))?;
+        let line2_id = line2["curves"][0].as_str().ok_or("missing line2")?;
+        core.execute("trigon.sketch_drag", &json!({ "entity": p_end_id, "from": [25.0, 0.0], "to": [40.0, 10.0] }))?;
+        let joined = core.execute(
+            "trigon.sketch_drag_end",
+            &json!({ "constraint": { "command": "sketch.constraint.coincident", "params": { "a": p_end_id, "b": format!("{line2_id}.start") } } }),
+        )?;
+        let snapped_pt =
+            joined["sketch"]["points"].as_array().and_then(|pts| pts.iter().find(|p| p["id"] == p_end_id)).ok_or("missing snapped point")?;
+        if (snapped_pt["local"][0].as_f64().unwrap_or(0.0) - 40.0).abs() > 1e-3
+            || (snapped_pt["local"][1].as_f64().unwrap_or(0.0) - 10.0).abs() > 1e-3
+        {
+            return Err(format!("expected snapped point at (40, 10), got {snapped_pt}"));
         }
         Ok(())
     }
