@@ -49,6 +49,9 @@ TcCore *tc_new(void);
 void tc_free(TcCore *core);
 char *tc_open(TcCore *core, const char *path);
 char *tc_save(TcCore *core, const char *path);
+// SwiftUI snapshot files may live outside the document's folder. location is nullable.
+char *tc_open_at(TcCore *core, const char *snapshot, const char *location);
+char *tc_save_at(TcCore *core, const char *snapshot, const char *location);
 char *tc_execute(TcCore *core, const char *command, const char *params_json);
 uint64_t tc_revision(const TcCore *core);
 char *tc_timeline(TcCore *core);

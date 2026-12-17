@@ -1,0 +1,89 @@
+use serde_json::json;
+use std::path::Path;
+use trigon_core::Core;
+
+fn plate(path: &Path, length: f64) -> Result<(), String> {
+    let mut part = Core::default();
+    part.execute("solid.box", &json!({"length":length,"width":10,"height":3}))?;
+    part.save(&path.to_string_lossy())?;
+    Ok(())
+}
+
+fn volume(core: &mut Core) -> Result<f64, String> {
+    core.execute("inspect.measure", &json!({}))?["total"]["volume_mm3"].as_f64().ok_or("missing volume".into())
+}
+
+#[test]
+fn assembly_reuses_parts_and_updates_both_occurrences_after_moving() -> Result<(), String> {
+    let dir = std::env::temp_dir().join(format!("trigon-assembly-{}", std::process::id()));
+    let origin = dir.join("original");
+    let moved = dir.join("moved");
+    std::fs::create_dir_all(&origin).map_err(|e| e.to_string())?;
+    let source = origin.join("plate.trigon");
+    plate(&source, 20.0)?;
+    let mut core = Core::default();
+    for x in [0, 25] {
+        core.execute("component.insert_design", &json!({"path":source,"translate":[x,0,0],"reuse":true,"structure":true}))?;
+    }
+    let assembly = origin.join("pair.trigon");
+    core.save(&assembly.to_string_lossy())?;
+    std::fs::rename(&origin, &moved).map_err(|e| e.to_string())?;
+    let mut reopened = Core::default();
+    let path = moved.join("pair.trigon");
+    reopened.open(&path.to_string_lossy())?;
+    let links = reopened.execute("component.links", &json!({}))?;
+    assert_eq!(links["links"][0]["found"], true, "{links}");
+    assert_eq!(links["links"].as_array().map(Vec::len), Some(1));
+    let bom = reopened.execute("assembly.bom", &json!({}))?;
+    assert_eq!(bom["rows"][0]["count"], 2, "{bom}");
+    assert!((volume(&mut reopened)? - 1200.0).abs() < 1e-5);
+    let interference = |c: &mut Core| c.execute("inspect.interference", &json!({"skip_within":"component"}));
+    assert_eq!(interference(&mut reopened)?["interferences"], json!([]));
+    let source = moved.join("plate.trigon");
+    plate(&source, 30.0)?;
+    let updated = reopened.execute("component.update_links", &json!({}))?;
+    assert_eq!(updated["updated"], json!(["plate"]), "{updated}");
+    assert!((volume(&mut reopened)? - 1800.0).abs() < 1e-5);
+    assert_eq!(interference(&mut reopened)?["interferences"].as_array().map(Vec::len), Some(1));
+    reopened.execute("edit.undo", &json!({}))?;
+    assert!((volume(&mut reopened)? - 1200.0).abs() < 1e-5);
+    reopened.execute("edit.redo", &json!({}))?;
+    assert!(reopened.execute("component.insert_design", &json!({"path":path})).is_err());
+    reopened.save(&path.to_string_lossy())?;
+    std::fs::remove_file(&source).map_err(|e| e.to_string())?;
+    reopened.open(&path.to_string_lossy())?;
+    assert_eq!(reopened.execute("component.links", &json!({}))?["links"][0]["found"], false);
+    assert!(reopened.execute("component.update_links", &json!({})).is_err());
+    assert!((volume(&mut reopened)? - 1800.0).abs() < 1e-5);
+    let replacement = moved.join("new.trigon");
+    plate(&replacement, 15.0)?;
+    reopened.execute("component.relink", &json!({"component":links["links"][0]["component"],"path":replacement}))?;
+    assert!((volume(&mut reopened)? - 900.0).abs() < 1e-5);
+    assert_eq!(reopened.execute("assembly.bom", &json!({}))?["rows"][0]["count"], 2);
+    std::fs::remove_dir_all(dir).map_err(|e| e.to_string())
+}
+
+#[test]
+fn flexible_so101_keeps_its_joints_and_bom_after_reopening() -> Result<(), String> {
+    let dir = std::env::temp_dir().join(format!("trigon-arm-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let arm = dir.join("arm.trigon");
+    let cell = dir.join("cell.trigon");
+    let mut source = Core::default();
+    source.execute("trigon.robot_build", &json!({"preset":"so-101","servo":"sts3250"}))?;
+    source.save(&arm.to_string_lossy())?;
+    let mut assembly = Core::default();
+    assembly.execute("component.insert_design", &json!({"path":arm,"structure":true,"flexible":true,"reuse":true}))?;
+    let rows = assembly.execute("assembly.bom", &json!({}))?["rows"].clone();
+    assert!(rows.as_array().is_some_and(|r| r.len() >= 7), "{rows}");
+    assembly.save(&cell.to_string_lossy())?;
+    let mut reopened = Core::default();
+    reopened.open(&cell.to_string_lossy())?;
+    assert_eq!(reopened.execute("assembly.bom", &json!({}))?["rows"], rows);
+    let list = reopened.execute("joint.list", &json!({}))?;
+    assert_eq!(list["joints"].as_array().map(Vec::len), Some(6), "{list}");
+    assert_eq!(list["conflicts"], json!([]));
+    let driven = reopened.execute("joint.drive", &json!({"joint":"shoulder_pan","value":15}))?;
+    assert_eq!(driven["moved"], true, "{driven}");
+    std::fs::remove_dir_all(dir).map_err(|e| e.to_string())
+}
