@@ -798,8 +798,9 @@ fn microduck_spec(grounded: bool) -> RobotSpec {
         joints.push(rev_joint(&format!("{side}_ankle"), &shin_link, &foot_link, [0.0, 0.0, -58.0], [0.0, 1.0, 0.0], (-45.0, 45.0), (2.5, 5.5, 0.07)));
     }
 
-    // Torso sits at Z = 36 + 24 + 10 + 60 + 58 + 14 = 202 mm so feet sit cleanly on Z = 0!
-    RobotSpec { name: "MicroDuck".into(), root_origin: urdf::origin_from_xyz_rpy([0.0, 0.0, 202.0], [0.0; 3]), grounded, links, joints }
+    // Torso sits at Z = 36 + 24 + 10 + 60 + 58 + 14 = 202 mm so feet sit cleanly on Z = 0,
+    // turned -90° about Z so MicroDuck faces -Y (FRONT on Trigon's ViewCube).
+    RobotSpec { name: "MicroDuck".into(), root_origin: urdf::origin_from_xyz_rpy([0.0, 0.0, 202.0], [0.0, 0.0, deg(-90.0)]), grounded, links, joints }
 }
 
 /// Parse a declarative custom robot JSON spec into a `RobotSpec`.

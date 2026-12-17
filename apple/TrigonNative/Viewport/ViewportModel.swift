@@ -876,7 +876,9 @@ final class ViewportModel: ObservableObject {
         if let next = navigation.step(camera: renderer.camera, dt: dt, size: size) {
             renderer.camera = next
             if navigation.pivot != nil || !navigation.isAnimating { updateOverlays() }
-            redraw()
+            // Schedule on the next run-loop turn so iOS MTKView (isPaused = true) never drops a
+            // setNeedsDisplay() issued while still inside draw(in:).
+            DispatchQueue.main.async { [weak self] in self?.redraw() }
         }
     }
 

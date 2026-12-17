@@ -51,4 +51,29 @@ final class RoboticsTests: XCTestCase {
         XCTAssertNil(RobotFile.imported(["robot": "arm", "links": 3, "joints": 2, "warnings": [String]()]))
         XCTAssertNil(RobotFile.imported(nil))
     }
+
+    /// Starter robots (SO-101, MicroDuck), actuated motion presets, and peak torque/power readouts.
+    func testStarterRobotsAndActuatedRuns() throws {
+        let (cmd, p) = RobotPreset.so101.build(clear: true)
+        XCTAssertEqual(cmd, "trigon.robot_build")
+        XCTAssertEqual(p["preset"] as? String, "so-101")
+        XCTAssertEqual(p["clear"] as? Bool, true)
+        XCTAssertEqual(RobotPreset.microduck.defaultMotion, .walkGait)
+
+        let (runCmd, runParams) = RobotRun.command(seconds: 2.0, frames: 60, gravity: true, preset: .walkGait)
+        XCTAssertEqual(runCmd, "trigon.robot_run")
+        XCTAssertEqual(runParams["preset"] as? String, "walk_gait")
+        XCTAssertEqual(runParams["step"] as? Double, 0.002)
+
+        let run = RobotRun([
+            "preset": "pick_and_place",
+            "joints": ["shoulder_pan", "elbow_flex"],
+            "impacts": 0,
+            "summary": ["peak_torque_nm": 0.64, "peak_power_w": 2.45],
+            "frames": [["time": 0.0, "values": ["shoulder_pan": 0.0]]],
+        ])
+        XCTAssertEqual(run.preset, "pick_and_place")
+        XCTAssertEqual(run.peakTorqueNm, 0.64, accuracy: 1e-9)
+        XCTAssertEqual(run.peakPowerW, 2.45, accuracy: 1e-9)
+    }
 }

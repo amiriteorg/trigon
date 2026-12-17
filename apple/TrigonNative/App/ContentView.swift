@@ -1366,7 +1366,7 @@ struct ContentView: View {
             }
         } else if workspace == .robotics {
             if robotPanel {
-                RoboticsPanel(document: document, undo: undo, name: title, share: { shareSheet = $0 }, close: { robotPanel = false })
+                RoboticsPanel(document: document, undo: undo, name: title, share: { shareSheet = $0 }, fit: { viewport.fit(document.scene) }, close: { robotPanel = false })
             }
         } else if workspace == .simulation {
             if windPanel {

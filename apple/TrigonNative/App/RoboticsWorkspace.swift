@@ -9,20 +9,24 @@ struct RoboticsPanel: View {
     /// The design's name, for exported files; and where a file goes to be shared.
     var name: String
     var share: (URL) -> Void
+    var fit: () -> Void = {}
     var close: () -> Void = {}
     @State private var joints: [RobotJoint] = []
     @State private var dragging: [String: Double] = [:]
     @State private var seconds = 2.0
     @State private var gravity = true
+    @State private var motion: RobotMotion = .auto
+    @State private var building = false
     @State private var importing = false
     /// The run's playback: posing the robot frame by frame, and stopping cleanly.
     @StateObject private var player: RobotPlayer
 
-    init(document: TrigonDocument, undo: UndoManager?, name: String, share: @escaping (URL) -> Void, close: @escaping () -> Void = {}) {
+    init(document: TrigonDocument, undo: UndoManager?, name: String, share: @escaping (URL) -> Void, fit: @escaping () -> Void = {}, close: @escaping () -> Void = {}) {
         self.document = document
         self.undo = undo
         self.name = name
         self.share = share
+        self.fit = fit
         self.close = close
         _player = StateObject(wrappedValue: RobotPlayer(pose: { [weak document] in await document?.poseRobot($0) },
                                                         rest: { [weak document] in await document?.rest() }))
@@ -34,8 +38,9 @@ struct RoboticsPanel: View {
 
     var body: some View {
         PanelPane(icon: "tg_ws_robot", title: "Robot", close: close) {
-            PanelSection("Joints") { jointsSection }
+            PanelSection("Starter Robots") { presetsSection }
             PanelSection("Simulate", divider: true) { simulateSection }
+            PanelSection("Joints", divider: true) { jointsSection }
         } footer: {
             filesSection
         }
@@ -46,11 +51,31 @@ struct RoboticsPanel: View {
         }
     }
 
+    // MARK: Starter Robots
+
+    @ViewBuilder private var presetsSection: some View {
+        HStack(spacing: Theme.Space.sm) {
+            ForEach(RobotPreset.allCases) { preset in
+                Button { Task { await loadPreset(preset) } } label: {
+                    VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+                        Text(preset.title).font(Theme.font(.body, weight: .semibold)).lineLimit(1)
+                        Text(preset.detail).font(Theme.font(.caption)).foregroundStyle(Theme.dim).lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, Theme.Space.sm).padding(.vertical, Theme.Space.sm)
+                    .background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.Radius.field))
+                }
+                .buttonStyle(.plain)
+                .disabled(running || building)
+            }
+        }
+    }
+
     // MARK: Joints
 
     @ViewBuilder private var jointsSection: some View {
         if joints.isEmpty {
-            EmptyHint(icon: "gearshape.2", title: "No robot joints yet", detail: "Import a URDF robot below, or join components in Design (Assemble ▸ Joint).")
+            EmptyHint(icon: "gearshape.2", title: "No robot joints yet", detail: "Load SO-101 or MicroDuck above, import a URDF below, or join components in Design.")
         }
         ForEach(joints) { j in
             VStack(alignment: .leading, spacing: Theme.Space.xxs) {
@@ -75,21 +100,35 @@ struct RoboticsPanel: View {
     // MARK: Simulate
 
     @ViewBuilder private var simulateSection: some View {
+        HStack {
+            Text("Motion").font(Theme.font(.body)).foregroundStyle(Theme.dim)
+            Spacer()
+            Picker("Motion", selection: $motion) {
+                ForEach(RobotMotion.allCases) { m in Text(m.title).tag(m) }
+            }
+            .labelsHidden().pickerStyle(.menu).tint(Theme.accent)
+        }
         Stepper(value: $seconds, in: 0.5...30, step: 0.5) { Text(String(format: "%.1f s", seconds)).font(Theme.font(.body)) }
         Toggle("Gravity", isOn: $gravity).font(Theme.font(.body)).tint(Theme.accent)
         HStack(spacing: Theme.Space.md) {
             Button(running ? "Stop" : "Run") { if running { stop(rest: false) } else { start() } }
                 .buttonStyle(.plain).font(Theme.font(.body, weight: .semibold))
                 .padding(.horizontal, Theme.Space.panel).frame(height: 30).background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.Radius.field))
-                .disabled(joints.isEmpty)
+                .disabled(joints.isEmpty || building)
             if run != nil {
                 Button("Reset") { stop(rest: true) }.buttonStyle(.plain).font(Theme.font(.body)).foregroundStyle(Theme.dim)
             }
             Spacer()
             if let time { Text(String(format: "t = %.2f s", time)).font(Theme.font(.caption, monospacedDigits: true)).foregroundStyle(Theme.dim) }
         }
-        if let run, run.impacts > 0 {
-            Text("\(run.impacts) end-stop impact\(run.impacts == 1 ? "" : "s")").font(Theme.font(.caption)).foregroundStyle(Theme.dim)
+        if let run {
+            if run.peakTorqueNm > 0 || run.peakPowerW > 0 {
+                Text(String(format: "Peak %.2f N·m · %.2f W", run.peakTorqueNm, run.peakPowerW))
+                    .font(Theme.font(.caption, monospacedDigits: true)).foregroundStyle(Theme.dim)
+            }
+            if run.impacts > 0 {
+                Text("\(run.impacts) end-stop impact\(run.impacts == 1 ? "" : "s")").font(Theme.font(.caption)).foregroundStyle(Theme.dim)
+            }
         }
     }
 
@@ -116,9 +155,23 @@ struct RoboticsPanel: View {
         joints = (await document.query("joint.list", ["quiet": true]) as? [String: Any]).map(RobotJoint.all) ?? []
     }
 
+    /// Spawns a built-in starter robot (SO-101 or MicroDuck), fits the camera, and picks its showcase motion.
+    private func loadPreset(_ preset: RobotPreset) async {
+        building = true
+        defer { building = false }
+        let settled = stop(rest: true)
+        await settled.value
+        let (c, p) = preset.build(clear: !document.scene.bodies.isEmpty)
+        if await document.run(c, p, undo: undo) != nil {
+            motion = preset.defaultMotion
+            await reload()
+            fit()
+        }
+    }
+
     /// Runs the simulation and plays it back in real time.
     private func start() {
-        let (c, p) = RobotRun.command(seconds: seconds, frames: max(Int(seconds * 30), 1), gravity: gravity)
+        let (c, p) = RobotRun.command(seconds: seconds, frames: max(Int(seconds * 30), 1), gravity: gravity, preset: motion)
         player.play({ [document] in
             (await document.query(c, p) as? [String: Any]).map(RobotRun.init)
         }, failed: { [document] in

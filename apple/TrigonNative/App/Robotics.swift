@@ -33,7 +33,66 @@ struct RobotJoint: Identifiable, Equatable {
     func drive(to value: Double) -> (String, [String: Any]) { ("joint.drive", ["joint": name, "value": value]) }
 }
 
-/// A dynamic run of the robot: the joints simulated and each frame's time and joint values.
+/// Built-in articulated robots anyone can build and simulate in one tap.
+enum RobotPreset: String, CaseIterable, Identifiable {
+    case so101 = "so-101"
+    case microduck = "microduck"
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .so101: "SO-101 Arm"
+        case .microduck: "MicroDuck"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .so101: "6-DOF arm"
+        case .microduck: "14-DOF biped"
+        }
+    }
+
+    /// The motion preset that best showcases this robot.
+    var defaultMotion: RobotMotion {
+        switch self {
+        case .so101: .pickAndPlace
+        case .microduck: .walkGait
+        }
+    }
+
+    /// Builds this robot in the active document (`clear: true` replaces an existing scene).
+    func build(clear: Bool = false) -> (String, [String: Any]) {
+        ("trigon.robot_build", ["preset": rawValue, "clear": clear])
+    }
+}
+
+/// Actuated or passive motion profiles for `trigon.robot_run`.
+enum RobotMotion: String, CaseIterable, Identifiable {
+    case auto = "auto"
+    case pickAndPlace = "pick_and_place"
+    case walkGait = "walk_gait"
+    case wave = "wave"
+    case headBob = "head_bob"
+    case gravityDrop = "gravity_drop"
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .auto: "Auto"
+        case .pickAndPlace: "Pick & Place"
+        case .walkGait: "Walk Gait"
+        case .wave: "Wave"
+        case .headBob: "Head Bob"
+        case .gravityDrop: "Gravity Drop"
+        }
+    }
+}
+
+/// A dynamic run of the robot: the joints simulated, each frame's time and joint values, and
+/// peak joint torque and power readouts.
 struct RobotRun: Equatable {
     struct Frame: Equatable {
         let time: Double
@@ -42,6 +101,9 @@ struct RobotRun: Equatable {
     var joints: [String] = []
     var frames: [Frame] = []
     var impacts = 0
+    var preset: String?
+    var peakTorqueNm = 0.0
+    var peakPowerW = 0.0
 
     init() {}
 
@@ -49,6 +111,11 @@ struct RobotRun: Equatable {
     init(_ json: [String: Any]) {
         joints = json["joints"] as? [String] ?? []
         impacts = json["impacts"] as? Int ?? 0
+        preset = json["preset"] as? String
+        if let summary = json["summary"] as? [String: Any] {
+            peakTorqueNm = (summary["peak_torque_nm"] as? NSNumber)?.doubleValue ?? 0
+            peakPowerW = (summary["peak_power_w"] as? NSNumber)?.doubleValue ?? 0
+        }
         frames = (json["frames"] as? [[String: Any]] ?? []).compactMap { f in
             guard let time = (f["time"] as? NSNumber)?.doubleValue else { return nil }
             let values = (f["values"] as? [String: Any] ?? [:]).compactMapValues { ($0 as? NSNumber)?.doubleValue }
@@ -63,9 +130,15 @@ struct RobotRun: Equatable {
         frames.last { $0.time <= time + 1e-9 } ?? frames.first
     }
 
-    /// The run, `seconds` long, sampled `frames` times, under gravity or without.
-    static func command(seconds: Double, frames: Int = 60, gravity: Bool) -> (String, [String: Any]) {
-        ("trigon.robot_run", ["duration": seconds, "frames": frames, "gravity": gravity])
+    /// The run, `seconds` long, sampled `frames` times, under gravity or without, optionally
+    /// driven by an actuated motion `preset`.
+    static func command(seconds: Double, frames: Int = 60, gravity: Bool, preset: RobotMotion? = nil) -> (String, [String: Any]) {
+        var params: [String: Any] = ["duration": seconds, "frames": frames, "gravity": gravity]
+        if let preset {
+            params["preset"] = preset.rawValue
+            params["step"] = 0.002
+        }
+        return ("trigon.robot_run", params)
     }
 
     /// Shows a frame (no undo step; `trigon.motion_rest` puts the design back).
