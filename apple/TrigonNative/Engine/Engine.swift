@@ -53,10 +53,10 @@ actor Engine {
     }
 
     @discardableResult
-    func open(_ url: URL) throws -> Any { try result(tc_open(core, url.path)) }
+    func open(_ url: URL, location: URL?) throws -> Any { try result(tc_open_at(core, url.path, location?.path)) }
 
     @discardableResult
-    func save(_ url: URL) throws -> Any { try result(tc_save(core, url.path)) }
+    func save(_ url: URL, location: URL?) throws -> Any { try result(tc_save_at(core, url.path, location?.path)) }
 
     /// Runs an engine command (`solid.box`, `solid.fillet`, `edit.undo`…) with its parameters.
     @discardableResult

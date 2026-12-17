@@ -49,6 +49,7 @@ struct ContentView: View {
     @State private var makingSheet = false
     @State private var shareSheet: URL?
     @State private var importing = false
+    @State private var showingAssembly = false
     /// When set, the next picked file is a custom HDR environment (`.hdr`/`.exr`) for the Scene panel.
     @State private var pickingHDR = false
     /// The face a picture is going on, while the file picker is open for a decal (nil: Insert).
@@ -332,7 +333,14 @@ struct ContentView: View {
         }
         .sheet(item: $render) { r in RenderSheet(result: r) }
         .sheet(item: $drawing) { d in DrawingSheet(result: d) }
-        .task { await document.load() }
+        .task {
+            document.location = renamed ?? fileURL
+            await document.load()
+        }
+        .onChange(of: renamed ?? fileURL) { _, url in document.location = url }
+        .sheet(isPresented: $showingAssembly) {
+            AssemblySheet(document: document, undo: undo)
+        }
         .onAppear { wireLiveTracer() }
         .onChange(of: document.scene.revision) {
             viewport.show(document.scene)
@@ -1527,6 +1535,7 @@ struct ContentView: View {
             Button("Drawing", systemImage: "doc.richtext") { makeDrawing() }.keyboardShortcut("d", modifiers: .command)
             Divider()
             Button("Insert…", systemImage: "square.and.arrow.down") { decalFace = nil; pickingHDR = false; importing = true }.keyboardShortcut("i", modifiers: [.command, .shift])
+            Button("Assembly…", systemImage: "square.stack.3d.up") { showingAssembly = true }
             Menu("Export", systemImage: "square.and.arrow.up") {
                 ForEach(Interchange.exports, id: \.0) { ext, label in Button(label) { export(ext) } }
             }
@@ -1573,6 +1582,10 @@ struct ContentView: View {
         let face = decalFace
         decalFace = nil
         guard case let .success(urls) = result, let picked = urls.first else { return }
+        if face == nil, Interchange.designExtensions.contains(picked.pathExtension.lowercased()) {
+            Task { await document.linkDesign(picked, placement: AssemblyPlacement(), undo: undo) }
+            return
+        }
         let lent = picked.startAccessingSecurityScopedResource()
         defer { if lent { picked.stopAccessingSecurityScopedResource() } }
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("insert-\(UUID().uuidString)")
@@ -1586,7 +1599,7 @@ struct ContentView: View {
         let call = if let face { Interchange.decal(copy, on: face, bodies: bodyNames) } else { Interchange.insert(copy) }
         guard let (command, params) = call else {
             document.explain(face == nil
-                ? "Trigon can't insert \(picked.lastPathComponent): pick a design (STEP), mesh or drawing (SVG, DXF) file."
+                ? "Trigon can't insert \(picked.lastPathComponent): pick a Trigon design, CAD file, mesh or drawing (SVG, DXF) file."
                 : "The decal needs a picture (PNG, JPEG, HEIC) and the face it goes on: select the face again, then choose Decal.")
             return
         }
@@ -2335,5 +2348,107 @@ struct ConstraintLayer: View {
                     // A finger-sized target round a small mark.
                     .padding(Theme.Space.md)
                     .contentShape(Rectangle())
+    }
+}
+
+/// Inspect the assembly on demand. Opening a document alone never refreshes its sources.
+private struct AssemblySheet: View {
+    @ObservedObject var document: TrigonDocument
+    let undo: UndoManager?
+    @Environment(\.dismiss) private var dismiss
+    @State private var placement = AssemblyPlacement()
+    @State private var picking = false
+    @State private var replacing: Int?
+    @State private var working = false
+    @State private var links: [AssemblySource] = []
+    @State private var parts: [AssemblyPart] = []
+    @State private var feedback: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Place a linked design") {
+                    HStack {
+                        ForEach(0..<3, id: \.self) { i in
+                            Text(["X", "Y", "Z"][i])
+                            TextField("0", text: $placement.offsets[i])
+                                .textFieldStyle(.roundedBorder)
+                                .accessibilityLabel(["X offset", "Y offset", "Z offset"][i])
+                        }
+                        Text(document.units.symbol)
+                    }
+                    Toggle("Keep joints movable", isOn: $placement.flexible)
+                    Button("Choose Design…", systemImage: "plus.square.on.square") {
+                        replacing = nil
+                        picking = true
+                    }
+                    .disabled(placement.translation(document.units) == nil)
+                }
+                Section("Linked designs") {
+                    if links.isEmpty { Text("No linked designs").foregroundStyle(Theme.dim) }
+                    ForEach(links) { link in
+                        VStack(alignment: .leading, spacing: Theme.Space.sm) {
+                            Text(link.name).font(Theme.font(.body, weight: .semibold))
+                            Text(link.path).font(Theme.font(.caption)).foregroundStyle(Theme.dim)
+                            Text(link.status).font(Theme.font(.body))
+                            HStack {
+                                Button("Update") { Task { await update(link.id) } }
+                                Button("Relink…") { replacing = link.id; picking = true }
+                            }.buttonStyle(.bordered)
+                        }
+                    }
+                }
+                if !parts.isEmpty {
+                    Section("Bill of materials") {
+                        ForEach(parts.indices, id: \.self) { i in
+                            LabeledContent(parts[i].name, value: String(parts[i].quantity))
+                        }
+                    }
+                }
+                if let feedback { Text(feedback).font(Theme.font(.body)) }
+            }
+            .formStyle(.grouped)
+            .disabled(working)
+            .navigationTitle("Assembly")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }.disabled(working)
+                }
+            }
+        }
+        #if os(macOS)
+        .frame(minWidth: 450, minHeight: 480)
+        #endif
+        .task { await reload() }
+        .fileImporter(isPresented: $picking, allowedContentTypes: Interchange.designExtensions.compactMap { UTType(filenameExtension: $0) }) { result in
+            guard case .success(let url) = result else { return }
+            let target = replacing
+            Task {
+                working = true
+                defer { working = false }
+                await document.linkDesign(url, placement: placement, replacing: target, undo: undo)
+                feedback = document.message
+                await reload()
+            }
+        }
+    }
+
+    private func reload() async {
+        let sources = await document.query("component.links")
+        let bom = await document.query("assembly.bom")
+        links = AssemblySource.list(sources)
+        parts = document.occurrences.isEmpty ? [] : AssemblyPart.list(bom)
+        if sources == nil || bom == nil { feedback = "Couldn’t read the complete assembly." }
+    }
+
+    private func update(_ id: Int) async {
+        working = true
+        defer { working = false }
+        let answer = await document.run("component.update_links", ["component": id], undo: undo) as? [String: Any]
+        feedback = document.message ?? (answer?["warnings"] as? [String])?.first
+        if let updated = answer?["updated"] as? [String], feedback == nil {
+            feedback = updated.isEmpty ? "Already up to date." : "Updated " + updated.joined(separator: ", ")
+        }
+        await reload()
     }
 }

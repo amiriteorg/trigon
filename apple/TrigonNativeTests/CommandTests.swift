@@ -785,7 +785,7 @@ final class CommandTests: XCTestCase {
         XCTAssertEqual(Interchange.insert(URL(fileURLWithPath: "/tmp/Plate.DXF"))?.0, "sketch.insert_dxf")
         let svg = try XCTUnwrap(Interchange.insert(URL(fileURLWithPath: "/tmp/logo.svg")))
         XCTAssertEqual(svg.0, "sketch.insert_svg"); XCTAssertEqual(svg.1["path"] as? String, "/tmp/logo.svg")
-        XCTAssertEqual(Interchange.allExtensions.count, Interchange.cadExtensions.count + Interchange.meshExtensions.count + 2)
+        XCTAssertEqual(Interchange.allExtensions.count, Interchange.designExtensions.count + Interchange.cadExtensions.count + Interchange.meshExtensions.count + 2)
         XCTAssertTrue(Interchange.cadExtensions.contains("step") && Interchange.meshExtensions.contains("3mf"))
         let out = Interchange.export("step", name: "My Part", in: URL(fileURLWithPath: "/tmp"))
         XCTAssertEqual(out.0, "file.export"); XCTAssertEqual(out.1["path"] as? String, "/tmp/My Part.step")
@@ -1092,5 +1092,41 @@ final class CommandTests: XCTestCase {
         XCTAssertNil(Occurrence(id: 1, name: "Old:1", grounded: false).deleteCommand, "no component, nothing to delete")
         let (remove, q) = Occurrence.deleteBodies(["Body1", "Body3"])
         XCTAssertEqual(remove, "solid.remove"); XCTAssertEqual(q["bodies"] as? [String], ["Body1", "Body3"])
+    }
+}
+
+extension CommandTests {
+    func testLinkedPlacementAndRelink() throws {
+        for ext in ["TRIGON", "solidcraft", "sc"] {
+            let url = URL(fileURLWithPath: "/parts/Arm.\(ext)")
+            XCTAssertEqual(Interchange.insert(url)?.0, "component.insert_design")
+            var placement = AssemblyPlacement(offsets: [" 1 ", "-0.5", "0"], flexible: true)
+            let (name, args) = try XCTUnwrap(placement.command(url, units: .inch))
+            XCTAssertEqual(name, "component.insert_design")
+            XCTAssertEqual(args["translate"] as? [Double], [25.4, -12.7, 0])
+            for flag in ["structure", "reuse", "flexible"] { XCTAssertEqual(args[flag] as? Bool, true) }
+            placement.offsets[1] = "NaN"
+            XCTAssertNil(placement.command(url, units: .mm))
+            let relink = try XCTUnwrap(placement.command(url, units: .mm, replacing: 7))
+            XCTAssertEqual(relink.0, "component.relink")
+            XCTAssertEqual(relink.1["component"] as? Int, 7)
+            XCTAssertEqual(relink.1["path"] as? String, url.path)
+            XCTAssertNil(relink.1["translate"])
+        }
+    }
+
+    func testAssemblyStatusAndQuantities() {
+        let links: [[String: Any]] = [
+            ["component": 1, "name": "Arm", "path": "arm.trigon", "found": false],
+            ["component": 2, "name": "Plate", "path": "plate.sc", "found": true, "changed": true],
+            ["component": 3, "name": "Bolt", "path": "bolt.sc", "found": true, "changed": false]
+        ]
+        let sources = AssemblySource.list(["links": links])
+        XCTAssertEqual(sources.map(\.id), [1, 2, 3])
+        XCTAssertEqual(sources.map(\.status), ["Source unavailable. Relink to a saved design.", "Update available", "Up to date"])
+        let rows: [[String: Any]] = [["definition": "Bolt", "part_number": "M3", "count": 6], ["definition": "Arm", "count": 1]]
+        let parts = AssemblyPart.list(["rows": rows])
+        XCTAssertEqual(parts.map(\.name), ["M3", "Arm"])
+        XCTAssertEqual(parts.map(\.quantity), [6, 1])
     }
 }

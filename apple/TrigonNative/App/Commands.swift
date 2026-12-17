@@ -1350,6 +1350,7 @@ enum FeatureAction: String, CaseIterable, Identifiable {
 /// Files in and out of a design: the engine's CAD, mesh and drawing imports, by the file's
 /// kind, and its exports.
 enum Interchange {
+    static let designExtensions = ["trigon", "solidcraft", "sc"]
     /// Solid CAD: STEP, IGES, FreeCAD and Rhino.
     static let cadExtensions = ["step", "stp", "iges", "igs", "fcstd", "3dm"]
     /// Meshes: 3MF, STL, OBJ and glTF.
@@ -1357,13 +1358,14 @@ enum Interchange {
     /// Drawings: DXF and SVG, as sketch curves.
     static let sketchExtensions = ["dxf", "svg"]
     /// Everything Insert takes.
-    static var allExtensions: [String] { cadExtensions + meshExtensions + sketchExtensions }
+    static var allExtensions: [String] { designExtensions + cadExtensions + meshExtensions + sketchExtensions }
     /// What Export offers: (extension, title).
     static let exports = [("step", "STEP"), ("stl", "STL"), ("3mf", "3MF"), ("obj", "OBJ")]
 
     /// The command that inserts the file at `url`, or nil for a kind the engine does not take.
     static func insert(_ url: URL) -> (String, [String: Any])? {
         let ext = url.pathExtension.lowercased()
+        if designExtensions.contains(ext) { return AssemblyPlacement().command(url, units: .mm) }
         let command = cadExtensions.contains(ext) ? "file.insert_step" : meshExtensions.contains(ext) ? "file.insert_mesh"
             : sketchExtensions.contains(ext) ? "sketch.insert_\(ext)" : nil
         return command.map { ($0, ["path": url.path]) }
@@ -1412,6 +1414,63 @@ enum MarkingMenu {
         return (0..<count).map { i in
             let a = -Double.pi / 2 + 2 * Double.pi * Double(i) / Double(count)
             return CGPoint(x: cx + radius * cos(a), y: cy + radius * sin(a))
+        }
+    }
+}
+
+/// A linked definition is shared by repeated placements. Flexible placements keep their own joint pose.
+struct AssemblyPlacement {
+    var offsets = ["0", "0", "0"]
+    var flexible = false
+
+    func translation(_ units: LengthUnit) -> [Double]? {
+        let values = offsets.compactMap { text -> Double? in
+            guard let value = Double(text.trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
+            let mm = units.millimetres(value)
+            return mm.isFinite ? mm : nil
+        }
+        return values.count == 3 ? values : nil
+    }
+
+    func command(_ url: URL, units: LengthUnit, replacing component: Int? = nil) -> (String, [String: Any])? {
+        guard Interchange.designExtensions.contains(url.pathExtension.lowercased()) else { return nil }
+        if let component { return ("component.relink", ["component": component, "path": url.path]) }
+        guard let translation = translation(units) else { return nil }
+        return ("component.insert_design", ["path": url.path, "structure": true, "reuse": true,
+                                             "flexible": flexible, "translate": translation])
+    }
+}
+
+struct AssemblySource: Identifiable {
+    let id: Int
+    let name: String
+    let path: String
+    let status: String
+
+    static func list(_ response: Any?) -> [Self] {
+        let links = (response as? [String: Any])?["links"] as? [[String: Any]] ?? []
+        return links.compactMap { link in
+            guard link["importer"] == nil, let id = link["component"] as? Int,
+                  let name = link["name"] as? String, let path = link["path"] as? String else { return nil }
+            let status: String
+            if link["found"] as? Bool != true { status = "Source unavailable. Relink to a saved design." }
+            else if let changed = link["changed"] as? Bool { status = changed ? "Update available" : "Up to date" }
+            else { status = "Source not checked" }
+            return Self(id: id, name: name, path: path, status: status)
+        }
+    }
+}
+
+struct AssemblyPart {
+    let name: String
+    let quantity: Int
+
+    static func list(_ response: Any?) -> [Self] {
+        let rows = (response as? [String: Any])?["rows"] as? [[String: Any]] ?? []
+        return rows.compactMap { row in
+            guard let count = row["count"] as? Int, let definition = row["definition"] as? String else { return nil }
+            let number = row["part_number"] as? String ?? ""
+            return Self(name: number.isEmpty ? definition : number, quantity: count)
         }
     }
 }
