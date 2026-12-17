@@ -215,6 +215,7 @@ final class ViewportModel: ObservableObject {
         sceneRevision = scene.revision
         lastScene = scene
         if !hasFramed, !scene.isEmpty {
+            navigation.stop()
             renderer.camera.fit(min: scene.min, max: scene.max, aspect: size.x / max(size.y, 1), shift: Self.chromeShift)
             hasFramed = true
         }

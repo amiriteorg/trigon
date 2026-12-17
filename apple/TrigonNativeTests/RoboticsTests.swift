@@ -71,11 +71,67 @@ final class RoboticsTests: XCTestCase {
             "preset": "pick_and_place",
             "joints": ["shoulder_pan", "elbow_flex"],
             "impacts": 0,
-            "summary": ["peak_torque_nm": 0.64, "peak_power_w": 2.45],
+            "summary": [
+                "peak_torque_nm": 0.64,
+                "peak_power_w": 2.45,
+                "joints": [
+                    ["name": "shoulder_pan", "max_torque_nm": 0.22],
+                    ["name": "elbow_flex", "max_torque_nm": 0.64],
+                ],
+            ],
             "frames": [["time": 0.0, "values": ["shoulder_pan": 0.0]]],
         ])
         XCTAssertEqual(run.preset, "pick_and_place")
         XCTAssertEqual(run.peakTorqueNm, 0.64, accuracy: 1e-9)
         XCTAssertEqual(run.peakPowerW, 2.45, accuracy: 1e-9)
+        XCTAssertEqual(run.heaviestJoint?.name, "elbow_flex")
+        XCTAssertEqual(run.heaviestJoint?.peakTorqueNm ?? 0, 0.64, accuracy: 1e-9)
+    }
+
+    /// Feetech STS3215 / STS3250 torque margin, B-rep clearance audit parsing, and Zero All helper.
+    func testServoTorqueMarginAuditAndZeroAll() {
+        let m3215 = RobotServo.sts3215.torqueMargin(peakTorqueNm: 0.49)
+        XCTAssertEqual(m3215.pctOfRated, 50.0, accuracy: 0.1)
+        XCTAssertTrue(m3215.withinRated)
+        let over = RobotServo.sts3215.torqueMargin(peakTorqueNm: 1.47)
+        XCTAssertEqual(over.pctOfRated, 150.0, accuracy: 0.1)
+        XCTAssertFalse(over.withinRated)
+        let m3250 = RobotServo.sts3250.torqueMargin(peakTorqueNm: 1.47)
+        XCTAssertTrue(m3250.withinRated)
+
+        let (auditCmd, auditParams) = RobotAudit.command(preset: .walkGait, servo: .sts3250, samples: 7)
+        XCTAssertEqual(auditCmd, "trigon.robot_audit")
+        XCTAssertEqual(auditParams["preset"] as? String, "walk_gait")
+        XCTAssertEqual(auditParams["servo"] as? String, "sts3250")
+        XCTAssertEqual(auditParams["samples"] as? Int, 7)
+
+        let clearAudit = RobotAudit([
+            "clear": true,
+            "collision_count": 0,
+            "total_overlap_mm3": 0.0,
+            "poses_checked": 5,
+            "collisions": [[String: Any]](),
+            "servo_margin": ["servo": "sts3215", "pct_of_rated": 37.0, "within_rated": true],
+        ])
+        XCTAssertTrue(clearAudit.clear)
+        XCTAssertEqual(clearAudit.headline, "Clear · 0 clashes (5 poses)")
+        XCTAssertEqual(clearAudit.detail, "Peak load 37% rated (STS3215)")
+
+        let clashAudit = RobotAudit([
+            "clear": false,
+            "collision_count": 2,
+            "total_overlap_mm3": 14.25,
+            "poses_checked": 5,
+            "collisions": [["link_a": "forearm_link", "link_b": "wrist_link", "volume_mm3": 10.0]],
+        ])
+        XCTAssertFalse(clashAudit.clear)
+        XCTAssertEqual(clashAudit.headline, "2 clashes · 14.2 mm³")
+        XCTAssertEqual(clashAudit.detail, "Worst: forearm_link ↔ wrist_link")
+
+        let joints = [
+            RobotJoint(name: "a", type: "revolute", value: 0.0, unit: "deg", lower: -90, upper: 90),
+            RobotJoint(name: "b", type: "revolute", value: 22.5, unit: "deg", lower: -90, upper: 90),
+        ]
+        XCTAssertEqual(RobotJoint.nonZero(joints).map(\.name), ["b"])
     }
 }

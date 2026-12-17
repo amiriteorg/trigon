@@ -31,6 +31,11 @@ struct RobotJoint: Identifiable, Equatable {
 
     /// Drives the joint to `value` (one undo step).
     func drive(to value: Double) -> (String, [String: Any]) { ("joint.drive", ["joint": name, "value": value]) }
+
+    /// Joints whose value differs from zero by more than `epsilon` (ready for `Zero All`).
+    static func nonZero(_ joints: [RobotJoint], epsilon: Double = 0.05) -> [RobotJoint] {
+        joints.filter { abs($0.value) > epsilon }
+    }
 }
 
 /// Feetech serial bus smart servo hardware variant for buildable starter robots.
@@ -52,6 +57,24 @@ enum RobotServo: String, CaseIterable, Identifiable {
         case .sts3215: "Feetech STS3215 · 30 kg·cm · PA+GF"
         case .sts3250: "Feetech STS3250 · 50 kg·cm · CNC Al"
         }
+    }
+
+    /// 12V stall torque (N·m).
+    var stallTorqueNm: Double {
+        switch self {
+        case .sts3215: 2.94
+        case .sts3250: 4.90
+        }
+    }
+
+    /// Continuous rated torque (N·m, 1/3 stall per Feetech datasheet).
+    var ratedTorqueNm: Double { stallTorqueNm / 3.0 }
+
+    /// Evaluates `peakTorqueNm` against this servo's rated and stall limits.
+    func torqueMargin(peakTorqueNm: Double) -> (pctOfRated: Double, pctOfStall: Double, withinRated: Bool) {
+        let pctRated = ratedTorqueNm > 0 ? (peakTorqueNm / ratedTorqueNm) * 100.0 : 0
+        let pctStall = stallTorqueNm > 0 ? (peakTorqueNm / stallTorqueNm) * 100.0 : 0
+        return (pctRated, pctStall, peakTorqueNm <= ratedTorqueNm + 1e-9)
     }
 }
 
@@ -120,12 +143,18 @@ struct RobotRun: Equatable {
         let time: Double
         let values: [String: Double]
     }
+    struct JointLoad: Identifiable, Equatable {
+        let name: String
+        let peakTorqueNm: Double
+        var id: String { name }
+    }
     var joints: [String] = []
     var frames: [Frame] = []
     var impacts = 0
     var preset: String?
     var peakTorqueNm = 0.0
     var peakPowerW = 0.0
+    var jointLoads: [JointLoad] = []
 
     init() {}
 
@@ -137,6 +166,20 @@ struct RobotRun: Equatable {
         if let summary = json["summary"] as? [String: Any] {
             peakTorqueNm = (summary["peak_torque_nm"] as? NSNumber)?.doubleValue ?? 0
             peakPowerW = (summary["peak_power_w"] as? NSNumber)?.doubleValue ?? 0
+            var perJoint: [String: Double] = [:]
+            for j in summary["joints"] as? [[String: Any]] ?? [] {
+                if let name = j["name"] as? String, let t = (j["max_torque_nm"] as? NSNumber)?.doubleValue {
+                    perJoint[name] = max(perJoint[name] ?? 0, t)
+                }
+            }
+            for d in summary["drives"] as? [[String: Any]] ?? [] {
+                if let name = d["name"] as? String, let e = (d["max_effort_nm"] as? NSNumber)?.doubleValue {
+                    perJoint[name] = max(perJoint[name] ?? 0, e)
+                }
+            }
+            jointLoads = perJoint.map { JointLoad(name: $0.key, peakTorqueNm: $0.value) }
+                .filter { $0.peakTorqueNm > 1e-4 }
+                .sorted { $0.peakTorqueNm == $1.peakTorqueNm ? $0.name < $1.name : $0.peakTorqueNm > $1.peakTorqueNm }
         }
         frames = (json["frames"] as? [[String: Any]] ?? []).compactMap { f in
             guard let time = (f["time"] as? NSNumber)?.doubleValue else { return nil }
@@ -144,6 +187,9 @@ struct RobotRun: Equatable {
             return Frame(time: time, values: values)
         }
     }
+
+    /// The highest-loaded joint from this run, if any carried measurable torque.
+    var heaviestJoint: JointLoad? { jointLoads.first }
 
     var duration: Double { frames.last?.time ?? 0 }
 
@@ -165,6 +211,62 @@ struct RobotRun: Equatable {
 
     /// Shows a frame (no undo step; `trigon.motion_rest` puts the design back).
     static func pose(_ frame: Frame) -> (String, [String: Any]) { ("trigon.robot_pose", ["values": frame.values]) }
+}
+
+/// Exact 3D B-rep clearance & servo torque margin audit (`trigon.robot_audit`).
+struct RobotAudit: Equatable {
+    let clear: Bool
+    let collisionCount: Int
+    let totalOverlapMm3: Double
+    let posesChecked: Int
+    let worstPair: String?
+    let servoCode: String?
+    let pctOfRated: Double?
+    let withinRated: Bool?
+
+    init(_ json: [String: Any]) {
+        clear = json["clear"] as? Bool ?? false
+        collisionCount = json["collision_count"] as? Int ?? 0
+        totalOverlapMm3 = (json["total_overlap_mm3"] as? NSNumber)?.doubleValue ?? 0
+        posesChecked = json["poses_checked"] as? Int ?? 1
+        if let first = (json["collisions"] as? [[String: Any]])?.first,
+           let a = first["link_a"] as? String, let b = first["link_b"] as? String {
+            worstPair = "\(a) ↔ \(b)"
+        } else {
+            worstPair = nil
+        }
+        if let margin = json["servo_margin"] as? [String: Any] {
+            servoCode = (margin["servo"] as? String)?.uppercased()
+            pctOfRated = (margin["pct_of_rated"] as? NSNumber)?.doubleValue
+            withinRated = margin["within_rated"] as? Bool
+        } else {
+            servoCode = nil
+            pctOfRated = nil
+            withinRated = nil
+        }
+    }
+
+    /// Builds a `trigon.robot_audit` query checking inter-link B-rep clearance across `samples` poses.
+    static func command(preset: RobotMotion, servo: RobotServo, samples: Int = 5) -> (String, [String: Any]) {
+        ("trigon.robot_audit", ["preset": preset.rawValue, "servo": servo.rawValue, "samples": max(samples, 1)])
+    }
+
+    var headline: String {
+        if clear {
+            return "Clear · 0 clashes (\(posesChecked) pose\(posesChecked == 1 ? "" : "s"))"
+        }
+        return "\(collisionCount) clash\(collisionCount == 1 ? "" : "es") · \(String(format: "%.1f", totalOverlapMm3)) mm³"
+    }
+
+    var detail: String? {
+        if !clear, let worstPair {
+            return "Worst: \(worstPair)"
+        }
+        if let pct = pctOfRated, let code = servoCode {
+            return String(format: "Peak load %.0f%% rated (%@)", pct, code)
+        }
+        return nil
+    }
 }
 
 /// Robots in and out: URDF in; URDF, SDF (Gazebo) and MJCF (MuJoCo) out.

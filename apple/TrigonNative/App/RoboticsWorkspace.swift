@@ -18,6 +18,8 @@ struct RoboticsPanel: View {
     @State private var motion: RobotMotion = .auto
     @State private var servo: RobotServo = .sts3215
     @State private var building = false
+    @State private var auditing = false
+    @State private var audit: RobotAudit?
     @State private var importing = false
     /// The run's playback: posing the robot frame by frame, and stopping cleanly.
     @StateObject private var player: RobotPlayer
@@ -38,7 +40,7 @@ struct RoboticsPanel: View {
     private var time: Double? { player.time }
 
     var body: some View {
-        PanelPane(icon: "tg_ws_robot", title: "Robot", close: close) {
+        PanelPane(icon: "tg_ws_robot", title: "Robot", close: close, scrollable: true, maxScrollHeight: 460) {
             PanelSection("Starter Robots") { presetsSection }
             PanelSection("Simulate", divider: true) { simulateSection }
             PanelSection("Joints", divider: true) { jointsSection }
@@ -85,6 +87,14 @@ struct RoboticsPanel: View {
     @ViewBuilder private var jointsSection: some View {
         if joints.isEmpty {
             EmptyHint(icon: "gearshape.2", title: "No robot joints yet", detail: "Load SO-101 or MicroDuck above, import a URDF below, or join components in Design.")
+        } else if !RobotJoint.nonZero(joints).isEmpty {
+            HStack {
+                Text("\(joints.count) movable joints").font(Theme.font(.caption)).foregroundStyle(Theme.dim)
+                Spacer()
+                Button("Zero All") { Task { await zeroAllJoints() } }
+                    .buttonStyle(.plain).font(Theme.font(.caption, weight: .semibold)).foregroundStyle(Theme.accent)
+                    .disabled(running || building || auditing)
+            }
         }
         ForEach(joints) { j in
             VStack(alignment: .leading, spacing: Theme.Space.xxs) {
@@ -96,12 +106,13 @@ struct RoboticsPanel: View {
                 Slider(value: Binding(get: { dragging[j.name] ?? j.value }, set: { dragging[j.name] = $0 }), in: j.range) { editing in
                     // Driven once, when let go: one undo step.
                     guard !editing, let v = dragging[j.name] else { return }
+                    audit = nil
                     let settled = stop(rest: true)
                     let (c, p) = j.drive(to: v)
                     Task { await settled.value; await document.run(c, p, undo: undo); dragging[j.name] = nil }
                 }
                 .tint(Theme.accent)
-                .disabled(running)
+                .disabled(running || auditing)
             }
         }
     }
@@ -119,21 +130,60 @@ struct RoboticsPanel: View {
         }
         Stepper(value: $seconds, in: 0.5...30, step: 0.5) { Text(String(format: "%.1f s", seconds)).font(Theme.font(.body)) }
         Toggle("Gravity", isOn: $gravity).font(Theme.font(.body)).tint(Theme.accent)
-        HStack(spacing: Theme.Space.md) {
+        HStack(spacing: Theme.Space.sm) {
             Button(running ? "Stop" : "Run") { if running { stop(rest: false) } else { start() } }
                 .buttonStyle(.plain).font(Theme.font(.body, weight: .semibold))
                 .padding(.horizontal, Theme.Space.panel).frame(height: 30).background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.Radius.field))
-                .disabled(joints.isEmpty || building)
+                .disabled(joints.isEmpty || building || auditing)
+            Button { Task { await checkClearance() } } label: {
+                if auditing {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Text("Check Clearance").font(Theme.font(.body, weight: .semibold)).lineLimit(1)
+                }
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, Theme.Space.md).frame(height: 30).background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.Radius.field))
+            .disabled(joints.isEmpty || running || building || auditing)
             if run != nil {
                 Button("Reset") { stop(rest: true) }.buttonStyle(.plain).font(Theme.font(.body)).foregroundStyle(Theme.dim)
             }
             Spacer()
             if let time { Text(String(format: "t = %.2f s", time)).font(Theme.font(.caption, monospacedDigits: true)).foregroundStyle(Theme.dim) }
         }
+        if let audit {
+            HStack(alignment: .top, spacing: Theme.Space.sm) {
+                Image(systemName: audit.clear ? "checkmark.circle" : "exclamationmark.triangle")
+                    .font(Theme.font(.body, weight: .semibold))
+                    .foregroundStyle(audit.clear ? Theme.ok : Theme.danger)
+                VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+                    Text(audit.headline)
+                        .font(Theme.font(.caption, weight: .semibold, monospacedDigits: true))
+                        .foregroundStyle(audit.clear ? Theme.text : Theme.danger)
+                    if let detail = audit.detail {
+                        Text(detail).font(Theme.font(.caption, monospacedDigits: true)).foregroundStyle(Theme.dim)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, Theme.Space.sm).padding(.vertical, Theme.Space.sm)
+            .background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.Radius.field))
+        }
         if let run {
             if run.peakTorqueNm > 0 || run.peakPowerW > 0 {
-                Text(String(format: "Peak %.2f N·m · %.2f W", run.peakTorqueNm, run.peakPowerW))
-                    .font(Theme.font(.caption, monospacedDigits: true)).foregroundStyle(Theme.dim)
+                let margin = servo.torqueMargin(peakTorqueNm: run.peakTorqueNm)
+                VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+                    Text(String(format: "Peak %.2f N·m · %.2f W", run.peakTorqueNm, run.peakPowerW))
+                        .font(Theme.font(.caption, monospacedDigits: true)).foregroundStyle(Theme.dim)
+                    Text(String(format: "%.0f%% rated · %.0f%% stall (%@)", margin.pctOfRated, margin.pctOfStall, servo.title))
+                        .font(Theme.font(.caption, monospacedDigits: true))
+                        .foregroundStyle(margin.withinRated ? Theme.dim : Theme.danger)
+                    if let heaviest = run.heaviestJoint {
+                        Text(String(format: "Heaviest: %@ (%.2f N·m)", heaviest.name, heaviest.peakTorqueNm))
+                            .font(Theme.font(.caption, monospacedDigits: true)).foregroundStyle(Theme.dim)
+                            .lineLimit(1)
+                    }
+                }
             }
             if run.impacts > 0 {
                 Text("\(run.impacts) end-stop impact\(run.impacts == 1 ? "" : "s")").font(Theme.font(.caption)).foregroundStyle(Theme.dim)
@@ -167,6 +217,7 @@ struct RoboticsPanel: View {
     /// Spawns a built-in starter robot (SO-101 or MicroDuck), fits the camera, and picks its showcase motion.
     private func loadPreset(_ preset: RobotPreset) async {
         building = true
+        audit = nil
         defer { building = false }
         let settled = stop(rest: true)
         await settled.value
@@ -176,6 +227,34 @@ struct RoboticsPanel: View {
             await reload()
             fit()
         }
+    }
+
+    /// Runs an exact 3D B-rep inter-link clearance sweep across the selected motion preset.
+    private func checkClearance() async {
+        auditing = true
+        defer { auditing = false }
+        let settled = stop(rest: true)
+        await settled.value
+        let (c, p) = RobotAudit.command(preset: motion, servo: servo, samples: 5)
+        if let answer = await document.query(c, p) as? [String: Any] {
+            audit = RobotAudit(answer)
+        } else {
+            document.explain("Could not audit clearance on this robot.")
+        }
+    }
+
+    /// Drives every non-zero movable joint back to 0°/0 mm.
+    private func zeroAllJoints() async {
+        let dirty = RobotJoint.nonZero(joints)
+        guard !dirty.isEmpty else { return }
+        audit = nil
+        let settled = stop(rest: true)
+        await settled.value
+        for j in dirty {
+            let (c, p) = j.drive(to: 0)
+            await document.run(c, p, undo: undo)
+        }
+        await reload()
     }
 
     /// Runs the simulation and plays it back in real time.
@@ -204,9 +283,11 @@ struct RoboticsPanel: View {
             file = found
         }
         let (c, p) = RobotFile.importURDF(file.path)
+        audit = nil
         let answer = await document.run(c, p, undo: undo)
         if let notes = RobotFile.imported(answer) { document.explain(notes) }
         await reload()
+        fit()
     }
 
     private func export(_ kind: RobotFile) async {

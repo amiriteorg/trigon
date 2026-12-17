@@ -241,7 +241,7 @@ struct ScenePanel: View {
     @State private var focus = 0.0
 
     var body: some View {
-        PanelPane(icon: "tg_environment_map", title: "Scene", close: close) {
+        PanelPane(icon: "tg_environment_map", title: "Scene", close: close, scrollable: true) {
             PanelSection("Environment") {
                 PanelField("Lighting", labelWidth: 76) {
                     HStack(spacing: Theme.Space.sm) {

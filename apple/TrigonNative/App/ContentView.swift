@@ -89,6 +89,8 @@ struct ContentView: View {
     @State private var sectioning = false
     /// Interference's findings while its panel is open (nil: closed); nil inside while checking.
     @State private var interference: [Clash]??
+    /// Skip intra-component overlaps when inspecting multi-component assemblies.
+    @State private var interferenceBetweenComponents = true
     /// Zebra or Draft, drawn on the model while its panel is open.
     @State private var analysis: SurfaceAnalysis?
     @State private var section = SectionCut()
@@ -1246,10 +1248,12 @@ struct ContentView: View {
     /// Checks every pair of bodies for overlap (not a step in the history); the panel lists
     /// what clashes and the viewport outlines each overlap.
     private func checkInterference() {
-        dialog = nil; feature = nil; measuring = false; sectioning = false
+        dialog = nil; feature = nil; measuring = false; sectioning = false; analysis = nil
         interference = .some(nil)
+        let skipWithin = document.occurrences.count > 1 && interferenceBetweenComponents
+        let params: [String: Any] = skipWithin ? ["skip_within": "component"] : [:]
         Task {
-            let answer = try? await document.engine.execute("inspect.interference") as? [String: Any]
+            let answer = try? await document.engine.execute("inspect.interference", params) as? [String: Any]
             let found = answer.map(Clash.all) ?? []
             if interference != nil { interference = .some(found) }
         }
@@ -1263,7 +1267,7 @@ struct ContentView: View {
 
     /// Opens Measure: with nothing picked it shows the design's volume, area and mass.
     private func startMeasuring() {
-        dialog = nil; feature = nil
+        dialog = nil; feature = nil; interference = nil; analysis = nil; sectioning = false
         measurement = Measurement()
         measuring = true
         remeasure()
@@ -1366,7 +1370,8 @@ struct ContentView: View {
             }
         } else if workspace == .robotics {
             if robotPanel {
-                RoboticsPanel(document: document, undo: undo, name: title, share: { shareSheet = $0 }, fit: { viewport.fit(document.scene) }, close: { robotPanel = false })
+                RoboticsPanel(document: document, undo: undo, name: title, share: { shareSheet = $0 },
+                              fit: { viewport.setView("Isometric", scene: document.scene) }, close: { robotPanel = false })
             }
         } else if workspace == .simulation {
             if windPanel {
@@ -1409,7 +1414,10 @@ struct ContentView: View {
         } else if sectioning {
             SectionPanel(section: $section, close: { sectioning = false })
         } else if let found = interference {
-            InterferencePanel(clashes: found, close: { interference = nil })
+            InterferencePanel(clashes: found, hasComponents: document.occurrences.count > 1,
+                              betweenComponents: $interferenceBetweenComponents,
+                              onModeChange: { checkInterference() },
+                              close: { interference = nil })
         } else if analysis != nil {
             AnalysisPanel(analysis: Binding(get: { analysis ?? SurfaceAnalysis(kind: .zebra) }, set: { analysis = $0 }), close: { analysis = nil })
         } else if measuring {
@@ -2008,11 +2016,19 @@ struct MeasurePanel: View {
 struct InterferencePanel: View {
     /// nil while checking.
     let clashes: [Clash]?
+    var hasComponents = false
+    @Binding var betweenComponents: Bool
+    var onModeChange: () -> Void = {}
     var close: () -> Void
 
     var body: some View {
         PanelPane(icon: "tg_interference", title: "Interference", close: close) {
             PanelSection("Overlaps") {
+                if hasComponents {
+                    Toggle("Between components", isOn: $betweenComponents)
+                        .font(Theme.font(.body)).tint(Theme.accent)
+                        .onChange(of: betweenComponents) { onModeChange() }
+                }
                 if let clashes {
                     if clashes.isEmpty {
                         EmptyHint(icon: "checkmark.circle", title: "No overlaps found", detail: "Every body clears its neighbours. Check again anytime after moving or editing parts.")
