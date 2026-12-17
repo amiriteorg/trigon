@@ -1380,11 +1380,11 @@ struct ContentView: View {
         } else if let id = feature, let f = document.timeline.first(where: { $0.id == id }) {
             // Not a Form: one scrolls itself, so in the keyboard's scroll view it measured
             // nothing tall and the inspector never showed.
-            panel(fits: true) { FeatureInspector(document: document, feature: f) { feature = nil } }
+            FeatureInspector(document: document, feature: f) { feature = nil }
+                .fixedSize(horizontal: false, vertical: true)
         } else if let s = document.sketch {
-            panel(fits: true) {
-                VStack(alignment: .leading, spacing: Theme.Space.md) {
-                    HStack(spacing: Theme.Space.md) { SCIcon(name: "tg_sketch", size: 18); Text(s.name).font(Theme.font(.title, weight: .semibold)) }
+            PanelPane(icon: "tg_sketch", title: s.name) {
+                PanelSection("Sketch") {
                     Text(sketchPrompt)
                         .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
                     // Fusion's 3D Sketch option: curves may leave the plane, drawn through
@@ -1395,33 +1395,35 @@ struct ContentView: View {
                         viewport.endShape()
                     })) { Text("3D sketch").font(Theme.font(.body)) }
                     .tint(Theme.accent)
-                    HStack {
-                        Text("Closed profiles: \(s.profiles)" + (s.constraintStatus.map { " · \($0)" } ?? ""))
-                            .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
-                        Spacer()
-                        // What Copy took, from this sketch or another.
-                        Button("Paste") { applyToSketch("sketch.paste", [:]) }
-                            .font(Theme.font(.caption, weight: .semibold)).buttonStyle(.plain).foregroundStyle(Theme.dim)
-                    }
-                    if viewport.drawing.tool == .select {
-                        sketchSelectionControls(s)
-                    } else if viewport.drawing.tool == .slot {
+                    Text("Closed profiles: \(s.profiles)" + (s.constraintStatus.map { " · \($0)" } ?? ""))
+                        .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
+                }
+                if viewport.drawing.tool == .select {
+                    PanelSection("Selection", divider: true) { sketchSelectionControls(s) }
+                } else if viewport.drawing.tool == .slot {
+                    PanelSection("Slot", divider: true) {
                         Stepper(value: $viewport.drawing.width, in: 0.5...500, step: 0.5) {
                             Text("Width " + LengthUnit.shown.format(viewport.drawing.width)).font(Theme.font(.body))
                         }
-                    } else if [.offset, .fillet, .chamfer].contains(viewport.drawing.tool) {
+                    }
+                } else if [.offset, .fillet, .chamfer].contains(viewport.drawing.tool) {
+                    PanelSection(viewport.drawing.tool == .fillet ? "Fillet" : viewport.drawing.tool == .chamfer ? "Chamfer" : "Offset", divider: true) {
                         Stepper(value: $viewport.drawing.amount, in: 0.1...500, step: 0.5) {
                             Text((viewport.drawing.tool == .fillet ? "Radius " : "Distance ") + LengthUnit.shown.format(viewport.drawing.amount))
                                 .font(Theme.font(.body))
                         }
-                    } else if viewport.drawing.tool == .spline || viewport.drawing.tool == .spline3d {
+                    }
+                } else if viewport.drawing.tool == .spline || viewport.drawing.tool == .spline3d {
+                    PanelSection("Spline", divider: true) {
                         Button { viewport.finishSpline() } label: {
                             Text("Done").font(Theme.font(.body, weight: .semibold)).frame(maxWidth: .infinity).padding(.vertical, Theme.Space.sm)
                                 .background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.Radius.field))
                         }
                         .buttonStyle(.plain)
                         .disabled(viewport.drawing.tool == .spline3d ? viewport.drawing.spline3D() == nil : viewport.drawing.spline(closed: false) == nil)
-                    } else if viewport.drawing.tool == .text {
+                    }
+                } else if viewport.drawing.tool == .text {
+                    PanelSection("Text", divider: true) {
                         TextField("Text", text: $viewport.drawing.text)
                             .textFieldStyle(.plain).font(Theme.font(.body))
                             .padding(.horizontal, Theme.Space.md).padding(.vertical, Theme.Space.sm)
@@ -1429,14 +1431,16 @@ struct ContentView: View {
                         Stepper(value: $viewport.drawing.textHeight, in: 0.5...200, step: 0.5) {
                             Text("Height " + LengthUnit.shown.format(viewport.drawing.textHeight)).font(Theme.font(.body))
                         }
-                    } else if viewport.drawing.tool == .polygon || viewport.drawing.tool == .edgePolygon {
+                    }
+                } else if viewport.drawing.tool == .polygon || viewport.drawing.tool == .edgePolygon {
+                    PanelSection("Polygon", divider: true) {
                         Stepper(value: $viewport.drawing.sides, in: 3...64) {
                             Text("\(viewport.drawing.sides) sides").font(Theme.font(.body))
                         }
                     }
-                    if let shape = viewport.drawn {
-                        Divider().overlay(Theme.border)
-                        Text("\(shape.tool.rawValue) just drawn").font(Theme.font(.body, weight: .semibold))
+                }
+                if let shape = viewport.drawn {
+                    PanelSection("\(shape.tool.rawValue) Just Drawn", divider: true) {
                         ForEach(shape.sizes) { size in
                             SizeField(size: size) { text in
                                 let (command, params) = DrawnShape.dimension(size, to: text)
@@ -1445,26 +1449,20 @@ struct ContentView: View {
                         }
                     }
                 }
-                .padding(Theme.Space.panel)
+            } footer: {
+                HStack {
+                    // What Copy took, from this sketch or another.
+                    Button("Paste") { applyToSketch("sketch.paste", [:]) }
+                        .font(Theme.font(.body, weight: .semibold)).buttonStyle(.plain).foregroundStyle(Theme.dim)
+                    Spacer()
+                    Button("Finish Sketch") { run("sketch.finish") }
+                        .font(Theme.font(.body, weight: .semibold)).buttonStyle(.plain)
+                        .padding(.horizontal, Theme.Space.xl).padding(.vertical, Theme.Space.sm)
+                        .foregroundStyle(Theme.graphite)
+                        .background(Theme.accent, in: RoundedRectangle(cornerRadius: Theme.Radius.field))
+                }
             }
-        }
-    }
-
-    /// A glass panel on the right. One that `fits` is as tall as what it holds; otherwise (a
-    /// form that scrolls) up to 420 points.
-    @ViewBuilder private func panel<Content: View>(fits: Bool = false, @ViewBuilder _ content: () -> Content) -> some View {
-        if fits {
-            content()
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(width: 290, alignment: .leading)
-                .foregroundStyle(Theme.text)
-                .glassPane()
-        } else {
-            content()
-                .frame(width: Theme.panelWidth)
-                .frame(maxHeight: 420)
-                .foregroundStyle(Theme.text)
-                .glassPane()
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -1774,35 +1772,34 @@ struct FeatureInspector: View {
     @State private var problem: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.lg) {
-            PanelHeader(icon: FeatureIcon.of(feature.kind), title: feature.name, close: close)
-            if inputs.isEmpty {
-                Text("No values to change.").font(Theme.font(.body)).foregroundStyle(Theme.dim)
-            }
-            ForEach($inputs) { $input in
-                HStack(spacing: Theme.Space.sm) {
-                    Text(input.label).font(Theme.font(.body))
-                    Spacer(minLength: 8)
-                    TextField(input.label, text: $input.expression)
-                        .textFieldStyle(.plain).font(Theme.font(.body, monospacedDigits: true))
-                        .multilineTextAlignment(.trailing)
-                        .autocorrectionDisabled()
-                        .onSubmit { apply(input) }
-                        #if os(iOS)
-                        .keyboardType(.numbersAndPunctuation)
-                        .textInputAutocapitalization(.never)
-                        #endif
-                        .padding(.horizontal, Theme.Space.md).padding(.vertical, Theme.Space.sm)
-                        .frame(width: 110)
-                        .background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.Radius.field))
-                    Text(input.unit).font(Theme.font(.caption)).foregroundStyle(Theme.dim).frame(width: 28, alignment: .leading)
+        PanelPane(icon: FeatureIcon.of(feature.kind), title: feature.name, close: close) {
+            PanelSection("Inputs") {
+                if inputs.isEmpty {
+                    Text("No values to change.").font(Theme.font(.body)).foregroundStyle(Theme.dim)
+                }
+                ForEach($inputs) { $input in
+                    PanelField(input.label) {
+                        HStack(spacing: Theme.Space.sm) {
+                            TextField(input.label, text: $input.expression)
+                                .textFieldStyle(.plain).font(Theme.font(.body, monospacedDigits: true))
+                                .multilineTextAlignment(.trailing)
+                                .autocorrectionDisabled()
+                                .onSubmit { apply(input) }
+                                #if os(iOS)
+                                .keyboardType(.numbersAndPunctuation)
+                                .textInputAutocapitalization(.never)
+                                #endif
+                                .padding(.horizontal, Theme.Space.md).padding(.vertical, Theme.Space.sm)
+                                .background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.Radius.field))
+                            Text(input.unit).font(Theme.font(.caption)).foregroundStyle(Theme.dim).frame(width: 28, alignment: .leading)
+                        }
+                    }
+                }
+                if let problem = feature.error ?? feature.warning ?? problem {
+                    Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(Theme.danger).font(Theme.font(.body))
                 }
             }
-            if let problem = feature.error ?? feature.warning ?? problem {
-                Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(Theme.danger).font(Theme.font(.body))
-            }
         }
-        .padding(Theme.Space.panel)
         .task(id: "\(feature.id)-\(document.scene.revision)-\(document.units.symbol)") { await load() }
     }
 
@@ -1936,26 +1933,22 @@ struct MeasurePanel: View {
     var close: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.lg) {
-            PanelHeader(icon: "tg_measure", title: "Measure", close: close)
-            Text(count == 0 ? "The whole design. Tap one or two faces or edges to measure them." : "\(count) picked. A third tap replaces the first.")
-                .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
-            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                HStack {
-                    Text(row.0).font(Theme.font(.body)).foregroundStyle(Theme.dim)
-                    Spacer()
-                    Text(row.1).font(Theme.font(.title, monospacedDigits: true)).textSelection(.enabled)
+        PanelPane(icon: "tg_measure", title: "Measure", close: close, showFooter: count > 0) {
+            PanelSection("Measurements") {
+                Text(count == 0 ? "The whole design. Tap one or two faces or edges to measure them." : "\(count) picked. A third tap replaces the first.")
+                    .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
+                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                    HStack {
+                        Text(row.0).font(Theme.font(.body)).foregroundStyle(Theme.dim)
+                        Spacer()
+                        Text(row.1).font(Theme.font(.title, monospacedDigits: true)).textSelection(.enabled)
+                    }
                 }
             }
-            if count > 0 {
-                Button("Clear", action: clear).font(Theme.font(.body, weight: .semibold)).buttonStyle(.plain)
-                    .padding(.horizontal, Theme.Space.xl).padding(.vertical, Theme.Space.sm).background(Theme.field, in: Capsule())
-            }
+        } footer: {
+            Button("Clear", action: clear).font(Theme.font(.body, weight: .semibold)).buttonStyle(.plain)
+                .padding(.horizontal, Theme.Space.xl).padding(.vertical, Theme.Space.sm).background(Theme.field, in: Capsule())
         }
-        .padding(Theme.Space.panel)
-        .frame(width: 300, alignment: .leading)
-        .foregroundStyle(Theme.text)
-        .glassPane()
     }
 }
 
@@ -1967,35 +1960,32 @@ struct InterferencePanel: View {
     var close: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.lg) {
-            PanelHeader(icon: "tg_interference", title: "Interference", close: close)
-            if let clashes {
-                if clashes.isEmpty {
-                    Text("No bodies overlap.").font(Theme.font(.body))
-                } else {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: Theme.Space.md) {
-                            ForEach(clashes) { c in
-                                VStack(alignment: .leading, spacing: Theme.Space.xxs) {
-                                    Text(c.title).font(Theme.font(.body, weight: .semibold))
-                                    Text(c.detail).font(Theme.font(.caption, monospacedDigits: true)).foregroundStyle(Theme.dim)
+        PanelPane(icon: "tg_interference", title: "Interference", close: close) {
+            PanelSection("Overlaps") {
+                if let clashes {
+                    if clashes.isEmpty {
+                        Text("No bodies overlap.").font(Theme.font(.body))
+                    } else {
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: Theme.Space.md) {
+                                ForEach(clashes) { c in
+                                    VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+                                        Text(c.title).font(Theme.font(.body, weight: .semibold))
+                                        Text(c.detail).font(Theme.font(.caption, monospacedDigits: true)).foregroundStyle(Theme.dim)
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                                 }
-                                .frame(maxWidth: .infinity, alignment: .leading)
                             }
                         }
+                        .frame(maxHeight: 380)
+                        .fixedSize(horizontal: false, vertical: true)
+                        Text("Each overlap is outlined in the viewport.").font(Theme.font(.caption)).foregroundStyle(Theme.dim)
                     }
-                    .frame(maxHeight: 380)
-                    .fixedSize(horizontal: false, vertical: true)
-                    Text("Each overlap is outlined in the viewport.").font(Theme.font(.caption)).foregroundStyle(Theme.dim)
+                } else {
+                    HStack(spacing: Theme.Space.md) { ProgressView().controlSize(.small); Text("Checking every pair…").font(Theme.font(.body)) }
                 }
-            } else {
-                HStack(spacing: Theme.Space.md) { ProgressView().controlSize(.small); Text("Checking every pair…").font(Theme.font(.body)) }
             }
         }
-        .padding(Theme.Space.panel)
-        .frame(width: 300, alignment: .leading)
-        .foregroundStyle(Theme.text)
-        .glassPane()
     }
 }
 
@@ -2004,47 +1994,61 @@ struct AnalysisPanel: View {
     @Binding var analysis: SurfaceAnalysis
     var close: () -> Void
 
+    private var icon: String {
+        switch analysis.kind {
+        case .zebra: "tg_zebra"
+        case .curvature: "tg_curvature_map"
+        case .draft: "tg_draft_analysis"
+        }
+    }
+
+    private var title: String {
+        switch analysis.kind {
+        case .zebra: "Zebra Analysis"
+        case .curvature: "Curvature Map"
+        case .draft: "Draft Analysis"
+        }
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.xl) {
-            if analysis.kind == .zebra {
-                PanelHeader(icon: "tg_zebra", title: "Zebra Analysis", close: close)
-                Stepper(value: $analysis.stripes, in: 4...40, step: 2) {
-                    Text("\(analysis.stripes) stripes").font(Theme.font(.body))
+        PanelPane(icon: icon, title: title, close: close) {
+            PanelSection("Options") {
+                if analysis.kind == .zebra {
+                    Stepper(value: $analysis.stripes, in: 4...40, step: 2) {
+                        Text("\(analysis.stripes) stripes").font(Theme.font(.body))
+                    }
+                    Text("Stripes that run on across an edge mean the faces join smoothly; a step or a kink means they do not.")
+                        .font(Theme.font(.caption)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+                } else if analysis.kind == .curvature {
+                    PanelField("Radius", labelWidth: 64) {
+                        HStack(spacing: Theme.Space.md) {
+                            TextField("Radius", value: $analysis.radius, format: .number)
+                                .textFieldStyle(.plain).font(Theme.font(.body, monospacedDigits: true))
+                                #if os(iOS)
+                                .keyboardType(.decimalPad)
+                                #endif
+                            Text("mm").font(Theme.font(.caption)).foregroundStyle(Theme.dim)
+                        }
+                        .padding(.horizontal, Theme.Space.md).padding(.vertical, Theme.Space.sm)
+                        .background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.Radius.field))
+                    }
+                    Text("Blue is flat; the colour runs through green and yellow to red where a face bends as tightly as this radius or more.")
+                        .font(Theme.font(.caption)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+                } else {
+                    PanelField("Pull", labelWidth: 64) {
+                        Picker("Pull", selection: $analysis.direction) {
+                            ForEach(SurfaceAnalysis.directions, id: \.self) { Text($0).tag($0) }
+                        }
+                        .labelsHidden().pickerStyle(.segmented)
+                    }
+                    Stepper(value: $analysis.angle, in: 0...30, step: 0.5) {
+                        Text(String(format: "Draft %.1f°", analysis.angle)).font(Theme.font(.body))
+                    }
+                    Text("Green and red faces release along the pull; yellow ones are steeper than the draft angle.")
+                        .font(Theme.font(.caption)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
                 }
-                Text("Stripes that run on across an edge mean the faces join smoothly; a step or a kink means they do not.")
-                    .font(Theme.font(.caption)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
-            } else if analysis.kind == .curvature {
-                PanelHeader(icon: "tg_curvature_map", title: "Curvature Map", close: close)
-                HStack(spacing: Theme.Space.md) {
-                    Text("Radius").font(Theme.font(.body)).foregroundStyle(Theme.dim)
-                    TextField("Radius", value: $analysis.radius, format: .number)
-                        .textFieldStyle(.plain).font(Theme.font(.body, monospacedDigits: true))
-                        #if os(iOS)
-                        .keyboardType(.decimalPad)
-                        #endif
-                    Text("mm").font(Theme.font(.caption)).foregroundStyle(Theme.dim)
-                }
-                .padding(.horizontal, Theme.Space.md).padding(.vertical, Theme.Space.sm)
-                .background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.Radius.field))
-                Text("Blue is flat; the colour runs through green and yellow to red where a face bends as tightly as this radius or more.")
-                    .font(Theme.font(.caption)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
-            } else {
-                PanelHeader(icon: "tg_draft_analysis", title: "Draft Analysis", close: close)
-                Picker("Pull", selection: $analysis.direction) {
-                    ForEach(SurfaceAnalysis.directions, id: \.self) { Text($0).tag($0) }
-                }
-                .labelsHidden().pickerStyle(.segmented)
-                Stepper(value: $analysis.angle, in: 0...30, step: 0.5) {
-                    Text(String(format: "Draft %.1f°", analysis.angle)).font(Theme.font(.body))
-                }
-                Text("Green and red faces release along the pull; yellow ones are steeper than the draft angle.")
-                    .font(Theme.font(.caption)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(Theme.Space.panel)
-        .frame(width: 300, alignment: .leading)
-        .foregroundStyle(Theme.text)
-        .glassPane()
     }
 }
 
@@ -2053,24 +2057,24 @@ struct SectionPanel: View {
     var close: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.xl) {
-            PanelHeader(icon: "tg_section", title: "Section Analysis", close: close)
-            Picker("Across", selection: $section.axis) {
-                Text("X").tag("X"); Text("Y").tag("Y"); Text("Z").tag("Z")
+        PanelPane(icon: "tg_section", title: "Section Analysis", close: close) {
+            PanelSection("Plane") {
+                PanelField("Across", labelWidth: 64) {
+                    Picker("Across", selection: $section.axis) {
+                        Text("X").tag("X"); Text("Y").tag("Y"); Text("Z").tag("Z")
+                    }
+                    .labelsHidden().pickerStyle(.segmented)
+                }
+                PanelField("Where", labelWidth: 64) {
+                    HStack(spacing: Theme.Space.md) {
+                        Slider(value: $section.at, in: 0...1).tint(Theme.accent)
+                        Text(String(format: "%.0f%%", section.at * 100)).font(Theme.font(.caption, monospacedDigits: true)).foregroundStyle(Theme.dim).frame(width: 38)
+                    }
+                }
+                Toggle("Flip side", isOn: $section.flip).font(Theme.font(.body)).tint(Theme.accent)
+                Text("A view of the inside: the design itself is unchanged.").font(Theme.font(.caption)).foregroundStyle(Theme.dim)
             }
-            .labelsHidden().pickerStyle(.segmented)
-            HStack(spacing: Theme.Space.md) {
-                Text("Where").font(Theme.font(.body)).foregroundStyle(Theme.dim)
-                Slider(value: $section.at, in: 0...1).tint(Theme.accent)
-                Text(String(format: "%.0f%%", section.at * 100)).font(Theme.font(.caption, monospacedDigits: true)).foregroundStyle(Theme.dim).frame(width: 38)
-            }
-            Toggle("Flip side", isOn: $section.flip).font(Theme.font(.body)).tint(Theme.accent)
-            Text("A view of the inside: the design itself is unchanged.").font(Theme.font(.caption)).foregroundStyle(Theme.dim)
         }
-        .padding(Theme.Space.panel)
-        .frame(width: 300, alignment: .leading)
-        .foregroundStyle(Theme.text)
-        .glassPane()
     }
 }
 

@@ -33,18 +33,12 @@ struct RoboticsPanel: View {
     private var time: Double? { player.time }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.xl) {
-            PanelHeader(icon: "tg_ws_robot", title: "Robot", close: close)
-            jointsSection
-            Rectangle().fill(Theme.border).frame(height: 1)
-            simulateSection
-            Rectangle().fill(Theme.border).frame(height: 1)
+        PanelPane(icon: "tg_ws_robot", title: "Robot", close: close) {
+            PanelSection("Joints") { jointsSection }
+            PanelSection("Simulate", divider: true) { simulateSection }
+        } footer: {
             filesSection
         }
-        .padding(Theme.Space.panel)
-        .frame(width: Theme.panelWidth)
-        .foregroundStyle(Theme.text)
-        .glassPane()
         .task(id: document.scene.revision) { await reload() }
         .onDisappear { stop(rest: true) }
         .fileImporter(isPresented: $importing, allowedContentTypes: [UTType(filenameExtension: "urdf") ?? .xml, .xml, .folder]) { result in
@@ -55,7 +49,6 @@ struct RoboticsPanel: View {
     // MARK: Joints
 
     @ViewBuilder private var jointsSection: some View {
-        SectionCaption("JOINTS")
         if joints.isEmpty {
             Text("No joints yet: import a URDF robot below, or join parts in Design (Assemble > Joint).")
                 .font(Theme.font(.caption)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
@@ -83,7 +76,6 @@ struct RoboticsPanel: View {
     // MARK: Simulate
 
     @ViewBuilder private var simulateSection: some View {
-        SectionCaption("SIMULATE")
         Stepper(value: $seconds, in: 0.5...30, step: 0.5) { Text(String(format: "%.1f s", seconds)).font(Theme.font(.body)) }
         Toggle("Gravity", isOn: $gravity).font(Theme.font(.body)).tint(Theme.accent)
         HStack(spacing: Theme.Space.md) {
@@ -105,7 +97,7 @@ struct RoboticsPanel: View {
     // MARK: Files
 
     @ViewBuilder private var filesSection: some View {
-        SectionCaption("ROBOT FILES")
+        SectionCaption("Robot Files")
         Button { importing = true } label: { Label("Import URDF…", systemImage: "square.and.arrow.down").font(Theme.font(.body)) }
             .buttonStyle(.plain)
         Text("Pick the .urdf file, or its folder when it uses mesh files.").font(Theme.font(.caption)).foregroundStyle(Theme.dim)

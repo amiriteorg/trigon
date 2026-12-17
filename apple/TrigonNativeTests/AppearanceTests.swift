@@ -93,6 +93,61 @@ final class DesignSystemTests: XCTestCase {
             "Found \(violations.count) raw size/style violation(s) outside Theme:\n" + violations.prefix(25).joined(separator: "\n")
         )
     }
+
+    func testEveryRightHandPanelUsesUnifiedPanelPaneAnatomy() throws {
+        let testsDir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        let appDir = testsDir.deletingLastPathComponent().appendingPathComponent("TrigonNative/App", isDirectory: true)
+        let files = try FileManager.default.contentsOfDirectory(at: appDir, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "swift" }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+
+        let decl = try #"^\s*struct\s+((?:[A-Za-z0-9_]+Panel|FeatureInspector))\s*:\s*View\b"#.regex()
+        var found: [String] = []
+        var missingPane: [String] = []
+        var missingSection: [String] = []
+
+        for file in files {
+            let lines = try String(contentsOf: file, encoding: .utf8).components(separatedBy: .newlines)
+            var i = 0
+            while i < lines.count {
+                let line = lines[i]
+                let range = NSRange(line.startIndex..<line.endIndex, in: line)
+                if let m = decl.firstMatch(in: line, range: range), let r = Range(m.range(at: 1), in: line) {
+                    let name = String(line[r])
+                    // BrowserPanel is the docked left-hand document tree, not a right-hand inspector/dialog.
+                    if name != "BrowserPanel" {
+                        // Collect the struct body up to its matching closing brace.
+                        var depth = 0
+                        var started = false
+                        var bodyLines: [String] = []
+                        var j = i
+                        while j < lines.count {
+                            let l = lines[j]
+                            bodyLines.append(l)
+                            for ch in l {
+                                if ch == "{" { depth += 1; started = true }
+                                else if ch == "}" { depth -= 1 }
+                            }
+                            if started && depth == 0 { break }
+                            j += 1
+                        }
+                        let body = bodyLines.joined(separator: "\n")
+                        found.append(name)
+                        if !body.contains("PanelPane(") {
+                            missingPane.append("\(file.lastPathComponent): \(name)")
+                        }
+                        if !body.contains("PanelSection(") {
+                            missingSection.append("\(file.lastPathComponent): \(name)")
+                        }
+                    }
+                }
+                i += 1
+            }
+        }
+        XCTAssertGreaterThanOrEqual(found.count, 14, "expected at least 14 right-hand panels/dialogs, found \(found)")
+        XCTAssertTrue(missingPane.isEmpty, "Panels missing PanelPane: \(missingPane)")
+        XCTAssertTrue(missingSection.isEmpty, "Panels missing PanelSection: \(missingSection)")
+    }
 }
 
 private extension String {

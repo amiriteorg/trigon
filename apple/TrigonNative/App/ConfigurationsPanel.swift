@@ -14,14 +14,21 @@ struct ConfigurationsPanel: View {
     @State private var newName = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.lg) {
-            PanelHeader(icon: "tg_config", title: "Configurations", close: close)
-            if table.isEmpty {
-                Text("Make variants of this design: add a parameter or a feature to configure, then a configuration for each variant.")
-                    .font(Theme.font(.caption)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
-            } else {
-                rows
+        PanelPane(icon: "tg_config", title: "Configurations", close: close) {
+            PanelSection("Variants") {
+                if table.isEmpty {
+                    Text("Make variants of this design: add a parameter or a feature to configure, then a configuration for each variant.")
+                        .font(Theme.font(.caption)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+                } else {
+                    rows
+                }
             }
+            if let active = table.activeRow, !table.columns.isEmpty {
+                PanelSection(active.name, divider: true) {
+                    ForEach(table.columns) { column in CellRow(row: active, column: column, run: run) }
+                }
+            }
+        } footer: {
             HStack(spacing: Theme.Space.md) {
                 addColumn
                 if !table.isEmpty {
@@ -33,16 +40,7 @@ struct ConfigurationsPanel: View {
                     .accessibilityLabel("New configuration")
                 }
             }
-            if let active = table.activeRow, !table.columns.isEmpty {
-                Rectangle().fill(Theme.border).frame(height: 1)
-                SectionCaption(active.name)
-                ForEach(table.columns) { column in CellRow(row: active, column: column, run: run) }
-            }
         }
-        .padding(Theme.Space.panel)
-        .frame(width: Theme.panelWidth)
-        .foregroundStyle(Theme.text)
-        .glassPane()
         .alert("Rename Configuration", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("Name", text: $newName)
             Button("Rename") { if let r = renaming, let (c, p) = ConfigTable.rename(r, to: newName) { run(c, p) }; renaming = nil }

@@ -30,54 +30,57 @@ struct AnimationPanel: View {
     var close: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.xl) {
-            PanelHeader(icon: "tg_ws_animate", title: "Animation", close: close)
-            Picker("Clip", selection: $kind) { ForEach(ClipKind.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
-                .labelsHidden().pickerStyle(.segmented).disabled(playing || progress != nil)
-            row("Length") {
-                Picker("Length", selection: Binding(get: { clip.frames }, set: { var c = clip; c.frames = $0; set(c) })) {
-                    ForEach([2, 3, 5, 8], id: \.self) { s in Text("\(s) s").tag(s * clip.fps) }
-                }
-                .labelsHidden().pickerStyle(.segmented)
-            }
-            row("Rate") {
-                Picker("Rate", selection: Binding(get: { clip.fps }, set: { fps in
-                    var c = clip; c.frames = Int((clip.seconds * Double(fps)).rounded()); c.fps = fps; set(c)
-                })) {
-                    ForEach([24, 30, 60], id: \.self) { Text("\($0) fps").tag($0) }
-                }
-                .labelsHidden().pickerStyle(.segmented)
-            }
-            if kind == .turntable {
-                row("Turn") {
-                    Picker("Turn", selection: Binding(get: { clip.turn }, set: { var c = clip; c.turn = $0; set(c) })) {
-                        Text("90°").tag(90.0); Text("180°").tag(180.0); Text("360°").tag(360.0); Text("720°").tag(720.0)
+        PanelPane(icon: "tg_ws_animate", title: "Animation", close: close) {
+            PanelSection("Clip") {
+                Picker("Clip", selection: $kind) { ForEach(ClipKind.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
+                    .labelsHidden().pickerStyle(.segmented).disabled(playing || progress != nil)
+                PanelField("Length", labelWidth: 64) {
+                    Picker("Length", selection: Binding(get: { clip.frames }, set: { var c = clip; c.frames = $0; set(c) })) {
+                        ForEach([2, 3, 5, 8], id: \.self) { s in Text("\(s) s").tag(s * clip.fps) }
                     }
                     .labelsHidden().pickerStyle(.segmented)
                 }
-                row("Explode") {
-                    Toggle("", isOn: $explode).labelsHidden().fixedSize().tint(Theme.accent).accessibilityLabel("Explode as it turns")
-                    Spacer(minLength: 0)
+                PanelField("Rate", labelWidth: 64) {
+                    Picker("Rate", selection: Binding(get: { clip.fps }, set: { fps in
+                        var c = clip; c.frames = Int((clip.seconds * Double(fps)).rounded()); c.fps = fps; set(c)
+                    })) {
+                        ForEach([24, 30, 60], id: \.self) { Text("\($0) fps").tag($0) }
+                    }
+                    .labelsHidden().pickerStyle(.segmented)
                 }
-                if explode {
-                    Text("The parts move out to the latest exploded view and back as it turns (Assemble ▸ Exploded View makes one); in the rendered clip.")
-                        .font(Theme.font(.caption)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
-                }
-            } else if joints.isEmpty {
-                Text("No joints yet: make components and join them (Solid ▸ Assemble), then drive one here.")
-                    .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
-            } else {
-                row("Joint") {
-                    Picker("Joint", selection: $motion.joint) { ForEach(joints, id: \.self) { Text($0).tag($0) } }
-                        .labelsHidden().pickerStyle(.menu).tint(Theme.text)
-                }
-                HStack(spacing: Theme.Space.lg) {
-                    number("From", $motion.from)
-                    number("To", $motion.to)
-                }
-                Text("Degrees for a turn, millimetres for a slide.").font(Theme.font(.caption)).foregroundStyle(Theme.dim)
             }
-            Text(String(format: "%d frames, %.1f s", clip.frames, clip.seconds)).font(Theme.font(.caption)).foregroundStyle(Theme.dim)
+            PanelSection(kind == .turntable ? "Turntable" : "Motion", divider: true) {
+                if kind == .turntable {
+                    PanelField("Turn", labelWidth: 64) {
+                        Picker("Turn", selection: Binding(get: { clip.turn }, set: { var c = clip; c.turn = $0; set(c) })) {
+                            Text("90°").tag(90.0); Text("180°").tag(180.0); Text("360°").tag(360.0); Text("720°").tag(720.0)
+                        }
+                        .labelsHidden().pickerStyle(.segmented)
+                    }
+                    PanelField("Explode", labelWidth: 64) {
+                        Toggle("", isOn: $explode).labelsHidden().fixedSize().tint(Theme.accent).accessibilityLabel("Explode as it turns")
+                    }
+                    if explode {
+                        Text("The parts move out to the latest exploded view and back as it turns (Assemble ▸ Exploded View makes one); in the rendered clip.")
+                            .font(Theme.font(.caption)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+                    }
+                } else if joints.isEmpty {
+                    Text("No joints yet: make components and join them (Solid ▸ Assemble), then drive one here.")
+                        .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
+                } else {
+                    PanelField("Joint", labelWidth: 64) {
+                        Picker("Joint", selection: $motion.joint) { ForEach(joints, id: \.self) { Text($0).tag($0) } }
+                            .labelsHidden().pickerStyle(.menu).tint(Theme.text)
+                    }
+                    HStack(spacing: Theme.Space.lg) {
+                        number("From", $motion.from)
+                        number("To", $motion.to)
+                    }
+                    Text("Degrees for a turn, millimetres for a slide.").font(Theme.font(.caption)).foregroundStyle(Theme.dim)
+                }
+                Text(String(format: "%d frames, %.1f s", clip.frames, clip.seconds)).font(Theme.font(.caption)).foregroundStyle(Theme.dim)
+            }
+        } footer: {
             HStack(spacing: Theme.Space.md) {
                 Button(action: play) {
                     Label(playing ? "Stop" : "Preview", systemImage: playing ? "stop.fill" : "play.fill")
@@ -103,10 +106,6 @@ struct AnimationPanel: View {
             }
             if let error { Text(error).font(Theme.font(.caption)).foregroundStyle(Theme.dim) }
         }
-        .padding(Theme.Space.panel)
-        .frame(width: Theme.panelWidth)
-        .foregroundStyle(Theme.text)
-        .glassPane()
     }
 
     /// A turntable is always ready; a motion study once it has a joint.

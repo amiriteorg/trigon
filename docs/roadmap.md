@@ -72,7 +72,10 @@ exposure and background only reach the path tracer. In Render, the viewport beco
       panel, dialog and bar using only it; a check that fails on raw sizes outside it
       (`docs/design-system.md`, `Theme` tokens in `Commands.swift`, and `DesignSystemTests` in
       `AppearanceTests.swift`).
-- [ ] One panel anatomy everywhere: header, sections with captions, fields, actions at the foot.
+- [x] One panel anatomy everywhere: header, sections with captions, fields, actions at the foot
+      (`PanelPane`, `PanelHeader`, `PanelSection`, `PanelField`, and `PanelFooter` in
+      `Chrome.swift`, used across all 16 right-hand panels and dialogs, enforced by
+      `DesignSystemTests`).
 - [ ] Icons: one family, one stroke weight, one optical size, for every command.
 - [x] Light appearance as well as dark (File ▸ Appearance: Dark, Light or System; Dark by
       default): every theme colour has both, the view cube follows, the setting reaches every

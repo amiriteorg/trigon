@@ -23,34 +23,39 @@ struct StressPanel: View {
     var close: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.none) {
-            PanelHeader(icon: "tg_compute", title: title, close: close)
-                .padding([.horizontal, .top], Theme.Space.panel).padding(.bottom, Theme.Space.xl)
-            // The rest scrolls when a study's set-up and answer outgrow the screen.
-            // The panel sits below the view cube, so 520 points keep it on a 13-inch iPad's screen.
-            ScrollView { form.padding([.horizontal, .bottom], Theme.Space.panel) }
-                .frame(maxHeight: 520)
-                .fixedSize(horizontal: false, vertical: true)
+        PanelPane(icon: "tg_compute", title: title, close: close, scrollable: true, maxScrollHeight: 470) {
+            form
+        } footer: {
+            Button(action: solve) {
+                HStack(spacing: Theme.Space.sm) {
+                    if solving { ProgressView().controlSize(.small) }
+                    Text(solving ? "Solving…" : "Solve").font(Theme.font(.title, weight: .semibold))
+                }
+                .frame(maxWidth: .infinity).padding(.vertical, Theme.Space.md)
+                .foregroundStyle(canSolve ? Theme.graphite : Theme.dim)
+                .background(canSolve ? Theme.accent : Theme.field, in: RoundedRectangle(cornerRadius: Theme.Radius.chip))
+            }
+            .buttonStyle(.plain)
+            .disabled(!canSolve)
         }
-        .frame(width: Theme.panelWidth)
-        .foregroundStyle(Theme.text)
-        .glassPane()
     }
 
-    /// The study's set-up, Solve, and its answer.
+    /// The study's set-up and its answer.
     private var form: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.xl) {
-            Picker("Study", selection: $study.kind) {
-                Text("Stress").tag(StressStudy.Kind.stress)
-                Text("Modes").tag(StressStudy.Kind.modes)
-                Text("Heat").tag(StressStudy.Kind.heat)
-                Text("Buckling").tag(StressStudy.Kind.buckling)
-            }
-            .labelsHidden().pickerStyle(.segmented)
-            Text(bodyName.map { "On \($0)" } ?? hint)
-                .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
-            row("Material") {
-                ChoiceMenu(title: "Material", selection: $study.material, options: StressStudy.menu.map { ($0, StressStudy.title($0)) })
+        VStack(alignment: .leading, spacing: Theme.Space.lg) {
+            PanelSection("Study") {
+                Picker("Study", selection: $study.kind) {
+                    Text("Stress").tag(StressStudy.Kind.stress)
+                    Text("Modes").tag(StressStudy.Kind.modes)
+                    Text("Heat").tag(StressStudy.Kind.heat)
+                    Text("Buckling").tag(StressStudy.Kind.buckling)
+                }
+                .labelsHidden().pickerStyle(.segmented)
+                Text(bodyName.map { "On \($0)" } ?? hint)
+                    .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
+                row("Material") {
+                    ChoiceMenu(title: "Material", selection: $study.material, options: StressStudy.menu.map { ($0, StressStudy.title($0)) })
+                }
             }
             if study.material == StressStudy.custom {
                 HStack(spacing: Theme.Space.sm) {
@@ -178,25 +183,14 @@ struct StressPanel: View {
                 }
             }
             }
-            Button(action: solve) {
-                HStack(spacing: Theme.Space.sm) {
-                    if solving { ProgressView().controlSize(.small) }
-                    Text(solving ? "Solving…" : "Solve").font(Theme.font(.title, weight: .semibold))
-                }
-                .frame(maxWidth: .infinity).padding(.vertical, Theme.Space.md)
-                .foregroundStyle(canSolve ? Theme.graphite : Theme.dim)
-                .background(canSolve ? Theme.accent : Theme.field, in: RoundedRectangle(cornerRadius: Theme.Radius.chip))
-            }
-            .buttonStyle(.plain)
-            .disabled(!canSolve)
             if study.kind == .modes {
-                if let modal { modes(modal) }
+                if let modal { PanelSection("Results", divider: true) { modes(modal) } }
             } else if study.kind == .heat {
-                if let thermal { heat(thermal) }
+                if let thermal { PanelSection("Results", divider: true) { heat(thermal) } }
             } else if study.kind == .buckling {
-                if let buckled { buckling(buckled) }
+                if let buckled { PanelSection("Results", divider: true) { buckling(buckled) } }
             } else {
-                if let r = results[study.shown.name] { self.results(r) }
+                if let r = results[study.shown.name] { PanelSection("Results", divider: true) { self.results(r) } }
                 if results.count > 1 { caseTable }
             }
         }
@@ -459,10 +453,7 @@ struct StressPanel: View {
     }
 
     private func row<C: View>(_ label: String, @ViewBuilder _ content: () -> C) -> some View {
-        HStack(spacing: Theme.Space.lg) {
-            Text(label).font(Theme.font(.body)).foregroundStyle(Theme.dim).frame(width: 70, alignment: .leading)
-            content().frame(maxWidth: .infinity, alignment: .leading)
-        }
+        PanelField(label, labelWidth: 70, content: content)
     }
 }
 
@@ -477,34 +468,59 @@ struct WindPanel: View {
     var close: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.xl) {
-            PanelHeader(icon: "tg_spin", title: "Wind Tunnel", close: close)
-            Text(bodyName.map { "In the tunnel: \($0)" } ?? "Tap the bodies to put in the tunnel.")
-                .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
-            row("Fluid") {
-                Picker("Fluid", selection: $wind.fluid) { Text("Air").tag("air"); Text("Water").tag("water") }
-                    .labelsHidden().pickerStyle(.segmented)
-            }
-            row("Speed") {
-                HStack(spacing: Theme.Space.xs) {
-                    TextField("Speed", value: $wind.speed, format: .number)
-                        .textFieldStyle(.plain).font(Theme.font(.body, monospacedDigits: true))
-                        #if os(iOS)
-                        .keyboardType(.decimalPad)
-                        #endif
-                    Text("m/s").font(Theme.font(.caption)).foregroundStyle(Theme.dim)
+        PanelPane(icon: "tg_spin", title: "Wind Tunnel", close: close) {
+            PanelSection("Tunnel") {
+                Text(bodyName.map { "In the tunnel: \($0)" } ?? "Tap the bodies to put in the tunnel.")
+                    .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
+                PanelField("Fluid", labelWidth: 70) {
+                    Picker("Fluid", selection: $wind.fluid) { Text("Air").tag("air"); Text("Water").tag("water") }
+                        .labelsHidden().pickerStyle(.segmented)
                 }
-                .padding(.horizontal, Theme.Space.md).padding(.vertical, Theme.Space.sm)
-                .background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.Radius.field))
+                PanelField("Speed", labelWidth: 70) {
+                    HStack(spacing: Theme.Space.xs) {
+                        TextField("Speed", value: $wind.speed, format: .number)
+                            .textFieldStyle(.plain).font(Theme.font(.body, monospacedDigits: true))
+                            #if os(iOS)
+                            .keyboardType(.decimalPad)
+                            #endif
+                        Text("m/s").font(Theme.font(.caption)).foregroundStyle(Theme.dim)
+                    }
+                    .padding(.horizontal, Theme.Space.md).padding(.vertical, Theme.Space.sm)
+                    .background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.Radius.field))
+                }
+                PanelField("Flow", labelWidth: 70) {
+                    Picker("Flow", selection: $wind.direction) { ForEach(StressStudy.directions, id: \.self) { Text($0).tag($0) } }
+                        .labelsHidden().pickerStyle(.segmented)
+                }
+                PanelField("Lattice", labelWidth: 70) {
+                    Picker("Lattice", selection: $wind.fine) { Text("Quick").tag(false); Text("Fine").tag(true) }
+                        .labelsHidden().pickerStyle(.segmented)
+                }
             }
-            row("Flow") {
-                Picker("Flow", selection: $wind.direction) { ForEach(StressStudy.directions, id: \.self) { Text($0).tag($0) } }
-                    .labelsHidden().pickerStyle(.segmented)
+            if let r = result {
+                PanelSection("Results", divider: true) {
+                    if let e = r.error {
+                        Text(e).font(Theme.font(.caption)).foregroundStyle(Theme.dim)
+                    } else {
+                        number("Drag", StressResult.figures(r.drag, "N"))
+                        number("Drag coefficient", StressResult.figures(r.dragCoefficient), strong: true)
+                        number("Lift", StressResult.figures(r.lift, "N"))
+                        number("Reynolds number", StressResult.figures(r.reynolds))
+                        Text(String(format: "%@, %.1f s · pressure: blue low, red high", r.converged ? "Converged" : "Not converged", r.seconds))
+                            .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
+                        if let slice = r.slice, let image = slice.image {
+                            Image(decorative: image, scale: 1)
+                                .resizable().interpolation(.high)
+                                .aspectRatio(slice.width / slice.height, contentMode: .fit)
+                                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.field))
+                                .accessibilityLabel("Air speed on a slice along the flow")
+                            Text("Air speed along the flow, through the middle: blue still, red \(StressResult.figures(slice.top, "m/s"))")
+                                .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
+                        }
+                    }
+                }
             }
-            row("Lattice") {
-                Picker("Lattice", selection: $wind.fine) { Text("Quick").tag(false); Text("Fine").tag(true) }
-                    .labelsHidden().pickerStyle(.segmented)
-            }
+        } footer: {
             Button(action: run) {
                 HStack(spacing: Theme.Space.sm) {
                     if running { ProgressView().controlSize(.small) }
@@ -516,33 +532,7 @@ struct WindPanel: View {
             }
             .buttonStyle(.plain)
             .disabled(!canRun)
-            if let r = result {
-                Rectangle().fill(Theme.border).frame(height: 1)
-                if let e = r.error {
-                    Text(e).font(Theme.font(.caption)).foregroundStyle(Theme.dim)
-                } else {
-                    number("Drag", StressResult.figures(r.drag, "N"))
-                    number("Drag coefficient", StressResult.figures(r.dragCoefficient), strong: true)
-                    number("Lift", StressResult.figures(r.lift, "N"))
-                    number("Reynolds number", StressResult.figures(r.reynolds))
-                    Text(String(format: "%@, %.1f s · pressure: blue low, red high", r.converged ? "Converged" : "Not converged", r.seconds))
-                        .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
-                    if let slice = r.slice, let image = slice.image {
-                        Image(decorative: image, scale: 1)
-                            .resizable().interpolation(.high)
-                            .aspectRatio(slice.width / slice.height, contentMode: .fit)
-                            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.field))
-                            .accessibilityLabel("Air speed on a slice along the flow")
-                        Text("Air speed along the flow, through the middle: blue still, red \(StressResult.figures(slice.top, "m/s"))")
-                            .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
-                    }
-                }
-            }
         }
-        .padding(Theme.Space.panel)
-        .frame(width: Theme.panelWidth)
-        .foregroundStyle(Theme.text)
-        .glassPane()
     }
 
     private var canRun: Bool { !running && !wind.bodies.isEmpty && wind.speed > 0 }
@@ -552,13 +542,6 @@ struct WindPanel: View {
             Text(label).font(Theme.font(.body)).foregroundStyle(Theme.dim)
             Spacer()
             Text(value).font(Theme.font(.title, weight: strong ? .semibold : .regular, monospacedDigits: true))
-        }
-    }
-
-    private func row<C: View>(_ label: String, @ViewBuilder _ content: () -> C) -> some View {
-        HStack(spacing: Theme.Space.lg) {
-            Text(label).font(Theme.font(.body)).foregroundStyle(Theme.dim).frame(width: 70, alignment: .leading)
-            content().frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }

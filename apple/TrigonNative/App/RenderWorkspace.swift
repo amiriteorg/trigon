@@ -132,70 +132,68 @@ struct AppearancePanel: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.lg) {
-            PanelHeader(icon: "tg_appearance", title: "Appearance", close: close)
+        PanelPane(icon: "tg_appearance", title: "Appearance", close: close, showFooter: current != nil) {
             Text(body_.map { "On \($0)" } ?? "Tap a body or a face, then a material, or drag a material onto the model.")
                 .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
             if face != nil {
-                Picker("Apply to", selection: $faceOnly) { Text("This face").tag(true); Text("Whole body").tag(false) }
-                    .labelsHidden().pickerStyle(.segmented)
-            }
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: Theme.Space.sm) {
-                    ForEach(looks.categories, id: \.self) { c in
-                        Button { withAnimation(Theme.spring) { category = c } } label: {
-                            Text(LookMaterial.categoryName(c)).font(Theme.font(.body, weight: category == c ? .semibold : .regular))
-                                .padding(.horizontal, Theme.Space.xl).frame(height: 32)
-                                .background(category == c ? Theme.field : .clear, in: Capsule())
-                                .overlay(Capsule().stroke(Theme.border, lineWidth: category == c ? 0 : 1))
-                                .contentShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(category == c ? .isSelected : [])
-                    }
+                PanelSection("Target") {
+                    Picker("Apply to", selection: $faceOnly) { Text("This face").tag(true); Text("Whole body").tag(false) }
+                        .labelsHidden().pickerStyle(.segmented)
                 }
             }
-            ScrollView {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Theme.Space.md), count: 4), spacing: Theme.Space.lg) {
-                    ForEach(looks.materials(in: category)) { m in
-                        Button { assign(m.id, onFace, nil) } label: {
-                            VStack(spacing: Theme.Space.xs) {
-                                MaterialSwatch(material: m, selected: currentLibrary?.id == m.id)
-                                Text(m.name).font(Theme.font(.caption)).lineLimit(2).minimumScaleFactor(0.8).multilineTextAlignment(.center)
-                                    .foregroundStyle(Theme.dim).frame(height: 28, alignment: .top)
+            PanelSection("Library", divider: face != nil) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: Theme.Space.sm) {
+                        ForEach(looks.categories, id: \.self) { c in
+                            Button { withAnimation(Theme.spring) { category = c } } label: {
+                                Text(LookMaterial.categoryName(c)).font(Theme.font(.body, weight: category == c ? .semibold : .regular))
+                                    .padding(.horizontal, Theme.Space.xl).frame(height: 32)
+                                    .background(category == c ? Theme.field : .clear, in: Capsule())
+                                    .overlay(Capsule().stroke(Theme.border, lineWidth: category == c ? 0 : 1))
+                                    .contentShape(Capsule())
                             }
-                            .contentShape(Rectangle())
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(category == c ? .isSelected : [])
                         }
-                        .buttonStyle(.plain)
-                        // Not disabled with nothing selected: it can still be dragged onto the
-                        // model (a tap then does nothing).
-                        // Dragged onto the model, it goes on the body it is dropped on.
-                        .draggable(LookMaterial.dragPayload(m.id)) { MaterialSwatch(material: m, size: 56) }
-                        .accessibilityLabel(m.name)
-                        .accessibilityHint("Puts it on the selected body, or drag it onto the model")
+                    }
+                }
+                ScrollView {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Theme.Space.md), count: 4), spacing: Theme.Space.lg) {
+                        ForEach(looks.materials(in: category)) { m in
+                            Button { assign(m.id, onFace, nil) } label: {
+                                VStack(spacing: Theme.Space.xs) {
+                                    MaterialSwatch(material: m, selected: currentLibrary?.id == m.id)
+                                    Text(m.name).font(Theme.font(.caption)).lineLimit(2).minimumScaleFactor(0.8).multilineTextAlignment(.center)
+                                        .foregroundStyle(Theme.dim).frame(height: 28, alignment: .top)
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            // Not disabled with nothing selected: it can still be dragged onto the
+                            // model (a tap then does nothing).
+                            // Dragged onto the model, it goes on the body it is dropped on.
+                            .draggable(LookMaterial.dragPayload(m.id)) { MaterialSwatch(material: m, size: 56) }
+                            .accessibilityLabel(m.name)
+                            .accessibilityHint("Puts it on the selected body, or drag it onto the model")
+                        }
+                    }
+                }
+                .frame(maxHeight: 330)
+            }
+            if let m = currentLibrary, body_ != nil {
+                PanelSection("Colour", divider: true) {
+                    PanelField("Tint") {
+                        ColorPicker("Colour of \(m.name)", selection: Binding(get: { Self.display(m.color) }, set: { c in
+                            assign(m.id, onFace, Self.linear(c))
+                        }), supportsOpacity: false)
+                        .labelsHidden()
                     }
                 }
             }
-            .frame(maxHeight: 330)
-            if let m = currentLibrary, body_ != nil {
-                HStack(spacing: Theme.Space.lg) {
-                    Text("Colour").font(Theme.font(.body)).foregroundStyle(Theme.dim)
-                    ColorPicker("Colour of \(m.name)", selection: Binding(get: { Self.display(m.color) }, set: { c in
-                        assign(m.id, onFace, Self.linear(c))
-                    }), supportsOpacity: false)
-                    .labelsHidden()
-                    Spacer()
-                }
-            }
-            if current != nil {
-                Button(onFace ? "Use the body's material on this face" : "Use the design's own colour") { clear(onFace) }
-                    .font(Theme.font(.caption)).buttonStyle(.plain).foregroundStyle(Theme.dim)
-            }
+        } footer: {
+            Button(onFace ? "Use the body's material on this face" : "Use the design's own colour") { clear(onFace) }
+                .font(Theme.font(.caption)).buttonStyle(.plain).foregroundStyle(Theme.dim)
         }
-        .padding(Theme.Space.panel)
-        .frame(width: Theme.panelWidth)
-        .foregroundStyle(Theme.text)
-        .glassPane()
         .onAppear {
             if let c = currentLibrary?.category { category = c } else if let first = looks.categories.first { category = first }
             SwatchStore.shared.prioritize(looks.materials(in: category))
@@ -238,56 +236,53 @@ struct ScenePanel: View {
     @State private var focus = 0.0
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.xl) {
-            PanelHeader(icon: "tg_environment_map", title: "Scene", close: close)
-            row("Lighting") {
-                HStack(spacing: Theme.Space.sm) {
-                    lightingMenu
-                    pill("HDR…") { pickHDR() }
-                        .accessibilityLabel("Choose HDR from Files")
+        PanelPane(icon: "tg_environment_map", title: "Scene", close: close) {
+            PanelSection("Environment") {
+                PanelField("Lighting", labelWidth: 76) {
+                    HStack(spacing: Theme.Space.sm) {
+                        lightingMenu
+                        pill("HDR…") { pickHDR() }
+                            .accessibilityLabel("Choose HDR from Files")
+                    }
+                }
+                slider("Intensity", value: $intensity, range: 0.2...3, key: "intensity", format: "%.1f×")
+                slider("Turn", value: $rotation, range: 0...360, key: "rotation_deg", format: "%.0f°")
+                slider("Exposure", value: $exposure, range: -3...3, key: "exposure_ev", format: "%+.1f EV")
+                PanelField("Background", labelWidth: 76) {
+                    Picker("Background", selection: Binding(get: { looks.scene.background }, set: { kind in
+                        set(["background": LookScene.backgroundJSON(kind, looks.scene.backgroundColor)])
+                    })) {
+                        Text("Studio").tag("environment")
+                        Text("Colour").tag("color")
+                        Text("Clear").tag("transparent")
+                    }
+                    .labelsHidden().pickerStyle(.segmented)
+                }
+                if looks.scene.background == "color" {
+                    PanelField("Colour", labelWidth: 76) {
+                        ColorPicker("Background colour", selection: Binding(get: { Self.display(looks.scene.backgroundColor) }, set: { c in
+                            set(["background": LookScene.backgroundJSON("color", Self.linear(c))])
+                        }), supportsOpacity: false)
+                        .labelsHidden()
+                    }
+                }
+                PanelField("Shadow", labelWidth: 76) {
+                    // The row says what it is; the switch alone, at the left like the colour well.
+                    Toggle("", isOn: Binding(get: { looks.scene.groundShadow }, set: { set(["ground_shadow": $0]) }))
+                        .labelsHidden().fixedSize().tint(Theme.accent)
+                        .accessibilityLabel("Ground shadow")
+                }
+                PanelField("Quality", labelWidth: 76) {
+                    Picker("Quality", selection: $quality) {
+                        ForEach(RenderQuality.allCases) { Text($0.label).tag($0) }
+                    }
+                    .labelsHidden().pickerStyle(.segmented)
                 }
             }
-            slider("Intensity", value: $intensity, range: 0.2...3, key: "intensity", format: "%.1f×")
-            slider("Turn", value: $rotation, range: 0...360, key: "rotation_deg", format: "%.0f°")
-            slider("Exposure", value: $exposure, range: -3...3, key: "exposure_ev", format: "%+.1f EV")
-            row("Background") {
-                Picker("Background", selection: Binding(get: { looks.scene.background }, set: { kind in
-                    set(["background": LookScene.backgroundJSON(kind, looks.scene.backgroundColor)])
-                })) {
-                    Text("Studio").tag("environment")
-                    Text("Colour").tag("color")
-                    Text("Clear").tag("transparent")
-                }
-                .labelsHidden().pickerStyle(.segmented)
+            PanelSection("Camera", divider: true) {
+                camera
             }
-            if looks.scene.background == "color" {
-                row("Colour") {
-                    ColorPicker("Background colour", selection: Binding(get: { Self.display(looks.scene.backgroundColor) }, set: { c in
-                        set(["background": LookScene.backgroundJSON("color", Self.linear(c))])
-                    }), supportsOpacity: false)
-                    .labelsHidden()
-                }
-            }
-            row("Shadow") {
-                // The row says what it is; the switch alone, at the left like the colour well.
-                Toggle("", isOn: Binding(get: { looks.scene.groundShadow }, set: { set(["ground_shadow": $0]) }))
-                    .labelsHidden().fixedSize().tint(Theme.accent)
-                    .accessibilityLabel("Ground shadow")
-                Spacer(minLength: 0)
-            }
-            row("Quality") {
-                Picker("Quality", selection: $quality) {
-                    ForEach(RenderQuality.allCases) { Text($0.label).tag($0) }
-                }
-                .labelsHidden().pickerStyle(.segmented)
-            }
-            Rectangle().fill(Theme.border).frame(height: 1)
-            camera
         }
-        .padding(Theme.Space.panel)
-        .frame(width: Theme.panelWidth)
-        .foregroundStyle(Theme.text)
-        .glassPane()
         .onAppear { sync() }
         .onChange(of: looks.scene) { sync() }
     }
@@ -342,7 +337,6 @@ struct ScenePanel: View {
             .labelsHidden().fixedSize().tint(Theme.accent)
             .accessibilityLabel("Depth of field")
             Text(looks.scene.fStop == nil ? "Everything sharp" : "Depth of field").font(Theme.font(.caption)).foregroundStyle(Theme.dim)
-            Spacer(minLength: 0)
         }
         if looks.scene.fStop != nil {
             valueSlider("Aperture", value: $fStop, range: 1.4...22, text: { String(format: "f/%.1f", $0) }) { v in
@@ -413,7 +407,7 @@ struct ScenePanel: View {
     /// A slider that commits once, when the drag ends, showing its value as `text` gives it.
     private func valueSlider(_ label: String, value: Binding<Double>, range: ClosedRange<Double>, text: @escaping (Double) -> String,
                              commit: @escaping (Double) -> Void) -> some View {
-        row(label) {
+        PanelField(label, labelWidth: 76) {
             HStack(spacing: Theme.Space.md) {
                 Slider(value: value, in: range) { editing in if !editing { commit(value.wrappedValue) } }
                     .tint(Theme.accent)
@@ -424,15 +418,12 @@ struct ScenePanel: View {
     }
 
     private func row<C: View>(_ label: String, @ViewBuilder _ content: () -> C) -> some View {
-        HStack(spacing: Theme.Space.lg) {
-            Text(label).font(Theme.font(.body)).foregroundStyle(Theme.dim).frame(width: 76, alignment: .leading)
-            content().frame(maxWidth: .infinity, alignment: .leading)
-        }
+        PanelField(label, labelWidth: 76, content: content)
     }
 
     /// A slider that changes the scene once, when the drag ends (one undo step per change).
     private func slider(_ label: String, value: Binding<Double>, range: ClosedRange<Double>, key: String, format: String) -> some View {
-        row(label) {
+        PanelField(label, labelWidth: 76) {
             HStack(spacing: Theme.Space.md) {
                 Slider(value: value, in: range) { editing in if !editing { set([key: value.wrappedValue]) } }
                     .tint(Theme.accent)
@@ -440,27 +431,6 @@ struct ScenePanel: View {
                 Text(String(format: format, value.wrappedValue)).font(Theme.font(.caption, monospacedDigits: true))
                     .foregroundStyle(Theme.dim).frame(width: 56, alignment: .trailing)
             }
-        }
-    }
-}
-
-/// A panel's title row: its icon and name, and a close button.
-struct PanelHeader: View {
-    let icon: String
-    let title: String
-    var close: () -> Void
-    var body: some View {
-        HStack(spacing: Theme.Space.md) {
-            SCIcon(name: icon, size: 20)
-            Text(title).font(Theme.font(.heading, weight: .semibold))
-            Spacer()
-            // A fingertip's target, the glyph small.
-            Button(action: close) {
-                Image(systemName: "xmark").font(Theme.font(.body, weight: .semibold)).foregroundStyle(Theme.dim)
-                    .frame(width: 36, height: 36).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Close")
         }
     }
 }

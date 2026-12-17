@@ -68,3 +68,12 @@ Neutral graphite and Liquid Glass in both Dark (default) and Light appearances, 
 | `.quick` | Ease-out `0.15 s` | Subtle fades, scroll alignment, marker transitions |
 | `.interactive` | Interactive spring `0.22 s / 0.86` | Drag tracking and keyboard lift |
 | `.reduced` | Ease-in-out `0.15 s` | Reduce Motion fallback via `Theme.Motion.resolve(_:reduceMotion:)` |
+
+## 7. Panel Anatomy (`Chrome.swift`)
+
+Every right-hand panel and command dialog uses the same four-part structure (`PanelPane`, enforced by `DesignSystemTests`):
+
+1. **Header (`PanelHeader`)**: 20 pt vector icon, `.heading` semibold title, optional trailing `.caption` detail, and a 36×36 pt close target.
+2. **Sections (`PanelSection`)**: small-caps `SectionCaption` (with optional 1 pt hairline divider above) grouping related controls.
+3. **Fields (`PanelField`)**: aligned dim `.body` label on the left with the control filling the trailing column.
+4. **Foot (`PanelFooter`)**: 1 pt hairline divider separating actions (`OK`/`Cancel`, `Solve`, `Run`, `Render Clip`, `PDF`/`DXF`, `Clear`) pinned cleanly at the bottom.

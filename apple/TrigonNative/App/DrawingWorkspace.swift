@@ -88,66 +88,66 @@ struct SheetPanel: View {
     let dxf: URL?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.xl) {
-            HStack(spacing: Theme.Space.md) {
-                SCIcon(name: "tg_ws_drawing", size: 20)
-                Text("Sheet").font(Theme.font(.title, weight: .semibold))
-                Spacer()
-                if !note.isEmpty { Text(note).font(Theme.font(.caption)).foregroundStyle(Theme.dim) }
-            }
-            row("Size") {
-                Picker("Size", selection: $options.sheet) { ForEach(SheetOptions.sheets, id: \.self) { Text($0).tag($0) } }
-                    .labelsHidden().pickerStyle(.segmented)
-            }
-            row("Orientation") {
-                Picker("Orientation", selection: $options.landscape) { Text("Landscape").tag(true); Text("Portrait").tag(false) }
-                    .labelsHidden().pickerStyle(.segmented)
-            }
-            row("Projection") {
-                Picker("Projection", selection: $options.thirdAngle) { Text("First angle").tag(false); Text("Third angle").tag(true) }
-                    .labelsHidden().pickerStyle(.segmented)
-            }
-            row("Section") {
-                Picker("Section", selection: $options.section) {
-                    Text("None").tag("")
-                    ForEach(SheetOptions.sections, id: \.self) { Text($0).tag($0) }
+        PanelPane(icon: "tg_ws_drawing", title: "Sheet", detail: note.isEmpty ? nil : note, showFooter: pdf != nil || dxf != nil) {
+            PanelSection("Layout") {
+                PanelField("Size", labelWidth: 72) {
+                    Picker("Size", selection: $options.sheet) { ForEach(SheetOptions.sheets, id: \.self) { Text($0).tag($0) } }
+                        .labelsHidden().pickerStyle(.segmented)
                 }
-                .labelsHidden().pickerStyle(.segmented)
+                PanelField("Orientation", labelWidth: 72) {
+                    Picker("Orientation", selection: $options.landscape) { Text("Landscape").tag(true); Text("Portrait").tag(false) }
+                        .labelsHidden().pickerStyle(.segmented)
+                }
+                PanelField("Projection", labelWidth: 72) {
+                    Picker("Projection", selection: $options.thirdAngle) { Text("First angle").tag(false); Text("Third angle").tag(true) }
+                        .labelsHidden().pickerStyle(.segmented)
+                }
             }
-            if !options.section.isEmpty {
-                Picker("Cut", selection: $options.sectionKind) {
-                    Text("Full").tag("full"); Text("Half").tag("half"); Text("Offset").tag("offset")
-                }
-                .labelsHidden().pickerStyle(.segmented)
-                if options.sectionKind != "half" {
-                    number(options.sectionKind == "offset" ? "Plane starts at" : "Plane at", $options.sectionDepth, "mm toward you")
-                }
-                if options.sectionKind == "offset" {
-                    ForEach($options.sectionSteps) { $step in
-                        HStack(spacing: Theme.Space.sm) {
-                            number("Step at", $step.at, "mm")
-                            number("to", $step.depth, "mm")
-                            Button { options.sectionSteps.removeAll { $0.id == step.id } } label: {
-                                Image(systemName: "minus.circle").font(Theme.font(.body)).frame(width: 24, height: 24)
-                            }
-                            .buttonStyle(.plain).foregroundStyle(Theme.dim)
-                            .disabled(options.sectionSteps.count < 2)
-                            .accessibilityLabel("Remove step")
-                        }
+            PanelSection("Section", divider: true) {
+                PanelField("Plane", labelWidth: 72) {
+                    Picker("Section", selection: $options.section) {
+                        Text("None").tag("")
+                        ForEach(SheetOptions.sections, id: \.self) { Text($0).tag($0) }
                     }
-                    Button {
-                        let last = options.sectionSteps.map(\.at).max() ?? 0
-                        options.sectionSteps.append(SectionStep(at: last + 10, depth: 0))
-                    } label: { Label("Add step", systemImage: "plus").font(Theme.font(.body, weight: .medium)) }
-                    .buttonStyle(.plain)
+                    .labelsHidden().pickerStyle(.segmented)
+                }
+                if !options.section.isEmpty {
+                    Picker("Cut", selection: $options.sectionKind) {
+                        Text("Full").tag("full"); Text("Half").tag("half"); Text("Offset").tag("offset")
+                    }
+                    .labelsHidden().pickerStyle(.segmented)
+                    if options.sectionKind != "half" {
+                        number(options.sectionKind == "offset" ? "Plane starts at" : "Plane at", $options.sectionDepth, "mm toward you")
+                    }
+                    if options.sectionKind == "offset" {
+                        ForEach($options.sectionSteps) { $step in
+                            HStack(spacing: Theme.Space.sm) {
+                                number("Step at", $step.at, "mm")
+                                number("to", $step.depth, "mm")
+                                Button { options.sectionSteps.removeAll { $0.id == step.id } } label: {
+                                    Image(systemName: "minus.circle").font(Theme.font(.body)).frame(width: 24, height: 24)
+                                }
+                                .buttonStyle(.plain).foregroundStyle(Theme.dim)
+                                .disabled(options.sectionSteps.count < 2)
+                                .accessibilityLabel("Remove step")
+                            }
+                        }
+                        Button {
+                            let last = options.sectionSteps.map(\.at).max() ?? 0
+                            options.sectionSteps.append(SectionStep(at: last + 10, depth: 0))
+                        } label: { Label("Add step", systemImage: "plus").font(Theme.font(.body, weight: .medium)) }
+                        .buttonStyle(.plain)
+                    }
                 }
             }
-            Toggle("Overall dimensions", isOn: $options.dimensions).font(Theme.font(.body)).tint(Theme.accent)
-            Toggle("Hole diameters", isOn: $options.holes).font(Theme.font(.body)).tint(Theme.accent)
-            Toggle("Parts list", isOn: $options.partsList).font(Theme.font(.body)).tint(Theme.accent)
-            Toggle("Hole table", isOn: $options.holeTable).font(Theme.font(.body)).tint(Theme.accent)
-            Toggle("Detail view", isOn: $options.detail).font(Theme.font(.body)).tint(Theme.accent)
-            Rectangle().fill(Theme.border).frame(height: 1)
+            PanelSection("Annotations", divider: true) {
+                Toggle("Overall dimensions", isOn: $options.dimensions).font(Theme.font(.body)).tint(Theme.accent)
+                Toggle("Hole diameters", isOn: $options.holes).font(Theme.font(.body)).tint(Theme.accent)
+                Toggle("Parts list", isOn: $options.partsList).font(Theme.font(.body)).tint(Theme.accent)
+                Toggle("Hole table", isOn: $options.holeTable).font(Theme.font(.body)).tint(Theme.accent)
+                Toggle("Detail view", isOn: $options.detail).font(Theme.font(.body)).tint(Theme.accent)
+            }
+        } footer: {
             HStack(spacing: Theme.Space.lg) {
                 if let pdf { ShareLink(item: pdf) { Label("PDF", systemImage: "square.and.arrow.up") } }
                 if let dxf { ShareLink(item: dxf) { Label("DXF", systemImage: "square.and.arrow.up") } }
@@ -155,10 +155,6 @@ struct SheetPanel: View {
             .font(Theme.font(.body, weight: .semibold))
             .buttonStyle(.plain)
         }
-        .padding(Theme.Space.panel)
-        .frame(width: Theme.panelWidth)
-        .foregroundStyle(Theme.text)
-        .glassPane()
     }
 
     /// A number in mm with its label.
@@ -175,12 +171,5 @@ struct SheetPanel: View {
         }
         .padding(.horizontal, Theme.Space.md).padding(.vertical, Theme.Space.xs)
         .background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.Radius.field))
-    }
-
-    private func row<C: View>(_ label: String, @ViewBuilder _ content: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Space.sm) {
-            Text(label).font(Theme.font(.caption)).foregroundStyle(Theme.dim)
-            content()
-        }
     }
 }

@@ -1068,6 +1068,181 @@ enum Haptics {
 
 // MARK: Command dialog
 
+// MARK: Panel Anatomy
+
+/// A panel's title row: icon, title, optional trailing detail (e.g. sheet scale), and close target.
+struct PanelHeader: View {
+    let icon: String
+    let title: String
+    var detail: String? = nil
+    var close: (() -> Void)? = nil
+
+    var body: some View {
+        HStack(spacing: Theme.Space.md) {
+            SCIcon(name: icon, size: 20)
+            Text(title).font(Theme.font(.heading, weight: .semibold)).lineLimit(1)
+            Spacer(minLength: Theme.Space.sm)
+            if let detail, !detail.isEmpty {
+                Text(detail).font(Theme.font(.caption)).foregroundStyle(Theme.dim).lineLimit(1)
+            }
+            if let close {
+                // A fingertip's target, the glyph small.
+                Button(action: close) {
+                    Image(systemName: "xmark").font(Theme.font(.body, weight: .semibold)).foregroundStyle(Theme.dim)
+                        .frame(width: 36, height: 36).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close")
+            }
+        }
+    }
+}
+
+/// One captioned section inside a panel: optional hairline above, small-caps caption, and fields.
+struct PanelSection<Content: View>: View {
+    let title: String
+    var divider = false
+    let content: Content
+
+    init(_ title: String, divider: Bool = false, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.divider = divider
+        self.content = content()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.md) {
+            if divider {
+                Rectangle().fill(Theme.border).frame(height: 1)
+            }
+            SectionCaption(title)
+            content
+        }
+    }
+}
+
+/// One horizontal field row inside a panel: dim label on the left, control filling the right.
+struct PanelField<Content: View>: View {
+    let label: String
+    var labelWidth: CGFloat = 80
+    let content: Content
+
+    init(_ label: String, labelWidth: CGFloat = 80, @ViewBuilder content: () -> Content) {
+        self.label = label
+        self.labelWidth = labelWidth
+        self.content = content()
+    }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: Theme.Space.lg) {
+            Text(label).font(Theme.font(.body)).foregroundStyle(Theme.dim)
+                .frame(width: labelWidth, alignment: .leading)
+            HStack(spacing: Theme.Space.md) { content }
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+/// Actions pinned at the foot of a panel, separated from fields by a hairline rule.
+struct PanelFooter<Content: View>: View {
+    let content: Content
+
+    init(@ViewBuilder content: () -> Content) {
+        self.content = content()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.md) {
+            Rectangle().fill(Theme.border).frame(height: 1)
+            content
+        }
+    }
+}
+
+/// The unified anatomy for every right-hand panel and dialog:
+/// header at the top, captioned sections of fields in the middle, and actions at the foot.
+struct PanelPane<Content: View, Footer: View>: View {
+    let icon: String
+    let title: String
+    var detail: String? = nil
+    var close: (() -> Void)? = nil
+    var scrollable = false
+    var maxScrollHeight: CGFloat = 520
+    var showFooter = true
+    let content: Content
+    let footer: Footer
+
+    init(
+        icon: String,
+        title: String,
+        detail: String? = nil,
+        close: (() -> Void)? = nil,
+        scrollable: Bool = false,
+        maxScrollHeight: CGFloat = 520,
+        showFooter: Bool = true,
+        @ViewBuilder content: () -> Content,
+        @ViewBuilder footer: () -> Footer
+    ) {
+        self.icon = icon
+        self.title = title
+        self.detail = detail
+        self.close = close
+        self.scrollable = scrollable
+        self.maxScrollHeight = maxScrollHeight
+        self.showFooter = showFooter
+        self.content = content()
+        self.footer = footer()
+    }
+
+    init(
+        icon: String,
+        title: String,
+        detail: String? = nil,
+        close: (() -> Void)? = nil,
+        scrollable: Bool = false,
+        maxScrollHeight: CGFloat = 520,
+        @ViewBuilder content: () -> Content
+    ) where Footer == EmptyView {
+        self.icon = icon
+        self.title = title
+        self.detail = detail
+        self.close = close
+        self.scrollable = scrollable
+        self.maxScrollHeight = maxScrollHeight
+        self.showFooter = false
+        self.content = content()
+        self.footer = EmptyView()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.lg) {
+            PanelHeader(icon: icon, title: title, detail: detail, close: close)
+            if scrollable {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: Theme.Space.lg) {
+                        content
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(maxHeight: maxScrollHeight)
+                .fixedSize(horizontal: false, vertical: true)
+            } else {
+                VStack(alignment: .leading, spacing: Theme.Space.lg) {
+                    content
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if showFooter {
+                PanelFooter { footer }
+            }
+        }
+        .padding(Theme.Space.panel)
+        .frame(width: Theme.panelWidth, alignment: .leading)
+        .foregroundStyle(Theme.text)
+        .glassPane()
+    }
+}
+
 /// A command's dialog on the right, as SolidCraft's: its selection field (filled by picks in
 /// the viewport), its values, the operation, and Cancel / OK.
 struct DialogPanel: View {
@@ -1079,60 +1254,65 @@ struct DialogPanel: View {
     /// Why these values cannot make the feature (its live preview failed), shown above OK.
     var problem: String? = nil
 
+    private var hasPicks: Bool { !dialog.command.spec.picks.isEmpty }
+    private var hasParameters: Bool { !dialog.command.values.isEmpty || !dialog.command.choices.isEmpty }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.lg) {
-            HStack(spacing: Theme.Space.md) {
-                SCIcon(name: dialog.command.icon, size: 20)
-                Text(dialog.command.rawValue).font(Theme.font(.title, weight: .semibold))
-                Spacer()
-                Button(action: cancel) { Image(systemName: "xmark").font(Theme.font(.caption, weight: .semibold)) }.buttonStyle(.plain)
+        PanelPane(icon: dialog.command.icon, title: dialog.command.rawValue, close: cancel) {
+            if hasPicks {
+                PanelSection("Selection") {
+                    ForEach(dialog.command.spec.picks, id: \.key) { pick in
+                        PanelField(pick.label) {
+                            let n = pick.accepts == .profiles ? dialog.profiles.count : (dialog.fields[pick.key] ?? []).count
+                            let active = pick.accepts == .profiles || dialog.active == pick.key
+                            Button { if pick.accepts != .profiles { dialog.active = pick.key } } label: {
+                                Text(n == 0 ? pick.empty : pick.accepts == .sketches
+                                     ? (dialog.fields[pick.key] ?? []).compactMap(\.sketch).joined(separator: ", ") : "\(n) selected")
+                                    .lineLimit(1)
+                                    .font(Theme.font(.body))
+                                    .foregroundStyle(n == 0 ? Theme.dim : Theme.text)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.horizontal, Theme.Space.md).padding(.vertical, Theme.Space.sm)
+                                    .background(Theme.accent.opacity(active ? 0.22 : 0), in: RoundedRectangle(cornerRadius: Theme.Radius.field))
+                                    .overlay(RoundedRectangle(cornerRadius: Theme.Radius.field).stroke(active ? Theme.accent : Theme.border))
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        if pick.accepts == .profiles {
+                            Text(profileCount == 0 ? "Finish a sketch with a closed profile first." : "Tap the profiles to \(dialog.command.rawValue.lowercased()); none picked takes them all.")
+                                .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
+                        }
+                    }
+                }
             }
-            ForEach(dialog.command.spec.picks, id: \.key) { pick in
-                field(pick.label) {
-                    let n = pick.accepts == .profiles ? dialog.profiles.count : (dialog.fields[pick.key] ?? []).count
-                    let active = pick.accepts == .profiles || dialog.active == pick.key
-                    Button { if pick.accepts != .profiles { dialog.active = pick.key } } label: {
-                        Text(n == 0 ? pick.empty : pick.accepts == .sketches
-                             ? (dialog.fields[pick.key] ?? []).compactMap(\.sketch).joined(separator: ", ") : "\(n) selected")
-                            .lineLimit(1)
-                            .font(Theme.font(.body))
-                            .foregroundStyle(n == 0 ? Theme.dim : Theme.text)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+            if hasParameters {
+                PanelSection("Parameters", divider: hasPicks) {
+                    ForEach(dialog.command.values, id: \.0) { name, _, unit in
+                        PanelField(name) {
+                            HStack(spacing: Theme.Space.xs) {
+                                // A length in the units shown; kept (and sent) in mm.
+                                TextField(name, value: Binding(get: { dialog.shown(name) }, set: { dialog.setShown(name, $0) }),
+                                          format: .number.precision(.fractionLength(0...4)).grouping(.never))
+                                    .textFieldStyle(.plain)
+                                    .font(Theme.font(.body, monospacedDigits: true))
+                                    #if os(iOS)
+                                    // With a minus key: a taper, an offset or an angle can be negative.
+                                    .keyboardType(.numbersAndPunctuation)
+                                    #endif
+                                Text(CommandDialog.unitLabel(unit)).font(Theme.font(.caption)).foregroundStyle(Theme.dim)
+                            }
                             .padding(.horizontal, Theme.Space.md).padding(.vertical, Theme.Space.sm)
-                            .background(Theme.accent.opacity(active ? 0.22 : 0), in: RoundedRectangle(cornerRadius: Theme.Radius.field))
-                            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.field).stroke(active ? Theme.accent : Theme.border))
-                            .contentShape(Rectangle())
+                            .background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.Radius.field))
+                        }
                     }
-                    .buttonStyle(.plain)
-                }
-                if pick.accepts == .profiles {
-                    Text(profileCount == 0 ? "Finish a sketch with a closed profile first." : "Tap the profiles to \(dialog.command.rawValue.lowercased()); none picked takes them all.")
-                        .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
-                }
-            }
-            ForEach(dialog.command.values, id: \.0) { name, _, unit in
-                field(name) {
-                    HStack(spacing: Theme.Space.xs) {
-                        // A length in the units shown; kept (and sent) in mm.
-                        TextField(name, value: Binding(get: { dialog.shown(name) }, set: { dialog.setShown(name, $0) }),
-                                  format: .number.precision(.fractionLength(0...4)).grouping(.never))
-                            .textFieldStyle(.plain)
-                            .font(Theme.font(.body, monospacedDigits: true))
-                            #if os(iOS)
-                            // With a minus key: a taper, an offset or an angle can be negative.
-                            .keyboardType(.numbersAndPunctuation)
-                            #endif
-                        Text(CommandDialog.unitLabel(unit)).font(Theme.font(.caption)).foregroundStyle(Theme.dim)
+                    ForEach(dialog.command.choices, id: \.0) { key, label, _ in
+                        PanelField(label) { choicePicker(key, label, dialog.options(for: key)) }
                     }
-                    .padding(.horizontal, Theme.Space.md).padding(.vertical, Theme.Space.sm)
-                    .background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.Radius.field))
                 }
-            }
-            ForEach(dialog.command.choices, id: \.0) { key, label, _ in
-                field(label) { choicePicker(key, label, dialog.options(for: key)) }
             }
             if dialog.command.hasOperation {
-                field("Operation") {
+                PanelSection("Operation", divider: hasPicks || hasParameters) {
                     Picker("Operation", selection: $dialog.operation) {
                         Text("New").tag("new")
                         Text("Join").tag("join")
@@ -1148,6 +1328,7 @@ struct DialogPanel: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .transition(.opacity)
             }
+        } footer: {
             HStack {
                 Spacer()
                 Button("Cancel", action: cancel)
@@ -1164,10 +1345,6 @@ struct DialogPanel: View {
             .buttonStyle(.plain)
             .font(Theme.font(.body, weight: .semibold))
         }
-        .padding(Theme.Space.panel)
-        .frame(width: Theme.panelWidth)
-        .foregroundStyle(Theme.text)
-        .glassPane()
     }
 
     /// A choice: segments for up to three options, else a menu.
@@ -1178,13 +1355,6 @@ struct DialogPanel: View {
         }
         .labelsHidden()
         if options.count <= 3 { picker.pickerStyle(.segmented) } else { ChoiceMenu(title: label, selection: selection, options: options) }
-    }
-
-    private func field<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
-        HStack(alignment: .center, spacing: Theme.Space.lg) {
-            Text(label).font(Theme.font(.body)).foregroundStyle(Theme.dim).frame(width: 84, alignment: .leading)
-            content()
-        }
     }
 }
 

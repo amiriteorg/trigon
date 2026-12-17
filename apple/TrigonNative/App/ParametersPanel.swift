@@ -13,36 +13,36 @@ struct ParametersPanel: View {
     @State private var listHeight: CGFloat = 200
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.lg) {
-            PanelHeader(icon: "tg_params", title: "Parameters", close: close)
+        PanelPane(icon: "tg_params", title: "Parameters", close: close) {
             // Adding sits at the top, above the on-screen keyboard.
-            HStack(spacing: Theme.Space.sm) {
-                field("Name", text: $newName).frame(width: 80)
-                field("Expression", text: $newExpression)
-                Button(action: addNew) {
-                    Image(systemName: "plus").font(Theme.font(.body, weight: .semibold)).frame(width: 28, height: 26)
-                        .background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.Radius.field))
+            PanelSection("New Parameter") {
+                HStack(spacing: Theme.Space.sm) {
+                    field("Name", text: $newName).frame(width: 80)
+                    field("Expression", text: $newExpression)
+                    Button(action: addNew) {
+                        Image(systemName: "plus").font(Theme.font(.body, weight: .semibold)).frame(width: 28, height: 26)
+                            .background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.Radius.field))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(Parameter.add(name: newName, expression: newExpression) == nil)
+                    .accessibilityLabel("Add parameter")
                 }
-                .buttonStyle(.plain)
-                .disabled(Parameter.add(name: newName, expression: newExpression) == nil)
-                .accessibilityLabel("Add parameter")
+                .onSubmit(addNew)
             }
-            .onSubmit(addNew)
-            Rectangle().fill(Theme.border).frame(height: 1)
             ScrollView {
-                VStack(alignment: .leading, spacing: Theme.Space.sm) {
-                    section("User", rows.filter(\.isUser))
-                    section("Model", rows.filter { !$0.isUser })
+                VStack(alignment: .leading, spacing: Theme.Space.lg) {
+                    PanelSection("User", divider: true) {
+                        sectionList("User", rows.filter(\.isUser))
+                    }
+                    PanelSection("Model", divider: true) {
+                        sectionList("Model", rows.filter { !$0.isUser })
+                    }
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listHeight = $0 }
             }
             // As tall as its rows, up to a limit.
             .frame(height: min(420, listHeight))
         }
-        .padding(Theme.Space.panel)
-        .frame(width: Theme.panelWidth)
-        .foregroundStyle(Theme.text)
-        .glassPane()
     }
 
     private func addNew() {
@@ -51,8 +51,7 @@ struct ParametersPanel: View {
         newName = ""; newExpression = ""
     }
 
-    @ViewBuilder private func section(_ title: String, _ list: [Parameter]) -> some View {
-        SectionCaption(title)
+    @ViewBuilder private func sectionList(_ title: String, _ list: [Parameter]) -> some View {
         if list.isEmpty {
             Text(title == "User" ? "None yet: add one above, then use its name in any value." : "Nothing modelled yet.")
                 .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
