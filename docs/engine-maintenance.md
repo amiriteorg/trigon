@@ -1,5 +1,22 @@
 # Engine maintenance decision log
 
+## 2026-12-18 · Verify full turns on the compatible engine
+
+Trigon pins all nine dependencies to `cba2bc36ea93b9301f477c8b87bf978d9b181c54`
+on the SolidCraft 0.63 line. This revision rejects interference queries when
+a body’s exact bounds cannot be computed. Previously a cancelled bounds
+calculation could silently eliminate an overlapping pair.
+
+The Truck patch on engine main changes sweep and seam code that SolidCore
+doesn’t use. The compatible branch replays the original macOS command
+sequences for seeds 36 and 71 and checks the full-turn bounds, analytic
+volume, final validity, join volume and SolidCore topology. Run these checks
+from the engine checkout with the following command.
+
+```sh
+cargo test --profile ci --locked -p solidcraft-engine --lib --test integration -- cancelled_bounds_cannot full_turn_filleted full_turn_drilled
+```
+
 ## 2026-12-17 · Pin the host document branch
 
 Trigon’s nine direct engine dependencies use `cbafda15159f473ee31514ae58f62fdb2fcf25e5`
