@@ -109,7 +109,7 @@ struct ContentView: View {
     @State private var sketchDimension = "10"
     @State private var drawing: DrawingResult?
 
-    var body: some View {
+    private var editor: some View {
         ZStack(alignment: .top) {
             // The model runs full-bleed; everything else floats over it as glass.
             ViewportView(model: viewport)
@@ -304,6 +304,10 @@ struct ContentView: View {
         // The whole screen for the design, as pro apps on iPad have it: the app bar at the top.
         .statusBarHidden()
         #endif
+    }
+
+    private var documentEditor: some View {
+        editor
         .fileImporter(isPresented: $importing,
                       allowedContentTypes: pickingHDR
                           ? HDREnvironmentImport.contentTypes
@@ -341,6 +345,10 @@ struct ContentView: View {
         .sheet(isPresented: $showingAssembly) {
             AssemblySheet(document: document, undo: undo)
         }
+    }
+
+    private var liveEditor: some View {
+        documentEditor
         .onAppear { wireLiveTracer() }
         .onChange(of: document.scene.revision) {
             viewport.show(document.scene)
@@ -367,6 +375,10 @@ struct ContentView: View {
             Task { await document.setSimField(workspace == .simulation && (stressResult != nil || windResult != nil || modalResult != nil || thermalResult != nil || bucklingResult != nil) ? simField : nil) }
             syncDialog()
         }
+    }
+
+    var body: some View {
+        liveEditor
         .onChange(of: study) { syncDialog() }
         .onChange(of: wind) { syncDialog() }
         .onChange(of: windPanel) { syncDialog() }
