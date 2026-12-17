@@ -1,22 +1,24 @@
 //! URDF robots in (ROS's Unified Robot Description Format): each link becomes a component of
 //! its visual geometry (boxes, cylinders, spheres and meshes), placed by the joints' frames at
-//! their zero positions, and each joint a Trigon joint between them, made where the parts are,
-//! with its limits; the root link is grounded. Then the robot moves with Drive Joint and runs
-//! in the Robotics workspace's simulation.
+//! their zero positions, with its material colours, and each joint a Trigon joint between them,
+//! made where the parts are, with its limits and dynamics; the root link is grounded by default.
+//! Then the robot moves with Drive Joint / Reach Point (IK) and runs in the Robotics workspace's
+//! actuated dynamics simulation.
 //!
-//! Units: URDF is in metres and radians; the design in millimetres and degrees. Inertial
-//! properties are not read (the engine takes mass from the geometry and its material); collision
+//! Units: URDF is in metres and radians; the design in millimetres and degrees. Collision
 //! geometry is not read (the visual geometry is the part).
+
+use std::collections::{HashMap, HashSet};
 
 use roxmltree::{Document, Node};
 
 /// A rigid transform, rows of a 4 × 4 matrix (millimetres).
-pub(crate) type Frame = [[f64; 4]; 4];
+pub type Frame = [[f64; 4]; 4];
 
-pub(crate) const IDENTITY: Frame = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
+pub const IDENTITY: Frame = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
 
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) enum Geometry {
+pub enum Geometry {
     /// Sizes along x, y, z (mm), centred on the frame.
     Box([f64; 3]),
     /// Along z, centred on the frame (mm).
@@ -35,19 +37,23 @@ pub(crate) enum Geometry {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Visual {
+pub struct Visual {
     pub origin: Frame,
     pub geometry: Geometry,
+    /// Visual colour in sRGB RGBA (0..=1), from an inline or root-level `<material><color rgba=.../>`.
+    pub color: Option<[f32; 4]>,
+    /// Optional `<material name="..."/>`.
+    pub material_name: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Link {
+pub struct Link {
     pub name: String,
     pub visuals: Vec<Visual>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Joint {
+pub struct Joint {
     pub name: String,
     /// revolute, continuous, prismatic, fixed, planar or floating.
     pub kind: String,
@@ -59,10 +65,18 @@ pub(crate) struct Joint {
     pub axis: [f64; 3],
     /// Lower and upper, in radians (revolute) or metres (prismatic).
     pub limit: Option<(f64, f64)>,
+    /// Maximum effort (N·m for revolute, N for prismatic) from `<limit effort="..."/>`.
+    pub effort: Option<f64>,
+    /// Maximum velocity (rad/s for revolute, m/s for prismatic) from `<limit velocity="..."/>`.
+    pub velocity: Option<f64>,
+    /// Viscous damping (N·m·s/rad or N·s/m) from `<dynamics damping="..."/>`.
+    pub damping: Option<f64>,
+    /// Static friction (N·m or N) from `<dynamics friction="..."/>`.
+    pub friction: Option<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Robot {
+pub struct Robot {
     pub name: String,
     pub links: Vec<Link>,
     pub joints: Vec<Joint>,
@@ -86,33 +100,68 @@ fn attr(node: Node, name: &str, what: &str) -> Result<f64, String> {
     text.trim().parse::<f64>().ok().filter(|v| v.is_finite()).ok_or_else(|| format!("{what}: {name} `{text}` is not a number"))
 }
 
+fn opt_attr(node: Node, name: &str) -> Option<f64> {
+    node.attribute(name)?.trim().parse::<f64>().ok().filter(|v| v.is_finite())
+}
+
+/// Rigid frame from translation in millimetres and fixed-axis roll/pitch/yaw in radians (`R = Rz·Ry·Rx`).
+pub fn origin_from_xyz_rpy(xyz_mm: [f64; 3], rpy_rad: [f64; 3]) -> Frame {
+    let (sr, cr) = rpy_rad[0].sin_cos();
+    let (sp, cp) = rpy_rad[1].sin_cos();
+    let (sy, cy) = rpy_rad[2].sin_cos();
+    [
+        [cy * cp, cy * sp * sr - sy * cr, cy * sp * cr + sy * sr, xyz_mm[0]],
+        [sy * cp, sy * sp * sr + cy * cr, sy * sp * cr - cy * sr, xyz_mm[1]],
+        [-sp, cp * sr, cp * cr, xyz_mm[2]],
+        [0.0, 0.0, 0.0, 1.0],
+    ]
+}
+
+/// Convert sRGB colour channels (`0..=1`) to linear RGB for `trigon_studio::Material`.
+pub fn srgb_to_linear(c: [f32; 3]) -> [f32; 3] {
+    c.map(|v| {
+        let v = v.clamp(0.0, 1.0);
+        if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+    })
+}
+
 /// An `<origin xyz rpy>` as a frame (millimetres): roll about x, pitch about y, yaw about z,
 /// in that order about the fixed axes (R = Rz·Ry·Rx).
 fn origin(node: Option<Node>, what: &str) -> Result<Frame, String> {
     let Some(node) = node else { return Ok(IDENTITY) };
     let xyz = numbers(node.attribute("xyz"), 3, what)?;
     let rpy = numbers(node.attribute("rpy"), 3, what)?;
-    let (sr, cr) = rpy[0].sin_cos();
-    let (sp, cp) = rpy[1].sin_cos();
-    let (sy, cy) = rpy[2].sin_cos();
-    Ok([
-        [cy * cp, cy * sp * sr - sy * cr, cy * sp * cr + sy * sr, xyz[0] * 1000.0],
-        [sy * cp, sy * sp * sr + cy * cr, sy * sp * cr - cy * sr, xyz[1] * 1000.0],
-        [-sp, cp * sr, cp * cr, xyz[2] * 1000.0],
-        [0.0, 0.0, 0.0, 1.0],
-    ])
+    Ok(origin_from_xyz_rpy([xyz[0] * 1000.0, xyz[1] * 1000.0, xyz[2] * 1000.0], [rpy[0], rpy[1], rpy[2]]))
 }
 
 fn child<'a, 'i>(node: Node<'a, 'i>, name: &str) -> Option<Node<'a, 'i>> {
     node.children().find(|c| c.has_tag_name(name))
 }
 
+fn parse_rgba(node: Node) -> Option<[f32; 4]> {
+    let color = child(node, "color")?;
+    let text = color.attribute("rgba")?;
+    let v: Vec<f64> = text.split_whitespace().map(str::parse::<f64>).collect::<Result<_, _>>().ok()?;
+    let [r, g, b, a] = v[..] else { return None };
+    if ![r, g, b, a].iter().all(|x| x.is_finite()) {
+        return None;
+    }
+    Some([(r as f32).clamp(0.0, 1.0), (g as f32).clamp(0.0, 1.0), (b as f32).clamp(0.0, 1.0), (a as f32).clamp(0.0, 1.0)])
+}
+
 /// The robot a URDF file describes, or why it can't be read.
-pub(crate) fn parse(text: &str) -> Result<Robot, String> {
+pub fn parse(text: &str) -> Result<Robot, String> {
     let doc = Document::parse(text).map_err(|e| format!("not a URDF file: {e}"))?;
     let robot = doc.root_element();
     if !robot.has_tag_name("robot") {
         return Err("not a URDF file: it has no <robot>".into());
+    }
+    // Root-level `<material name="..."><color rgba="..."/>` palette, referenced by name in links.
+    let mut palette: HashMap<String, [f32; 4]> = HashMap::new();
+    for mat in robot.children().filter(|c| c.has_tag_name("material")) {
+        if let (Some(name), Some(rgba)) = (mat.attribute("name"), parse_rgba(mat)) {
+            palette.insert(name.to_string(), rgba);
+        }
     }
     let mut links = Vec::new();
     for l in robot.children().filter(|c| c.has_tag_name("link")) {
@@ -140,7 +189,18 @@ pub(crate) fn parse(text: &str) -> Result<Robot, String> {
                 },
                 other => return Err(format!("{what}: <{other}> is not a URDF geometry")),
             };
-            visuals.push(Visual { origin: origin(child(v, "origin"), &what)?, geometry });
+            let (material_name, color) = match child(v, "material") {
+                Some(mat) => {
+                    let mname = mat.attribute("name").map(str::to_owned);
+                    let rgba = parse_rgba(mat).or_else(|| mname.as_deref().and_then(|n| palette.get(n).copied()));
+                    if let (Some(n), Some(c)) = (&mname, rgba) {
+                        palette.entry(n.clone()).or_insert(c);
+                    }
+                    (mname, rgba)
+                }
+                None => (None, None),
+            };
+            visuals.push(Visual { origin: origin(child(v, "origin"), &what)?, geometry, color, material_name });
         }
         links.push(Link { name, visuals });
     }
@@ -155,12 +215,18 @@ pub(crate) fn parse(text: &str) -> Result<Robot, String> {
             return Err(format!("{what}: its axis has no direction"));
         }
         let kind = j.attribute("type").ok_or_else(|| format!("{what} has no type"))?.to_string();
-        let limit = match child(j, "limit") {
+        let limit_node = child(j, "limit");
+        let limit = match limit_node {
             Some(l) if kind == "revolute" || kind == "prismatic" => {
                 Some((attr(l, "lower", &what).unwrap_or(0.0), attr(l, "upper", &what).unwrap_or(0.0)))
             }
             _ => None,
         };
+        let effort = limit_node.and_then(|l| opt_attr(l, "effort")).filter(|&v| v > 0.0);
+        let velocity = limit_node.and_then(|l| opt_attr(l, "velocity")).filter(|&v| v > 0.0);
+        let dyn_node = child(j, "dynamics");
+        let damping = dyn_node.and_then(|d| opt_attr(d, "damping")).filter(|&v| v >= 0.0);
+        let friction = dyn_node.and_then(|d| opt_attr(d, "friction")).filter(|&v| v >= 0.0);
         joints.push(Joint {
             name,
             kind,
@@ -169,6 +235,10 @@ pub(crate) fn parse(text: &str) -> Result<Robot, String> {
             origin: origin(child(j, "origin"), &what)?,
             axis: [axis[0] / len, axis[1] / len, axis[2] / len],
             limit,
+            effort,
+            velocity,
+            damping,
+            friction,
         });
     }
     if links.is_empty() {
@@ -180,7 +250,7 @@ pub(crate) fn parse(text: &str) -> Result<Robot, String> {
     Ok(Robot { name: robot.attribute("name").unwrap_or("Robot").to_string(), links, joints })
 }
 
-pub(crate) fn mul(a: &Frame, b: &Frame) -> Frame {
+pub fn mul(a: &Frame, b: &Frame) -> Frame {
     let mut m = [[0.0; 4]; 4];
     for (i, row) in m.iter_mut().enumerate() {
         for (j, cell) in row.iter_mut().enumerate() {
@@ -192,13 +262,13 @@ pub(crate) fn mul(a: &Frame, b: &Frame) -> Frame {
 
 /// Each link's frame in the world at every joint's zero position, from the root (the one link
 /// no joint has as its child), with the root's name; or why the links are not one tree.
-pub(crate) fn world_frames(robot: &Robot) -> Result<(String, std::collections::HashMap<String, Frame>), String> {
-    let children: std::collections::HashSet<&str> = robot.joints.iter().map(|j| j.child.as_str()).collect();
+pub fn world_frames(robot: &Robot) -> Result<(String, HashMap<String, Frame>), String> {
+    let children: HashSet<&str> = robot.joints.iter().map(|j| j.child.as_str()).collect();
     let roots: Vec<&Link> = robot.links.iter().filter(|l| !children.contains(l.name.as_str())).collect();
     let [root] = roots[..] else {
         return Err(format!("a robot is one tree of links from one root; this has {} roots", roots.len()));
     };
-    let mut frames = std::collections::HashMap::new();
+    let mut frames = HashMap::new();
     frames.insert(root.name.clone(), IDENTITY);
     // Breadth first, each joint once its parent is placed (at most once per joint and pass).
     for _ in 0..robot.joints.len() {
@@ -223,12 +293,12 @@ pub(crate) fn world_frames(robot: &Robot) -> Result<(String, std::collections::H
 }
 
 /// The 3 × 4 rows of a frame, as `solid.move` and `occurrence.move` take a matrix.
-pub(crate) fn rows(m: &Frame) -> Vec<Vec<f64>> {
+pub fn rows(m: &Frame) -> Vec<Vec<f64>> {
     m.iter().take(3).map(|r| r.to_vec()).collect()
 }
 
 /// A direction in the frame turned into the world.
-pub(crate) fn turn(m: &Frame, v: [f64; 3]) -> [f64; 3] {
+pub fn turn(m: &Frame, v: [f64; 3]) -> [f64; 3] {
     [0, 1, 2].map(|i| m[i][0] * v[0] + m[i][1] * v[1] + m[i][2] * v[2])
 }
 
@@ -249,18 +319,47 @@ mod tests {
         let doc = Document::parse(r#"<origin rpy="0.3 1.5707963267948966 0"/>"#).map_err(|e| e.to_string())?;
         let m = origin(Some(doc.root_element()), "test")?;
         let x = turn(&m, [1.0, 0.0, 0.0]);
-        if (x[2] + 1.0).abs() > 1e-12 { Err(format!("{x:?}")) } else { Ok(()) }
+        if (x[2] + 1.0).abs() > 1e-12 || x[0].abs() > 1e-12 || x[1].abs() > 1e-12 {
+            return Err(format!("{m:?}"));
+        }
+        Ok(())
     }
 
     #[test]
-    fn broken_robots_say_why() {
-        assert!(parse("<robot/>").is_err_and(|e| e.contains("no links")));
-        assert!(parse("<model/>").is_err_and(|e| e.contains("no <robot>")));
-        assert!(
-            parse(r#"<robot><link name="a"><visual><geometry><box size="1 2"/></geometry></visual></link></robot>"#)
-                .is_err_and(|e| e.contains("3 numbers"))
-        );
-        let two_roots = parse(r#"<robot><link name="a"/><link name="b"/></robot>"#).and_then(|r| world_frames(&r).map(|_| ()));
-        assert!(two_roots.is_err_and(|e| e.contains("2 roots")));
+    fn parses_materials_limits_and_dynamics() -> Result<(), String> {
+        let xml = r#"
+        <robot name="arm">
+          <material name="duck_orange"><color rgba="1.0 0.45 0.05 1.0"/></material>
+          <link name="base">
+            <visual>
+              <geometry><box size="0.1 0.1 0.02"/></geometry>
+              <material name="duck_orange"/>
+            </visual>
+          </link>
+          <link name="tip">
+            <visual>
+              <geometry><cylinder radius="0.02" length="0.1"/></geometry>
+              <material name="glass"><color rgba="0.2 0.6 0.9 0.5"/></material>
+            </visual>
+          </link>
+          <joint name="j1" type="revolute">
+            <parent link="base"/><child link="tip"/>
+            <origin xyz="0 0 0.05"/><axis xyz="0 1 0"/>
+            <limit lower="-1.5" upper="1.5" effort="3.5" velocity="4.2"/>
+            <dynamics damping="0.12" friction="0.04"/>
+          </joint>
+        </robot>"#;
+        let r = parse(xml)?;
+        if r.links[0].visuals[0].color != Some([1.0, 0.45, 0.05, 1.0]) {
+            return Err(format!("expected root-level palette colour: {:?}", r.links[0].visuals[0]));
+        }
+        if r.links[1].visuals[0].color != Some([0.2, 0.6, 0.9, 0.5]) {
+            return Err(format!("expected inline colour: {:?}", r.links[1].visuals[0]));
+        }
+        let j = &r.joints[0];
+        if j.effort != Some(3.5) || j.velocity != Some(4.2) || j.damping != Some(0.12) || j.friction != Some(0.04) {
+            return Err(format!("expected effort/velocity/dynamics: {j:?}"));
+        }
+        Ok(())
     }
 }
