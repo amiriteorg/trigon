@@ -26,7 +26,7 @@ Legend: **=** about level, **−** has less, **+** has more, **·** missing.
 | Simulation, structural | static stress, modal, thermal, buckling, nonlinear (cloud) | static stress and modal, on the machine | **=** against Inventor's static stress: fixed faces, forces, pressure, gravity, load cases, 14 materials and custom ones | modal, thermal and buckling studies |
 | Simulation, flow | Autodesk CFD is a separate product | none built in | **+** a lattice Boltzmann wind tunnel on the device: drag, lift, coefficients, surface pressure, several bodies, a speed slice | streamlines; choosing the slice's plane |
 | Drawings | views, sections, details, parts lists, balloons, hole tables | the strongest of the three | **−** views, full, half and offset section views, detail views, parts lists, balloons, hole tables, PDF and DXF | placing the detail by tap, more sheets, aligned and broken-out sections |
-| Files | STEP, IGES, many meshes, cloud data | STEP, IGES, AnyCAD | **=** for exchange: STEP, IGES, FreeCAD, Rhino, 3MF, STL, OBJ, glTF, DXF, SVG in; STEP, STL, 3MF, OBJ out | canvases; checkpoints and saved views |
+| Files | STEP, IGES, many meshes, cloud data | STEP, IGES, AnyCAD | [19/19 analytic STEP fixtures](step-conformance.md) passed Open and Insert. Formats include STEP, IGES, FreeCAD, Rhino, 3MF, STL, OBJ, glTF, DXF, SVG in; STEP, STL, 3MF, OBJ out | supplier assembly coverage, canvases, checkpoints and saved views |
 | Platforms | Windows and Mac, cloud account | Windows | **+** native iPad (finger and Pencil first) and Mac, open source, files stay on the device | |
 
 ## Reading it
