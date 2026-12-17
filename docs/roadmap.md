@@ -1,10 +1,9 @@
-# Trigon roadmap: from capable to an alternative to Fusion, Inventor and SolidCraft
+# Trigon roadmap
 
-What stands between Trigon and being the CAD program someone picks over Fusion 360, Inventor or
-SolidCraft on a Mac or iPad, in the order it gets done. Each item is checked off only when it
-works in the app, has a test where one can be written, and is on the iPad. The feature-by-feature
-comparison is [comparison.md](comparison.md); the port's history is
-[native-port-plan.md](native-port-plan.md).
+[ADR-0001](adr/0001-flagship.md) sets the current priorities and acceptance gates.
+STEP import and assemblies come first on both iPad and Mac. The sections below
+preserve the earlier implementation checklist. See the [comparison](comparison.md)
+and [native port history](native-port-plan.md) for context.
 
 ## 1. Render: a studio you can see live
 
