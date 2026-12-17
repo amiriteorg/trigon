@@ -39,6 +39,8 @@ pub struct TcBody {
     pub clearcoat: f32,
     pub clearcoat_roughness: f32,
     pub emission: [f32; 3],
+    pub tex_kind: u32,
+    pub tex: [f32; 4],
 }
 
 /// A scene and the C strings of its body names.
@@ -397,6 +399,8 @@ pub extern "C" fn tc_scene_body(scene: *const TcScene, index: u32, body: *mut Tc
         clearcoat: b.clearcoat,
         clearcoat_roughness: b.clearcoat_roughness,
         emission: b.emission,
+        tex_kind: b.tex_kind,
+        tex: b.tex,
     };
     // SAFETY: checked non-null above.
     unsafe { body.write(view) };

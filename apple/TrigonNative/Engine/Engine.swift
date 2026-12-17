@@ -228,6 +228,8 @@ actor Engine {
                 clearcoat: b.clearcoat,
                 clearcoatRoughness: b.clearcoat_roughness,
                 emission: SIMD3(b.emission.0, b.emission.1, b.emission.2),
+                texKind: b.tex_kind,
+                tex: SIMD4(b.tex.0, b.tex.1, b.tex.2, b.tex.3),
                 values: b.values == nil ? [] : copy(b.values, v),
                 motion: b.motion == nil ? [] : copy(b.motion, v * 3)))
         }

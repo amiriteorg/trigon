@@ -18,7 +18,11 @@ struct LookMaterial: Identifiable, Equatable, Sendable {
     var emission = SIMD3<Double>.zero
     var clearcoat = 0.0
     var clearcoatRoughness = 0.03
-    /// The library's group: plastic, metal, glass, rubber, paint, ceramic, light.
+    /// Procedural texture kind (0 none, 1 brushed, 2 noise, 3 wood, 4 stone, 5 fabric, 6 leather)
+    /// and its four shader parameters.
+    var texKind: UInt32 = 0
+    var tex = SIMD4<Float>.zero
+    /// The library's group: plastic, metal, glass, wood, stone, fabric, leather, rubber, paint, ceramic, light.
     var category = "other"
 
     /// A category as the panel names it.
@@ -27,6 +31,10 @@ struct LookMaterial: Identifiable, Equatable, Sendable {
         case "plastic": "Plastics"
         case "metal": "Metals"
         case "glass": "Glass"
+        case "wood": "Wood"
+        case "stone": "Stone"
+        case "fabric": "Fabric"
+        case "leather": "Leather"
         case "rubber": "Rubber"
         case "paint": "Paint"
         case "ceramic": "Ceramics"
@@ -144,6 +152,11 @@ struct Looks: Equatable, Sendable {
             guard let a = any as? [Any], a.count == 3, let r = d(a[0]), let g = d(a[1]), let b = d(a[2]) else { return nil }
             return SIMD3(r, g, b)
         }
+        func vec4(_ any: Any?) -> SIMD4<Float> {
+            guard let a = any as? [Any], a.count == 4,
+                  let x = d(a[0]), let y = d(a[1]), let z = d(a[2]), let w = d(a[3]) else { return .zero }
+            return SIMD4(Float(x), Float(y), Float(z), Float(w))
+        }
         materials = (json["materials"] as? [[String: Any]] ?? []).compactMap { m in
             guard let id = m["id"] as? String, let name = m["name"] as? String, let c = rgb(m["color"]) else { return nil }
             return LookMaterial(id: id, name: name, color: c, metallic: d(m["metallic"]) ?? 0,
@@ -151,6 +164,8 @@ struct Looks: Equatable, Sendable {
                                 transmission: d(m["transmission"]) ?? 0,
                                 emission: rgb(m["emission"]) ?? .zero, clearcoat: d(m["clearcoat"]) ?? 0,
                                 clearcoatRoughness: d(m["clearcoat_roughness"]) ?? 0.03,
+                                texKind: UInt32((m["tex_kind"] as? NSNumber)?.intValue ?? 0),
+                                tex: vec4(m["tex"]),
                                 category: m["category"] as? String ?? "other")
         }
         assignments = json["assignments"] as? [String: String] ?? [:]
@@ -189,7 +204,7 @@ struct Looks: Equatable, Sendable {
     }
 
     /// The order the panel shows categories in; others after, as the engine lists them.
-    static let categoryOrder = ["plastic", "metal", "glass", "rubber", "paint", "ceramic", "light"]
+    static let categoryOrder = ["plastic", "metal", "glass", "wood", "stone", "fabric", "leather", "rubber", "paint", "ceramic", "light"]
 
     /// The library's categories, in the panel's order.
     var categories: [String] {
@@ -209,7 +224,7 @@ struct Looks: Equatable, Sendable {
                 FaceLook(face: UInt32(face), color: SIMD3<Float>($0.color), metallic: Float($0.metallic),
                          roughness: Float($0.roughness), ior: Float($0.ior), transmission: Float($0.transmission),
                          clearcoat: Float($0.clearcoat), clearcoatRoughness: Float($0.clearcoatRoughness),
-                         emission: SIMD3<Float>($0.emission))
+                         emission: SIMD3<Float>($0.emission), texKind: $0.texKind, tex: $0.tex)
             }
         }
     }

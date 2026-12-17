@@ -259,11 +259,96 @@ fn fbm(q: vec3<f32>) -> f32 {
     return sum / 0.9375;
 }
 
+struct Cell3 {
+    f1: f32,
+    f2: f32,
+    id: f32,
+    dir: vec3<f32>,
+};
+
+fn hash3_vec(c: vec3<i32>) -> vec3<f32> {
+    let u = bitcast<vec3<u32>>(c);
+    let h0 = pcg_hash(u.x ^ pcg_hash(u.y ^ pcg_hash(u.z)));
+    let h1 = pcg_hash(h0 ^ 0x9e3779b9u);
+    let h2 = pcg_hash(h1 ^ 0x85ebca6bu);
+    let inv = 1.0 / 4294967296.0;
+    return vec3<f32>(f32(h0) * inv, f32(h1) * inv, f32(h2) * inv);
+}
+
+// 3D Voronoi / Worley cellular distance (F1, F2), cell hash id, and vector from nearest site.
+fn voronoi3(q: vec3<f32>) -> Cell3 {
+    let base = vec3<i32>(floor(q));
+    let frac = fract(q);
+    var d1 = 8.0;
+    var d2 = 8.0;
+    var best_id = 0.0;
+    var best_diff = vec3<f32>(0.0);
+    for (var dz = -1; dz <= 1; dz++) {
+        for (var dy = -1; dy <= 1; dy++) {
+            for (var dx = -1; dx <= 1; dx++) {
+                let off = vec3<i32>(dx, dy, dz);
+                let jitter = hash3_vec(base + off);
+                let diff = vec3<f32>(f32(dx), f32(dy), f32(dz)) + jitter - frac;
+                let dist2 = dot(diff, diff);
+                if (dist2 < d1) {
+                    d2 = d1;
+                    d1 = dist2;
+                    best_id = jitter.x;
+                    best_diff = -diff;
+                } else if (dist2 < d2) {
+                    d2 = dist2;
+                }
+            }
+        }
+    }
+    return Cell3(sqrt(d1), sqrt(d2), best_id, best_diff);
+}
+
+// Growth ring + fine fiber value for 3D procedural wood. Returns (ring in 0..1, fibers in -1..1).
+fn wood_eval(p: vec3<f32>, scale: f32, warp_amt: f32) -> vec2<f32> {
+    // Slightly tilted, off-centre trunk axis so flat and curved CAD faces both show cathedral rings.
+    let g = vec3<f32>(p.x + 17.3 + p.z * 0.07, p.y + 11.9 - p.z * 0.05, p.z);
+    let w = fbm(vec3<f32>(g.x, g.y, g.z * 0.14) / max(scale * 3.2, 0.1));
+    let r = length(g.xy) / max(scale, 0.01) + w * warp_amt * 2.4;
+    let ph = fract(r);
+    // Asymmetric earlywood (wide light band) and latewood (sharper dark grain band).
+    let ring = smoothstep(0.0, 0.22, ph) * (1.0 - smoothstep(0.74, 1.0, ph));
+    let fibers = fbm(vec3<f32>(g.x * 1.5, g.y * 1.5, g.z * 0.12) / max(scale * 0.28, 0.15));
+    return vec2<f32>(ring, fibers);
+}
+
+// 2D woven yarn sample on one plane: returns (height in 0..1, tint in -1..1, dH/du, dH/dv).
+fn weave_2d(uv: vec2<f32>, twill: bool) -> vec4<f32> {
+    let iu = i32(floor(uv.x));
+    let iv = i32(floor(uv.y));
+    let fu = fract(uv.x);
+    let fv = fract(uv.y);
+    var warp_top = false;
+    if (twill) {
+        let m = ((iu + iv) % 3 + 3) % 3;
+        warp_top = m != 0;
+    } else {
+        warp_top = ((iu + iv) & 1) == 0;
+    }
+    let su = sin(fu * PI);
+    let sv = sin(fv * PI);
+    let cu = cos(fu * PI);
+    let cv = cos(fv * PI);
+    if (warp_top) {
+        let h = su * (0.42 + 0.58 * sv);
+        return vec4<f32>(h, 1.0, cu * (0.42 + 0.58 * sv), su * 0.58 * cv);
+    } else {
+        let h = sv * (0.42 + 0.58 * su);
+        return vec4<f32>(h, -1.0, sv * 0.58 * cu, cv * (0.42 + 0.58 * su));
+    }
+}
+
 // Changes the material and shading normal at `p` by the material's texture. `n` faces the ray.
 fn apply_texture(m: ptr<function, Mat>, n: ptr<function, vec3<f32>>, p: vec3<f32>) {
     let t = (*m).tex;
     var rough = sqrt((*m).alpha);
-    if ((*m).tex_kind == 1u) {
+    let kind = (*m).tex_kind;
+    if (kind == 1u) {
         // Brushed: strokes are lines along the axis, so a stroke is named by the point with its
         // axis component removed. Fine strokes (~10 µm, below a pixel) tilt the normal across
         // the brushing; averaged over a pixel's samples they stretch the highlight across it.
@@ -279,11 +364,131 @@ fn apply_texture(m: ptr<function, Mat>, n: ptr<function, vec3<f32>>, p: vec3<f32
         let streak = fbm(q * 3.0 + a * (dot(p, a) * 0.05));
         rough = clamp(rough * (1.0 + 0.3 * t.w * streak), 0.045, 1.0);
         (*m).base = clamp((*m).base * (1.0 + 0.04 * t.w * streak), vec3<f32>(0.0), vec3<f32>(1.0));
-    } else if ((*m).tex_kind == 2u) {
+    } else if (kind == 2u) {
         let v = fbm(p / t.x);
         let w = fbm(p / t.x + vec3<f32>(31.4, 47.2, 12.9));
         (*m).base = clamp((*m).base * (1.0 + t.y * v), vec3<f32>(0.0), vec3<f32>(1.0));
         rough = clamp(rough + 0.5 * t.z * w, 0.045, 1.0);
+    } else if (kind == 3u) {
+        // Wood: 3D concentric cathedral rings + elongated fiber pores + subtle tangent bump.
+        let scale = max(t.x, 0.05);
+        let contrast = t.y;
+        let warp = t.z;
+        let bump = t.w;
+        let wf = wood_eval(p, scale, warp);
+        let tone = mix(1.0 - 0.65 * contrast, 1.0 + 0.18 * contrast, wf.x) * (1.0 + 0.10 * contrast * wf.y);
+        // Latewood is slightly warmer and deeper than earlywood.
+        let warm = mix(vec3<f32>(0.96, 0.86, 0.78), vec3<f32>(1.02, 1.0, 0.98), wf.x);
+        (*m).base = clamp((*m).base * tone * warm, vec3<f32>(0.0), vec3<f32>(1.0));
+        rough = clamp(rough + 0.16 * (0.5 - wf.x) - 0.07 * wf.y, 0.045, 1.0);
+        if (bump > 0.01) {
+            let fr = onb(*n);
+            let eps = max(scale * 0.05, 0.06);
+            let hu = wood_eval(p + fr[0] * eps, scale, warp);
+            let hv = wood_eval(p + fr[1] * eps, scale, warp);
+            let h0 = wf.x * 0.55 + wf.y * 0.45;
+            let du = (hu.x * 0.55 + hu.y * 0.45 - h0) / eps;
+            let dv = (hv.x * 0.55 + hv.y * 0.45 - h0) / eps;
+            *n = normalize(*n - (fr[0] * du + fr[1] * dv) * (bump * scale * 0.18));
+        }
+    } else if (kind == 4u) {
+        // Stone: veined marble (veins > 0.35) or speckled granite/concrete/terrazzo.
+        let scale = max(t.x, 0.05);
+        let contrast = t.y;
+        let veins = t.z;
+        let bump = t.w;
+        let q = p / scale;
+        if (veins > 0.35) {
+            let turb = fbm(q) + 0.45 * fbm(q * 2.15 + vec3<f32>(7.3, 13.1, 5.7));
+            let s1 = abs(sin((q.x + q.y * 0.65 + q.z * 0.45) * PI + turb * 4.4));
+            let s2 = abs(sin((q.y - q.x * 0.55 + q.z * 0.75) * PI * 1.6 + turb * 5.2));
+            let v1 = pow(max(1.0 - s1, 0.0), 6.0);
+            let v2 = pow(max(1.0 - s2, 0.0), 9.0) * 0.55;
+            let v_sum = clamp(v1 + v2, 0.0, 1.0);
+            let cloud = fbm(q * 0.75 + vec3<f32>(19.2, 4.1, 23.7));
+            if (luminance((*m).base) > 0.25) {
+                // Bright marble (e.g. Carrara): cool grey-charcoal mineral veins.
+                let vein_col = (*m).base * vec3<f32>(0.24, 0.25, 0.27);
+                (*m).base = clamp(mix((*m).base * (1.0 + 0.08 * contrast * cloud), vein_col, v_sum * contrast * 0.85), vec3<f32>(0.0), vec3<f32>(1.0));
+            } else {
+                // Dark marble (e.g. Nero Marquina): pale warm-gold calcite veins.
+                let vein_col = vec3<f32>(0.76, 0.69, 0.56);
+                (*m).base = clamp(mix((*m).base * (1.0 + 0.14 * contrast * cloud), vein_col, v_sum * contrast * 0.85), vec3<f32>(0.0), vec3<f32>(1.0));
+            }
+            rough = clamp(rough + 0.12 * v_sum, 0.045, 1.0);
+            if (bump > 0.01) {
+                let fr = onb(*n);
+                let eps = max(scale * 0.04, 0.08);
+                let tu = fbm((p + fr[0] * eps) / scale);
+                let tv = fbm((p + fr[1] * eps) / scale);
+                let t0 = fbm(q);
+                *n = normalize(*n - (fr[0] * (tu - t0) + fr[1] * (tv - t0)) * (bump * 0.5));
+            }
+        } else {
+            let cell = voronoi3(q);
+            let agg = fbm(q * 0.45 + vec3<f32>(5.2, 11.8, 3.4));
+            let fleck = (cell.id - 0.5) * 1.4;
+            let speck = smoothstep(0.62, 0.88, cell.id);
+            let dark_fleck = smoothstep(0.28, 0.06, cell.id);
+            var col = (*m).base * (1.0 + contrast * (0.28 * agg + 0.35 * fleck));
+            col = mix(col, col * 0.22, dark_fleck * contrast * 0.75);
+            col = mix(col, clamp(col * 1.45 + vec3<f32>(0.06), vec3<f32>(0.0), vec3<f32>(1.0)), speck * contrast * 0.45);
+            (*m).base = clamp(col, vec3<f32>(0.0), vec3<f32>(1.0));
+            rough = clamp(rough + 0.20 * (0.5 - cell.id) + 0.12 * agg, 0.045, 1.0);
+            if (bump > 0.01) {
+                let g = cell.dir - *n * dot(cell.dir, *n);
+                let edge = 1.0 - smoothstep(0.0, 0.25, cell.f2 - cell.f1);
+                *n = normalize(*n + g * (bump * 0.42 * (0.4 + 0.6 * edge)));
+            }
+        }
+    } else if (kind == 5u) {
+        // Fabric: UV-free triplanar woven warp/weft yarns (plain or diagonal twill).
+        let scale = max(t.x, 0.05);
+        let contrast = t.y;
+        let twill = t.z >= 0.5;
+        let bump = t.w;
+        let an = abs(*n);
+        let w4 = an * an * an * an;
+        let wt = w4 / max(w4.x + w4.y + w4.z, 1e-5);
+        let sx = weave_2d(p.yz / scale, twill);
+        let sy = weave_2d(p.xz / scale, twill);
+        let sz = weave_2d(p.xy / scale, twill);
+        let h = sx.x * wt.x + sy.x * wt.y + sz.x * wt.z;
+        let yarn_side = sx.y * wt.x + sy.y * wt.y + sz.y * wt.z;
+        let fuzz = fbm(p / max(scale * 0.45, 0.05));
+        // Dark crevices between yarns, raised bright yarn crowns, and subtle warp/weft two-tone.
+        let shade = mix(1.0 - 0.58 * contrast, 1.0 + 0.20 * contrast, h);
+        let twotone = 1.0 + 0.12 * contrast * yarn_side + 0.06 * contrast * fuzz;
+        (*m).base = clamp((*m).base * shade * twotone, vec3<f32>(0.0), vec3<f32>(1.0));
+        rough = clamp(rough + 0.14 * (1.0 - h) + 0.06 * fuzz, 0.15, 1.0);
+        if (bump > 0.01) {
+            let grad = vec3<f32>(
+                sy.z * wt.y + sz.z * wt.z,
+                sx.z * wt.x + sz.w * wt.z,
+                sx.w * wt.x + sy.w * wt.y
+            );
+            let tg = grad - *n * dot(grad, *n);
+            *n = normalize(*n - tg * (bump * 0.36));
+        }
+    } else if (kind == 6u) {
+        // Leather: 3D Voronoi cellular pebble domes with matte darker creases and hide variation.
+        let scale = max(t.x, 0.05);
+        let contrast = t.y;
+        let pebble = t.z;
+        let bump = t.w;
+        let cell = voronoi3(p / scale);
+        let edge = smoothstep(0.0, 0.06 + 0.24 * pebble, cell.f2 - cell.f1);
+        let hide = fbm(p / max(scale * 7.0, 0.2));
+        let micro = fbm(p / max(scale * 0.6, 0.05));
+        let shade = mix(1.0 - 0.46 * contrast, 1.0 + 0.08 * contrast, edge) * (1.0 + 0.12 * contrast * hide + 0.04 * micro);
+        (*m).base = clamp((*m).base * shade, vec3<f32>(0.0), vec3<f32>(1.0));
+        // Burnished smoother pebble crowns vs rougher matte creases.
+        rough = clamp(rough + 0.28 * pebble * (1.0 - edge) - 0.08 * pebble * edge + 0.05 * hide, 0.045, 1.0);
+        if (bump > 0.01) {
+            let tg = cell.dir - *n * dot(cell.dir, *n);
+            let dome = smoothstep(0.0, 0.35, cell.f2 - cell.f1);
+            *n = normalize(*n + tg * (bump * 0.55 * (0.35 + 0.65 * (1.0 - dome))));
+        }
     } else {
         return;
     }

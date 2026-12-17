@@ -235,4 +235,29 @@ final class RenderCameraTests: XCTestCase {
             }
         }
     }
+
+    func testProceduralMaterialsParseAndCarryCategoriesAndParameters() throws {
+        let looks = Looks(json: [
+            "materials": [
+                ["id": "wood-oak", "name": "Oak, natural", "color": [0.44, 0.28, 0.14], "metallic": 0.0, "roughness": 0.55,
+                 "tex_kind": 3, "tex": [3.6, 0.52, 0.60, 0.35], "category": "wood"],
+                ["id": "stone-marble-white", "name": "Marble, Carrara", "color": [0.84, 0.83, 0.81], "metallic": 0.0, "roughness": 0.14,
+                 "tex_kind": 4, "tex": [14.0, 0.68, 0.88, 0.10], "category": "stone"],
+                ["id": "fabric-denim", "name": "Denim, indigo", "color": [0.07, 0.14, 0.29], "metallic": 0.0, "roughness": 0.84,
+                 "tex_kind": 5, "tex": [1.5, 0.58, 0.80, 0.65], "category": "fabric"],
+                ["id": "leather-saddle", "name": "Leather, saddle brown", "color": [0.30, 0.12, 0.045], "metallic": 0.0, "roughness": 0.42,
+                 "tex_kind": 6, "tex": [2.2, 0.58, 0.75, 0.65], "category": "leather"],
+            ],
+            "face_assignments": [["body": "Body1", "face": 1, "material": "wood-oak"]],
+        ])
+        XCTAssertEqual(looks.categories, ["wood", "stone", "fabric", "leather"])
+        XCTAssertEqual(LookMaterial.categoryName("wood"), "Wood")
+        XCTAssertEqual(LookMaterial.categoryName("stone"), "Stone")
+        XCTAssertEqual(LookMaterial.categoryName("fabric"), "Fabric")
+        XCTAssertEqual(LookMaterial.categoryName("leather"), "Leather")
+        let face = try XCTUnwrap(looks.faceLooks(for: "Body1").first)
+        XCTAssertEqual(face.texKind, 3)
+        XCTAssertEqual(face.tex.x, 3.6, accuracy: 1e-4)
+        XCTAssertEqual(face.tex.w, 0.35, accuracy: 1e-4)
+    }
 }

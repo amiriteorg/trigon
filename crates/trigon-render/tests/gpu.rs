@@ -745,3 +745,39 @@ fn rgba8_denoised_keeps_accumulation_untouched_for_progressive_refinement() -> R
     }
     Ok(())
 }
+
+/// Procedural wood, stone (veined marble and speckled granite), fabric, and pebbled leather all
+/// compile and produce visible spatial variation across a flat plate without NaNs.
+#[test]
+fn procedural_wood_stone_fabric_and_leather_vary_across_a_surface() -> Result<(), String> {
+    let Some(gpu) = gpu()? else { return Ok(()) };
+    let env = Environment::constant([1.0; 3]).got()?;
+    let mut camera = Camera { fov: 0.6, distance: 80.0, ..Default::default() };
+    camera.set_view(StandardView::Top);
+    let base = Settings { camera, width: 48, height: 48, ..Default::default() };
+    let lib = trigon_studio::material::library();
+    for id in ["wood-oak", "stone-marble-white", "stone-marble-black", "stone-granite", "fabric-denim", "leather-saddle"] {
+        let studio_mat = lib.iter().find(|m| m.id == id).ok_or_else(|| format!("missing library material `{id}`"))?;
+        let mat = Material::from(studio_mat);
+        let scene = flat(&[cuboid(Vec3::new(-30.0, -30.0, -2.0), Vec3::new(30.0, 30.0, 0.0))], mat);
+        let px = render(&gpu, &scene, &env, base.clone(), 16)?;
+        // Measure luminance spread across the interior of the plate.
+        let mut lums = Vec::new();
+        for y in 12..36 {
+            for x in 12..36 {
+                let c = px[y * 48 + x];
+                if !c.iter().all(|v| v.is_finite()) {
+                    return Err(format!("{id} produced non-finite radiance {c:?}"));
+                }
+                lums.push(0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]);
+            }
+        }
+        let min = lums.iter().copied().fold(f32::INFINITY, f32::min);
+        let max = lums.iter().copied().fold(0.0f32, f32::max);
+        eprintln!("{id}: luma min={min:.4}, max={max:.4}, span={:.4}", max - min);
+        if max - min < 0.03 {
+            return Err(format!("{id} showed almost no procedural texture variation (span {:.4})", max - min));
+        }
+    }
+    Ok(())
+}

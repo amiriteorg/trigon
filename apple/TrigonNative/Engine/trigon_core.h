@@ -30,6 +30,8 @@ typedef struct {
     float clearcoat;           // 0 none, 1 lacquer coat
     float clearcoat_roughness; // 0 mirror coat, 1 matte coat
     float emission[3];         // emitted light, linear RGB
+    uint32_t tex_kind;         // 0 none, 1 brushed, 2 noise, 3 wood, 4 stone, 5 fabric, 6 leather
+    float tex[4];              // procedural texture parameters
 } TcBody;
 
 typedef struct {

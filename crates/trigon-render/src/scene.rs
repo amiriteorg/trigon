@@ -70,6 +70,14 @@ pub enum Texture {
     /// Fractal noise of grain `scale` mm varying the colour by up to ±`color` and the
     /// perceptual roughness by up to ±`roughness` × 0.5, about the material's own values.
     Noise { scale: f32, color: f32, roughness: f32 },
+    /// Concentric 3D wood grain rings (`scale` mm), tonal contrast, ring warp, and normal bump.
+    Wood { scale: f32, contrast: f32, ring_warp: f32, bump: f32 },
+    /// Veined marble or speckled mineral stone (`scale` mm).
+    Stone { scale: f32, contrast: f32, veins: f32, bump: f32 },
+    /// UV-free triplanar woven fabric (`scale` mm pitch, plain or diagonal twill).
+    Fabric { scale: f32, contrast: f32, weave: f32, bump: f32 },
+    /// 3D Voronoi cellular pebbled leather (`scale` mm pebble diameter).
+    Leather { scale: f32, contrast: f32, pebble: f32, bump: f32 },
 }
 
 impl Texture {
@@ -79,6 +87,10 @@ impl Texture {
             Texture::None => (0, [0.0; 4]),
             Texture::Brushed { axis, strength } => (1, [axis[0], axis[1], axis[2], strength]),
             Texture::Noise { scale, color, roughness } => (2, [scale, color, roughness, 0.0]),
+            Texture::Wood { scale, contrast, ring_warp, bump } => (3, [scale, contrast, ring_warp, bump]),
+            Texture::Stone { scale, contrast, veins, bump } => (4, [scale, contrast, veins, bump]),
+            Texture::Fabric { scale, contrast, weave, bump } => (5, [scale, contrast, weave, bump]),
+            Texture::Leather { scale, contrast, pebble, bump } => (6, [scale, contrast, pebble, bump]),
         }
     }
 }
@@ -99,6 +111,30 @@ impl From<&trigon_studio::Procedural> for Texture {
             trigon_studio::Procedural::Noise { scale, color, roughness } => {
                 Texture::Noise { scale: scale.clamp(1e-3, 1e4), color: color.clamp(0.0, 1.0), roughness: roughness.clamp(0.0, 1.0) }
             }
+            trigon_studio::Procedural::Wood { scale, contrast, ring_warp, bump } => Texture::Wood {
+                scale: scale.clamp(1e-3, 1e4),
+                contrast: contrast.clamp(0.0, 1.0),
+                ring_warp: ring_warp.clamp(0.0, 1.0),
+                bump: bump.clamp(0.0, 1.0),
+            },
+            trigon_studio::Procedural::Stone { scale, contrast, veins, bump } => Texture::Stone {
+                scale: scale.clamp(1e-3, 1e4),
+                contrast: contrast.clamp(0.0, 1.0),
+                veins: veins.clamp(0.0, 1.0),
+                bump: bump.clamp(0.0, 1.0),
+            },
+            trigon_studio::Procedural::Fabric { scale, contrast, weave, bump } => Texture::Fabric {
+                scale: scale.clamp(1e-3, 1e4),
+                contrast: contrast.clamp(0.0, 1.0),
+                weave: weave.clamp(0.0, 1.0),
+                bump: bump.clamp(0.0, 1.0),
+            },
+            trigon_studio::Procedural::Leather { scale, contrast, pebble, bump } => Texture::Leather {
+                scale: scale.clamp(1e-3, 1e4),
+                contrast: contrast.clamp(0.0, 1.0),
+                pebble: pebble.clamp(0.0, 1.0),
+                bump: bump.clamp(0.0, 1.0),
+            },
         }
     }
 }

@@ -285,6 +285,10 @@ pub struct SceneBody {
     pub clearcoat: f32,
     pub clearcoat_roughness: f32,
     pub emission: [f32; 3],
+    /// Procedural texture kind (0 none, 1 brushed, 2 noise, 3 wood, 4 stone, 5 fabric, 6 leather)
+    /// and its four shader parameters, matching `trigon_render::scene::Texture::gpu()`.
+    pub tex_kind: u32,
+    pub tex: [f32; 4],
 }
 
 /// A picture placed in the design: a canvas, or a decal on a face.
@@ -1113,10 +1117,12 @@ impl Core {
         let materials: Vec<Value> = trigon_studio::material::library()
             .iter()
             .map(|m| {
+                let (tex_kind, tex) = m.texture.as_ref().map(trigon_render::scene::Texture::from).unwrap_or_default().gpu();
                 json!({ "id": m.id, "name": m.name, "color": m.base_color, "metallic": m.metallic,
                         "roughness": m.roughness, "ior": m.ior, "transmission": m.transmission,
                         "emission": m.emission, "clearcoat": m.clearcoat,
                         "clearcoat_roughness": m.clearcoat_roughness,
+                        "tex_kind": tex_kind, "tex": tex,
                         "category": trigon_studio::material::category_of(&m.id) })
             })
             .collect();
@@ -1792,6 +1798,9 @@ impl Core {
                 out.clearcoat = m.clearcoat;
                 out.clearcoat_roughness = m.clearcoat_roughness;
                 out.emission = m.emission;
+                let (tex_kind, tex) = m.texture.as_ref().map(trigon_render::scene::Texture::from).unwrap_or_default().gpu();
+                out.tex_kind = tex_kind;
+                out.tex = tex;
             }
             let field = self.sim_field.as_deref();
             let shown: Option<&Vec<f32>> = match (field, &self.sim, &self.flow) {

@@ -54,8 +54,13 @@ exposure and background only reach the path tracer. In Render, the viewport beco
       nickel, silver and anodised aluminium in five colours, beside the originals); glass
       (clear, frosted, four tints, polycarbonate); rubber and silicone; paints; ceramics;
       lights. Any material in any colour from the panel's colour well.
-- [ ] Wood, stone, fabric and leather: need grain and weave textures the path tracer does not
-      draw yet.
+- [x] Wood, stone, fabric and leather: 23 materials across four new categories (oak, walnut,
+      maple, cherry, ebony, bamboo; Carrara & Nero marble, speckled granite, architectural
+      concrete, slate, warm terrazzo; natural linen, charcoal cotton, indigo denim, grey wool
+      felt, olive canvas, crimson knit; saddle, black pebbled, natural tan & oxblood leather,
+      charcoal suede) driven by UV-free 3D procedural textures (concentric cathedral wood grain,
+      warped marble veins & Voronoi crystal flecks, triplanar plain/twill textile weave, and
+      Voronoi pebbled hide) shared across the GPU path tracer and live Metal studio viewport.
 - [ ] Swatches rendered in the studio instead of drawn.
 
 ## 2. One coherent look

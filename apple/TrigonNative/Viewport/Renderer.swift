@@ -41,6 +41,13 @@ struct Uniforms {
     var clearcoatRoughness: Float = 0.03
     /// Linear emitted light (xyz).
     var emission = SIMD4<Float>()
+    /// Procedural texture parameters and scene bounds centre (xyz, mm), matching `pathtrace.wgsl`.
+    var tex = SIMD4<Float>()
+    var sceneOrigin = SIMD4<Float>()
+    var texKind: UInt32 = 0
+    var texPad0: UInt32 = 0
+    var texPad1: UInt32 = 0
+    var texPad2: UInt32 = 0
 }
 
 private struct PrefilterUniforms {
@@ -138,6 +145,8 @@ final class Renderer: NSObject, MTKViewDelegate {
         let clearcoat: Float
         let clearcoatRoughness: Float
         let emission: SIMD3<Float>
+        let texKind: UInt32
+        let tex: SIMD4<Float>
         let values: MTLBuffer?
         /// A shown mode's movement per vertex, while the body swings in it.
         var motion: MTLBuffer?
@@ -397,7 +406,8 @@ final class Renderer: NSObject, MTKViewDelegate {
             var gpu = GPUBody(vertices: v, indices: ix, indexCount: b.indices.count, triFace: tf, edges: e, edgeIDs: ei,
                               segments: b.edgeIDs.count, color: b.color, metallic: b.metallic, roughness: b.roughness,
                               ior: b.ior, transmission: b.transmission, clearcoat: b.clearcoat,
-                              clearcoatRoughness: b.clearcoatRoughness, emission: b.emission, values: values)
+                              clearcoatRoughness: b.clearcoatRoughness, emission: b.emission,
+                              texKind: b.texKind, tex: b.tex, values: values)
             if b.motion.count == b.positions.count, !b.motion.isEmpty {
                 gpu.motion = device.makeBuffer(bytes: b.motion, length: b.motion.count * 4, options: .storageModeShared)
             }
@@ -462,6 +472,10 @@ final class Renderer: NSObject, MTKViewDelegate {
         if let a = analysis { u.analysis = a.mode; u.stripes = a.stripeCount; u.pull = a.pull }
         // Hover kind 0 is "nothing": a hovered body is 4, as the shaders read it.
         if let h = hover { u.hoverKind = h.kind == .body ? 4 : h.kind.rawValue; u.hoverBody = UInt32(h.body); u.hoverIndex = UInt32(h.index) }
+        if let (lo, hi) = bounds {
+            let c = (lo + hi) * 0.5
+            u.sceneOrigin = SIMD4(Float(c.x), Float(c.y), Float(c.z), 0)
+        }
         if let s = studio, let env = prefilteredEnvironment ?? environment {
             u.studio = 1
             u.envIntensity = Float(s.intensity)
@@ -638,6 +652,8 @@ final class Renderer: NSObject, MTKViewDelegate {
         u.clearcoat = b.clearcoat
         u.clearcoatRoughness = b.clearcoatRoughness
         u.emission = SIMD4(b.emission.x, b.emission.y, b.emission.z, 0)
+        u.texKind = b.texKind
+        u.tex = b.tex
     }
 
     private func applyMaterial(_ u: inout Uniforms, from look: FaceLook) {
@@ -649,6 +665,8 @@ final class Renderer: NSObject, MTKViewDelegate {
         u.clearcoat = look.clearcoat
         u.clearcoatRoughness = look.clearcoatRoughness
         u.emission = SIMD4(look.emission.x, look.emission.y, look.emission.z, 0)
+        u.texKind = look.texKind
+        u.tex = look.tex
     }
 
     private func encode(_ enc: MTLRenderCommandEncoder, _ base: Uniforms, pick: Bool) {

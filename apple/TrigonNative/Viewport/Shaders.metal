@@ -32,6 +32,12 @@ struct Uniforms {
     float clearcoat;      // 0 none, 1 clear lacquer coat
     float clearcoatRoughness;
     float4 emission;      // xyz linear emitted light
+    float4 tex;           // procedural texture parameters (matches pathtrace.wgsl)
+    float4 sceneOrigin;   // scene bounds centre (xyz, mm)
+    uint texKind;         // 0 none, 1 brushed, 2 noise, 3 wood, 4 stone, 5 fabric, 6 leather
+    uint texPad0;
+    uint texPad1;
+    uint texPad2;
 };
 
 // ---- the studio: GGX prefiltered environment, BRDF LUT and split-sum PBR ----
@@ -148,6 +154,238 @@ inline float3 acesDisplay(float3 x) {
     float3 v = clamp(x, 0.0, 1e4);
     float3 m = saturate((v * (2.51 * v + 0.03)) / (v * (2.43 * v + 0.59) + 0.14));
     return select(1.055 * pow(m, 1.0 / 2.4) - 0.055, m * 12.92, m <= 0.0031308);
+}
+
+// ---- 3D procedural textures (matching pathtrace.wgsl, UV-free in centred model mm) ----
+
+inline uint pcgHash(uint v) {
+    uint s = v * 747796405u + 2891336453u;
+    uint w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;
+    return (w >> 22u) ^ w;
+}
+
+inline float hash3f(int3 c) {
+    uint3 u = as_type<uint3>(c);
+    return float(pcgHash(u.x ^ pcgHash(u.y ^ pcgHash(u.z)))) * (1.0 / 4294967296.0);
+}
+
+inline float3 hash3v(int3 c) {
+    uint3 u = as_type<uint3>(c);
+    uint h0 = pcgHash(u.x ^ pcgHash(u.y ^ pcgHash(u.z)));
+    uint h1 = pcgHash(h0 ^ 0x9e3779b9u);
+    uint h2 = pcgHash(h1 ^ 0x85ebca6bu);
+    const float inv = 1.0 / 4294967296.0;
+    return float3(float(h0) * inv, float(h1) * inv, float(h2) * inv);
+}
+
+inline float valueNoise3(float3 q) {
+    float3 i = floor(q);
+    float3 f = q - i;
+    float3 s = f * f * (3.0 - 2.0 * f);
+    int3 c = int3(i);
+    float x00 = mix(hash3f(c), hash3f(c + int3(1, 0, 0)), s.x);
+    float x10 = mix(hash3f(c + int3(0, 1, 0)), hash3f(c + int3(1, 1, 0)), s.x);
+    float x01 = mix(hash3f(c + int3(0, 0, 1)), hash3f(c + int3(1, 0, 1)), s.x);
+    float x11 = mix(hash3f(c + int3(0, 1, 1)), hash3f(c + int3(1, 1, 1)), s.x);
+    return mix(mix(x00, x10, s.y), mix(x01, x11, s.y), s.z);
+}
+
+inline float fbm3(float3 q) {
+    float sum = 0.0;
+    float amp = 0.5;
+    float3 x = q;
+    for (uint i = 0u; i < 4u; i++) {
+        sum += amp * (valueNoise3(x) * 2.0 - 1.0);
+        x = x * 2.03 + float3(17.1, 5.3, 11.7);
+        amp *= 0.5;
+    }
+    return sum / 0.9375;
+}
+
+struct Cell3 {
+    float f1;
+    float f2;
+    float id;
+    float3 dir;
+};
+
+inline Cell3 voronoi3(float3 q) {
+    int3 base = int3(floor(q));
+    float3 frac = fract(q);
+    float d1 = 8.0, d2 = 8.0, bestId = 0.0;
+    float3 bestDiff = float3(0.0);
+    for (int dz = -1; dz <= 1; dz++) {
+        for (int dy = -1; dy <= 1; dy++) {
+            for (int dx = -1; dx <= 1; dx++) {
+                int3 off = int3(dx, dy, dz);
+                float3 jitter = hash3v(base + off);
+                float3 diff = float3(float(dx), float(dy), float(dz)) + jitter - frac;
+                float dist2 = dot(diff, diff);
+                if (dist2 < d1) {
+                    d2 = d1;
+                    d1 = dist2;
+                    bestId = jitter.x;
+                    bestDiff = -diff;
+                } else if (dist2 < d2) {
+                    d2 = dist2;
+                }
+            }
+        }
+    }
+    return Cell3{ sqrt(d1), sqrt(d2), bestId, bestDiff };
+}
+
+inline float2 woodEval(float3 p, float scale, float warpAmt) {
+    float3 g = float3(p.x + 17.3 + p.z * 0.07, p.y + 11.9 - p.z * 0.05, p.z);
+    float w = fbm3(float3(g.x, g.y, g.z * 0.14) / max(scale * 3.2, 0.1));
+    float r = length(g.xy) / max(scale, 0.01) + w * warpAmt * 2.4;
+    float ph = fract(r);
+    float ring = smoothstep(0.0, 0.22, ph) * (1.0 - smoothstep(0.74, 1.0, ph));
+    float fibers = fbm3(float3(g.x * 1.5, g.y * 1.5, g.z * 0.12) / max(scale * 0.28, 0.15));
+    return float2(ring, fibers);
+}
+
+inline float4 weave2D(float2 uv, bool twill) {
+    int iu = int(floor(uv.x));
+    int iv = int(floor(uv.y));
+    float fu = fract(uv.x);
+    float fv = fract(uv.y);
+    bool warpTop = twill ? ((((iu + iv) % 3) + 3) % 3 != 0) : (((iu + iv) & 1) == 0);
+    float su = sin(fu * M_PI_F), sv = sin(fv * M_PI_F);
+    float cu = cos(fu * M_PI_F), cv = cos(fv * M_PI_F);
+    if (warpTop) {
+        return float4(su * (0.42 + 0.58 * sv), 1.0, cu * (0.42 + 0.58 * sv), su * 0.58 * cv);
+    }
+    return float4(sv * (0.42 + 0.58 * su), -1.0, sv * 0.58 * cu, cv * (0.42 + 0.58 * su));
+}
+
+inline void tangentBasis(float3 n, thread float3 &t, thread float3 &bt) {
+    float s = n.z >= 0.0 ? 1.0 : -1.0;
+    float a = -1.0 / (s + n.z);
+    float b = n.x * n.y * a;
+    t = float3(1.0 + s * n.x * n.x * a, s * b, -s * n.x);
+    bt = float3(b, s + n.y * n.y * a, -n.y);
+}
+
+inline void applyTexture(constant Uniforms &u, float3 p, thread float3 &albedo, thread float &rough, thread float3 &n) {
+    uint kind = u.texKind;
+    if (kind == 0u) return;
+    float4 t = u.tex;
+    if (kind == 1u) {
+        float3 a = t.xyz;
+        float3 q = p - a * dot(p, a);
+        float streak = fbm3(q * 3.0 + a * (dot(p, a) * 0.05));
+        rough = clamp(rough * (1.0 + 0.3 * t.w * streak), 0.045, 1.0);
+        albedo = clamp(albedo * (1.0 + 0.04 * t.w * streak), float3(0.0), float3(1.0));
+    } else if (kind == 2u) {
+        float scale = max(t.x, 0.001);
+        float v = fbm3(p / scale);
+        float w = fbm3(p / scale + float3(31.4, 47.2, 12.9));
+        albedo = clamp(albedo * (1.0 + t.y * v), float3(0.0), float3(1.0));
+        rough = clamp(rough + 0.5 * t.z * w, 0.045, 1.0);
+    } else if (kind == 3u) {
+        float scale = max(t.x, 0.05);
+        float contrast = t.y, warp = t.z, bump = t.w;
+        float2 wf = woodEval(p, scale, warp);
+        float tone = mix(1.0 - 0.65 * contrast, 1.0 + 0.18 * contrast, wf.x) * (1.0 + 0.10 * contrast * wf.y);
+        float3 warm = mix(float3(0.96, 0.86, 0.78), float3(1.02, 1.0, 0.98), wf.x);
+        albedo = clamp(albedo * tone * warm, float3(0.0), float3(1.0));
+        rough = clamp(rough + 0.16 * (0.5 - wf.x) - 0.07 * wf.y, 0.045, 1.0);
+        if (bump > 0.01) {
+            float3 tu, tv;
+            tangentBasis(n, tu, tv);
+            float eps = max(scale * 0.05, 0.06);
+            float2 hu = woodEval(p + tu * eps, scale, warp);
+            float2 hv = woodEval(p + tv * eps, scale, warp);
+            float h0 = wf.x * 0.55 + wf.y * 0.45;
+            float du = (hu.x * 0.55 + hu.y * 0.45 - h0) / eps;
+            float dv = (hv.x * 0.55 + hv.y * 0.45 - h0) / eps;
+            n = normalize(n - (tu * du + tv * dv) * (bump * scale * 0.18));
+        }
+    } else if (kind == 4u) {
+        float scale = max(t.x, 0.05);
+        float contrast = t.y, veins = t.z, bump = t.w;
+        float3 q = p / scale;
+        if (veins > 0.35) {
+            float turb = fbm3(q) + 0.45 * fbm3(q * 2.15 + float3(7.3, 13.1, 5.7));
+            float s1 = abs(sin((q.x + q.y * 0.65 + q.z * 0.45) * M_PI_F + turb * 4.4));
+            float s2 = abs(sin((q.y - q.x * 0.55 + q.z * 0.75) * M_PI_F * 1.6 + turb * 5.2));
+            float v1 = pow(max(1.0 - s1, 0.0), 6.0);
+            float v2 = pow(max(1.0 - s2, 0.0), 9.0) * 0.55;
+            float vSum = clamp(v1 + v2, 0.0, 1.0);
+            float cloud = fbm3(q * 0.75 + float3(19.2, 4.1, 23.7));
+            float luma = dot(albedo, float3(0.2126, 0.7152, 0.0722));
+            if (luma > 0.25) {
+                float3 veinCol = albedo * float3(0.24, 0.25, 0.27);
+                albedo = clamp(mix(albedo * (1.0 + 0.08 * contrast * cloud), veinCol, vSum * contrast * 0.85), float3(0.0), float3(1.0));
+            } else {
+                float3 veinCol = float3(0.76, 0.69, 0.56);
+                albedo = clamp(mix(albedo * (1.0 + 0.14 * contrast * cloud), veinCol, vSum * contrast * 0.85), float3(0.0), float3(1.0));
+            }
+            rough = clamp(rough + 0.12 * vSum, 0.045, 1.0);
+            if (bump > 0.01) {
+                float3 tu, tv;
+                tangentBasis(n, tu, tv);
+                float eps = max(scale * 0.04, 0.08);
+                float du = fbm3((p + tu * eps) / scale) - fbm3(q);
+                float dv = fbm3((p + tv * eps) / scale) - fbm3(q);
+                n = normalize(n - (tu * du + tv * dv) * (bump * 0.5));
+            }
+        } else {
+            Cell3 cell = voronoi3(q);
+            float agg = fbm3(q * 0.45 + float3(5.2, 11.8, 3.4));
+            float fleck = (cell.id - 0.5) * 1.4;
+            float speck = smoothstep(0.62, 0.88, cell.id);
+            float darkFleck = smoothstep(0.28, 0.06, cell.id);
+            float3 col = albedo * (1.0 + contrast * (0.28 * agg + 0.35 * fleck));
+            col = mix(col, col * 0.22, darkFleck * contrast * 0.75);
+            col = mix(col, clamp(col * 1.45 + float3(0.06), float3(0.0), float3(1.0)), speck * contrast * 0.45);
+            albedo = clamp(col, float3(0.0), float3(1.0));
+            rough = clamp(rough + 0.20 * (0.5 - cell.id) + 0.12 * agg, 0.045, 1.0);
+            if (bump > 0.01) {
+                float3 g = cell.dir - n * dot(cell.dir, n);
+                float edge = 1.0 - smoothstep(0.0, 0.25, cell.f2 - cell.f1);
+                n = normalize(n + g * (bump * 0.42 * (0.4 + 0.6 * edge)));
+            }
+        }
+    } else if (kind == 5u) {
+        float scale = max(t.x, 0.05);
+        float contrast = t.y, bump = t.w;
+        bool twill = t.z >= 0.5;
+        float3 an = abs(n);
+        float3 w4 = an * an * an * an;
+        float3 wt = w4 / max(w4.x + w4.y + w4.z, 1e-5);
+        float4 sx = weave2D(p.yz / scale, twill);
+        float4 sy = weave2D(p.xz / scale, twill);
+        float4 sz = weave2D(p.xy / scale, twill);
+        float h = sx.x * wt.x + sy.x * wt.y + sz.x * wt.z;
+        float yarnSide = sx.y * wt.x + sy.y * wt.y + sz.y * wt.z;
+        float fuzz = fbm3(p / max(scale * 0.45, 0.05));
+        float shade = mix(1.0 - 0.58 * contrast, 1.0 + 0.20 * contrast, h);
+        float twotone = 1.0 + 0.12 * contrast * yarnSide + 0.06 * contrast * fuzz;
+        albedo = clamp(albedo * shade * twotone, float3(0.0), float3(1.0));
+        rough = clamp(rough + 0.14 * (1.0 - h) + 0.06 * fuzz, 0.15, 1.0);
+        if (bump > 0.01) {
+            float3 grad = float3(sy.z * wt.y + sz.z * wt.z, sx.z * wt.x + sz.w * wt.z, sx.w * wt.x + sy.w * wt.y);
+            float3 tg = grad - n * dot(grad, n);
+            n = normalize(n - tg * (bump * 0.36));
+        }
+    } else if (kind == 6u) {
+        float scale = max(t.x, 0.05);
+        float contrast = t.y, pebble = t.z, bump = t.w;
+        Cell3 cell = voronoi3(p / scale);
+        float edge = smoothstep(0.0, 0.06 + 0.24 * pebble, cell.f2 - cell.f1);
+        float hide = fbm3(p / max(scale * 7.0, 0.2));
+        float micro = fbm3(p / max(scale * 0.6, 0.05));
+        float shade = mix(1.0 - 0.46 * contrast, 1.0 + 0.08 * contrast, edge) * (1.0 + 0.12 * contrast * hide + 0.04 * micro);
+        albedo = clamp(albedo * shade, float3(0.0), float3(1.0));
+        rough = clamp(rough + 0.28 * pebble * (1.0 - edge) - 0.08 * pebble * edge + 0.05 * hide, 0.045, 1.0);
+        if (bump > 0.01) {
+            float3 tg = cell.dir - n * dot(cell.dir, n);
+            float dome = smoothstep(0.0, 0.35, cell.f2 - cell.f1);
+            n = normalize(n + tg * (bump * 0.55 * (0.35 + 0.65 * (1.0 - dome))));
+        }
+    }
 }
 
 // A material lit by the GGX-prefiltered studio environment: split-sum PBR with Fdez-Agüera (2019)
@@ -283,8 +521,13 @@ fragment float4 mesh_fragment(VOut in [[stage_in]], uint prim [[primitive_id]], 
         float hatch = fmod(in.position.x + in.position.y, 9.0) < 1.6 ? 0.62 : 0.78;
         return float4(float3(hatch), 1);
     }
-    float3 base = pow(max(u.color, float3(0)), float3(1.0 / 2.2)); // linear material → display
+    float3 matColor = max(u.color, float3(0));
+    float matRough = u.roughness;
     float3 nw = normalize(front ? in.normal : -in.normal);
+    if (u.texKind != 0u && u.hasValues == 0u && u.analysis == 0u) {
+        applyTexture(u, in.world - u.sceneOrigin.xyz, matColor, matRough, nw);
+    }
+    float3 base = pow(max(matColor, float3(0)), float3(1.0 / 2.2)); // linear material → display
     float3 n = normalize((u.view * float4(nw, 0)).xyz);
     float3 v = float3(0, 0, 1);
     float3 key = normalize(float3(-0.45, 0.60, 0.66));
@@ -297,13 +540,13 @@ fragment float4 mesh_fragment(VOut in [[stage_in]], uint prim [[primitive_id]], 
     float3 h = normalize(key + v);
     // Rougher, broader highlight; a metal's is its own colour, and it mirrors a studio (a
     // bright sky above, a dark floor below, a soft horizon) instead of scattering light.
-    float power = mix(220.0, 10.0, u.roughness);
+    float power = mix(220.0, 10.0, matRough);
     float3 specColor = mix(float3(0.30), base * 1.4, u.metallic);
-    float3 spec = pow(saturate(dot(n, h)), power) * specColor * mix(1.0, 0.35, u.roughness);
+    float3 spec = pow(saturate(dot(n, h)), power) * specColor * mix(1.0, 0.35, matRough);
     float3 r = reflect(-v, n);
     // A studio's floor is a soft grey, not black, so a metal's sides still read as metal.
     float3 studio = mix(float3(0.26), float3(0.95), smoothstep(-0.35, 0.55, r.y)) + exp(-abs(r.y) * 14.0) * 0.30;
-    float3 mirror = studio * base * u.metallic * (1.0 - u.roughness * 0.7);
+    float3 mirror = studio * base * u.metallic * (1.0 - matRough * 0.7);
     float rim = pow(1.0 - saturate(n.z), 4.0) * 0.16;
     float3 c = base * (hemi + diffuse) * (1.0 - u.metallic * 0.85) + mirror + spec + rim;
     if (u.hasValues != 0) {
@@ -332,7 +575,7 @@ fragment float4 mesh_fragment(VOut in [[stage_in]], uint prim [[primitive_id]], 
     }
     float alpha = 1.0;
     if (u.studio != 0 && u.hasValues == 0 && u.analysis == 0) {
-        float4 shaded = studioShade(u, env, irradianceMap, brdfLut, max(u.color, float3(0)), u.metallic, u.roughness, nw, in.world, front);
+        float4 shaded = studioShade(u, env, irradianceMap, brdfLut, matColor, u.metallic, matRough, nw, in.world, front);
         c = shaded.rgb;
         alpha = shaded.a;
     } else if (u.hasValues == 0 && u.analysis == 0 && u.transmission > 0.01) {

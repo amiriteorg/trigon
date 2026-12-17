@@ -31,6 +31,50 @@ pub enum Procedural {
         /// How much the roughness varies (0..=1).
         roughness: f32,
     },
+    /// Concentric 3D wood growth rings with domain-warped grain and fine fibers.
+    Wood {
+        /// Ring spacing, mm.
+        scale: f32,
+        /// Earlywood-to-latewood tonal contrast (0..=1).
+        contrast: f32,
+        /// Grain turbulence / cathedral ring waviness (0..=1).
+        ring_warp: f32,
+        /// Subtle tactile grain normal relief (0..=1).
+        bump: f32,
+    },
+    /// Natural stone: veined marble (`veins > 0.35`) or speckled granite/concrete/terrazzo.
+    Stone {
+        /// Vein or mineral crystal size, mm.
+        scale: f32,
+        /// Tonal contrast of veins or mineral flecks (0..=1).
+        contrast: f32,
+        /// 0..=0.35 crystalline speckle/aggregate; 0.35..=1.0 flowing mineral veining.
+        veins: f32,
+        /// Surface cleft / micro-relief normal bump (0..=1).
+        bump: f32,
+    },
+    /// UV-free triplanar woven fabric (warp and weft yarns, plain or diagonal twill).
+    Fabric {
+        /// Thread pitch, mm.
+        scale: f32,
+        /// Yarn crown-to-crevice tonal contrast (0..=1).
+        contrast: f32,
+        /// 0..=0.5 plain over-under weave; 0.5..=1.0 diagonal twill weave.
+        weave: f32,
+        /// Yarn crown normal bump (0..=1).
+        bump: f32,
+    },
+    /// 3D Voronoi cellular pebbled leather grain with smoother domes and matte creases.
+    Leather {
+        /// Pebble cell diameter, mm.
+        scale: f32,
+        /// Crease darkening and hide variation (0..=1).
+        contrast: f32,
+        /// Pebble definition and roughness separation (0..=1).
+        pebble: f32,
+        /// Pebble dome normal relief (0..=1).
+        bump: f32,
+    },
 }
 
 /// A material.
@@ -102,6 +146,12 @@ impl Material {
             Some(Procedural::Noise { scale, color, roughness }) => {
                 scale.is_finite() && (1e-3..=1e4).contains(scale) && unit(*color) && unit(*roughness)
             }
+            Some(
+                Procedural::Wood { scale, contrast, ring_warp: a, bump }
+                | Procedural::Stone { scale, contrast, veins: a, bump }
+                | Procedural::Fabric { scale, contrast, weave: a, bump }
+                | Procedural::Leather { scale, contrast, pebble: a, bump },
+            ) => scale.is_finite() && (1e-3..=1e4).contains(scale) && unit(*contrast) && unit(*a) && unit(*bump),
             None => true,
         };
         if !texture_ok {
@@ -130,7 +180,7 @@ impl Material {
 /// Trigon's built-in materials, in the order the library shows them. Values are typical measured
 /// ones (metal reflectances in linear RGB, plastics' index 1.5, glass 1.52).
 /// The categories the app groups the library under, in the order it shows them.
-pub const CATEGORIES: &[&str] = &["plastic", "metal", "glass", "rubber", "paint", "ceramic", "light"];
+pub const CATEGORIES: &[&str] = &["plastic", "metal", "glass", "wood", "stone", "fabric", "leather", "rubber", "paint", "ceramic", "light"];
 
 /// A library material's category, from the first word of its id.
 pub fn category_of(id: &str) -> &'static str {
@@ -138,6 +188,10 @@ pub fn category_of(id: &str) -> &'static str {
         "plastic" => "plastic",
         "aluminium" | "steel" | "chrome" | "gold" | "copper" | "brass" | "bronze" | "titanium" | "iron" | "zinc" | "nickel" | "silver" => "metal",
         "glass" | "acrylic" | "polycarbonate" => "glass",
+        "wood" | "bamboo" => "wood",
+        "stone" | "marble" | "granite" | "concrete" | "slate" | "terrazzo" => "stone",
+        "fabric" | "linen" | "cotton" | "denim" | "wool" | "canvas" => "fabric",
+        "leather" | "suede" => "leather",
         "rubber" | "silicone" => "rubber",
         "paint" => "paint",
         "ceramic" | "porcelain" => "ceramic",
@@ -152,6 +206,10 @@ pub fn library() -> Vec<Material> {
     let m = Material::base;
     let noise = |scale: f32, color: f32, roughness: f32| Some(Procedural::Noise { scale, color, roughness });
     let brushed = |strength: f32| Some(Procedural::Brushed { axis: [1.0, 0.0, 0.0], strength });
+    let wood = |scale: f32, contrast: f32, ring_warp: f32, bump: f32| Some(Procedural::Wood { scale, contrast, ring_warp, bump });
+    let stone = |scale: f32, contrast: f32, veins: f32, bump: f32| Some(Procedural::Stone { scale, contrast, veins, bump });
+    let fabric = |scale: f32, contrast: f32, weave: f32, bump: f32| Some(Procedural::Fabric { scale, contrast, weave, bump });
+    let leather = |scale: f32, contrast: f32, pebble: f32, bump: f32| Some(Procedural::Leather { scale, contrast, pebble, bump });
     let glass =
         |id: &str, name: &str, tint: [f32; 3], roughness: f32, ior: f32| Material { transmission: 1.0, ior, ..m(id, name, tint, 0.0, roughness) };
     let car = |id: &str, name: &str, c: [f32; 3]| Material { clearcoat: 1.0, clearcoat_roughness: 0.02, ..m(id, name, c, 0.0, 0.4) };
@@ -239,6 +297,83 @@ pub fn library() -> Vec<Material> {
         m("porcelain", "Porcelain", [0.85, 0.84, 0.80], 0.0, 0.1),
         m("ceramic-grey-matte", "Ceramic, grey matte", [0.35, 0.35, 0.35], 0.0, 0.7),
         Material { texture: noise(0.5, 0.05, 0.1), ..m("ceramic-terracotta", "Terracotta", [0.55, 0.20, 0.10], 0.0, 0.8) },
+        // Wood.
+        Material {
+            clearcoat: 0.15,
+            clearcoat_roughness: 0.25,
+            texture: wood(3.6, 0.52, 0.60, 0.35),
+            ..m("wood-oak", "Oak, natural", [0.44, 0.28, 0.14], 0.0, 0.55)
+        },
+        Material {
+            clearcoat: 0.28,
+            clearcoat_roughness: 0.18,
+            texture: wood(4.2, 0.58, 0.72, 0.30),
+            ..m("wood-walnut", "Walnut, oiled", [0.18, 0.09, 0.045], 0.0, 0.48)
+        },
+        Material {
+            clearcoat: 0.32,
+            clearcoat_roughness: 0.15,
+            texture: wood(3.0, 0.36, 0.48, 0.20),
+            ..m("wood-maple", "Maple, clear", [0.68, 0.52, 0.32], 0.0, 0.42)
+        },
+        Material {
+            clearcoat: 0.85,
+            clearcoat_roughness: 0.04,
+            texture: wood(3.8, 0.48, 0.65, 0.22),
+            ..m("wood-cherry", "Cherry, varnished", [0.34, 0.11, 0.045], 0.0, 0.38)
+        },
+        Material {
+            clearcoat: 0.12,
+            clearcoat_roughness: 0.28,
+            texture: wood(2.4, 0.42, 0.40, 0.25),
+            ..m("wood-ebony", "Ebony, satin", [0.055, 0.042, 0.036], 0.0, 0.44)
+        },
+        Material {
+            clearcoat: 0.22,
+            clearcoat_roughness: 0.20,
+            texture: wood(1.8, 0.32, 0.18, 0.22),
+            ..m("wood-bamboo", "Bamboo", [0.62, 0.47, 0.22], 0.0, 0.46)
+        },
+        // Stone.
+        Material {
+            clearcoat: 0.42,
+            clearcoat_roughness: 0.05,
+            texture: stone(14.0, 0.68, 0.88, 0.10),
+            ..m("stone-marble-white", "Marble, Carrara", [0.84, 0.83, 0.81], 0.0, 0.14)
+        },
+        Material {
+            clearcoat: 0.50,
+            clearcoat_roughness: 0.04,
+            texture: stone(15.0, 0.75, 0.90, 0.10),
+            ..m("stone-marble-black", "Marble, Nero", [0.035, 0.035, 0.040], 0.0, 0.12)
+        },
+        Material { texture: stone(1.4, 0.65, 0.10, 0.30), ..m("stone-granite", "Granite, speckled", [0.36, 0.35, 0.34], 0.0, 0.32) },
+        Material { texture: stone(3.2, 0.36, 0.08, 0.55), ..m("stone-concrete", "Concrete, architectural", [0.46, 0.45, 0.43], 0.0, 0.82) },
+        Material { texture: stone(4.5, 0.40, 0.22, 0.65), ..m("stone-slate", "Slate, dark", [0.11, 0.12, 0.14], 0.0, 0.64) },
+        Material {
+            clearcoat: 0.18,
+            clearcoat_roughness: 0.16,
+            texture: stone(2.4, 0.72, 0.05, 0.18),
+            ..m("stone-terrazzo", "Terrazzo, warm", [0.76, 0.72, 0.65], 0.0, 0.26)
+        },
+        // Fabric.
+        Material { texture: fabric(0.65, 0.44, 0.20, 0.58), ..m("fabric-linen", "Linen, natural", [0.68, 0.62, 0.52], 0.0, 0.88) },
+        Material { texture: fabric(0.55, 0.40, 0.20, 0.55), ..m("fabric-cotton-charcoal", "Cotton, charcoal", [0.11, 0.12, 0.13], 0.0, 0.86) },
+        Material { texture: fabric(0.60, 0.50, 0.80, 0.58), ..m("fabric-denim", "Denim, indigo", [0.07, 0.14, 0.29], 0.0, 0.84) },
+        Material { texture: fabric(0.90, 0.36, 0.15, 0.68), ..m("fabric-wool-grey", "Wool felt, grey", [0.34, 0.34, 0.35], 0.0, 0.94) },
+        Material { texture: fabric(0.72, 0.46, 0.30, 0.62), ..m("fabric-canvas-olive", "Canvas, olive", [0.19, 0.23, 0.12], 0.0, 0.88) },
+        Material { texture: fabric(0.95, 0.48, 0.75, 0.65), ..m("fabric-knit-red", "Knit, crimson", [0.42, 0.035, 0.045], 0.0, 0.86) },
+        // Leather.
+        Material { texture: leather(0.85, 0.42, 0.72, 0.58), ..m("leather-saddle", "Leather, saddle brown", [0.30, 0.12, 0.045], 0.0, 0.42) },
+        Material { texture: leather(0.78, 0.42, 0.78, 0.62), ..m("leather-black", "Leather, black pebbled", [0.032, 0.032, 0.035], 0.0, 0.38) },
+        Material { texture: leather(0.90, 0.38, 0.66, 0.50), ..m("leather-tan", "Leather, natural tan", [0.52, 0.30, 0.14], 0.0, 0.45) },
+        Material {
+            clearcoat: 0.22,
+            clearcoat_roughness: 0.20,
+            texture: leather(0.82, 0.42, 0.74, 0.55),
+            ..m("leather-burgundy", "Leather, oxblood", [0.18, 0.025, 0.030], 0.0, 0.32)
+        },
+        Material { texture: leather(0.40, 0.30, 0.38, 0.40), ..m("leather-suede", "Suede, charcoal", [0.13, 0.125, 0.12], 0.0, 0.88) },
         // Lights.
         light("light-white", "Light, white", [5.0, 5.0, 5.0]),
         light("light-warm", "Light, warm", [5.0, 3.6, 2.0]),
@@ -298,6 +433,10 @@ mod tests {
             ("emission", Material { emission: [f32::INFINITY, 0.0, 0.0], ..good.clone() }),
             ("brushing", Material { texture: Some(Procedural::Brushed { axis: [0.0; 3], strength: 0.5 }), ..good.clone() }),
             ("noise", Material { texture: Some(Procedural::Noise { scale: 0.0, color: 0.1, roughness: 0.1 }), ..good.clone() }),
+            ("wood", Material { texture: Some(Procedural::Wood { scale: -1.0, contrast: 0.5, ring_warp: 0.5, bump: 0.2 }), ..good.clone() }),
+            ("stone", Material { texture: Some(Procedural::Stone { scale: 4.0, contrast: 1.5, veins: 0.5, bump: 0.2 }), ..good.clone() }),
+            ("fabric", Material { texture: Some(Procedural::Fabric { scale: 1.5, contrast: 0.5, weave: f32::NAN, bump: 0.5 }), ..good.clone() }),
+            ("leather", Material { texture: Some(Procedural::Leather { scale: 2.0, contrast: 0.5, pebble: 0.5, bump: -0.1 }), ..good.clone() }),
             ("id", Material { id: String::new(), ..good.clone() }),
         ];
         for (what, m) in cases {
