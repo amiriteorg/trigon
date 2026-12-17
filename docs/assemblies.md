@@ -11,7 +11,11 @@ Save each part as a separate design. Keep the parent and its parts in the same p
 
 ## Update or recover a link
 
-Opening the parent keeps the geometry it saved. Reopen **Assembly…** to check source status. After editing and saving a part, use **Update** to refresh the linked definition and its instances together. Undo restores the previous geometry.
+Opening the parent keeps the geometry it saved. In **File → Assembly…**, use **Check for Changes** after saving edits in another document. Checking leaves the parent geometry and undo history alone.
+
+Use **Update** on one design to refresh all its instances. **Update Changed** refreshes the available designs marked **Update available** in one undo step. The count is the number of linked definitions, even if a part appears several times. Missing sources and sources whose status is unknown stay out of the batch.
+
+If a selected file cannot be read, Trigon keeps that design’s saved geometry and reports the failure alongside the successful updates. Check the warnings for joints that need attention. Undo restores the previous geometry for the whole batch.
 
 If the source moved or the system needs permission to read it, choose **Relink…** and pick the file again. Relinking affects every placement sharing that definition. A saved parent with embedded geometry can still be inspected while its source is missing. Keep the original part files when sharing the project so the recipient can edit and refresh them.
 
@@ -30,3 +34,5 @@ Run these commands in the same parent session. Paths here are examples and offse
 ```
 
 Pass the `component` ID from a link to `component.update_links` or pass that ID and a new `path` to `component.relink`. The interference option compares separate placements and skips pairs inside each top-level placement. Omit it to inspect internal overlaps too.
+
+To update several definitions together, pass their IDs in a single call, for example `["component.update_links", {"components": [2, 6]}]`. Inspect `updated`, `unchanged`, `failed` and `warnings` in the reply. If no selected file can be read, the command returns an error.

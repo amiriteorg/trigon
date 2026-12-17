@@ -93,3 +93,60 @@ fn flexible_so101_keeps_its_joints_and_bom_after_reopening() -> Result<(), Strin
     assert_eq!(driven["moved"], true, "{driven}");
     std::fs::remove_dir_all(dir).map_err(|e| e.to_string())
 }
+
+#[test]
+fn batch_update_keeps_unreadable_geometry_and_undoes_all_successes_together() -> Result<(), String> {
+    let dir = std::env::temp_dir().join(format!("trigon-batch-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let mut parent = Core::default();
+    let mut ids = Vec::new();
+    for (index, name) in ["left", "middle", "right"].iter().enumerate() {
+        let path = dir.join(format!("{name}.trigon"));
+        plate(&path, 10.0)?;
+        let placed = parent.execute("component.insert_design", &json!({"path":path,"translate":[index*50,0,0],"structure":true,"reuse":true}))?;
+        ids.push(placed["component"].clone());
+    }
+    let assembly = dir.join("cell.trigon");
+    parent.save(&assembly.to_string_lossy())?;
+    plate(&dir.join("left.trigon"), 20.0)?;
+    plate(&dir.join("middle.trigon"), 25.0)?;
+    plate(&dir.join("right.trigon"), 30.0)?;
+
+    let links = parent.execute("component.links", &json!({}))?;
+    assert_eq!(links["links"].as_array().map(Vec::len), Some(3));
+    for link in links["links"].as_array().ok_or("missing links")? {
+        assert_eq!(link["found"], true, "{link}");
+        assert_eq!(link["changed"], true, "{link}");
+    }
+    assert!((volume(&mut parent)? - 900.0).abs() < 1e-5);
+    // A selected file becomes unreadable between Check for Changes and Update Changed.
+    std::fs::write(dir.join("middle.trigon"), b"broken design").map_err(|e| e.to_string())?;
+    let steps = parent.execute("trigon.history", &json!({}))?["steps"].as_u64().ok_or("missing history")?;
+    let result = parent.execute("component.update_links", &json!({"components":ids}))?;
+    assert_eq!(result["updated"].as_array().map(Vec::len), Some(2), "{result}");
+    assert_eq!(result["failed"][0]["component"], ids[1], "{result}");
+    assert_eq!(result["failed"][0]["name"], "middle");
+    assert!(result["warnings"].as_array().is_some_and(|w| !w.is_empty()), "{result}");
+    assert_eq!(parent.execute("trigon.history", &json!({}))?["steps"], steps + 1);
+    assert!((volume(&mut parent)? - 1800.0).abs() < 1e-5);
+    parent.execute("edit.undo", &json!({}))?;
+    assert!((volume(&mut parent)? - 900.0).abs() < 1e-5);
+    parent.execute("edit.redo", &json!({}))?;
+    parent.save(&assembly.to_string_lossy())?;
+    parent.open(&assembly.to_string_lossy())?;
+    assert!((volume(&mut parent)? - 1800.0).abs() < 1e-5);
+    let links = parent.execute("component.links", &json!({}))?;
+    assert_eq!(links["links"].as_array().map(Vec::len), Some(3));
+    for link in links["links"].as_array().ok_or("missing links")? {
+        let expected = if link["component"] == ids[1] { json!(null) } else { json!(false) };
+        assert_eq!(link["changed"], expected, "{link}");
+    }
+    // A repaired source still needs an explicit update.
+    plate(&dir.join("middle.trigon"), 25.0)?;
+    let links = parent.execute("component.links", &json!({}))?;
+    assert_eq!(links["links"].as_array().map(Vec::len), Some(3));
+    for link in links["links"].as_array().ok_or("missing links")? {
+        assert_eq!(link["changed"], link["component"] == ids[1], "{link}");
+    }
+    std::fs::remove_dir_all(dir).map_err(|e| e.to_string())
+}

@@ -2397,14 +2397,27 @@ private struct AssemblySheet: View {
                     .disabled(placement.translation(document.units) == nil)
                 }
                 Section("Linked designs") {
-                    if links.isEmpty { Text("No linked designs").foregroundStyle(Theme.dim) }
+                    if working {
+                        ProgressView("Reading assembly…")
+                    } else {
+                        let changed = links.filter(\.needsUpdate).map(\.id)
+                        HStack {
+                            Button("Check for Changes") { Task { await checkSources() } }
+                            Button("Update Changed (\(changed.count))") {
+                                Task { await update(["components": changed]) }
+                            }
+                            .disabled(changed.isEmpty)
+                        }.buttonStyle(.bordered)
+                    }
+                    if let feedback { Text(feedback).font(Theme.font(.body)) }
+                    if !working && links.isEmpty && feedback == nil { Text("No linked designs").foregroundStyle(Theme.dim) }
                     ForEach(links) { link in
                         VStack(alignment: .leading, spacing: Theme.Space.sm) {
                             Text(link.name).font(Theme.font(.body, weight: .semibold))
                             Text(link.path).font(Theme.font(.caption)).foregroundStyle(Theme.dim)
                             Text(link.status).font(Theme.font(.body))
                             HStack {
-                                Button("Update") { Task { await update(link.id) } }
+                                Button("Update") { Task { await update(["component": link.id]) } }
                                 Button("Relink…") { replacing = link.id; picking = true }
                             }.buttonStyle(.bordered)
                         }
@@ -2417,7 +2430,6 @@ private struct AssemblySheet: View {
                         }
                     }
                 }
-                if let feedback { Text(feedback).font(Theme.font(.body)) }
             }
             .formStyle(.grouped)
             .disabled(working)
@@ -2431,7 +2443,7 @@ private struct AssemblySheet: View {
         #if os(macOS)
         .frame(minWidth: 450, minHeight: 480)
         #endif
-        .task { await reload() }
+        .task { await checkSources() }
         .fileImporter(isPresented: $picking, allowedContentTypes: Interchange.designExtensions.compactMap { UTType(filenameExtension: $0) }) { result in
             guard case .success(let url) = result else { return }
             let target = replacing
@@ -2445,22 +2457,31 @@ private struct AssemblySheet: View {
         }
     }
 
+    private func checkSources() async {
+        guard !working else { return }
+        working = true
+        defer { working = false }
+        feedback = nil
+        await reload()
+    }
+
     private func reload() async {
         let sources = await document.query("component.links")
         let bom = await document.query("assembly.bom")
         links = AssemblySource.list(sources)
         parts = document.occurrences.isEmpty ? [] : AssemblyPart.list(bom)
-        if sources == nil || bom == nil { feedback = "Couldn’t read the complete assembly." }
+        if sources == nil || bom == nil {
+            feedback = [feedback, "Couldn’t read the complete assembly."].compactMap { $0 }.joined(separator: "\n")
+        }
     }
 
-    private func update(_ id: Int) async {
+    private func update(_ params: [String: Any]) async {
+        guard !working else { return }
         working = true
         defer { working = false }
-        let answer = await document.run("component.update_links", ["component": id], undo: undo) as? [String: Any]
-        feedback = document.message ?? (answer?["warnings"] as? [String])?.first
-        if let updated = answer?["updated"] as? [String], feedback == nil {
-            feedback = updated.isEmpty ? "Already up to date." : "Updated " + updated.joined(separator: ", ")
-        }
+        feedback = nil
+        let answer = await document.run("component.update_links", params, undo: undo)
+        feedback = document.message ?? AssemblySource.updateFeedback(answer)
         await reload()
     }
 }
