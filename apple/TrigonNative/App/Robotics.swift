@@ -33,6 +33,28 @@ struct RobotJoint: Identifiable, Equatable {
     func drive(to value: Double) -> (String, [String: Any]) { ("joint.drive", ["joint": name, "value": value]) }
 }
 
+/// Feetech serial bus smart servo hardware variant for buildable starter robots.
+enum RobotServo: String, CaseIterable, Identifiable {
+    case sts3215 = "sts3215"
+    case sts3250 = "sts3250"
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .sts3215: "STS3215"
+        case .sts3250: "STS3250"
+        }
+    }
+
+    var spec: String {
+        switch self {
+        case .sts3215: "Feetech STS3215 · 30 kg·cm · PA+GF"
+        case .sts3250: "Feetech STS3250 · 50 kg·cm · CNC Al"
+        }
+    }
+}
+
 /// Built-in articulated robots anyone can build and simulate in one tap.
 enum RobotPreset: String, CaseIterable, Identifiable {
     case so101 = "so-101"
@@ -63,8 +85,8 @@ enum RobotPreset: String, CaseIterable, Identifiable {
     }
 
     /// Builds this robot in the active document (`clear: true` replaces an existing scene).
-    func build(clear: Bool = false) -> (String, [String: Any]) {
-        ("trigon.robot_build", ["preset": rawValue, "clear": clear])
+    func build(servo: RobotServo = .sts3215, clear: Bool = false) -> (String, [String: Any]) {
+        ("trigon.robot_build", ["preset": rawValue, "servo": servo.rawValue, "clear": clear])
     }
 }
 

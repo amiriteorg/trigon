@@ -175,10 +175,11 @@ impl TrigonTools {
             tool(
                 "robot_build",
                 "Build Robot",
-                "Build a complete articulated robot in one call from a starter preset (`so-101` 6-DOF desktop arm, `microduck` 14-DOF bipedal duck) OR a custom declarative spec (`name`, `links`, `joints`) in millimetres and degrees with PBR materials, joint limits and dynamics. Ready immediately for `robot_pose`, `robot_simulate`, `trigon_render` and `robot_export`.",
+                "Build a genuinely buildable, 3D-printable articulated robot in one call from a starter preset (`so-101` 6-DOF desktop arm, `microduck` 14-DOF bipedal duck) using exact Feetech `sts3215` (30 kg·cm) or `sts3250` (50 kg·cm CNC aluminum) servo hardware, OR a custom declarative spec (`name`, `links`, `joints`) in mm & degrees with B-rep contours (`rounded_plate`, `disc`, `tapered_arm`, `servo`, `servo_cradle`, `cone`, `torus`, `box`, `cylinder`, `sphere`, `mesh`), PBR materials, joint limits and dynamics. Ready immediately for `robot_pose`, `robot_simulate`, `trigon_render` and `robot_export`.",
                 object(
                     json!({
                         "preset": { "type": "string", "enum": ["so-101", "microduck"], "description": "Built-in starter robot preset: `so-101` (6-DOF arm) or `microduck` (14-DOF bipedal duck)." },
+                        "servo": { "type": "string", "enum": ["sts3215", "sts3250"], "description": "Feetech serial bus servo hardware: `sts3215` (12V, 30 kg·cm / 2.94 N·m, PA+GF charcoal, 55 g, default) or `sts3250` (12V, 50 kg·cm / 4.90 N·m, CNC anodized aluminum ribbed case, 74.5 g, heavier brackets)." },
                         "name": string("Robot name for a custom declarative spec."),
                         "clear": { "type": "boolean", "description": "Start from a clean empty document first (default false)." },
                         "grounded": { "type": "boolean", "description": "Ground the root link so moving chains simulate cleanly (default true)." },
@@ -186,7 +187,7 @@ impl TrigonTools {
                         "origin": { "type": "array", "description": "Root link world position [x, y, z] mm (custom spec)." },
                         "rpy": { "type": "array", "description": "Root link world orientation [roll, pitch, yaw] deg (custom spec)." },
                         "base_dir": string("Optional directory for resolving mesh part files in a custom spec."),
-                        "links": { "type": "array", "description": "Custom links: [{name, material?, color?: [r,g,b,a?], parts: [{kind: box|cylinder|sphere|mesh, size?|radius?|length?|file?, origin?: [x,y,z], rpy?: [r,p,y], material?, color?}]}]." },
+                        "links": { "type": "array", "description": "Custom links: [{name, material?, color?: [r,g,b,a?], parts: [{kind: box|cylinder|cone|torus|sphere|rounded_plate|disc|tapered_arm|servo|servo_cradle|mesh, size?|radius?|length?|c2c?|r_a?|r_b?|thickness?|model?|file?, origin?: [x,y,z], rpy?: [r,p,y], material?, color?}]}]." },
                         "joints": { "type": "array", "description": "Custom joints: [{name, type?: revolute|continuous|prismatic|fixed|planar|ball, parent, child, origin: [x,y,z], rpy?: [r,p,y], axis?: [x,y,z], limits?: [lo, hi] (deg/mm), effort?, velocity?, damping?, friction?}]." }
                     }),
                     &[],
@@ -1052,9 +1053,11 @@ You are connected to **Trigon**, a parametric CAD, robotics, multibody physics, 
 fn guide_text(topic: &str) -> &'static str {
     match topic {
         "so-101" => "\
-# SO-101 (6-DOF Desktop Arm)
-Build in one call:
-  robot_build({\"preset\": \"so-101\", \"clear\": true})
+# SO-101 (6-DOF Desktop Arm · Feetech STS3215 / STS3250)
+Build in one call (pass servo: \"sts3215\" or \"sts3250\"):
+  robot_build({\"preset\": \"so-101\", \"servo\": \"sts3215\", \"clear\": true})
+  robot_build({\"preset\": \"so-101\", \"servo\": \"sts3250\", \"clear\": true})
+Hardware: 6× Feetech STS3215 (30 kg·cm, PA+GF) or STS3250 (50 kg·cm, CNC aluminum ribbed) servos in pocketed 45.6×25.1 mm 3D-printable cradles with rear wire notches, double-shear tapered truss booms (4×M3 Ø14 mm BCD horn bolt circles + Ø10.2 mm rear idle bearing bores), 4×M5 desk flange, BusLinker USB-C/12V box, and TPU-padded pinch jaws.
 Joints: shoulder_pan (±110°), shoulder_lift (±100°), elbow_flex (±95°), wrist_flex (±95°), wrist_roll (±160°), gripper (-5..75°).
 Links: base (grounded), shoulder_link, upper_arm_link (116 mm), forearm_link (135 mm), wrist_link, gripper_base_link, moving_jaw_link.
 Simulate pick & place:
@@ -1066,9 +1069,11 @@ Export for ROS / MuJoCo:
   robot_export({\"format\": \"mjcf\", \"path\": \"/allowed/so101.xml\"})",
 
         "microduck" => "\
-# MicroDuck (14-DOF Bipedal Duck)
-Build in one call:
-  robot_build({\"preset\": \"microduck\", \"clear\": true})
+# MicroDuck (Open Duck Mini v2 · 14-DOF Biped · Feetech STS3215 / STS3250)
+Build in one call (pass servo: \"sts3215\" or \"sts3250\"):
+  robot_build({\"preset\": \"microduck\", \"servo\": \"sts3215\", \"clear\": true})
+  robot_build({\"preset\": \"microduck\", \"servo\": \"sts3250\", \"clear\": true})
+Hardware: 14× Feetech STS3215 or STS3250 servos in 3D-printable pocketed cradles & double-shear clevises, sculpted lofted duck head dome, dual brushed-aluminum camera eyes, lofted dual-mandible orange duck bill, temple ear antennas, lofted aerodynamic duck torso with Pi Zero 2 W / LiPo backpack, and 3-toed webbed orange duck feet on 3 mm TPU soles flush at Z=0.
 Joints (14 DOF):
   Head/Neck (4): neck_pitch, head_pitch, head_yaw, head_roll
   Left Leg (5): left_hip_yaw, left_hip_roll, left_hip_pitch, left_knee, left_ankle
@@ -1077,7 +1082,7 @@ Simulate walking gait:
   robot_simulate({\"preset\": \"walk_gait\", \"duration\": 2.0, \"step\": 0.002})
 Simulate duck head bob:
   robot_simulate({\"preset\": \"head_bob\", \"duration\": 1.5, \"step\": 0.002})
-Note: root torso is grounded at Z=202 mm by default so feet rest on Z=0 and all 14 joints animate cleanly; pass grounded:false for free-floating MuJoCo/Gazebo exports.",
+Note: root torso is grounded at Z=253.1 mm by default so TPU soles rest flush on Z=0 and all 14 joints animate cleanly; pass grounded:false for free-floating MuJoCo/Gazebo exports.",
 
         "robotics" => "\
 # Building Custom Robots with `robot_build`

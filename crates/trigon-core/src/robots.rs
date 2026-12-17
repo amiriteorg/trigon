@@ -3,6 +3,10 @@
 //! Shared by both the native iPadOS/macOS app (`trigon-core`) and the AI MCP / CLI server
 //! (`trigon`), so a robot built by an agent or loaded from a starter preset (`so-101`,
 //! `microduck`) or imported from URDF looks, moves, simulates and exports identically everywhere.
+//!
+//! Both starter presets are genuinely buildable, 3D-printable B-rep CAD assemblies built around
+//! exact **Feetech STS3215** (`30 kg·cm`, PA+GF charcoal case) and **Feetech STS3250**
+//! (`50 kg·cm`, CNC anodized aluminum ribbed case) serial bus servo hardware.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
@@ -11,29 +15,26 @@ use serde_json::{Value, json};
 use solidcraft_engine::Session;
 use trigon_studio::{Material, Studio, Target};
 
-use crate::urdf::{self, Frame, Geometry, IDENTITY, Joint, Link, Robot, Visual};
+use crate::robot_cad::{
+    self, CadGeometry, CadPart, EllipseSection, Hole2D, PartFinish, ServoModel, Slot2D, bolt_circle, centered_servo_frame, double_shear_boom,
+    double_shear_clevis, frame_from_xz, horn_bolt_holes, horn_flush_servo_frame, normalize3, servo_cradle, servo_unit, sts,
+};
+use crate::urdf::{self, Frame, IDENTITY, Joint, Link, Robot, Visual};
 
 /// Built-in robot archetypes anyone (or any AI agent) can spawn in one call.
 pub const PRESETS: &[&str] = &["so-101", "microduck"];
 
+/// Supported Feetech serial bus servo hardware variants.
+pub const SERVOS: &[&str] = &["sts3215", "sts3250"];
+
 /// Built-in motion simulation presets matched automatically to the robot's joints.
 pub const MOTION_PRESETS: &[&str] = &["gravity_drop", "wave", "pick_and_place", "walk_gait", "head_bob", "auto"];
-
-/// A single geometric primitive or mesh inside a procedural link.
-#[derive(Clone, Debug)]
-struct SpecPart {
-    geometry: Geometry,
-    origin: Frame,
-    /// Either a studio library material id (e.g. `"aluminium-brushed"`) or custom sRGB RGBA.
-    material_id: Option<String>,
-    color: Option<[f32; 4]>,
-}
 
 /// A link in a declarative robot specification (units: mm, radians internally).
 #[derive(Clone, Debug)]
 struct SpecLink {
     name: String,
-    parts: Vec<SpecPart>,
+    parts: Vec<CadPart>,
 }
 
 /// A robot specification ready to be instantiated into a `Session` + `Studio`.
@@ -42,16 +43,18 @@ struct RobotSpec {
     name: String,
     root_origin: Frame,
     grounded: bool,
+    servo: Option<ServoModel>,
+    servo_count: usize,
     links: Vec<SpecLink>,
     joints: Vec<Joint>,
 }
 
 /// Adopt a studio library material or custom RGBA colour and assign it to `bodies`.
-fn apply_appearance(studio: &mut Studio, bodies: &[String], material_id: Option<&str>, color: Option<[f32; 4]>, label: Option<&str>) {
+fn apply_appearance(studio: &mut Studio, bodies: &[String], finish: &PartFinish, label: Option<&str>) {
     if bodies.is_empty() {
         return;
     }
-    let resolved_id = if let Some(id) = material_id {
+    let resolved_id = if let Some(id) = finish.material_id.as_deref() {
         if let Some(lib_mat) = trigon_studio::material::library().into_iter().find(|m| m.id == id) {
             Some(studio.adopt(&lib_mat))
         } else if studio.materials.iter().any(|m| m.id == id) {
@@ -63,7 +66,7 @@ fn apply_appearance(studio: &mut Studio, bodies: &[String], material_id: Option<
         None
     };
     let final_id = resolved_id.or_else(|| {
-        let rgba = color?;
+        let rgba = finish.color?;
         let r8 = (rgba[0].clamp(0.0, 1.0) * 255.0).round() as u8;
         let g8 = (rgba[1].clamp(0.0, 1.0) * 255.0).round() as u8;
         let b8 = (rgba[2].clamp(0.0, 1.0) * 255.0).round() as u8;
@@ -77,10 +80,10 @@ fn apply_appearance(studio: &mut Studio, bodies: &[String], material_id: Option<
             name,
             base_color: lin,
             metallic: 0.04,
-            roughness: if transmission > 0.0 { 0.12 } else { 0.42 },
+            roughness: if transmission > 0.0 { 0.12 } else { 0.38 },
             ior: 1.5,
-            clearcoat: if r8 < 35 && g8 < 35 && b8 < 35 { 0.3 } else { 0.0 },
-            clearcoat_roughness: 0.08,
+            clearcoat: if r8 < 45 && g8 < 45 && b8 < 45 { 0.25 } else { 0.08 },
+            clearcoat_roughness: 0.14,
             transmission,
             emission: [0.0; 3],
             texture: None,
@@ -137,6 +140,7 @@ fn instantiate_spec(session: &mut Session, studio: &mut Studio, spec: &RobotSpec
     let mut warnings: Vec<String> = Vec::new();
     let run = |s: &mut Session, command: &str, params: Value| s.execute(command, &params).map_err(|e| format!("{command}: {e}"));
     let mut used_names: HashSet<String> = HashSet::new();
+    let mut sketch_counter: usize = 0;
     // Extra mesh occurrences on a link, rigidly welded to the link's primary occurrence.
     let mut extra_mesh_welds: Vec<(String, String)> = Vec::new();
 
@@ -144,46 +148,11 @@ fn instantiate_spec(session: &mut Session, studio: &mut Studio, spec: &RobotSpec
         let at = frames.get(&link.name).copied().unwrap_or(IDENTITY);
         let mut bodies: Vec<String> = Vec::new();
         let mut mesh_component: Option<String> = None;
-        let mut fresh = |base: &str| {
-            let mut name = base.to_string();
-            let mut k = 2usize;
-            while !used_names.insert(name.clone()) {
-                name = format!("{base} {k}");
-                k += 1;
-            }
-            name
-        };
 
         for (v_idx, part) in link.parts.iter().enumerate() {
             let place = urdf::mul(&at, &part.origin);
             let made: Option<Vec<String>> = match &part.geometry {
-                Geometry::Box([x, y, z]) => {
-                    let name = fresh(&link.name);
-                    run(
-                        session,
-                        "solid.box",
-                        json!({ "length": x, "width": y, "height": z, "corner": [-x / 2.0, -y / 2.0, -z / 2.0], "operation": "new", "body_name": name }),
-                    )?;
-                    run(session, "solid.move", json!({ "bodies": [name.clone()], "matrix": urdf::rows(&place) }))?;
-                    Some(vec![name])
-                }
-                Geometry::Cylinder { radius, length } => {
-                    let name = fresh(&link.name);
-                    run(
-                        session,
-                        "solid.cylinder",
-                        json!({ "radius": radius, "height": length, "base": [0.0, 0.0, -length / 2.0], "operation": "new", "body_name": name }),
-                    )?;
-                    run(session, "solid.move", json!({ "bodies": [name.clone()], "matrix": urdf::rows(&place) }))?;
-                    Some(vec![name])
-                }
-                Geometry::Sphere { radius } => {
-                    let name = fresh(&link.name);
-                    run(session, "solid.sphere", json!({ "radius": radius, "operation": "new", "body_name": name }))?;
-                    run(session, "solid.move", json!({ "bodies": [name.clone()], "matrix": urdf::rows(&place) }))?;
-                    Some(vec![name])
-                }
-                Geometry::Mesh { file, scale } => {
+                CadGeometry::Mesh { file, scale } => {
                     let found = mesh_dir.and_then(|d| resolve_urdf_mesh(d, file)).or_else(|| {
                         let p = Path::new(file);
                         p.is_file().then(|| p.to_path_buf())
@@ -199,7 +168,6 @@ fn instantiate_spec(session: &mut Session, studio: &mut Studio, spec: &RobotSpec
                                 .or_else(|| r["occurrence"].as_str().map(Value::from))
                                 .ok_or("the mesh came in without an occurrence")?;
                             let comp_id = r["component"].as_u64();
-                            // Collect bodies belonging to the newly imported mesh component for scaling & colouring.
                             let imported_bodies = component_bodies(session, comp_id, r["component_name"].as_str())?;
                             if needs_scale
                                 && !imported_bodies.is_empty()
@@ -212,7 +180,7 @@ fn instantiate_spec(session: &mut Session, studio: &mut Studio, spec: &RobotSpec
                                 warnings.push(format!("{}: mesh scale {scale:?} could not be applied ({err})", link.name));
                             }
                             run(session, "occurrence.move", json!({ "occurrence": occ, "space": "world", "matrix": urdf::rows(&place) }))?;
-                            apply_appearance(studio, &imported_bodies, part.material_id.as_deref(), part.color, Some(&link.name));
+                            apply_appearance(studio, &imported_bodies, &part.finish, Some(&link.name));
                             if mesh_component.is_none() {
                                 mesh_component = comp_id.map(|c| c.to_string()).or_else(|| r["component_name"].as_str().map(str::to_owned));
                             } else if let Some(occ_name) = occurrence_name_for_component(session, comp_id, r["component_name"].as_str())? {
@@ -223,16 +191,34 @@ fn instantiate_spec(session: &mut Session, studio: &mut Studio, spec: &RobotSpec
                     }
                     None
                 }
+                other => {
+                    let mut fresh = |base: &str| {
+                        let mut name = base.to_string();
+                        let mut k = 2usize;
+                        while !used_names.insert(name.clone()) {
+                            name = format!("{base} {k}");
+                            k += 1;
+                        }
+                        name
+                    };
+                    let name = robot_cad::execute_cad_geometry(session, other, &place, &link.name, &mut fresh, &mut sketch_counter)?;
+                    Some(vec![name])
+                }
             };
             if let Some(part_bodies) = made {
-                apply_appearance(studio, &part_bodies, part.material_id.as_deref(), part.color, Some(&link.name));
+                apply_appearance(studio, &part_bodies, &part.finish, Some(&link.name));
                 bodies.extend(part_bodies);
             }
         }
 
         // A link with nothing to show still participates in its joints via a tiny hidden 2 mm cube.
         if bodies.is_empty() && mesh_component.is_none() {
-            let name = fresh(&link.name);
+            let mut name = link.name.clone();
+            let mut k = 2usize;
+            while !used_names.insert(name.clone()) {
+                name = format!("{} {k}", link.name);
+                k += 1;
+            }
             run(
                 session,
                 "solid.box",
@@ -248,7 +234,7 @@ fn instantiate_spec(session: &mut Session, studio: &mut Studio, spec: &RobotSpec
             None => {
                 let first = bodies.remove(0);
                 let r = run(session, "component.from_bodies", json!({ "bodies": [first] }))?;
-                let made = r["components"][0]["id"].as_u64().map(|c| c.to_string()).or_else(|| r["components"][0].as_u64().map(|c| c.to_string()));
+                let made = r["components"][0]["id"].as_u64().map(|c| c.to_string());
                 made.unwrap_or(first)
             }
         };
@@ -263,6 +249,11 @@ fn instantiate_spec(session: &mut Session, studio: &mut Studio, spec: &RobotSpec
         if !bodies.is_empty() {
             run(session, "component.move_bodies", json!({ "bodies": bodies, "component": link.name }))?;
         }
+    }
+
+    // Keep all helper construction sketches hidden so the assembly renders spotless.
+    if sketch_counter > 0 {
+        let _ = session.execute("browser.visibility", &json!({ "folder": "sketches", "visible": false }));
     }
 
     let list = run(session, "component.list", json!({}))?;
@@ -346,7 +337,7 @@ fn instantiate_spec(session: &mut Session, studio: &mut Studio, spec: &RobotSpec
         run(session, "occurrence.ground", json!({ "occurrence": base, "grounded": true }))?;
     }
 
-    Ok(json!({
+    let mut summary = json!({
         "robot": spec.name,
         "root": root,
         "grounded": spec.grounded,
@@ -354,7 +345,14 @@ fn instantiate_spec(session: &mut Session, studio: &mut Studio, spec: &RobotSpec
         "joints": joint_names.len(),
         "joint_names": joint_names,
         "warnings": warnings,
-    }))
+    });
+    if let (Some(servo), Some(obj)) = (spec.servo, summary.as_object_mut()) {
+        obj.insert("servo".into(), json!(servo.code()));
+        obj.insert("servo_display".into(), json!(servo.display_name()));
+        obj.insert("servo_count".into(), json!(spec.servo_count));
+        obj.insert("estimated_servo_mass_g".into(), json!(servo.mass_g() * (spec.servo_count as f64)));
+    }
+    Ok(summary)
 }
 
 fn mesh_units_for_scale(scale: [f64; 3]) -> (&'static str, bool) {
@@ -419,6 +417,8 @@ pub fn import_urdf(session: &mut Session, studio: &mut Studio, p: &Value) -> Res
         name: robot.name,
         root_origin: IDENTITY,
         grounded,
+        servo: None,
+        servo_count: 0,
         links: robot
             .links
             .into_iter()
@@ -427,7 +427,7 @@ pub fn import_urdf(session: &mut Session, studio: &mut Studio, p: &Value) -> Res
                 parts: l
                     .visuals
                     .into_iter()
-                    .map(|v: Visual| SpecPart { geometry: v.geometry, origin: v.origin, material_id: None, color: v.color })
+                    .map(|v: Visual| CadPart::new(CadGeometry::from(v.geometry), v.origin, PartFinish { material_id: None, color: v.color }))
                     .collect(),
             })
             .collect(),
@@ -437,7 +437,7 @@ pub fn import_urdf(session: &mut Session, studio: &mut Studio, p: &Value) -> Res
 }
 
 // ============================================================================
-// Procedural Robot Builder + Built-In Archetypes (SO-101, MicroDuck)
+// Procedural Robot Builder + Buildable Engineering Archetypes (SO-101, MicroDuck)
 // ============================================================================
 
 fn deg(d: f64) -> f64 {
@@ -480,28 +480,7 @@ fn scale_spec(spec: &mut RobotSpec, s: f64) {
     }
     for link in &mut spec.links {
         for p in &mut link.parts {
-            for i in 0..3 {
-                p.origin[i][3] *= s;
-            }
-            match &mut p.geometry {
-                Geometry::Box(sz) => {
-                    sz[0] *= s;
-                    sz[1] *= s;
-                    sz[2] *= s;
-                }
-                Geometry::Cylinder { radius, length } => {
-                    *radius *= s;
-                    *length *= s;
-                }
-                Geometry::Sphere { radius } => {
-                    *radius *= s;
-                }
-                Geometry::Mesh { scale, .. } => {
-                    scale[0] *= s;
-                    scale[1] *= s;
-                    scale[2] *= s;
-                }
-            }
+            p.scale(s);
         }
     }
     for j in &mut spec.joints {
@@ -515,24 +494,6 @@ fn scale_spec(spec: &mut RobotSpec, s: f64) {
             *hi *= s;
         }
     }
-}
-
-/// Helper for concisely authoring multi-part robot archetypes.
-fn box_part(size: [f64; 3], xyz: [f64; 3], rpy_deg: [f64; 3], mat: Option<&str>, color: Option<[f32; 4]>) -> SpecPart {
-    SpecPart { geometry: Geometry::Box(size), origin: urdf::origin_from_xyz_rpy(xyz, rpy_deg.map(deg)), material_id: mat.map(str::to_owned), color }
-}
-
-fn cyl_part(radius: f64, length: f64, xyz: [f64; 3], rpy_deg: [f64; 3], mat: Option<&str>, color: Option<[f32; 4]>) -> SpecPart {
-    SpecPart {
-        geometry: Geometry::Cylinder { radius, length },
-        origin: urdf::origin_from_xyz_rpy(xyz, rpy_deg.map(deg)),
-        material_id: mat.map(str::to_owned),
-        color,
-    }
-}
-
-fn sph_part(radius: f64, xyz: [f64; 3], mat: Option<&str>, color: Option<[f32; 4]>) -> SpecPart {
-    SpecPart { geometry: Geometry::Sphere { radius }, origin: urdf::origin_from_xyz_rpy(xyz, [0.0; 3]), material_id: mat.map(str::to_owned), color }
 }
 
 fn rev_joint(name: &str, parent: &str, child: &str, xyz: [f64; 3], axis: [f64; 3], limits_deg: (f64, f64), dynamics: (f64, f64, f64)) -> Joint {
@@ -552,174 +513,520 @@ fn rev_joint(name: &str, parent: &str, child: &str, xyz: [f64; 3], axis: [f64; 3
     }
 }
 
-/// Parametric **SO-101** (LeRobot / TheRobotStudio SO-ARM101) 6-DOF desktop follower arm.
+/// Buildable **SO-101** (LeRobot / TheRobotStudio SO-ARM101) 6-DOF desktop follower arm.
 ///
-/// Proportions follow real SO-101 hardware (Feetech STS3215 servos, 116 mm upper arm, 135 mm
-/// forearm, 6 revolute joints: `shoulder_pan`, `shoulder_lift`, `elbow_flex`, `wrist_flex`,
-/// `wrist_roll`, `gripper`), posed upright in its iconic ready L-stance above Z = 0.
-fn so101_spec(grounded: bool) -> RobotSpec {
-    let shell = Some([0.92, 0.91, 0.88, 1.0]); // Matte warm-white 3D-printed PLA
-    let servo = Some([0.14, 0.15, 0.17, 1.0]); // Feetech STS3215 dark charcoal body
-    let accent = Some([0.96, 0.36, 0.08, 1.0]); // Signal orange horns & jaw pads
-    let metal = Some("aluminium-brushed");
-    let rubber = Some("rubber-black");
+/// Built around 6 exact **Feetech STS3215** (`30 kg·cm`) or **STS3250** (`50 kg·cm`) serial bus
+/// servos with:
+/// - Flanged 4×M5 desk-clamp pedestal + rear BusLinker USB-C/12V controller housing
+/// - Pocketed 3D-printable servo cradles (`45.6 × 25.1 mm` clearance + rear cable exit slots)
+/// - Double-shear `TaperedArm` upper arm (`116 mm`) & forearm (`135 mm`) with `4×M3` (`Ø14 mm` BCD)
+///   horn bolt circles, `Ø10.2 mm` rear idle bearing bores, stadium lightening truss windows, and
+///   brushed-aluminum cross tie spacers
+/// - Double-shear wrist U-clevis, axial wrist roll drive, and contoured TPU-padded pinch jaws.
+fn so101_spec(servo: ServoModel, grounded: bool) -> RobotSpec {
+    let wall = servo.bracket_wall();
+    let shell = PartFinish::rgb(0.93, 0.92, 0.89); // Matte warm ceramic-white 3D-printed PETG/PLA
+    let trim = PartFinish::rgb(0.22, 0.24, 0.28); // Satin dark graphite controller & trim
+    let accent = PartFinish::rgb(0.96, 0.36, 0.08); // Industrial signal-orange moving jaw & accents
+    let metal = PartFinish::mat("aluminium-brushed");
+    let steel = PartFinish::mat("steel-stainless");
+    let brass = PartFinish::mat("brass");
+    let rubber = PartFinish::mat("rubber-black");
+
+    // --- Link 1: Base pedestal + shoulder_pan servo + rear BusLinker controller enclosure ---
+    let pan_f = horn_flush_servo_frame([0.0, 0.0, 61.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
+    let mut base_parts = vec![
+        // Anti-slip rubber base ring (`Z ∈ [0, 2]`)
+        CadPart::new(
+            CadGeometry::Disc { radius: 54.0, thickness: 2.0, holes: Vec::new(), slots: Vec::new() },
+            urdf::origin_from_xyz_rpy([0.0, 0.0, 1.0], [0.0; 3]),
+            rubber.clone(),
+        ),
+        // 4×M5 desk-mount circular flange (`Z ∈ [2, 9]`) with scalloped lightening slots
+        CadPart::new(
+            CadGeometry::Disc {
+                radius: 54.0,
+                thickness: 7.0,
+                holes: bolt_circle(0.0, 0.0, 45.5, 4, 2.75, 45.0),
+                slots: vec![
+                    Slot2D { p0: [24.0, -7.0], p1: [24.0, 7.0], width: 8.0 },
+                    Slot2D { p0: [-7.0, 28.0], p1: [7.0, 28.0], width: 8.0 },
+                    Slot2D { p0: [-7.0, -28.0], p1: [7.0, -28.0], width: 8.0 },
+                ],
+            },
+            urdf::origin_from_xyz_rpy([0.0, 0.0, 5.5], [0.0; 3]),
+            shell.clone(),
+        ),
+        // Tapered conical turret riser (`Z ∈ [9, 23]`)
+        CadPart::new(
+            CadGeometry::Cone { radius: 44.0, top_radius: 36.0, height: 14.0 },
+            urdf::origin_from_xyz_rpy([0.0, 0.0, 16.0], [0.0; 3]),
+            shell.clone(),
+        ),
+        // Low-profile open-back C-cradle clamping shoulder_pan while showing STS3250 heatsink ribs
+        servo_cradle(pan_f, wall, 16.5, -24.5, true, shell.clone()),
+        // Rear support deck + BusLinker serial servo controller housing (`X ∈ [-70, -35]`)
+        CadPart::new(
+            CadGeometry::RoundedPlate {
+                x: 38.0,
+                y: 46.0,
+                z: 7.0,
+                radius: 5.0,
+                taper_deg: 0.0,
+                holes: vec![Hole2D { cx: -12.0, cy: 16.0, r: 2.75 }, Hole2D { cx: -12.0, cy: -16.0, r: 2.75 }],
+                slots: Vec::new(),
+            },
+            urdf::origin_from_xyz_rpy([-52.0, 0.0, 5.5], [0.0; 3]),
+            shell.clone(),
+        ),
+        CadPart::new(
+            CadGeometry::RoundedPlate { x: 34.0, y: 42.0, z: 24.0, radius: 4.0, taper_deg: 0.0, holes: Vec::new(), slots: Vec::new() },
+            urdf::origin_from_xyz_rpy([-53.0, 0.0, 21.0], [0.0; 3]),
+            trim.clone(),
+        ),
+        // USB-C data port bezel & brass 12V DC barrel power jack on rear panel
+        CadPart::new(
+            CadGeometry::RoundedPlate { x: 3.0, y: 11.0, z: 5.5, radius: 2.2, taper_deg: 0.0, holes: Vec::new(), slots: Vec::new() },
+            urdf::origin_from_xyz_rpy([-70.2, -9.5, 20.0], [0.0; 3]),
+            metal.clone(),
+        ),
+        CadPart::new(CadGeometry::Cylinder { radius: 4.8, length: 4.5 }, urdf::origin_from_xyz_rpy([-70.5, 9.5, 20.0], [0.0, deg(90.0), 0.0]), brass),
+    ];
+    // 4×M5 stainless steel socket-head cap screws seated on the base flange
+    for h in bolt_circle(0.0, 0.0, 45.5, 4, 2.75, 45.0) {
+        base_parts.push(CadPart::new(
+            CadGeometry::Cylinder { radius: 4.0, length: 2.6 },
+            urdf::origin_from_xyz_rpy([h.cx, h.cy, 10.3], [0.0; 3]),
+            steel.clone(),
+        ));
+    }
+    base_parts.extend(servo_unit(servo, pan_f));
+
+    // --- Link 2: Shoulder turret + horizontal shoulder_lift servo (horn faces -Y toward hero camera!) ---
+    let lift_f = centered_servo_frame([12.0, 0.0, 44.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]);
+    let mut shoulder_parts = vec![
+        // Horn-bolted circular turret disc (`4×M3` on Ø14 mm BCD + center spline screw clearance)
+        CadPart::new(
+            CadGeometry::Disc { radius: 26.0, thickness: wall, holes: horn_bolt_holes(0.0, 0.0, true), slots: Vec::new() },
+            urdf::origin_from_xyz_rpy([0.0, 0.0, wall * 0.5], [0.0; 3]),
+            shell.clone(),
+        ),
+        // Sculpted turret bridge pedestal connecting disc cleanly into shoulder_lift cradle
+        CadPart::new(
+            CadGeometry::RoundedPlate {
+                x: 32.0,
+                y: 26.0,
+                z: 10.0,
+                radius: 4.0,
+                taper_deg: 0.0,
+                holes: vec![Hole2D { cx: 0.0, cy: 0.0, r: 5.5 }],
+                slots: Vec::new(),
+            },
+            urdf::origin_from_xyz_rpy([8.0, 0.0, wall + 4.0], [0.0; 3]),
+            shell.clone(),
+        ),
+        servo_cradle(lift_f, wall, 15.5, -17.5, true, shell.clone()),
+    ];
+    shoulder_parts.extend(servo_unit(servo, lift_f));
+
+    // --- Link 3: Upper arm (`116 mm` c2c double-shear truss boom + elbow_flex servo) ---
+    let upper_clevis_f = centered_servo_frame([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]);
+    let elbow_f = centered_servo_frame([0.0, 0.0, 116.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]);
+    let mut upper_parts = double_shear_boom(upper_clevis_f, wall, 80.0, 16.5, 14.5, 2, &[36.0, 72.0], shell.clone(), metal.clone());
+    // Inner saddle strictly between cheeks (`INNER_CLEVIS_SPAN - 0.4`) so zero outer-face Z-fighting!
+    upper_parts.push(CadPart::new(
+        CadGeometry::RoundedPlate {
+            x: 27.0,
+            y: sts::INNER_CLEVIS_SPAN - 0.4,
+            z: wall + 2.0,
+            radius: 3.5,
+            taper_deg: 0.0,
+            holes: vec![Hole2D { cx: 0.0, cy: 0.0, r: 5.0 }],
+            slots: Vec::new(),
+        },
+        urdf::origin_from_xyz_rpy([0.0, -(sts::CENTERED_HORN_Z + sts::CENTERED_IDLE_Z) * 0.5, 79.0], [0.0; 3]),
+        shell.clone(),
+    ));
+    upper_parts.push(servo_cradle(elbow_f, wall, 15.5, -17.5, true, shell.clone()));
+    upper_parts.extend(servo_unit(servo, elbow_f));
+
+    // --- Link 4: Forearm (`135 mm` c2c double-shear truss boom + wrist_flex servo) ---
+    let forearm_clevis_f = centered_servo_frame([0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, -1.0, 0.0]);
+    let wflex_f = centered_servo_frame([135.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, -1.0, 0.0]);
+    let mut forearm_parts = double_shear_boom(forearm_clevis_f, wall, 98.0, 15.5, 13.5, 2, &[44.0, 88.0], shell.clone(), metal.clone());
+    forearm_parts.push(CadPart::new(
+        CadGeometry::RoundedPlate {
+            x: 25.0,
+            y: sts::INNER_CLEVIS_SPAN - 0.4,
+            z: wall + 2.0,
+            radius: 3.5,
+            taper_deg: 0.0,
+            holes: vec![Hole2D { cx: 0.0, cy: 0.0, r: 5.0 }],
+            slots: Vec::new(),
+        },
+        frame_from_xz([97.0, -(sts::CENTERED_HORN_Z + sts::CENTERED_IDLE_Z) * 0.5, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]),
+        shell.clone(),
+    ));
+    forearm_parts.push(servo_cradle(wflex_f, wall, 15.5, -17.5, true, shell.clone()));
+    forearm_parts.extend(servo_unit(servo, wflex_f));
+
+    // --- Link 5: Wrist double-shear clevis + axial wrist_roll servo (`X = 68.0`) ---
+    let wclevis_f = centered_servo_frame([0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, -1.0, 0.0]);
+    let wroll_f = horn_flush_servo_frame([68.0, 0.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let mut wrist_parts = double_shear_clevis(wclevis_f, wall, 16.0, 14.0, 12.0, shell.clone());
+    wrist_parts.push(servo_cradle(wroll_f, wall, 16.5, -24.0, true, shell.clone()));
+    wrist_parts.extend(servo_unit(servo, wroll_f));
+
+    // --- Link 6: Gripper palm + 6th servo + sculpted fixed lower finger with TPU grip pad ---
+    let grip_f = centered_servo_frame([42.0, 12.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
+    let mut grip_base_parts = vec![
+        // Horn-bolted wrist roll flange (`4×M3` on Ø14 mm BCD)
+        CadPart::new(
+            CadGeometry::Disc { radius: 18.0, thickness: wall, holes: horn_bolt_holes(0.0, 0.0, true), slots: Vec::new() },
+            frame_from_xz([wall * 0.5, 0.0, 0.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]),
+            shell.clone(),
+        ),
+        // Palm bridge connecting wrist collar cleanly to gripper servo cradle & lower jaw root
+        CadPart::new(
+            CadGeometry::RoundedPlate {
+                x: 42.0,
+                y: 34.0,
+                z: 14.0,
+                radius: 4.5,
+                taper_deg: 0.0,
+                holes: vec![Hole2D { cx: -8.0, cy: -6.0, r: 4.5 }],
+                slots: Vec::new(),
+            },
+            urdf::origin_from_xyz_rpy([23.0, -3.0, 0.0], [0.0; 3]),
+            shell.clone(),
+        ),
+        servo_cradle(grip_f, wall, 15.5, -17.5, true, shell.clone()),
+        // Sculpted tapered lower fixed finger with weight-relief truss slot
+        CadPart::new(
+            CadGeometry::TaperedArm {
+                c2c: 64.0,
+                r_a: 9.5,
+                r_b: 5.0,
+                thickness: 18.0,
+                holes: vec![Hole2D { cx: 0.0, cy: 0.0, r: 3.0 }],
+                slots: vec![Slot2D { p0: [16.0, 0.0], p1: [44.0, 0.0], width: 6.5 }],
+            },
+            urdf::origin_from_xyz_rpy([40.0, -14.0, 0.0], [0.0, 0.0, deg(2.5)]),
+            shell.clone(),
+        ),
+        // Matte-black TPU anti-slip grip pad along inner face of fixed finger
+        CadPart::new(
+            CadGeometry::RoundedPlate { x: 38.0, y: 4.0, z: 16.0, radius: 1.4, taper_deg: 0.0, holes: Vec::new(), slots: Vec::new() },
+            urdf::origin_from_xyz_rpy([82.0, -6.5, 0.0], [0.0, 0.0, deg(2.5)]),
+            rubber.clone(),
+        ),
+    ];
+    grip_base_parts.extend(servo_unit(servo, grip_f));
+
+    // --- Link 7: Double-shear moving pinch jaw with clean 10 mm parallel ready pinch gap ---
+    let jaw_clevis_f = centered_servo_frame([0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
+    let mut moving_jaw_parts = double_shear_clevis(jaw_clevis_f, wall, 14.0, 13.0, 9.0, accent.clone());
+    moving_jaw_parts.push(CadPart::new(
+        CadGeometry::TaperedArm {
+            c2c: 44.0,
+            r_a: 8.5,
+            r_b: 5.0,
+            thickness: 18.0,
+            holes: Vec::new(),
+            slots: vec![Slot2D { p0: [12.0, 0.0], p1: [30.0, 0.0], width: 5.5 }],
+        },
+        urdf::origin_from_xyz_rpy([20.0, -1.5, 0.0], [0.0, 0.0, deg(-3.5)]),
+        accent,
+    ));
+    moving_jaw_parts.push(CadPart::new(
+        CadGeometry::RoundedPlate { x: 34.0, y: 4.0, z: 16.0, radius: 1.4, taper_deg: 0.0, holes: Vec::new(), slots: Vec::new() },
+        urdf::origin_from_xyz_rpy([44.0, -7.8, 0.0], [0.0, 0.0, deg(-3.5)]),
+        rubber,
+    ));
 
     let links = vec![
-        // Grounded weighted pedestal + base STS3215 servo + rear controller box
-        SpecLink {
-            name: "base".into(),
-            parts: vec![
-                cyl_part(52.0, 12.0, [0.0, 0.0, 6.0], [0.0; 3], None, servo),
-                cyl_part(42.0, 14.0, [0.0, 0.0, 19.0], [0.0; 3], None, shell),
-                box_part([44.0, 26.0, 34.0], [0.0, 0.0, 38.0], [0.0; 3], None, servo),
-                box_part([36.0, 42.0, 22.0], [-42.0, 0.0, 23.0], [0.0; 3], None, shell),
-                cyl_part(13.0, 8.0, [0.0, 0.0, 58.0], [0.0; 3], None, accent),
-            ],
-        },
-        // Shoulder turret rotating about Z + shoulder-lift servo housing
-        SpecLink {
-            name: "shoulder_link".into(),
-            parts: vec![
-                cyl_part(30.0, 10.0, [0.0, 0.0, 5.0], [0.0; 3], None, shell),
-                box_part([34.0, 46.0, 36.0], [6.0, 0.0, 28.0], [0.0; 3], None, shell),
-                box_part([26.0, 44.0, 34.0], [12.0, 0.0, 34.0], [0.0; 3], None, servo),
-                cyl_part(12.0, 54.0, [12.0, 0.0, 42.0], [90.0, 0.0, 0.0], None, accent),
-            ],
-        },
-        // Upper arm (116 mm vertical boom, twin side spars + elbow servo)
-        SpecLink {
-            name: "upper_arm_link".into(),
-            parts: vec![
-                box_part([24.0, 8.0, 118.0], [0.0, 22.0, 58.0], [0.0; 3], None, shell),
-                box_part([24.0, 8.0, 118.0], [0.0, -22.0, 58.0], [0.0; 3], None, shell),
-                box_part([20.0, 38.0, 14.0], [0.0, 0.0, 56.0], [0.0; 3], metal, None),
-                box_part([26.0, 42.0, 34.0], [0.0, 0.0, 110.0], [0.0; 3], None, servo),
-                cyl_part(11.0, 50.0, [0.0, 0.0, 116.0], [90.0, 0.0, 0.0], None, accent),
-            ],
-        },
-        // Forearm (135 mm forward boom along +X + wrist-flex servo)
-        SpecLink {
-            name: "forearm_link".into(),
-            parts: vec![
-                box_part([136.0, 8.0, 22.0], [66.0, 19.0, 0.0], [0.0; 3], None, shell),
-                box_part([136.0, 8.0, 22.0], [66.0, -19.0, 0.0], [0.0; 3], None, shell),
-                box_part([58.0, 30.0, 14.0], [68.0, 0.0, 0.0], [0.0; 3], metal, None),
-                box_part([32.0, 38.0, 26.0], [130.0, 0.0, 0.0], [0.0; 3], None, servo),
-                cyl_part(10.0, 46.0, [135.0, 0.0, 0.0], [90.0, 0.0, 0.0], None, accent),
-            ],
-        },
-        // Wrist flex bracket + wrist roll servo
-        SpecLink {
-            name: "wrist_link".into(),
-            parts: vec![
-                box_part([38.0, 34.0, 22.0], [18.0, 0.0, 0.0], [0.0; 3], None, shell),
-                box_part([28.0, 26.0, 34.0], [34.0, 0.0, 0.0], [0.0; 3], None, servo),
-                cyl_part(10.0, 10.0, [48.0, 0.0, 0.0], [0.0, 90.0, 0.0], None, accent),
-            ],
-        },
-        // Gripper palm + fixed jaw finger + gripper drive servo
-        SpecLink {
-            name: "gripper_base_link".into(),
-            parts: vec![
-                box_part([26.0, 36.0, 26.0], [13.0, 0.0, 0.0], [0.0; 3], None, shell),
-                box_part([22.0, 24.0, 28.0], [16.0, 8.0, 0.0], [0.0; 3], None, servo),
-                // Fixed lower finger
-                box_part([46.0, 7.0, 16.0], [44.0, -14.0, 0.0], [0.0; 3], None, shell),
-                box_part([28.0, 4.0, 14.0], [52.0, -9.5, 0.0], [0.0; 3], rubber, None),
-            ],
-        },
-        // Moving pinch jaw finger
-        SpecLink {
-            name: "moving_jaw_link".into(),
-            parts: vec![
-                cyl_part(8.0, 18.0, [0.0, 0.0, 0.0], [0.0; 3], None, accent),
-                box_part([44.0, 7.0, 16.0], [20.0, 2.0, 0.0], [0.0; 3], None, accent),
-                box_part([28.0, 4.0, 14.0], [28.0, -2.5, 0.0], [0.0; 3], rubber, None),
-            ],
-        },
+        SpecLink { name: "base".into(), parts: base_parts },
+        SpecLink { name: "shoulder_link".into(), parts: shoulder_parts },
+        SpecLink { name: "upper_arm_link".into(), parts: upper_parts },
+        SpecLink { name: "forearm_link".into(), parts: forearm_parts },
+        SpecLink { name: "wrist_link".into(), parts: wrist_parts },
+        SpecLink { name: "gripper_base_link".into(), parts: grip_base_parts },
+        SpecLink { name: "moving_jaw_link".into(), parts: moving_jaw_parts },
     ];
 
     let joints = vec![
-        rev_joint("shoulder_pan", "base", "shoulder_link", [0.0, 0.0, 62.0], [0.0, 0.0, 1.0], (-110.0, 110.0), (3.0, 4.5, 0.12)),
-        rev_joint("shoulder_lift", "shoulder_link", "upper_arm_link", [12.0, 0.0, 42.0], [0.0, 1.0, 0.0], (-100.0, 100.0), (3.0, 4.5, 0.14)),
-        rev_joint("elbow_flex", "upper_arm_link", "forearm_link", [0.0, 0.0, 116.0], [0.0, 1.0, 0.0], (-95.0, 95.0), (3.0, 4.5, 0.10)),
-        rev_joint("wrist_flex", "forearm_link", "wrist_link", [135.0, 0.0, 0.0], [0.0, 1.0, 0.0], (-95.0, 95.0), (2.5, 5.0, 0.08)),
-        rev_joint("wrist_roll", "wrist_link", "gripper_base_link", [50.0, 0.0, 0.0], [1.0, 0.0, 0.0], (-160.0, 160.0), (2.0, 6.0, 0.05)),
-        rev_joint("gripper", "gripper_base_link", "moving_jaw_link", [24.0, 12.0, 0.0], [0.0, 0.0, 1.0], (-5.0, 75.0), (1.8, 6.0, 0.04)),
+        rev_joint("shoulder_pan", "base", "shoulder_link", [0.0, 0.0, 61.0], [0.0, 0.0, 1.0], (-110.0, 110.0), servo.dynamics(1.0, 1.0)),
+        rev_joint("shoulder_lift", "shoulder_link", "upper_arm_link", [12.0, 0.0, 44.0], [0.0, 1.0, 0.0], (-100.0, 100.0), servo.dynamics(1.0, 1.15)),
+        rev_joint("elbow_flex", "upper_arm_link", "forearm_link", [0.0, 0.0, 116.0], [0.0, 1.0, 0.0], (-95.0, 95.0), servo.dynamics(1.0, 0.85)),
+        rev_joint("wrist_flex", "forearm_link", "wrist_link", [135.0, 0.0, 0.0], [0.0, 1.0, 0.0], (-95.0, 95.0), servo.dynamics(0.9, 0.7)),
+        rev_joint("wrist_roll", "wrist_link", "gripper_base_link", [68.0, 0.0, 0.0], [1.0, 0.0, 0.0], (-160.0, 160.0), servo.dynamics(0.8, 0.45)),
+        rev_joint("gripper", "gripper_base_link", "moving_jaw_link", [42.0, 12.0, 0.0], [0.0, 0.0, 1.0], (-5.0, 75.0), servo.dynamics(0.75, 0.35)),
     ];
 
-    RobotSpec { name: "SO-101".into(), root_origin: IDENTITY, grounded, links, joints }
+    RobotSpec { name: "SO-101".into(), root_origin: IDENTITY, grounded, servo: Some(servo), servo_count: 6, links, joints }
 }
 
-/// Parametric **MicroDuck** (Open Duck Mini v2 / BDX-style) 14-DOF bipedal duck robot.
+/// Buildable **MicroDuck** (Open Duck Mini v2 / BDX-style) 14-DOF bipedal duck robot.
 ///
-/// 15 links, 14 revolute joints: 4-DOF expressive head & neck (`neck_pitch`, `head_pitch`,
-/// `head_yaw`, `head_roll`) with iconic orange duck bill, glossy black eyes & ear antennas,
-/// plus symmetric 5-DOF left & right legs (`hip_yaw`, `hip_roll`, `hip_pitch`, `knee`, `ankle`)
-/// resting on flat orange webbed duck feet at `Z = 0`.
-fn microduck_spec(grounded: bool) -> RobotSpec {
-    let cream = Some([0.96, 0.94, 0.89, 1.0]); // Warm cream duck shell
-    let orange = Some([0.98, 0.45, 0.06, 1.0]); // Vibrant duck-orange beak & feet
-    let dark = Some([0.16, 0.17, 0.20, 1.0]); // Charcoal servos & leg linkages
-    let slate = Some([0.36, 0.39, 0.44, 1.0]); // Accent trim / chest vents
-    let eye = Some("plastic-black-gloss");
-    let metal = Some("aluminium-brushed");
+/// Built around 14 exact **Feetech STS3215** (`30 kg·cm`) or **STS3250** (`50 kg·cm`) serial bus
+/// servos (~`382 mm` standing height, facing `-Y` / `FRONT`):
+/// - **Sculpted lofted teardrop duck head dome** with flush dark visor brow, dual brushed-aluminum
+///   Raspberry Pi camera-lens bezels & glossy optical glass domes, **lofted dual-mandible curved
+///   orange duck bill**, and temple-mounted tapered ear antennas
+/// - **Sculpted lofted aerodynamic duck torso** integrating the lower pelvis cleanly over both
+///   hip-yaw pods, flush front cooling-louver badge, rear LiPo + Pi Zero 2 W backpack, and swept
+///   duck tail fairing
+/// - **Symmetric 5-DOF athletic reverse-knee bird legs** (`hip_yaw`, `hip_roll`, `hip_pitch`,
+///   `knee` angled forward `+14 mm`, `ankle` centered back under COM) with double-shear U-clevises,
+///   contoured `TaperedArm` truss cheeks, brushed-aluminum cross spacers, and contoured 3-toed
+///   webbed orange duck feet on 3 mm matte-black TPU anti-slip soles resting flush on `Z = 0`.
+fn microduck_spec(servo: ServoModel, grounded: bool) -> RobotSpec {
+    let wall = servo.bracket_wall();
+    let cream = PartFinish::rgb(0.96, 0.94, 0.89); // Sculpted ivory-cream PLA outer shell
+    let orange = PartFinish::rgb(0.97, 0.43, 0.05); // Iconic BDX duck-orange bill, webbed feet & tips
+    let frame_grey = PartFinish::rgb(0.36, 0.39, 0.44); // Satin structural PETG chassis & clevises
+    let visor_dark = PartFinish::rgb(0.14, 0.16, 0.20); // Deep matte graphite face visor & chest vents
+    let pcb_green = PartFinish::rgb(0.10, 0.42, 0.20); // Raspberry Pi Zero 2 W board edge
+    let eye_gloss = PartFinish::mat("plastic-black-gloss");
+    let lens_blue = PartFinish::mat("glass-tinted-blue");
+    let metal = PartFinish::mat("aluminium-brushed");
+    let anodized_black = PartFinish::mat("aluminium-anodised-black");
+    let rubber = PartFinish::mat("rubber-black");
+
+    // --- Link 1: Sculpted broad lofted duck torso + electronics bay + neck_pitch & 2 hip_yaw servos ---
+    // Orient both hip_yaw servos laterally inward (nose outward to Y = ±54.1, body tucked cleanly
+    // inside Y ∈ [±8.9, ±54.1], X ∈ [-12.4, +12.4]) for zero flank poke-through and a 17.8 mm wiring bay!
+    let neck_f = centered_servo_frame([10.0, 0.0, 36.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]);
+    let l_hip_yaw_f = horn_flush_servo_frame([0.0, 44.0, -30.5], [0.0, 1.0, 0.0], [0.0, 0.0, -1.0]);
+    let r_hip_yaw_f = horn_flush_servo_frame([0.0, -44.0, -30.5], [0.0, -1.0, 0.0], [0.0, 0.0, -1.0]);
+
+    let mut torso_parts = vec![
+        // Organic lofted aerodynamic duck body shell (`Z ∈ [-32, +42]`, broad across hips `ry = 62`!)
+        CadPart::new(
+            CadGeometry::LoftEllipses {
+                sections: vec![
+                    EllipseSection { z: -32.0, cx: -4.0, cy: 0.0, rx: 42.0, ry: 56.0 },
+                    EllipseSection { z: -14.0, cx: -1.0, cy: 0.0, rx: 52.0, ry: 63.0 },
+                    EllipseSection { z: 8.0, cx: 4.0, cy: 0.0, rx: 53.0, ry: 60.0 },
+                    EllipseSection { z: 28.0, cx: 6.0, cy: 0.0, rx: 42.0, ry: 46.0 },
+                    EllipseSection { z: 42.0, cx: 8.0, cy: 0.0, rx: 22.0, ry: 25.0 },
+                ],
+            },
+            IDENTITY,
+            cream.clone(),
+        ),
+        // Proud contoured front chest cooling-louver badge (clears curved chest cleanly at X = 57.5)
+        CadPart::new(
+            CadGeometry::RoundedPlate {
+                x: 40.0,
+                y: 24.0,
+                z: 4.5,
+                radius: 5.5,
+                taper_deg: 0.0,
+                holes: Vec::new(),
+                slots: vec![
+                    Slot2D { p0: [-12.5, 6.2], p1: [12.5, 6.2], width: 2.6 },
+                    Slot2D { p0: [-12.5, 0.0], p1: [12.5, 0.0], width: 2.6 },
+                    Slot2D { p0: [-12.5, -6.2], p1: [12.5, -6.2], width: 2.6 },
+                ],
+            },
+            frame_from_xz([57.2, 0.0, 4.0], [0.0, 1.0, 0.0], [0.99, 0.0, 0.14]),
+            visor_dark.clone(),
+        ),
+        // Brushed aluminum chest badge trim collar + status LED lens
+        CadPart::new(
+            CadGeometry::Torus { major: 5.0, minor: 1.1 },
+            frame_from_xz([53.0, 0.0, 23.0], [0.0, 1.0, 0.0], [0.94, 0.0, 0.34]),
+            metal.clone(),
+        ),
+        CadPart::new(CadGeometry::Sphere { radius: 3.8 }, urdf::origin_from_xyz_rpy([52.2, 0.0, 23.0], [0.0; 3]), lens_blue.clone()),
+        // Rear sculpted LiPo + Raspberry Pi Zero 2 W electronics backpack cowling
+        CadPart::new(
+            CadGeometry::RoundedPlate { x: 24.0, y: 60.0, z: 48.0, radius: 8.0, taper_deg: 0.0, holes: Vec::new(), slots: Vec::new() },
+            urdf::origin_from_xyz_rpy([-48.0, 0.0, 2.0], [0.0; 3]),
+            frame_grey.clone(),
+        ),
+        // Visible Pi Zero 2 W PCB & aluminum heatsink fin recessed on rear service bay
+        CadPart::new(CadGeometry::Box([3.0, 40.0, 22.0]), urdf::origin_from_xyz_rpy([-60.5, 0.0, 9.0], [0.0; 3]), pcb_green),
+        CadPart::new(CadGeometry::Box([4.0, 15.0, 13.0]), urdf::origin_from_xyz_rpy([-62.5, 0.0, 9.0], [0.0; 3]), metal.clone()),
+        // Rear power toggle bezel
+        CadPart::new(
+            CadGeometry::Cylinder { radius: 4.2, length: 4.5 },
+            urdf::origin_from_xyz_rpy([-61.0, 18.0, -11.0], [0.0, deg(90.0), 0.0]),
+            orange.clone(),
+        ),
+        // Swept sculpted cream duck tail fin
+        CadPart::new(
+            CadGeometry::LoftEllipses {
+                sections: vec![
+                    EllipseSection { z: 0.0, cx: 0.0, cy: 0.0, rx: 8.5, ry: 22.0 },
+                    EllipseSection { z: 16.0, cx: -1.5, cy: 0.0, rx: 6.0, ry: 17.0 },
+                    EllipseSection { z: 27.0, cx: -3.0, cy: 0.0, rx: 2.8, ry: 9.5 },
+                ],
+            },
+            urdf::origin_from_xyz_rpy([-50.0, 0.0, -15.0], [0.0, deg(-116.0), 0.0]),
+            cream.clone(),
+        ),
+        // Sleek open-back servo C-cradles for neck_pitch and both hip_yaw servos
+        servo_cradle(neck_f, wall, 15.5, -17.5, true, frame_grey.clone()),
+        servo_cradle(l_hip_yaw_f, wall, 15.5, -17.5, true, frame_grey.clone()),
+        servo_cradle(r_hip_yaw_f, wall, 15.5, -17.5, true, frame_grey.clone()),
+    ];
+    torso_parts.extend(servo_unit(servo, neck_f));
+    torso_parts.extend(servo_unit(servo, l_hip_yaw_f));
+    torso_parts.extend(servo_unit(servo, r_hip_yaw_f));
+
+    // --- Link 2: Compact twin-cheek bird neck (`30 mm` c2c) + horizontal head_pitch servo ---
+    let neck_boom_f = centered_servo_frame([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]);
+    let hpitch_f = centered_servo_frame([0.0, 0.0, 30.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
+    let mut neck_parts = double_shear_boom(neck_boom_f, wall, 20.0, 13.5, 12.0, 0, &[12.0], frame_grey.clone(), metal.clone());
+    neck_parts.push(servo_cradle(hpitch_f, wall, 15.5, -17.5, true, frame_grey.clone()));
+    neck_parts.extend(servo_unit(servo, hpitch_f));
+
+    // --- Link 3: Head pitch U-clevis + vertical head_yaw servo (tucked cleanly inside duck chin) ---
+    let hp_clevis_f = centered_servo_frame([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]);
+    let hyaw_f = horn_flush_servo_frame([0.0, 0.0, 56.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
+    let mut head_pitch_parts = double_shear_clevis(hp_clevis_f, wall, 8.0, 13.0, 9.0, frame_grey.clone());
+    head_pitch_parts.push(servo_cradle(hyaw_f, wall, 15.5, -20.0, true, frame_grey.clone()));
+    head_pitch_parts.extend(servo_unit(servo, hyaw_f));
+
+    // --- Link 4: Head yaw disc + head_roll servo (nested inside sculpted duck cranium) ---
+    let hroll_f = centered_servo_frame([0.0, 0.0, 16.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]);
+    let mut head_yaw_parts = vec![
+        CadPart::new(
+            CadGeometry::Disc { radius: 15.0, thickness: wall, holes: horn_bolt_holes(0.0, 0.0, true), slots: Vec::new() },
+            urdf::origin_from_xyz_rpy([0.0, 0.0, wall * 0.5], [0.0; 3]),
+            frame_grey.clone(),
+        ),
+        servo_cradle(hroll_f, wall, 15.0, -17.5, false, frame_grey.clone()),
+    ];
+    head_yaw_parts.extend(servo_unit(servo, hroll_f));
+
+    // --- Link 5: Sculpted organic BDX-droid duck head, camera eyes, curved dual-mandible bill & ear antennas ---
+    let mut head_parts = vec![
+        // Lofted teardrop duck head dome (`Z_head ∈ [-44, +28]`, extra temple width so head_roll clears cleanly through ±30°)
+        CadPart::new(
+            CadGeometry::LoftEllipses {
+                sections: vec![
+                    EllipseSection { z: -44.0, cx: -4.0, cy: 0.0, rx: 32.0, ry: 36.0 },
+                    EllipseSection { z: -26.0, cx: 2.0, cy: 0.0, rx: 49.0, ry: 52.0 },
+                    EllipseSection { z: -6.0, cx: 5.0, cy: 0.0, rx: 55.0, ry: 56.0 },
+                    EllipseSection { z: 12.0, cx: 3.0, cy: 0.0, rx: 49.0, ry: 51.0 },
+                    EllipseSection { z: 28.0, cx: -3.0, cy: 0.0, rx: 22.0, ry: 22.5 },
+                ],
+            },
+            IDENTITY,
+            cream.clone(),
+        ),
+        // Sleek flush dark graphite curved visor band across the front eye brow
+        CadPart::new(
+            CadGeometry::LoftEllipses {
+                sections: vec![
+                    EllipseSection { z: -10.0, cx: 14.0, cy: 0.0, rx: 46.0, ry: 37.0 },
+                    EllipseSection { z: 0.0, cx: 16.0, cy: 0.0, rx: 47.0, ry: 38.0 },
+                    EllipseSection { z: 10.0, cx: 12.0, cy: 0.0, rx: 44.5, ry: 35.0 },
+                ],
+            },
+            IDENTITY,
+            visor_dark.clone(),
+        ),
+        // Sculpted lofted UPPER orange duck bill (curved paddle sweeping forward `X ∈ [+45, +95]`)
+        CadPart::new(
+            CadGeometry::LoftEllipses {
+                sections: vec![
+                    EllipseSection { z: 0.0, cx: 0.0, cy: 0.0, rx: 8.5, ry: 32.0 },
+                    EllipseSection { z: 18.0, cx: 1.0, cy: 0.0, rx: 7.2, ry: 29.5 },
+                    EllipseSection { z: 36.0, cx: 1.8, cy: 0.0, rx: 5.2, ry: 25.0 },
+                    EllipseSection { z: 50.0, cx: 2.6, cy: 0.0, rx: 1.8, ry: 12.0 },
+                ],
+            },
+            urdf::origin_from_xyz_rpy([45.0, 0.0, -20.0], [0.0, deg(94.0), 0.0]),
+            orange.clone(),
+        ),
+        // Sculpted lofted LOWER orange duck bill with friendly smile gap underneath
+        CadPart::new(
+            CadGeometry::LoftEllipses {
+                sections: vec![
+                    EllipseSection { z: 0.0, cx: 0.0, cy: 0.0, rx: 5.5, ry: 27.0 },
+                    EllipseSection { z: 20.0, cx: -0.6, cy: 0.0, rx: 4.5, ry: 23.0 },
+                    EllipseSection { z: 39.0, cx: -1.2, cy: 0.0, rx: 1.6, ry: 10.5 },
+                ],
+            },
+            urdf::origin_from_xyz_rpy([43.0, 0.0, -30.5], [0.0, deg(86.0), 0.0]),
+            orange.clone(),
+        ),
+        // Internal horn-mount coupling plate linking head_link cleanly to head_roll servo horn
+        CadPart::new(
+            CadGeometry::Disc { radius: 14.0, thickness: wall, holes: horn_bolt_holes(0.0, 0.0, true), slots: Vec::new() },
+            frame_from_xz([sts::CENTERED_HORN_Z + wall * 0.5, 0.0, 0.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]),
+            frame_grey.clone(),
+        ),
+    ];
+
+    // Dual precision wide-angle camera eyes + temple ear antennas (symmetric left/right)
+    for sign in [1.0_f64, -1.0_f64] {
+        let eye_f = urdf::origin_from_xyz_rpy([54.0, sign * 20.5, -1.0], [0.0, deg(90.0), deg(sign * 15.0)]);
+        // Flanged brushed-aluminum camera lens barrel
+        head_parts.push(CadPart::new(CadGeometry::Cone { radius: 13.0, top_radius: 10.8, height: 7.5 }, eye_f, metal.clone()));
+        // Black anodized camera bezel ring
+        head_parts.push(CadPart::new(
+            CadGeometry::Torus { major: 10.2, minor: 1.3 },
+            urdf::mul(&eye_f, &urdf::origin_from_xyz_rpy([0.0, 0.0, 3.6], [0.0; 3])),
+            anodized_black.clone(),
+        ));
+        // Glossy optical camera eye dome
+        head_parts.push(CadPart::new(
+            CadGeometry::Sphere { radius: 9.6 },
+            urdf::mul(&eye_f, &urdf::origin_from_xyz_rpy([0.0, 0.0, 2.2], [0.0; 3])),
+            eye_gloss.clone(),
+        ));
+        // Inner blue-tinted optical sensor element glint
+        head_parts.push(CadPart::new(
+            CadGeometry::Cylinder { radius: 3.6, length: 1.4 },
+            urdf::mul(&eye_f, &urdf::origin_from_xyz_rpy([0.0, 0.0, 11.4], [0.0; 3])),
+            lens_blue.clone(),
+        ));
+
+        // Temple ear antenna pod, tapered mast & smooth orange dome tip
+        let ear_pod_f = urdf::origin_from_xyz_rpy([-6.0, sign * 52.0, 10.0], [deg(-sign * 90.0), 0.0, 0.0]);
+        head_parts.push(CadPart::new(CadGeometry::Cone { radius: 12.5, top_radius: 9.0, height: 7.5 }, ear_pod_f, visor_dark.clone()));
+        head_parts.push(CadPart::new(
+            CadGeometry::Torus { major: 8.8, minor: 1.2 },
+            urdf::mul(&ear_pod_f, &urdf::origin_from_xyz_rpy([0.0, 0.0, 3.4], [0.0; 3])),
+            metal.clone(),
+        ));
+        let ant_f = urdf::origin_from_xyz_rpy([-11.0, sign * 60.0, 28.0], [deg(-sign * 24.0), deg(-16.0), 0.0]);
+        head_parts.push(CadPart::new(CadGeometry::Cone { radius: 4.0, top_radius: 2.4, height: 36.0 }, ant_f, anodized_black.clone()));
+        head_parts.push(CadPart::new(
+            CadGeometry::Sphere { radius: 6.2 },
+            urdf::mul(&ant_f, &urdf::origin_from_xyz_rpy([0.0, 0.0, 20.0], [0.0; 3])),
+            orange.clone(),
+        ));
+    }
 
     let mut links = vec![
-        // Torso centered at world Z = 178 mm so the feet touch Z = 0
-        SpecLink {
-            name: "torso".into(),
-            parts: vec![
-                // Rounded-proportion duck body shell + chest & backpack
-                box_part([92.0, 76.0, 64.0], [0.0, 0.0, 0.0], [0.0; 3], None, cream),
-                box_part([66.0, 64.0, 18.0], [6.0, 0.0, 38.0], [0.0; 3], None, cream),
-                box_part([22.0, 56.0, 48.0], [-52.0, 0.0, 4.0], [0.0; 3], None, slate), // rear battery pack
-                box_part([28.0, 36.0, 16.0], [-62.0, 0.0, -14.0], [0.0, -22.0, 0.0], None, cream), // cute tail fin
-                box_part([12.0, 48.0, 32.0], [48.0, 0.0, 0.0], [0.0; 3], None, slate),  // front chest badge
-                // Left/right hip actuator pods
-                cyl_part(15.0, 24.0, [0.0, 42.0, -28.0], [0.0; 3], None, dark),
-                cyl_part(15.0, 24.0, [0.0, -42.0, -28.0], [0.0; 3], None, dark),
-            ],
-        },
-        // 4-DOF neck & head assembly
-        SpecLink {
-            name: "neck_link".into(),
-            parts: vec![
-                cyl_part(12.0, 30.0, [0.0, 0.0, 0.0], [90.0, 0.0, 0.0], None, dark),
-                box_part([18.0, 22.0, 36.0], [0.0, 0.0, 18.0], [0.0; 3], metal, None),
-            ],
-        },
-        SpecLink { name: "head_pitch_link".into(), parts: vec![cyl_part(11.0, 26.0, [0.0, 0.0, 0.0], [90.0, 0.0, 0.0], None, dark)] },
-        SpecLink { name: "head_yaw_link".into(), parts: vec![cyl_part(12.0, 16.0, [0.0, 0.0, 8.0], [0.0; 3], None, dark)] },
-        SpecLink {
-            name: "head_link".into(),
-            parts: vec![
-                // Duck head dome
-                box_part([74.0, 66.0, 50.0], [6.0, 0.0, 26.0], [0.0; 3], None, cream),
-                box_part([62.0, 56.0, 14.0], [4.0, 0.0, 54.0], [0.0; 3], None, cream),
-                // Glossy black camera eyes
-                sph_part(10.0, [42.0, 19.0, 34.0], eye, None),
-                sph_part(10.0, [42.0, -19.0, 34.0], eye, None),
-                // Iconic wide orange duck bill (upper + lower)
-                box_part([38.0, 48.0, 10.0], [56.0, 0.0, 19.0], [0.0, 5.0, 0.0], None, orange),
-                box_part([32.0, 42.0, 7.0], [52.0, 0.0, 10.0], [0.0, -4.0, 0.0], None, orange),
-                // Cute charcoal ear antennas
-                cyl_part(4.0, 32.0, [-10.0, 34.0, 52.0], [22.0, -15.0, 0.0], None, dark),
-                cyl_part(4.0, 32.0, [-10.0, -34.0, 52.0], [-22.0, -15.0, 0.0], None, dark),
-                sph_part(6.0, [-15.0, 41.0, 67.0], None, orange),
-                sph_part(6.0, [-15.0, -41.0, 67.0], None, orange),
-            ],
-        },
+        SpecLink { name: "torso".into(), parts: torso_parts },
+        SpecLink { name: "neck_link".into(), parts: neck_parts },
+        SpecLink { name: "head_pitch_link".into(), parts: head_pitch_parts },
+        SpecLink { name: "head_yaw_link".into(), parts: head_yaw_parts },
+        SpecLink { name: "head_link".into(), parts: head_parts },
     ];
 
     let mut joints = vec![
-        rev_joint("neck_pitch", "torso", "neck_link", [14.0, 0.0, 46.0], [0.0, 1.0, 0.0], (-35.0, 45.0), (1.5, 5.0, 0.06)),
-        rev_joint("head_pitch", "neck_link", "head_pitch_link", [0.0, 0.0, 36.0], [0.0, 1.0, 0.0], (-40.0, 40.0), (1.2, 5.5, 0.05)),
-        rev_joint("head_yaw", "head_pitch_link", "head_yaw_link", [0.0, 0.0, 8.0], [0.0, 0.0, 1.0], (-60.0, 60.0), (1.2, 6.0, 0.05)),
-        rev_joint("head_roll", "head_yaw_link", "head_link", [0.0, 0.0, 14.0], [1.0, 0.0, 0.0], (-30.0, 30.0), (1.0, 5.5, 0.05)),
+        rev_joint("neck_pitch", "torso", "neck_link", [10.0, 0.0, 36.0], [0.0, 1.0, 0.0], (-35.0, 45.0), servo.dynamics(0.75, 0.55)),
+        rev_joint("head_pitch", "neck_link", "head_pitch_link", [0.0, 0.0, 30.0], [0.0, 1.0, 0.0], (-40.0, 40.0), servo.dynamics(0.65, 0.45)),
+        rev_joint("head_yaw", "head_pitch_link", "head_yaw_link", [0.0, 0.0, 56.0], [0.0, 0.0, 1.0], (-60.0, 60.0), servo.dynamics(0.65, 0.45)),
+        rev_joint("head_roll", "head_yaw_link", "head_link", [0.0, 0.0, 16.0], [1.0, 0.0, 0.0], (-30.0, 30.0), servo.dynamics(0.60, 0.40)),
     ];
 
-    // Symmetric 5-DOF left & right legs: hip_yaw -> hip_roll -> hip_pitch -> knee -> ankle
+    // --- Symmetric 5-DOF Athletic Reverse-Knee Bird Legs (10 servos total!) ---
+    // Thigh angles forward (+14 mm, -54 mm); shin angles back (-14 mm, -54 mm) so ankle lands
+    // directly under COM at X = 0 for a chunky, unmistakable Open Duck Mini v2 / BDX crouch!
+    let thigh_vec = [14.0_f64, 0.0, -54.0];
+    let shin_vec = [-14.0_f64, 0.0, -54.0];
+    let thigh_dir = normalize3(thigh_vec);
+    let shin_dir = normalize3(shin_vec);
+
     for (side, sign) in [("left", 1.0_f64), ("right", -1.0_f64)] {
         let yaw_link = format!("{side}_hip_yaw_link");
         let roll_link = format!("{side}_hip_roll_link");
@@ -727,84 +1034,204 @@ fn microduck_spec(grounded: bool) -> RobotSpec {
         let shin_link = format!("{side}_shin_link");
         let foot_link = format!("{side}_foot_link");
 
-        links.push(SpecLink {
-            name: yaw_link.clone(),
-            parts: vec![
-                cyl_part(13.0, 14.0, [0.0, 0.0, -7.0], [0.0; 3], None, dark),
-                box_part([28.0, 24.0, 18.0], [0.0, 0.0, -18.0], [0.0; 3], None, slate),
-            ],
-        });
-        links.push(SpecLink {
-            name: roll_link.clone(),
-            parts: vec![
-                cyl_part(11.0, 26.0, [0.0, 0.0, 0.0], [0.0, 90.0, 0.0], None, dark),
-                box_part([24.0, 22.0, 20.0], [0.0, sign * 6.0, -8.0], [0.0; 3], None, cream),
-            ],
-        });
-        links.push(SpecLink {
-            name: thigh_link.clone(),
-            parts: vec![
-                cyl_part(12.0, 26.0, [0.0, 0.0, 0.0], [90.0, 0.0, 0.0], None, dark),
-                box_part([22.0, 18.0, 62.0], [0.0, 0.0, -30.0], [0.0; 3], None, cream),
-                cyl_part(11.0, 24.0, [0.0, 0.0, -60.0], [90.0, 0.0, 0.0], None, dark),
-            ],
-        });
-        links.push(SpecLink {
-            name: shin_link.clone(),
-            parts: vec![
-                box_part([18.0, 16.0, 60.0], [0.0, 0.0, -30.0], [0.0; 3], metal, None),
-                cyl_part(10.0, 22.0, [0.0, 0.0, -58.0], [90.0, 0.0, 0.0], None, dark),
-            ],
-        });
-        links.push(SpecLink {
-            name: foot_link.clone(),
-            parts: vec![
-                // Flat webbed orange duck foot (bottom rests right on Z = 0)
-                box_part([66.0, 44.0, 9.0], [12.0, 0.0, -9.5], [0.0; 3], None, orange),
-                box_part([18.0, 12.0, 8.0], [48.0, -14.0, -10.0], [0.0, 0.0, -12.0], None, orange),
-                box_part([18.0, 12.0, 8.0], [50.0, 0.0, -10.0], [0.0; 3], None, orange),
-                box_part([18.0, 12.0, 8.0], [48.0, 14.0, -10.0], [0.0, 0.0, 12.0], None, orange),
-            ],
-        });
+        // Hip yaw bracket: horn-bolted disc + open-back hip_roll servo cradle tucked cleanly inward
+        let hip_roll_f = centered_servo_frame([0.0, 0.0, -18.5], [0.0, sign, 0.0], [1.0, 0.0, 0.0]);
+        let mut yaw_parts = vec![
+            CadPart::new(
+                CadGeometry::Disc { radius: 15.5, thickness: wall, holes: horn_bolt_holes(0.0, 0.0, true), slots: Vec::new() },
+                urdf::origin_from_xyz_rpy([0.0, 0.0, -wall * 0.5], [0.0; 3]),
+                frame_grey.clone(),
+            ),
+            CadPart::new(
+                CadGeometry::Box([22.0, 26.0, 6.0]),
+                urdf::origin_from_xyz_rpy([0.0, -sign * 6.0, -wall - 2.5], [0.0; 3]),
+                frame_grey.clone(),
+            ),
+            servo_cradle(hip_roll_f, wall, 15.5, -17.5, true, frame_grey.clone()),
+        ];
+        yaw_parts.extend(servo_unit(servo, hip_roll_f));
+
+        // Hip roll double-shear clevis + outward-facing hip_pitch servo cradle
+        let roll_clevis_f = centered_servo_frame([0.0, 0.0, 0.0], [0.0, 0.0, -1.0], [1.0, 0.0, 0.0]);
+        let hip_pitch_f = centered_servo_frame([0.0, sign * 10.0, -34.0], [1.0, 0.0, 0.0], [0.0, sign, 0.0]);
+        let mut roll_parts = double_shear_clevis(roll_clevis_f, wall, 9.0, 13.0, 10.0, frame_grey.clone());
+        roll_parts.push(CadPart::new(
+            CadGeometry::RoundedPlate { x: 26.0, y: 30.0, z: 5.5, radius: 4.0, taper_deg: 0.0, holes: Vec::new(), slots: Vec::new() },
+            urdf::origin_from_xyz_rpy([0.0, sign * 5.0, -21.0], [0.0; 3]),
+            cream.clone(),
+        ));
+        roll_parts.push(servo_cradle(hip_pitch_f, wall, 15.5, -17.5, true, frame_grey.clone()));
+        roll_parts.extend(servo_unit(servo, hip_pitch_f));
+
+        // Contoured reverse-knee thigh (`[+14, 0, -54]`, 55.8 mm) + sculpted cream fairing + knee servo
+        let thigh_boom_f = centered_servo_frame([0.0, 0.0, 0.0], thigh_dir, [0.0, sign, 0.0]);
+        let knee_f = centered_servo_frame(thigh_vec, thigh_dir, [0.0, sign, 0.0]);
+        let mut thigh_parts = double_shear_boom(thigh_boom_f, wall, 36.0, 15.0, 13.0, 1, &[20.0], frame_grey.clone(), metal.clone());
+        // Sculpted cream aerodynamic outer thigh fairing cleanly offset proud of outer cheek (zero Z-fighting!)
+        thigh_parts.push(CadPart::new(
+            CadGeometry::TaperedArm {
+                c2c: 36.0,
+                r_a: 16.5,
+                r_b: 14.0,
+                thickness: 4.0,
+                holes: vec![Hole2D { cx: 0.0, cy: 0.0, r: 7.5 }],
+                slots: vec![Slot2D { p0: [13.0, 0.0], p1: [24.0, 0.0], width: 7.5 }],
+            },
+            urdf::mul(&thigh_boom_f, &urdf::origin_from_xyz_rpy([0.0, 0.0, sts::HORN_Z_TOP + wall + 2.3], [0.0; 3])),
+            cream.clone(),
+        ));
+        // Inner bridge strictly inside cheek span (`INNER_CLEVIS_SPAN - 0.6`, zero Z-fighting!)
+        thigh_parts.push(CadPart::new(
+            CadGeometry::RoundedPlate {
+                x: 24.0,
+                y: sts::INNER_CLEVIS_SPAN - 0.6,
+                z: wall + 1.8,
+                radius: 3.5,
+                taper_deg: 0.0,
+                holes: Vec::new(),
+                slots: Vec::new(),
+            },
+            urdf::mul(&thigh_boom_f, &frame_from_xz([24.0, 0.0, (sts::HORN_Z_TOP + sts::IDLE_FLANGE_Z_BOT) * 0.5], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0])),
+            frame_grey.clone(),
+        ));
+        thigh_parts.push(servo_cradle(knee_f, wall, 15.5, -17.5, true, frame_grey.clone()));
+        thigh_parts.extend(servo_unit(servo, knee_f));
+
+        // Contoured reverse-knee shin (`[-14, 0, -54]`, 55.8 mm back to ankle under COM) + ankle servo
+        let shin_boom_f = centered_servo_frame([0.0, 0.0, 0.0], shin_dir, [0.0, sign, 0.0]);
+        let ankle_f = centered_servo_frame(shin_vec, shin_dir, [0.0, sign, 0.0]);
+        let mut shin_parts = double_shear_boom(shin_boom_f, wall, 36.0, 14.0, 12.0, 1, &[20.0], cream.clone(), metal.clone());
+        // Subtle orange knee accent cap tucked flush on the front knee nose
+        shin_parts.push(CadPart::new(
+            CadGeometry::RoundedPlate { x: 18.0, y: 14.0, z: 4.2, radius: 3.5, taper_deg: 0.0, holes: Vec::new(), slots: Vec::new() },
+            frame_from_xz([13.5, 0.0, -6.0], [0.0, 1.0, 0.0], [0.96, 0.0, 0.28]),
+            orange.clone(),
+        ));
+        shin_parts.push(CadPart::new(
+            CadGeometry::RoundedPlate {
+                x: 22.0,
+                y: sts::INNER_CLEVIS_SPAN - 0.6,
+                z: wall + 1.8,
+                radius: 3.5,
+                taper_deg: 0.0,
+                holes: Vec::new(),
+                slots: Vec::new(),
+            },
+            urdf::mul(&shin_boom_f, &frame_from_xz([24.0, 0.0, (sts::HORN_Z_TOP + sts::IDLE_FLANGE_Z_BOT) * 0.5], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0])),
+            frame_grey.clone(),
+        ));
+        shin_parts.push(servo_cradle(ankle_f, wall, 15.5, -17.5, true, frame_grey.clone()));
+        shin_parts.extend(servo_unit(servo, ankle_f));
+
+        // Double-shear ankle yoke + sculpted contoured 3-toed webbed orange duck foot + 3 mm black TPU sole (`Z_bot = -28.6`)
+        let ankle_clevis_f = centered_servo_frame([0.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, sign, 0.0]);
+        let mut foot_parts = double_shear_clevis(ankle_clevis_f, wall, 9.0, 12.5, 9.0, frame_grey.clone());
+        // Contoured rounded heel & midfoot duck paddle (`Z ∈ [-25.6, -18.6]`)
+        foot_parts.push(CadPart::new(
+            CadGeometry::RoundedPlate {
+                x: 62.0,
+                y: 52.0,
+                z: 7.0,
+                radius: 14.0,
+                taper_deg: 0.0,
+                holes: vec![Hole2D { cx: -20.0, cy: 0.0, r: 5.5 }],
+                slots: Vec::new(),
+            },
+            urdf::origin_from_xyz_rpy([12.0, 0.0, -22.1], [0.0; 3]),
+            orange.clone(),
+        ));
+        // 3 fanned contoured tapered webbed duck toes + matching 3 mm black TPU anti-slip sole pads
+        for (toe_yaw, toe_len) in [(-24.0_f64, 30.0_f64), (0.0, 34.0), (24.0, 30.0)] {
+            foot_parts.push(CadPart::new(
+                CadGeometry::TaperedArm { c2c: toe_len, r_a: 9.5, r_b: 7.2, thickness: 7.0, holes: Vec::new(), slots: Vec::new() },
+                urdf::origin_from_xyz_rpy([28.0, 0.0, -22.1], [0.0, 0.0, deg(toe_yaw)]),
+                orange.clone(),
+            ));
+            foot_parts.push(CadPart::new(
+                CadGeometry::TaperedArm { c2c: toe_len - 2.0, r_a: 8.5, r_b: 6.4, thickness: 3.0, holes: Vec::new(), slots: Vec::new() },
+                urdf::origin_from_xyz_rpy([28.0, 0.0, -27.1], [0.0, 0.0, deg(toe_yaw)]),
+                rubber.clone(),
+            ));
+        }
+        // Main 3 mm black TPU anti-slip midfoot sole (`Z ∈ [-28.6, -25.6]`, flush on `Z = 0`!)
+        foot_parts.push(CadPart::new(
+            CadGeometry::RoundedPlate { x: 58.0, y: 48.0, z: 3.0, radius: 12.0, taper_deg: 0.0, holes: Vec::new(), slots: Vec::new() },
+            urdf::origin_from_xyz_rpy([12.0, 0.0, -27.1], [0.0; 3]),
+            rubber.clone(),
+        ));
+
+        links.push(SpecLink { name: yaw_link.clone(), parts: yaw_parts });
+        links.push(SpecLink { name: roll_link.clone(), parts: roll_parts });
+        links.push(SpecLink { name: thigh_link.clone(), parts: thigh_parts });
+        links.push(SpecLink { name: shin_link.clone(), parts: shin_parts });
+        links.push(SpecLink { name: foot_link.clone(), parts: foot_parts });
 
         joints.push(rev_joint(
             &format!("{side}_hip_yaw"),
             "torso",
             &yaw_link,
-            [0.0, sign * 42.0, -36.0],
+            [0.0, sign * 44.0, -30.5],
             [0.0, 0.0, 1.0],
             (-35.0, 35.0),
-            (2.5, 5.0, 0.08),
+            servo.dynamics(0.85, 0.70),
         ));
         joints.push(rev_joint(
             &format!("{side}_hip_roll"),
             &yaw_link,
             &roll_link,
-            [0.0, 0.0, -24.0],
+            [0.0, 0.0, -18.5],
             [1.0, 0.0, 0.0],
             (-30.0, 30.0),
-            (3.0, 5.0, 0.10),
+            servo.dynamics(1.0, 0.90),
         ));
         joints.push(rev_joint(
             &format!("{side}_hip_pitch"),
             &roll_link,
             &thigh_link,
-            [0.0, sign * 8.0, -10.0],
+            [0.0, sign * 10.0, -34.0],
             [0.0, 1.0, 0.0],
             (-65.0, 65.0),
-            (3.5, 5.0, 0.10),
+            servo.dynamics(1.15, 0.95),
         ));
-        joints.push(rev_joint(&format!("{side}_knee"), &thigh_link, &shin_link, [0.0, 0.0, -60.0], [0.0, 1.0, 0.0], (-90.0, 25.0), (3.5, 5.5, 0.09)));
-        joints.push(rev_joint(&format!("{side}_ankle"), &shin_link, &foot_link, [0.0, 0.0, -58.0], [0.0, 1.0, 0.0], (-45.0, 45.0), (2.5, 5.5, 0.07)));
+        joints.push(rev_joint(
+            &format!("{side}_knee"),
+            &thigh_link,
+            &shin_link,
+            thigh_vec,
+            [0.0, 1.0, 0.0],
+            (-90.0, 25.0),
+            servo.dynamics(1.15, 0.85),
+        ));
+        joints.push(rev_joint(
+            &format!("{side}_ankle"),
+            &shin_link,
+            &foot_link,
+            shin_vec,
+            [0.0, 1.0, 0.0],
+            (-45.0, 45.0),
+            servo.dynamics(0.90, 0.65),
+        ));
     }
 
-    // Torso sits at Z = 36 + 24 + 10 + 60 + 58 + 14 = 202 mm so feet sit cleanly on Z = 0,
-    // turned -90° about Z so MicroDuck faces -Y (FRONT on Trigon's ViewCube).
-    RobotSpec { name: "MicroDuck".into(), root_origin: urdf::origin_from_xyz_rpy([0.0, 0.0, 202.0], [0.0, 0.0, deg(-90.0)]), grounded, links, joints }
+    // Exact standing height: 30.5 + 18.5 + 34.0 + 54.0 + 54.0 + 28.6 = 219.6 mm so TPU soles rest
+    // flush on Z = 0, turned -90° about Z so MicroDuck faces -Y (FRONT on Trigon's ViewCube).
+    RobotSpec {
+        name: "MicroDuck".into(),
+        root_origin: urdf::origin_from_xyz_rpy([0.0, 0.0, 219.6], [0.0, 0.0, deg(-90.0)]),
+        grounded,
+        servo: Some(servo),
+        servo_count: 14,
+        links,
+        joints,
+    }
 }
 
 /// Parse a declarative custom robot JSON spec into a `RobotSpec`.
-fn parse_custom_spec(p: &Value, grounded: bool) -> Result<RobotSpec, String> {
+///
+/// Supports both classic URDF primitives (`box`, `cylinder`, `cone`, `torus`, `sphere`, `mesh`)
+/// and precision 3D-printable B-rep CAD primitives (`rounded_plate`, `disc`, `tapered_arm`,
+/// `loft_ellipses`, `servo`, `servo_cradle`).
+fn parse_custom_spec(p: &Value, grounded: bool, default_servo: ServoModel) -> Result<RobotSpec, String> {
     let name = p.get("name").and_then(Value::as_str).unwrap_or("CustomRobot").to_string();
     let root_xyz = vec3_param(p.get("origin"), [0.0, 0.0, 0.0])?;
     let root_rpy = vec3_param(p.get("rpy"), [0.0, 0.0, 0.0])?.map(deg);
@@ -812,6 +1239,7 @@ fn parse_custom_spec(p: &Value, grounded: bool) -> Result<RobotSpec, String> {
     if raw_links.is_empty() {
         return Err("custom robot needs at least one link".into());
     }
+    let mut servo_count = 0usize;
     let mut links = Vec::with_capacity(raw_links.len());
     for l in raw_links {
         let lname = l.get("name").and_then(Value::as_str).ok_or("every link needs a string `name`")?.to_string();
@@ -823,13 +1251,18 @@ fn parse_custom_spec(p: &Value, grounded: bool) -> Result<RobotSpec, String> {
             let xyz = vec3_param(part.get("origin"), [0.0; 3])?;
             let rpy =
                 if let Some(r) = part.get("rpy_rad") { vec3_param(Some(r), [0.0; 3])? } else { vec3_param(part.get("rpy"), [0.0; 3])?.map(deg) };
-            let geometry = match kind {
+            let origin = urdf::origin_from_xyz_rpy(xyz, rpy);
+            let finish = PartFinish {
+                material_id: part.get("material").and_then(Value::as_str).map(str::to_owned).or_else(|| default_mat.clone()),
+                color: color_param(part.get("color"))?.or(default_color),
+            };
+            match kind {
                 "box" => {
                     let s = vec3_param(part.get("size"), [20.0, 20.0, 20.0])?;
                     if s.iter().any(|&d| d <= 0.0) {
                         return Err(format!("link {lname}: box `size` dimensions must be positive mm"));
                     }
-                    Geometry::Box(s)
+                    parts.push(CadPart::new(CadGeometry::Box(s), origin, finish));
                 }
                 "cylinder" => {
                     let radius = part.get("radius").and_then(Value::as_f64).ok_or_else(|| format!("link {lname}: cylinder needs `radius` (mm)"))?;
@@ -841,14 +1274,105 @@ fn parse_custom_spec(p: &Value, grounded: bool) -> Result<RobotSpec, String> {
                     if radius <= 0.0 || length <= 0.0 {
                         return Err(format!("link {lname}: cylinder radius and length must be positive"));
                     }
-                    Geometry::Cylinder { radius, length }
+                    parts.push(CadPart::new(CadGeometry::Cylinder { radius, length }, origin, finish));
+                }
+                "cone" => {
+                    let radius = part.get("radius").and_then(Value::as_f64).ok_or_else(|| format!("link {lname}: cone needs `radius` (mm)"))?;
+                    let top_radius = part.get("top_radius").and_then(Value::as_f64).unwrap_or(0.0);
+                    let height = part
+                        .get("height")
+                        .or_else(|| part.get("length"))
+                        .and_then(Value::as_f64)
+                        .ok_or_else(|| format!("link {lname}: cone needs `height` (mm)"))?;
+                    if radius <= 0.0 || top_radius < 0.0 || height <= 0.0 {
+                        return Err(format!("link {lname}: cone radius/height must be positive"));
+                    }
+                    parts.push(CadPart::new(CadGeometry::Cone { radius, top_radius, height }, origin, finish));
+                }
+                "torus" => {
+                    let major = part.get("major").and_then(Value::as_f64).ok_or_else(|| format!("link {lname}: torus needs `major` (mm)"))?;
+                    let minor = part.get("minor").and_then(Value::as_f64).ok_or_else(|| format!("link {lname}: torus needs `minor` (mm)"))?;
+                    if major <= 0.0 || minor <= 0.0 {
+                        return Err(format!("link {lname}: torus major/minor must be positive"));
+                    }
+                    parts.push(CadPart::new(CadGeometry::Torus { major, minor }, origin, finish));
                 }
                 "sphere" => {
                     let radius = part.get("radius").and_then(Value::as_f64).ok_or_else(|| format!("link {lname}: sphere needs `radius` (mm)"))?;
                     if radius <= 0.0 {
                         return Err(format!("link {lname}: sphere radius must be positive"));
                     }
-                    Geometry::Sphere { radius }
+                    parts.push(CadPart::new(CadGeometry::Sphere { radius }, origin, finish));
+                }
+                "rounded_plate" => {
+                    let s = vec3_param(part.get("size"), [40.0, 30.0, 6.0])?;
+                    let radius = part.get("radius").and_then(Value::as_f64).unwrap_or(3.0);
+                    if s.iter().any(|&d| d <= 0.0) || radius <= 0.0 {
+                        return Err(format!("link {lname}: rounded_plate size and radius must be positive"));
+                    }
+                    parts.push(CadPart::new(
+                        CadGeometry::RoundedPlate {
+                            x: s[0],
+                            y: s[1],
+                            z: s[2],
+                            radius,
+                            taper_deg: part.get("taper").and_then(Value::as_f64).unwrap_or(0.0),
+                            holes: Vec::new(),
+                            slots: Vec::new(),
+                        },
+                        origin,
+                        finish,
+                    ));
+                }
+                "disc" => {
+                    let radius = part.get("radius").and_then(Value::as_f64).ok_or_else(|| format!("link {lname}: disc needs `radius` (mm)"))?;
+                    let thickness = part.get("thickness").or_else(|| part.get("length")).and_then(Value::as_f64).unwrap_or(4.0);
+                    let horn_holes = part.get("horn_holes").and_then(Value::as_bool).unwrap_or(false);
+                    if radius <= 0.0 || thickness <= 0.0 {
+                        return Err(format!("link {lname}: disc radius and thickness must be positive"));
+                    }
+                    parts.push(CadPart::new(
+                        CadGeometry::Disc {
+                            radius,
+                            thickness,
+                            holes: if horn_holes { horn_bolt_holes(0.0, 0.0, true) } else { Vec::new() },
+                            slots: Vec::new(),
+                        },
+                        origin,
+                        finish,
+                    ));
+                }
+                "tapered_arm" | "slot" => {
+                    let c2c = part
+                        .get("c2c")
+                        .or_else(|| part.get("length"))
+                        .and_then(Value::as_f64)
+                        .ok_or_else(|| format!("link {lname}: tapered_arm needs `c2c` (mm)"))?;
+                    let r_a = part.get("r_a").or_else(|| part.get("radius")).and_then(Value::as_f64).unwrap_or(14.0);
+                    let r_b = part.get("r_b").and_then(Value::as_f64).unwrap_or(r_a);
+                    let thickness = part.get("thickness").and_then(Value::as_f64).unwrap_or(default_servo.bracket_wall());
+                    if c2c <= 0.0 || r_a <= 0.0 || r_b <= 0.0 || thickness <= 0.0 {
+                        return Err(format!("link {lname}: tapered_arm dimensions must be positive"));
+                    }
+                    parts.push(CadPart::new(
+                        CadGeometry::TaperedArm { c2c, r_a, r_b, thickness, holes: Vec::new(), slots: Vec::new() },
+                        origin,
+                        finish,
+                    ));
+                }
+                "servo" => {
+                    let model = match part.get("model").or_else(|| part.get("servo")).and_then(Value::as_str) {
+                        Some(m) => ServoModel::parse(m)?,
+                        None => default_servo,
+                    };
+                    servo_count += 1;
+                    parts.extend(servo_unit(model, origin));
+                }
+                "servo_cradle" => {
+                    let wall = part.get("wall").and_then(Value::as_f64).unwrap_or(default_servo.bracket_wall());
+                    let depth = part.get("depth").and_then(Value::as_f64).unwrap_or(26.0);
+                    let wire_notch = part.get("wire_notch").and_then(Value::as_bool).unwrap_or(true);
+                    parts.push(servo_cradle(origin, wall, depth, -17.5, wire_notch, finish));
                 }
                 "mesh" => {
                     let file = part
@@ -857,13 +1381,14 @@ fn parse_custom_spec(p: &Value, grounded: bool) -> Result<RobotSpec, String> {
                         .and_then(Value::as_str)
                         .ok_or_else(|| format!("link {lname}: mesh needs `file`"))?;
                     let scale = vec3_param(part.get("scale"), [1.0, 1.0, 1.0])?;
-                    Geometry::Mesh { file: file.to_string(), scale }
+                    parts.push(CadPart::new(CadGeometry::Mesh { file: file.to_string(), scale }, origin, finish));
                 }
-                other => return Err(format!("link {lname}: unknown part kind `{other}` (use box, cylinder, sphere, or mesh)")),
-            };
-            let material_id = part.get("material").and_then(Value::as_str).map(str::to_owned).or_else(|| default_mat.clone());
-            let color = color_param(part.get("color"))?.or(default_color);
-            parts.push(SpecPart { geometry, origin: urdf::origin_from_xyz_rpy(xyz, rpy), material_id, color });
+                other => {
+                    return Err(format!(
+                        "link {lname}: unknown part kind `{other}` (use box, cylinder, cone, torus, sphere, rounded_plate, disc, tapered_arm, servo, servo_cradle, or mesh)"
+                    ));
+                }
+            }
         }
         links.push(SpecLink { name: lname, parts });
     }
@@ -886,7 +1411,6 @@ fn parse_custom_spec(p: &Value, grounded: bool) -> Result<RobotSpec, String> {
             Some(a) if a.len() == 2 => {
                 let lo = a[0].as_f64().ok_or_else(|| format!("joint {jname}: limits must be numbers"))?;
                 let hi = a[1].as_f64().ok_or_else(|| format!("joint {jname}: limits must be numbers"))?;
-                // Custom spec takes degrees for revolute and millimetres for prismatic; urdf::Joint stores rad / m.
                 if kind == "prismatic" { Some((lo / 1000.0, hi / 1000.0)) } else { Some((deg(lo), deg(hi))) }
             }
             _ => None,
@@ -906,11 +1430,19 @@ fn parse_custom_spec(p: &Value, grounded: bool) -> Result<RobotSpec, String> {
         });
     }
 
-    Ok(RobotSpec { name, root_origin: urdf::origin_from_xyz_rpy(root_xyz, root_rpy), grounded, links, joints })
+    Ok(RobotSpec {
+        name,
+        root_origin: urdf::origin_from_xyz_rpy(root_xyz, root_rpy),
+        grounded,
+        servo: (servo_count > 0).then_some(default_servo),
+        servo_count,
+        links,
+        joints,
+    })
 }
 
-/// Build a robot from a built-in preset (`{preset: "so-101" | "microduck"}`) or a declarative
-/// custom robot specification (`{name, links: [...], joints: [...]}`).
+/// Build a robot from a built-in preset (`{preset: "so-101" | "microduck", servo?: "sts3215" | "sts3250"}`)
+/// or a declarative custom robot specification (`{name, links: [...], joints: [...]}`).
 pub fn build_robot(session: &mut Session, studio: &mut Studio, p: &Value) -> Result<Value, String> {
     if p.get("clear").and_then(Value::as_bool).unwrap_or(false) {
         let _ = session.execute("file.new", &json!({}));
@@ -921,14 +1453,18 @@ pub fn build_robot(session: &mut Session, studio: &mut Studio, p: &Value) -> Res
     if !(scale.is_finite() && (0.05..=20.0).contains(&scale)) {
         return Err("`scale` must be between 0.05 and 20".into());
     }
+    let servo = match p.get("servo").and_then(Value::as_str) {
+        Some(raw) => ServoModel::parse(raw)?,
+        None => ServoModel::default(),
+    };
     let mut spec = if let Some(preset) = p.get("preset").and_then(Value::as_str) {
         match preset.trim().to_ascii_lowercase().as_str() {
-            "so-101" | "so101" | "so_101" | "so-arm101" | "soarm101" => so101_spec(grounded),
-            "microduck" | "micro-duck" | "micro_duck" | "open_duck_mini" | "duck" => microduck_spec(grounded),
+            "so-101" | "so101" | "so_101" | "so-arm101" | "soarm101" => so101_spec(servo, grounded),
+            "microduck" | "micro-duck" | "micro_duck" | "open_duck_mini" | "duck" => microduck_spec(servo, grounded),
             other => return Err(format!("unknown robot preset `{other}`; available presets: {}", PRESETS.join(", "))),
         }
     } else {
-        parse_custom_spec(p, grounded)?
+        parse_custom_spec(p, grounded, servo)?
     };
     scale_spec(&mut spec, scale);
     let base_dir = p.get("base_dir").and_then(Value::as_str).map(PathBuf::from);
@@ -989,7 +1525,6 @@ pub fn reach_robot(session: &mut Session, p: &Value) -> Result<Value, String> {
     let target = p.get("target").or_else(|| p.get("point")).cloned().ok_or("reach needs `target` (or `point`): [x, y, z] in mm")?;
     let raw_occ =
         p.get("occurrence").or_else(|| p.get("link")).and_then(Value::as_str).ok_or("reach needs `link` (component name) or `occurrence`")?;
-    // Resolve a component name (e.g. "gripper_base_link") to its first occurrence name.
     let list = session.execute("component.list", &json!({})).map_err(|e| e.to_string())?;
     let occurrence = list["components"]
         .as_array()
@@ -1057,7 +1592,6 @@ fn onesided_harmonic(j: &JointMeta, span: f64, freq: f64) -> Option<Value> {
         return None;
     }
     let half = actual_span / 2.0;
-    // offset + half * sin(-90°) = (cur + half) - half = cur; velocity at t=0 = half*w*cos(-90°) = 0!
     Some(json!({
         "joint": j.name,
         "profile": { "type": "harmonic", "offset": j.value + half, "amplitude": half, "frequency": freq, "phase": -90.0 }
@@ -1127,7 +1661,6 @@ fn preset_drives(preset: &str, joints: &[JointMeta], duration: f64) -> (String, 
                 let d = if n.contains("hip_pitch") {
                     symmetric_harmonic(j, 26.0, stride_freq, phase)
                 } else if n.contains("knee") {
-                    // Alternating knee flexion (stays cleanly inside [-90, +25])
                     if is_right { onesided_harmonic(j, -36.0, stride_freq) } else { onesided_harmonic(j, -36.0, stride_freq * 0.5) }
                 } else if n.contains("ankle") {
                     symmetric_harmonic(j, -16.0, stride_freq, phase)
@@ -1164,7 +1697,6 @@ fn preset_drives(preset: &str, joints: &[JointMeta], duration: f64) -> (String, 
                 } else if n.contains("head_roll") {
                     symmetric_harmonic(j, 20.0, freq * 0.75, 0.0)
                 } else {
-                    // Hold legs gently steady while duck looks around
                     Some(json!({ "joint": j.name, "profile": { "type": "constant", "value": j.value } }))
                 };
                 if let Some(drive) = d {
@@ -1173,7 +1705,6 @@ fn preset_drives(preset: &str, joints: &[JointMeta], duration: f64) -> (String, 
             }
         }
         _ => {
-            // "wave": friendly oscillating sweep across all movable joints
             for (idx, j) in movable.iter().enumerate() {
                 let phase = if idx % 2 == 0 { 0.0 } else { 180.0 };
                 let amp = if j.kind == "slider" { 15.0 } else { 25.0 };
@@ -1264,7 +1795,6 @@ pub fn simulate_robot(session: &mut Session, p: &Value) -> Result<Value, String>
         .collect();
     let joints: Vec<&String> = run["joints"].as_array().into_iter().flatten().filter_map(|j| names.get(&j.as_u64()?)).collect();
 
-    // Extract human-named torque, force & power summary.
     let mut peak_torque_nm = 0.0_f64;
     let mut peak_power_w = 0.0_f64;
     let mut joint_summary = Vec::new();

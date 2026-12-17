@@ -9,6 +9,7 @@ use solidcraft_engine::Session;
 use solidcraft_engine::geom::prelude::*;
 
 pub mod ffi;
+pub mod robot_cad;
 pub mod robots;
 pub mod urdf;
 
@@ -6695,14 +6696,19 @@ mod tests {
     #[test]
     fn so101_preset_builds_reaches_simulates_and_exports() -> Result<(), String> {
         let mut core = Core::default();
-        let built = core.execute("trigon.robot_build", &json!({ "preset": "so-101" }))?;
-        if built["links"] != json!(7) || built["joints"] != json!(6) {
-            return Err(format!("expected 7 links & 6 joints for SO-101: {built}"));
+        let built = core.execute("trigon.robot_build", &json!({ "preset": "so-101", "servo": "sts3250" }))?;
+        if built["links"] != json!(7)
+            || built["joints"] != json!(6)
+            || built["servo"] != json!("sts3250")
+            || built["servo_count"] != json!(6)
+            || built["warnings"] != json!([])
+        {
+            return Err(format!("expected 7 links, 6 STS3250 joints & 0 warnings for SO-101: {built}"));
         }
-        // Studio appearances should have been populated automatically.
+        // Studio appearances should have been populated automatically (including CNC aluminum heatsinks & gold horns).
         let studio = core.studio.as_ref().ok_or("expected studio materials on SO-101")?;
-        if studio.assignments.len() < 15 {
-            return Err(format!("expected colored parts on SO-101, got {} assignments", studio.assignments.len()));
+        if studio.assignments.len() < 40 {
+            return Err(format!("expected rich multi-part appearances on SO-101, got {} assignments", studio.assignments.len()));
         }
         let info = core.execute("trigon.robot_inspect", &json!({}))?;
         if info["dof"] != json!(6) {
@@ -6741,19 +6747,31 @@ mod tests {
             Ok(())
         })();
         std::fs::remove_dir_all(&dir).ok();
-        export_res
+        export_res?;
+
+        // Default STS3215 variant also builds cleanly with 6×55 g servo mass.
+        let built_3215 = core.execute("trigon.robot_build", &json!({ "preset": "so-101", "clear": true }))?;
+        if built_3215["servo"] != json!("sts3215") || built_3215["estimated_servo_mass_g"] != json!(330.0) {
+            return Err(format!("unexpected STS3215 SO-101 metadata: {built_3215}"));
+        }
+        Ok(())
     }
 
     #[test]
     fn microduck_preset_builds_and_walks() -> Result<(), String> {
         let mut core = Core::default();
-        let built = core.execute("trigon.robot_build", &json!({ "preset": "microduck" }))?;
-        if built["links"] != json!(15) || built["joints"] != json!(14) {
-            return Err(format!("expected 15 links & 14 joints for MicroDuck: {built}"));
+        let built = core.execute("trigon.robot_build", &json!({ "preset": "microduck", "servo": "sts3215" }))?;
+        if built["links"] != json!(15)
+            || built["joints"] != json!(14)
+            || built["servo"] != json!("sts3215")
+            || built["servo_count"] != json!(14)
+            || built["warnings"] != json!([])
+        {
+            return Err(format!("expected 15 links, 14 STS3215 joints & 0 warnings for MicroDuck: {built}"));
         }
         let scene = core.scene();
-        // Feet should rest close to Z = 0, and duck stands ~360 mm tall including antennas.
-        if scene.min[2].abs() > 5.0 || scene.max[2] < 300.0 {
+        // TPU duck foot soles rest flush on Z = 0, and duck stands ~380-430 mm tall including antennas.
+        if scene.min[2].abs() > 1.5 || scene.max[2] < 340.0 {
             return Err(format!("unexpected MicroDuck Z span: {}..{}", scene.min[2], scene.max[2]));
         }
         // Auto preset detects bipedal legs and runs walk_gait with positive torque.
@@ -6773,23 +6791,39 @@ mod tests {
     #[test]
     fn custom_robot_and_colored_inline_urdf_work() -> Result<(), String> {
         let mut core = Core::default();
-        // Custom 2-DOF pan-tilt robot in mm/deg with custom material & colour.
+        // Custom 2-DOF pan-tilt robot using B-rep CAD primitives & real Feetech STS3250 servo hardware.
         let built = core.execute(
             "trigon.robot_build",
             &json!({
                 "name": "PanTilt",
+                "servo": "sts3250",
                 "links": [
-                    { "name": "stand", "material": "aluminium-brushed", "parts": [{ "kind": "cylinder", "radius": 25, "length": 15, "origin": [0, 0, 7.5] }] },
-                    { "name": "turret", "color": [0.95, 0.35, 0.1], "parts": [{ "kind": "box", "size": [30, 30, 40], "origin": [0, 0, 20] }] },
+                    {
+                        "name": "stand",
+                        "material": "aluminium-brushed",
+                        "parts": [
+                            { "kind": "disc", "radius": 28, "thickness": 8, "horn_holes": true, "origin": [0, 0, 4] },
+                            { "kind": "servo_cradle", "origin": [0, 0, 34] },
+                            { "kind": "servo", "model": "sts3250", "origin": [0, 0, 34] }
+                        ]
+                    },
+                    {
+                        "name": "turret",
+                        "color": [0.95, 0.35, 0.1],
+                        "parts": [
+                            { "kind": "rounded_plate", "size": [32, 32, 8], "radius": 4, "origin": [0, 0, 4] },
+                            { "kind": "tapered_arm", "c2c": 40, "r_a": 14, "r_b": 10, "thickness": 4, "origin": [0, 0, 12], "rpy": [0, -90, 0] }
+                        ]
+                    },
                     { "name": "camera", "color": [0.1, 0.1, 0.12], "parts": [{ "kind": "box", "size": [40, 20, 20], "origin": [10, 0, 0] }] }
                 ],
                 "joints": [
-                    { "name": "pan", "parent": "stand", "child": "turret", "origin": [0, 0, 15], "axis": [0, 0, 1], "limits": [-120, 120], "damping": 0.05 },
-                    { "name": "tilt", "parent": "turret", "child": "camera", "origin": [0, 0, 40], "axis": [0, 1, 0], "limits": [-45, 45], "damping": 0.05 }
+                    { "name": "pan", "parent": "stand", "child": "turret", "origin": [0, 0, 38.5], "axis": [0, 0, 1], "limits": [-120, 120], "damping": 0.05 },
+                    { "name": "tilt", "parent": "turret", "child": "camera", "origin": [0, 0, 52], "axis": [0, 1, 0], "limits": [-45, 45], "damping": 0.05 }
                 ]
             }),
         )?;
-        if built["links"] != json!(3) || built["joints"] != json!(2) {
+        if built["links"] != json!(3) || built["joints"] != json!(2) || built["servo_count"] != json!(1) {
             return Err(format!("custom robot failed: {built}"));
         }
         // Inline colored URDF with clear: true replaces the robot cleanly.

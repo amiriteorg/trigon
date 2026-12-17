@@ -198,13 +198,17 @@ pub fn robot(args: &[String]) -> Result<(), String> {
     match args.first().map(String::as_str) {
         Some("build") => {
             let preset = args.get(1).filter(|a| !a.starts_with('-')).ok_or("robot build needs a preset: so-101 or microduck")?;
+            let servo = flag(args, "--servo").unwrap_or("sts3215");
             let scale =
                 flag(args, "--scale").map(|s| s.parse::<f64>().map_err(|_| format!("--scale wants a number, not `{s}`"))).transpose()?.unwrap_or(1.0);
             let grounded = !args.iter().any(|a| a == "--free");
             let mut session = Session::default();
             let mut studio = trigon_studio::Studio::default();
-            let mut report =
-                trigon_core::robots::build_robot(&mut session, &mut studio, &json!({ "preset": preset, "scale": scale, "grounded": grounded }))?;
+            let mut report = trigon_core::robots::build_robot(
+                &mut session,
+                &mut studio,
+                &json!({ "preset": preset, "servo": servo, "scale": scale, "grounded": grounded }),
+            )?;
             if let Some(out) = flag(args, "--out") {
                 let design = solidcraft_engine::io::write_design(&session.doc).map_err(|e| e.to_string())?;
                 let bytes = trigon_studio::Document { design, studio }.to_bytes().map_err(|e| e.to_string())?;
@@ -230,7 +234,8 @@ pub fn robot(args: &[String]) -> Result<(), String> {
         }
         Some("simulate") => {
             let input = args.get(1).filter(|a| !a.starts_with('-')).ok_or("robot simulate needs a preset (so-101|microduck) or design/URDF file")?;
-            let (mut session, _studio) = load_robot_or_preset(input)?;
+            let servo = flag(args, "--servo").unwrap_or("sts3215");
+            let (mut session, _studio) = load_robot_or_preset(input, servo)?;
             let preset = flag(args, "--preset").unwrap_or("auto");
             let duration = flag(args, "--duration")
                 .map(|s| s.parse::<f64>().map_err(|_| format!("--duration wants a number, not `{s}`")))
@@ -260,7 +265,8 @@ pub fn robot(args: &[String]) -> Result<(), String> {
         }
         Some("inspect") => {
             let input = args.get(1).filter(|a| !a.starts_with('-')).ok_or("robot inspect needs a preset (so-101|microduck) or design/URDF file")?;
-            let (mut session, _) = load_robot_or_preset(input)?;
+            let servo = flag(args, "--servo").unwrap_or("sts3215");
+            let (mut session, _) = load_robot_or_preset(input, servo)?;
             let info = trigon_core::robots::inspect_robot(&mut session)?;
             println!("{}", serde_json::to_string_pretty(&info).unwrap_or_default());
             Ok(())
@@ -269,11 +275,11 @@ pub fn robot(args: &[String]) -> Result<(), String> {
     }
 }
 
-fn load_robot_or_preset(input: &str) -> Result<(Session, Option<trigon_studio::Studio>), String> {
+fn load_robot_or_preset(input: &str, servo: &str) -> Result<(Session, Option<trigon_studio::Studio>), String> {
     if trigon_core::robots::PRESETS.contains(&input.to_ascii_lowercase().as_str()) {
         let mut session = Session::default();
         let mut studio = trigon_studio::Studio::default();
-        trigon_core::robots::build_robot(&mut session, &mut studio, &json!({ "preset": input }))?;
+        trigon_core::robots::build_robot(&mut session, &mut studio, &json!({ "preset": input, "servo": servo }))?;
         Ok((session, Some(studio)))
     } else if input.to_ascii_lowercase().ends_with(".urdf") {
         let mut session = Session::default();

@@ -16,6 +16,7 @@ struct RoboticsPanel: View {
     @State private var seconds = 2.0
     @State private var gravity = true
     @State private var motion: RobotMotion = .auto
+    @State private var servo: RobotServo = .sts3215
     @State private var building = false
     @State private var importing = false
     /// The run's playback: posing the robot frame by frame, and stopping cleanly.
@@ -54,20 +55,28 @@ struct RoboticsPanel: View {
     // MARK: Starter Robots
 
     @ViewBuilder private var presetsSection: some View {
-        HStack(spacing: Theme.Space.sm) {
-            ForEach(RobotPreset.allCases) { preset in
-                Button { Task { await loadPreset(preset) } } label: {
-                    VStack(alignment: .leading, spacing: Theme.Space.xxs) {
-                        Text(preset.title).font(Theme.font(.body, weight: .semibold)).lineLimit(1)
-                        Text(preset.detail).font(Theme.font(.caption)).foregroundStyle(Theme.dim).lineLimit(1)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, Theme.Space.sm).padding(.vertical, Theme.Space.sm)
-                    .background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.Radius.field))
-                }
-                .buttonStyle(.plain)
-                .disabled(running || building)
+        VStack(alignment: .leading, spacing: Theme.Space.sm) {
+            Picker("Servo", selection: $servo) {
+                ForEach(RobotServo.allCases) { s in Text(s.title).tag(s) }
             }
+            .labelsHidden().pickerStyle(.segmented)
+            .disabled(running || building)
+            HStack(spacing: Theme.Space.sm) {
+                ForEach(RobotPreset.allCases) { preset in
+                    Button { Task { await loadPreset(preset) } } label: {
+                        VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+                            Text(preset.title).font(Theme.font(.body, weight: .semibold)).lineLimit(1)
+                            Text(preset.detail).font(Theme.font(.caption)).foregroundStyle(Theme.dim).lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, Theme.Space.sm).padding(.vertical, Theme.Space.sm)
+                        .background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.Radius.field))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(running || building)
+                }
+            }
+            Text(servo.spec).font(Theme.font(.caption)).foregroundStyle(Theme.dim).lineLimit(1)
         }
     }
 
@@ -161,7 +170,7 @@ struct RoboticsPanel: View {
         defer { building = false }
         let settled = stop(rest: true)
         await settled.value
-        let (c, p) = preset.build(clear: !document.scene.bodies.isEmpty)
+        let (c, p) = preset.build(servo: servo, clear: !document.scene.bodies.isEmpty)
         if await document.run(c, p, undo: undo) != nil {
             motion = preset.defaultMotion
             await reload()

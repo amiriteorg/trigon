@@ -54,10 +54,12 @@ final class RoboticsTests: XCTestCase {
 
     /// Starter robots (SO-101, MicroDuck), actuated motion presets, and peak torque/power readouts.
     func testStarterRobotsAndActuatedRuns() throws {
-        let (cmd, p) = RobotPreset.so101.build(clear: true)
+        let (cmd, p) = RobotPreset.so101.build(servo: .sts3250, clear: true)
         XCTAssertEqual(cmd, "trigon.robot_build")
         XCTAssertEqual(p["preset"] as? String, "so-101")
+        XCTAssertEqual(p["servo"] as? String, "sts3250")
         XCTAssertEqual(p["clear"] as? Bool, true)
+        XCTAssertEqual(RobotPreset.microduck.build().1["servo"] as? String, "sts3215")
         XCTAssertEqual(RobotPreset.microduck.defaultMotion, .walkGait)
 
         let (runCmd, runParams) = RobotRun.command(seconds: 2.0, frames: 60, gravity: true, preset: .walkGait)
