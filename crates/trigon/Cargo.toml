@@ -36,7 +36,9 @@ cad-values = { workspace = true }
 solidcraft-viewport = { workspace = true }
 # The MCP server and offscreen screenshots.
 solidcraft-mcp = { workspace = true }
+solidcraft-mcp-server = { workspace = true }
 solidcraft-gpu = { workspace = true }
+trigon-core = { path = "../trigon-core" }
 trigon-render = { path = "../trigon-render" }
 # Trigon documents (.trigon): materials and scenes over the design.
 trigon-studio = { path = "../trigon-studio" }

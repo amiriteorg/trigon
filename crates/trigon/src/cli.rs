@@ -10,9 +10,17 @@ use solidcraft_engine::Session;
 
 const USAGE: &str = "\
 trigon-cli mcp [--in DESIGN|SCRIPT] [--allow-path DIR]... [--allow-any-path]
-    The design tools for agents, as an MCP server on stdio (trigon-mcp is this). Files the
-    tools reach are limited to the scratch folder, the open design's folder and --allow-path
-    folders, unless --allow-any-path.
+               [--http 127.0.0.1:PORT] [--compact] [--structured] [--all-tools] [--step-mode]
+    The CAD, robotics, simulation, studio & analysis tools for AI agents over MCP (stdio by
+    default, or Streamable HTTP with --http). `trigon-mcp` is this subcommand. Files the tools
+    reach are limited to the scratch folder, the open design's folder and --allow-path folders,
+    unless --allow-any-path.
+trigon-cli robot build so-101|microduck --out FILE.trigon [--scale S] [--urdf FILE.urdf] [--mjcf FILE.xml]
+trigon-cli robot simulate DESIGN|so-101|microduck [--preset auto|pick_and_place|walk_gait|wave|head_bob|gravity_drop]
+                          [--duration S] [--frames N] [--out RESULTS.json]
+trigon-cli robot inspect DESIGN|URDF
+    Build, inspect, simulate and export articulated robots (SO-101 6-DOF arm, MicroDuck 14-DOF
+    biped, or URDF/Trigon assemblies) directly from the command line.
 trigon-cli render DOCUMENT|DESIGN|SCRIPT --out FILE.png [--samples N] [--width W] [--height H]
                   [--preview] [--transparent] [--overwrite] [--timeout SECONDS]
     A final image with Trigon's GPU path tracer (denoised), or --preview with the CPU renderer.
@@ -49,6 +57,7 @@ pub fn main(args: &[String]) -> ExitCode {
     solidcraft_engine_app::install();
     let result = match args.first().map(String::as_str) {
         Some("mcp") => mcp(&args[1..]),
+        Some("robot") => robot(&args[1..]),
         Some("render") => render(&args[1..]),
         Some("look") => look(&args[1..]),
         Some("animate") => animate(&args[1..]),
@@ -146,9 +155,11 @@ fn install_screenshots() {
     }));
 }
 
-/// The MCP server: SolidCraft's design tools, named Trigon, rendering with Trigon's host.
+/// The MCP server: Trigon's CAD, robotics, URDF, dynamics simulation, studio looks and analysis
+/// tools over stdio or Streamable HTTP (`--http 127.0.0.1:PORT`).
 pub fn mcp(args: &[String]) -> Result<(), String> {
     install_screenshots();
+    let options = solidcraft_mcp::Options::from_args_and_env(args)?;
     let scope = (!args.iter().any(|a| a == "--allow-any-path"))
         .then(|| solidcraft_mcp::agent_scope(flags(args, "--allow-path").into_iter().map(std::path::PathBuf::from)));
     if let Some(s) = &scope {
@@ -167,20 +178,111 @@ pub fn mcp(args: &[String]) -> Result<(), String> {
         }
         None => Session::default(),
     };
-    let mut headless = solidcraft_mcp::Headless::new(session);
-    match crate::batch::render_host_with(looks) {
-        Ok(host) => {
-            if let Err(e) = headless.session.register_render_job_host(host) {
-                eprintln!("trigon mcp: no render jobs: {e}");
-            }
-        }
-        Err(e) => eprintln!("trigon mcp: no render jobs: {e}"),
+    let mut server = crate::mcp::TrigonServer::new(session, looks, scope, options);
+    if let Some(addr_str) = flag(args, "--http") {
+        let addr: std::net::SocketAddr = addr_str.parse().map_err(|_| format!("--http expects HOST:PORT (e.g. 127.0.0.1:8765), not `{addr_str}`"))?;
+        let token = flag(args, "--http-token")
+            .map(str::to_owned)
+            .or_else(|| std::env::var("TRIGON_MCP_TOKEN").ok().filter(|t| !t.is_empty()))
+            .ok_or("--http requires a bearer token via --http-token TOKEN or TRIGON_MCP_TOKEN")?;
+        eprintln!("trigon mcp: serving Streamable HTTP on http://{addr}/mcp");
+        server.serve_http(addr, solidcraft_mcp_server::HttpConfig::new(token)).map_err(|e| e.to_string())
+    } else {
+        server.serve(std::io::BufReader::new(std::io::stdin()), std::io::stdout()).map_err(|e| e.to_string())
     }
-    solidcraft_mcp::Server::new(Box::new(headless))
-        .with_identity("trigon", "Trigon")
-        .with_path_scope(scope)
-        .serve(std::io::BufReader::new(std::io::stdin()), std::io::stdout())
-        .map_err(|e| e.to_string())
+}
+
+/// `trigon-cli robot build|simulate|inspect`: build starter robots (SO-101, MicroDuck), run
+/// actuated dynamics simulations, and export `.trigon` / URDF / MJCF directly from the CLI.
+pub fn robot(args: &[String]) -> Result<(), String> {
+    match args.first().map(String::as_str) {
+        Some("build") => {
+            let preset = args.get(1).filter(|a| !a.starts_with('-')).ok_or("robot build needs a preset: so-101 or microduck")?;
+            let scale =
+                flag(args, "--scale").map(|s| s.parse::<f64>().map_err(|_| format!("--scale wants a number, not `{s}`"))).transpose()?.unwrap_or(1.0);
+            let grounded = !args.iter().any(|a| a == "--free");
+            let mut session = Session::default();
+            let mut studio = trigon_studio::Studio::default();
+            let mut report =
+                trigon_core::robots::build_robot(&mut session, &mut studio, &json!({ "preset": preset, "scale": scale, "grounded": grounded }))?;
+            if let Some(out) = flag(args, "--out") {
+                let design = solidcraft_engine::io::write_design(&session.doc).map_err(|e| e.to_string())?;
+                let bytes = trigon_studio::Document { design, studio }.to_bytes().map_err(|e| e.to_string())?;
+                std::fs::write(out, bytes).map_err(|e| format!("{out}: {e}"))?;
+                if let Some(obj) = report.as_object_mut() {
+                    obj.insert("out".into(), json!(out));
+                }
+            }
+            if let Some(urdf_out) = flag(args, "--urdf") {
+                session.execute("file.export_urdf", &json!({ "path": urdf_out })).map_err(|e| e.to_string())?;
+                if let Some(obj) = report.as_object_mut() {
+                    obj.insert("urdf".into(), json!(urdf_out));
+                }
+            }
+            if let Some(mjcf_out) = flag(args, "--mjcf") {
+                session.execute("file.export_mjcf", &json!({ "path": mjcf_out })).map_err(|e| e.to_string())?;
+                if let Some(obj) = report.as_object_mut() {
+                    obj.insert("mjcf".into(), json!(mjcf_out));
+                }
+            }
+            println!("{}", serde_json::to_string_pretty(&report).unwrap_or_default());
+            Ok(())
+        }
+        Some("simulate") => {
+            let input = args.get(1).filter(|a| !a.starts_with('-')).ok_or("robot simulate needs a preset (so-101|microduck) or design/URDF file")?;
+            let (mut session, _studio) = load_robot_or_preset(input)?;
+            let preset = flag(args, "--preset").unwrap_or("auto");
+            let duration = flag(args, "--duration")
+                .map(|s| s.parse::<f64>().map_err(|_| format!("--duration wants a number, not `{s}`")))
+                .transpose()?
+                .unwrap_or(2.0);
+            let frames = flag(args, "--frames")
+                .map(|s| s.parse::<u64>().map_err(|_| format!("--frames wants a whole number, not `{s}`")))
+                .transpose()?
+                .unwrap_or(40);
+            let sim = trigon_core::robots::simulate_robot(
+                &mut session,
+                &json!({ "preset": preset, "duration": duration, "frames": frames, "step": 0.002 }),
+            )?;
+            if let Some(out) = flag(args, "--out") {
+                std::fs::write(out, serde_json::to_string_pretty(&sim).unwrap_or_default()).map_err(|e| format!("{out}: {e}"))?;
+            }
+            let summary = json!({
+                "preset": sim["preset"],
+                "joints": sim["joints"],
+                "frames": sim["frames"].as_array().map_or(0, Vec::len),
+                "impacts": sim["impacts"],
+                "summary": sim["summary"],
+                "max_constraint_error": sim["max_constraint_error"],
+            });
+            println!("{}", serde_json::to_string_pretty(&summary).unwrap_or_default());
+            Ok(())
+        }
+        Some("inspect") => {
+            let input = args.get(1).filter(|a| !a.starts_with('-')).ok_or("robot inspect needs a preset (so-101|microduck) or design/URDF file")?;
+            let (mut session, _) = load_robot_or_preset(input)?;
+            let info = trigon_core::robots::inspect_robot(&mut session)?;
+            println!("{}", serde_json::to_string_pretty(&info).unwrap_or_default());
+            Ok(())
+        }
+        _ => Err("robot subcommands: build, simulate, inspect".into()),
+    }
+}
+
+fn load_robot_or_preset(input: &str) -> Result<(Session, Option<trigon_studio::Studio>), String> {
+    if trigon_core::robots::PRESETS.contains(&input.to_ascii_lowercase().as_str()) {
+        let mut session = Session::default();
+        let mut studio = trigon_studio::Studio::default();
+        trigon_core::robots::build_robot(&mut session, &mut studio, &json!({ "preset": input }))?;
+        Ok((session, Some(studio)))
+    } else if input.to_ascii_lowercase().ends_with(".urdf") {
+        let mut session = Session::default();
+        let mut studio = trigon_studio::Studio::default();
+        trigon_core::robots::import_urdf(&mut session, &mut studio, &json!({ "path": input }))?;
+        Ok((session, Some(studio)))
+    } else {
+        load_document(input)
+    }
 }
 
 /// What `trigon-cli render` was asked for.

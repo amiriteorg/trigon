@@ -18,6 +18,7 @@ solidcraft-engine-app = { git = "https://github.com/amiriteorg/trigon-engine", r
 solidcraft-viewport = { git = "https://github.com/amiriteorg/trigon-engine", rev = "1086efcd6c9f37911810d3b3c0b6f3610cfb98f9" }
 cad-values = { git = "https://github.com/amiriteorg/trigon-engine", rev = "1086efcd6c9f37911810d3b3c0b6f3610cfb98f9" }
 solidcraft-mcp = { git = "https://github.com/amiriteorg/trigon-engine", rev = "1086efcd6c9f37911810d3b3c0b6f3610cfb98f9" }
+solidcraft-mcp-server = { git = "https://github.com/amiriteorg/trigon-engine", rev = "1086efcd6c9f37911810d3b3c0b6f3610cfb98f9" }
 solidcraft-gpu = { git = "https://github.com/amiriteorg/trigon-engine", rev = "1086efcd6c9f37911810d3b3c0b6f3610cfb98f9" }
 solidcraft-geom = { git = "https://github.com/amiriteorg/trigon-engine", rev = "1086efcd6c9f37911810d3b3c0b6f3610cfb98f9" }
 solidcraft-render = { git = "https://github.com/amiriteorg/trigon-engine", rev = "1086efcd6c9f37911810d3b3c0b6f3610cfb98f9" }
