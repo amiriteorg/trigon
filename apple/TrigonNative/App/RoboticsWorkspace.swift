@@ -50,8 +50,7 @@ struct RoboticsPanel: View {
 
     @ViewBuilder private var jointsSection: some View {
         if joints.isEmpty {
-            Text("No joints yet: import a URDF robot below, or join parts in Design (Assemble > Joint).")
-                .font(Theme.font(.caption)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+            EmptyHint(icon: "gearshape.2", title: "No robot joints yet", detail: "Import a URDF robot below, or join components in Design (Assemble ▸ Joint).")
         }
         ForEach(joints) { j in
             VStack(alignment: .leading, spacing: Theme.Space.xxs) {

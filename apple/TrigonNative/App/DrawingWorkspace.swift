@@ -66,8 +66,9 @@ struct DrawingCanvas: View {
         ZStack {
             if let pdf, let doc = PDFDocument(url: pdf) {
                 PDFPreview(document: doc).id(pdf.path + "\(doc.pageCount)")
-            } else if let error {
-                ContentUnavailableView("No drawing", systemImage: "doc.richtext", description: Text(error))
+            } else if !making {
+                EmptyHint(icon: "doc.richtext", title: EmptyState.emptyDrawingTitle, detail: error ?? EmptyState.emptyDrawingDetail)
+                    .frame(maxWidth: 340)
             }
             if making {
                 ProgressView("Drawing…").padding(Theme.Space.xxl).glassPane()

@@ -17,8 +17,7 @@ struct ConfigurationsPanel: View {
         PanelPane(icon: "tg_config", title: "Configurations", close: close) {
             PanelSection("Variants") {
                 if table.isEmpty {
-                    Text("Make variants of this design: add a parameter or a feature to configure, then a configuration for each variant.")
-                        .font(Theme.font(.caption)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+                    EmptyHint(icon: "square.stack.3d.up", title: "No configurations yet", detail: "Tap Add Column below to choose a parameter or feature, then add a variant for each configuration.")
                 } else {
                     rows
                 }

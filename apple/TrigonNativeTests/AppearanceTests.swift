@@ -185,6 +185,21 @@ final class DesignSystemTests: XCTestCase {
         }
         XCTAssertTrue(violations.isEmpty, "Animations bypassing Reduce Motion:\n" + violations.joined(separator: "\n"))
     }
+
+    func testEmptyStatesGuideNextStep() {
+        XCTAssertFalse(EmptyState.emptyDesignTitle.isEmpty)
+        XCTAssertTrue(EmptyState.emptyDesignDetail.lowercased().contains("sketch"))
+        XCTAssertTrue(EmptyState.emptyHistory.lowercased().contains("sketch"))
+        XCTAssertTrue(EmptyState.emptyDrawingDetail.lowercased().contains("design"))
+
+        let none = EmptyState.noSearchResults(query: "  xyz  ", tab: "Solid", otherTabs: [])
+        XCTAssertTrue(none.contains("“xyz”"))
+        XCTAssertTrue(none.lowercased().contains("clear"))
+
+        let elsewhere = EmptyState.noSearchResults(query: "flange", tab: "Solid", otherTabs: ["Sheet Metal"])
+        XCTAssertTrue(elsewhere.contains("Solid"))
+        XCTAssertTrue(elsewhere.contains("Sheet Metal"))
+    }
 }
 
 private extension String {

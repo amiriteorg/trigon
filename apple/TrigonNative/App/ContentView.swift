@@ -180,7 +180,7 @@ struct ContentView: View {
                     Ribbon(tab: $tab, workspace: $workspace, renderGroups: workspaceGroups,
                            tabGroups: ribbonActions,
                            sketching: viewport.isSketching, threeD: viewport.sketch?.threeD ?? false,
-                           tool: $viewport.drawing.tool, search: search, run: open,
+                           tool: $viewport.drawing.tool, search: search, clearSearch: { search = "" }, run: open,
                            finishSketch: { run("sketch.finish") }, endShape: { viewport.endShape() })
                         .padding(.horizontal, Theme.Space.xs)
                 }
@@ -230,6 +230,17 @@ struct ContentView: View {
             // Up into the hidden title bar: the window's buttons sit in the app bar's row.
             .ignoresSafeArea(.container, edges: .top)
             #endif
+            if workspace == .design && !document.opening && document.scene.bodies.isEmpty && document.timeline.isEmpty
+                && document.sketch == nil && dialog == nil && !showingParameters && !showingConfigurations
+                && !measuring && interference == nil && analysis == nil && !sectioning {
+                EmptyDesignPrompt(
+                    newSketch: { open(.sketch) },
+                    addBox: { open(.box) },
+                    addCylinder: { open(.cylinder) }
+                )
+                .transition(.opacity)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
             if document.opening {
                 // While the engine builds the model: a glass pill over the empty viewport, so
                 // the wait reads as opening, not as an empty design.
@@ -516,8 +527,11 @@ struct ContentView: View {
         let picked: [(id: String, kind: String)] = viewport.drawing.selected.compactMap { id in
             s.curves.first { $0.id == id }.map { (id, $0.kind) } ?? (s.pointIDs.contains(id) ? (id, "point") : nil)
         }
-        Text(picked.isEmpty ? "Tap curves or points to constrain or dimension them." : "\(picked.count) selected")
-            .font(Theme.font(.body, weight: .semibold))
+        if picked.isEmpty {
+            EmptyHint(icon: "hand.tap", title: "No curves selected", detail: "Tap curves or points in the sketch to add constraints, dimensions, patterns, or moves.")
+        } else {
+            Text("\(picked.count) selected").font(Theme.font(.body, weight: .semibold))
+        }
         if !picked.isEmpty {
             // One thing at a time, so the panel stays clear of the model and the History.
             Picker("Do", selection: $sketchSelectionMode) {
@@ -1777,7 +1791,7 @@ struct FeatureInspector: View {
         PanelPane(icon: FeatureIcon.of(feature.kind), title: feature.name, close: close) {
             PanelSection("Inputs") {
                 if inputs.isEmpty {
-                    Text("No values to change.").font(Theme.font(.body)).foregroundStyle(Theme.dim)
+                    EmptyHint(icon: "slider.horizontal.3", title: "No editable values", detail: "This feature has no numeric parameters to change here.")
                 }
                 ForEach($inputs) { $input in
                     PanelField(input.label) {
@@ -1937,13 +1951,17 @@ struct MeasurePanel: View {
     var body: some View {
         PanelPane(icon: "tg_measure", title: "Measure", close: close, showFooter: count > 0) {
             PanelSection("Measurements") {
-                Text(count == 0 ? "The whole design. Tap one or two faces or edges to measure them." : "\(count) picked. A third tap replaces the first.")
-                    .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
-                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                    HStack {
-                        Text(row.0).font(Theme.font(.body)).foregroundStyle(Theme.dim)
-                        Spacer()
-                        Text(row.1).font(Theme.font(.title, monospacedDigits: true)).textSelection(.enabled)
+                if count == 0 && rows.isEmpty {
+                    EmptyHint(icon: "ruler", title: "Nothing to measure", detail: "Model a part in Design, or tap one or two faces or edges to measure them.")
+                } else {
+                    Text(count == 0 ? "Measuring the whole design. Tap one or two faces or edges to measure them." : "\(count) picked. A third tap replaces the first.")
+                        .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
+                    ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                        HStack {
+                            Text(row.0).font(Theme.font(.body)).foregroundStyle(Theme.dim)
+                            Spacer()
+                            Text(row.1).font(Theme.font(.title, monospacedDigits: true)).textSelection(.enabled)
+                        }
                     }
                 }
             }
@@ -1966,7 +1984,7 @@ struct InterferencePanel: View {
             PanelSection("Overlaps") {
                 if let clashes {
                     if clashes.isEmpty {
-                        Text("No bodies overlap.").font(Theme.font(.body))
+                        EmptyHint(icon: "checkmark.circle", title: "No overlaps found", detail: "Every body clears its neighbours. Check again anytime after moving or editing parts.")
                     } else {
                         ScrollView {
                             VStack(alignment: .leading, spacing: Theme.Space.md) {

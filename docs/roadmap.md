@@ -85,7 +85,9 @@ exposure and background only reach the path tracer. In Render, the viewport beco
 - [x] Motion: panels, menus and selection all on the shared spring; Reduce Motion honoured
       (`View.trigonAnimation`, Reduce Motion transitions/press scale in `Theme.Motion`, instant
       camera flights in `ViewportModel`, guarded by `DesignSystemTests`).
-- [ ] Empty states that say what to do next (empty design, no selection, no results).
+- [x] Empty states that say what to do next (empty design, no selection, no results)
+      (`EmptyState`, `EmptyHint`, `EmptyDesignPrompt`, and ribbon search no-results with matching
+      tab jumps in `Commands.swift` and `Chrome.swift`, across every workspace and panel).
 
 ## 3. Tooling that is quicker and clearer
 

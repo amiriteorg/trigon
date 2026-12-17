@@ -51,8 +51,11 @@ struct StressPanel: View {
                     Text("Buckling").tag(StressStudy.Kind.buckling)
                 }
                 .labelsHidden().pickerStyle(.segmented)
-                Text(bodyName.map { "On \($0)" } ?? hint)
-                    .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
+                if let bodyName {
+                    Text("On \(bodyName)").font(Theme.font(.caption)).foregroundStyle(Theme.dim)
+                } else {
+                    EmptyHint(icon: "hand.tap", title: "No faces selected", detail: hint)
+                }
                 row("Material") {
                     ChoiceMenu(title: "Material", selection: $study.material, options: StressStudy.menu.map { ($0, StressStudy.title($0)) })
                 }
@@ -470,8 +473,11 @@ struct WindPanel: View {
     var body: some View {
         PanelPane(icon: "tg_spin", title: "Wind Tunnel", close: close) {
             PanelSection("Tunnel") {
-                Text(bodyName.map { "In the tunnel: \($0)" } ?? "Tap the bodies to put in the tunnel.")
-                    .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
+                if let bodyName {
+                    Text("In the tunnel: \(bodyName)").font(Theme.font(.caption)).foregroundStyle(Theme.dim)
+                } else {
+                    EmptyHint(icon: "wind", title: "No bodies selected", detail: "Tap one or more bodies in the viewport to place them in the wind tunnel.")
+                }
                 PanelField("Fluid", labelWidth: 70) {
                     Picker("Fluid", selection: $wind.fluid) { Text("Air").tag("air"); Text("Water").tag("water") }
                         .labelsHidden().pickerStyle(.segmented)

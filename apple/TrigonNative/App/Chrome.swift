@@ -312,6 +312,7 @@ struct Ribbon: View {
     var threeD = false
     @Binding var tool: SketchTool
     var search: String
+    var clearSearch: () -> Void = {}
     var run: (ModelCommand) -> Void
     var finishSketch: () -> Void
     var endShape: () -> Void
@@ -362,19 +363,62 @@ struct Ribbon: View {
         .foregroundStyle(Theme.text)
     }
 
+    private static let solidCreate: [ModelCommand] = [.sketch, .sketch3d, .extrude, .revolve, .sweep, .loft, .hole, .box, .cylinder, .sphere, .torus, .thread, .emboss, .rib, .web, .coil, .pattern, .mirror]
+    private static let solidModify: [ModelCommand] = [.pressPull, .fillet, .chamfer, .shell, .move, .combine, .draft, .offsetFace, .scale, .splitBody, .parameters]
+    private static let solidConstruct: [ModelCommand] = [.offsetPlane, .planeAngle, .midplane, .planeTwoEdges, .planeTangent,
+                                                         .axisCylinder, .axisEdge, .axisTwoPlanes, .pointCenter, .pointTwoEdges]
+
+    private func tabHasMatches(_ candidate: RibbonTab, query: String) -> Bool {
+        guard !query.isEmpty else { return true }
+        let hit = { (c: ModelCommand) in c.rawValue.lowercased().contains(query) }
+        let actionHit = (tabGroups[candidate] ?? []).contains { _, items in items.contains { $0.label.lowercased().contains(query) } }
+        if actionHit { return true }
+        switch candidate {
+        case .solid:
+            return Self.solidCreate.contains(where: hit) || Self.solidModify.contains(where: hit)
+                || Self.solidConstruct.contains(where: hit) || ModelCommand.assembleTools.contains(where: hit)
+        case .surface:
+            return ModelCommand.surfaceTools.contains(where: hit) || ModelCommand.surfaceEdits.contains(where: hit)
+        case .plastic:
+            return ModelCommand.plasticTools.contains(where: hit)
+        case .sheetMetal:
+            return ModelCommand.sheetCreate.contains(where: hit) || ModelCommand.sheetModify.contains(where: hit)
+        case .mesh:
+            return hit(.convertMesh)
+        case .utilities:
+            return false
+        }
+    }
+
     @ViewBuilder private var groups: some View {
-        let search = self.search.lowercased()
+        let search = self.search.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let match = { (c: ModelCommand) in search.isEmpty || c.rawValue.lowercased().contains(search) }
+        if !search.isEmpty && !tabHasMatches(tab, query: search) {
+            let others = RibbonTab.allCases.filter { $0 != tab && tabHasMatches($0, query: search) }
+            HStack(spacing: Theme.Space.md) {
+                Image(systemName: "magnifyingglass").font(Theme.font(.body)).foregroundStyle(Theme.dim)
+                Text(EmptyState.noSearchResults(query: self.search, tab: tab.rawValue, otherTabs: others.map(\.rawValue)))
+                    .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
+                ForEach(others) { other in
+                    Button(other.rawValue) { tab = other }
+                        .font(Theme.font(.caption, weight: .semibold)).buttonStyle(.plain)
+                        .padding(.horizontal, Theme.Space.md).padding(.vertical, Theme.Space.xs)
+                        .background(Theme.field, in: Capsule())
+                }
+                Button("Clear", action: clearSearch)
+                    .font(Theme.font(.caption, weight: .semibold)).buttonStyle(.plain)
+                    .padding(.horizontal, Theme.Space.md).padding(.vertical, Theme.Space.xs)
+                    .background(Theme.field, in: Capsule())
+            }
+            .padding(.horizontal, Theme.Space.lg)
+            .frame(height: 54)
+        } else {
         switch tab {
         case .solid:
-            let create: [ModelCommand] = [.sketch, .sketch3d, .extrude, .revolve, .sweep, .loft, .hole, .box, .cylinder, .sphere, .torus, .thread, .emboss, .rib, .web, .coil, .pattern, .mirror]
-            let modify: [ModelCommand] = [.pressPull, .fillet, .chamfer, .shell, .move, .combine, .draft, .offsetFace, .scale, .splitBody, .parameters]
             // The most used as icons, the rest in the group's menu; a search shows every match.
-            if !create.filter(match).isEmpty { RibbonGroup(title: "Create", commands: create.filter(match), shown: search.isEmpty ? 9 : .max, run: run) }
-            if !modify.filter(match).isEmpty { RibbonGroup(title: "Modify", commands: modify.filter(match), shown: search.isEmpty ? 8 : .max, run: run) }
-            let construct: [ModelCommand] = [.offsetPlane, .planeAngle, .midplane, .planeTwoEdges, .planeTangent,
-                                             .axisCylinder, .axisEdge, .axisTwoPlanes, .pointCenter, .pointTwoEdges]
-            if !construct.filter(match).isEmpty { RibbonGroup(title: "Construct", commands: construct.filter(match), shown: search.isEmpty ? 3 : .max, run: run) }
+            if !Self.solidCreate.filter(match).isEmpty { RibbonGroup(title: "Create", commands: Self.solidCreate.filter(match), shown: search.isEmpty ? 9 : .max, run: run) }
+            if !Self.solidModify.filter(match).isEmpty { RibbonGroup(title: "Modify", commands: Self.solidModify.filter(match), shown: search.isEmpty ? 8 : .max, run: run) }
+            if !Self.solidConstruct.filter(match).isEmpty { RibbonGroup(title: "Construct", commands: Self.solidConstruct.filter(match), shown: search.isEmpty ? 3 : .max, run: run) }
             if !ModelCommand.assembleTools.filter(match).isEmpty {
                 RibbonGroup(title: "Assemble", commands: ModelCommand.assembleTools.filter(match), shown: search.isEmpty ? 4 : .max, run: run)
             }
@@ -395,6 +439,7 @@ struct Ribbon: View {
             actionGroups(.mesh, search)
         case .utilities:
             actionGroups(.utilities, search)
+        }
         }
     }
 
@@ -938,6 +983,12 @@ struct HistoryBar: View {
                 step("forward.fill", "Step forward") { roll(min(features.count, active + 1)) }
                 step("forward.end.fill", "To the end") { roll("end") }
             }
+            if features.isEmpty {
+                Text(EmptyState.emptyHistory)
+                    .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
             ScrollViewReader { reader in
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: Self.gap) {
@@ -993,6 +1044,7 @@ struct HistoryBar: View {
                     .coordinateSpace(.named("history"))
                 }
                 .onChange(of: shown) { withAnimation(Theme.Motion.resolve(Theme.Motion.quick, reduceMotion: reduceMotion)) { reader.scrollTo(max(0, shown - 1), anchor: .center) } }
+            }
             }
         }
         .buttonStyle(.plain)
@@ -1078,6 +1130,70 @@ enum Haptics {
 // MARK: Command dialog
 
 // MARK: Panel Anatomy
+
+/// Compact in-panel empty state explaining why a section is empty and what to do next.
+struct EmptyHint: View {
+    let icon: String
+    let title: String
+    let detail: String
+
+    var body: some View {
+        HStack(alignment: .top, spacing: Theme.Space.md) {
+            Image(systemName: icon)
+                .font(Theme.font(.heading))
+                .foregroundStyle(Theme.dim)
+                .frame(width: 20, alignment: .center)
+            VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+                Text(title).font(Theme.font(.body, weight: .semibold)).foregroundStyle(Theme.text)
+                Text(detail).font(Theme.font(.caption)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(Theme.Space.lg)
+        .background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.Radius.field))
+    }
+}
+
+/// Floating guidance card over a fresh empty design, offering one-tap starting commands.
+struct EmptyDesignPrompt: View {
+    var newSketch: () -> Void
+    var addBox: () -> Void
+    var addCylinder: () -> Void
+
+    var body: some View {
+        VStack(spacing: Theme.Space.lg) {
+            VStack(spacing: Theme.Space.xs) {
+                Text(EmptyState.emptyDesignTitle).font(Theme.font(.heading, weight: .semibold))
+                Text(EmptyState.emptyDesignDetail)
+                    .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: Theme.Space.md) {
+                action("tg_sketch", "New Sketch", action: newSketch)
+                action("tg_box", "Box", action: addBox)
+                action("tg_cylinder", "Cylinder", action: addCylinder)
+            }
+        }
+        .padding(Theme.Space.panel)
+        .frame(maxWidth: 340)
+        .foregroundStyle(Theme.text)
+        .glassPane()
+    }
+
+    private func action(_ icon: String, _ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: Theme.Space.xs) {
+                SCIcon(name: icon, size: 16)
+                Text(title).font(Theme.font(.body, weight: .medium))
+            }
+            .padding(.horizontal, Theme.Space.lg).padding(.vertical, Theme.Space.sm)
+            .background(Theme.field, in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(RibbonButtonStyle())
+    }
+}
 
 /// A panel's title row: icon, title, optional trailing detail (e.g. sheet scale), and close target.
 struct PanelHeader: View {

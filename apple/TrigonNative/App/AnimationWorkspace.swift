@@ -65,8 +65,7 @@ struct AnimationPanel: View {
                             .font(Theme.font(.caption)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
                     }
                 } else if joints.isEmpty {
-                    Text("No joints yet: make components and join them (Solid ▸ Assemble), then drive one here.")
-                        .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
+                    EmptyHint(icon: "gearshape.2", title: "No joints yet", detail: "Make components and join them in Design (Assemble ▸ Joint), then drive one here.")
                 } else {
                     PanelField("Joint", labelWidth: 64) {
                         Picker("Joint", selection: $motion.joint) { ForEach(joints, id: \.self) { Text($0).tag($0) } }

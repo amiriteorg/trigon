@@ -53,8 +53,13 @@ struct ParametersPanel: View {
 
     @ViewBuilder private func sectionList(_ title: String, _ list: [Parameter]) -> some View {
         if list.isEmpty {
-            Text(title == "User" ? "None yet: add one above, then use its name in any value." : "Nothing modelled yet.")
-                .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
+            EmptyHint(
+                icon: title == "User" ? "function" : "cube",
+                title: title == "User" ? "No user parameters yet" : "No model parameters yet",
+                detail: title == "User"
+                    ? "Add a named parameter above, then use its name in any dimension or feature."
+                    : "Model a feature in Design to inspect and drive its dimensions here."
+            )
         }
         ForEach(list) { row in ParameterRow(row: row, run: run) }
     }

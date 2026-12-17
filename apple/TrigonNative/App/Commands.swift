@@ -288,6 +288,25 @@ extension View {
 
 // MARK: - End Design System
 
+/// Canonical copy and search-result diagnostics for empty states (empty design, no selection,
+/// and no search/analysis results), kept pure so unit tests verify every state tells the user
+/// what to do next.
+enum EmptyState {
+    static let emptyDesignTitle = "Empty design"
+    static let emptyDesignDetail = "Start a sketch, add a solid from Create, or hold empty space for the command ring."
+    static let emptyHistory = "No features yet — start a sketch or add a solid above."
+    static let emptyDrawingTitle = "Nothing to draw yet"
+    static let emptyDrawingDetail = "Switch to Design and model a part first; its views, dimensions and title block will appear here."
+
+    static func noSearchResults(query: String, tab: String, otherTabs: [String]) -> String {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if otherTabs.isEmpty {
+            return "No commands matching “\(trimmed)” — check spelling or clear search."
+        }
+        return "No matches for “\(trimmed)” in \(tab) — found in \(otherTabs.joined(separator: ", "))."
+    }
+}
+
 /// What a selection field takes.
 enum Accepts: Equatable {
     case faces, edges, profiles, faceOrPlane, bodies

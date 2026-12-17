@@ -135,8 +135,11 @@ struct AppearancePanel: View {
 
     var body: some View {
         PanelPane(icon: "tg_appearance", title: "Appearance", close: close, showFooter: current != nil) {
-            Text(body_.map { "On \($0)" } ?? "Tap a body or a face, then a material, or drag a material onto the model.")
-                .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
+            if let body_ {
+                Text("On \(body_)").font(Theme.font(.caption)).foregroundStyle(Theme.dim)
+            } else {
+                EmptyHint(icon: "hand.tap", title: "Nothing selected", detail: "Tap a body or face, then tap a material — or drag any swatch onto the model.")
+            }
             if face != nil {
                 PanelSection("Target") {
                     Picker("Apply to", selection: $faceOnly) { Text("This face").tag(true); Text("Whole body").tag(false) }
