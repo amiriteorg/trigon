@@ -555,3 +555,63 @@ enum ViewInk {
         return SIMD4(v.x, v.y, v.z, c.w)
     }
 }
+
+/// Converts and disk-caches studio-rendered material swatch images (`size × size` straight-alpha
+/// sRGB8 RGBA from `tc_render_swatch`) as PNG files under `Caches/TrigonSwatches/<version>/`.
+enum SwatchImageCache {
+    static let version = "studio-v1"
+    static let defaultSize = 128
+    static let defaultSamples = 48
+
+    static var defaultDirectory: URL? {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("TrigonSwatches", isDirectory: true)
+    }
+
+    static func cgImage(rgba: Data, size: Int) -> CGImage? {
+        guard size >= 16, size <= 512, rgba.count == size * size * 4,
+              let provider = CGDataProvider(data: rgba as CFData),
+              let space = CGColorSpace(name: CGColorSpace.sRGB)
+        else { return nil }
+        return CGImage(
+            width: size, height: size, bitsPerComponent: 8, bitsPerPixel: 32,
+            bytesPerRow: size * 4, space: space,
+            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue),
+            provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+    }
+
+    static func pngData(from image: CGImage) -> Data? {
+        let data = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(dest, image, nil)
+        guard CGImageDestinationFinalize(dest) else { return nil }
+        return data as Data
+    }
+
+    static func cgImage(pngData: Data) -> CGImage? {
+        guard let source = CGImageSourceCreateWithData(pngData as CFData, nil) else { return nil }
+        return CGImageSourceCreateImageAtIndex(source, 0, nil)
+    }
+
+    static func fileURL(for id: String, directory: URL? = defaultDirectory) -> URL? {
+        guard let dir = directory, !id.isEmpty else { return nil }
+        let safe = String(id.map { ($0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_")) ? $0 : "_" })
+        return dir.appendingPathComponent(version, isDirectory: true).appendingPathComponent("\(safe).png")
+    }
+
+    static func load(id: String, directory: URL? = defaultDirectory) -> CGImage? {
+        guard let url = fileURL(for: id, directory: directory),
+              let data = try? Data(contentsOf: url)
+        else { return nil }
+        return cgImage(pngData: data)
+    }
+
+    static func save(id: String, image: CGImage, directory: URL? = defaultDirectory) {
+        guard let url = fileURL(for: id, directory: directory),
+              let data = pngData(from: image)
+        else { return }
+        let folder = url.deletingLastPathComponent()
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try? data.write(to: url, options: .atomic)
+    }
+}

@@ -509,3 +509,26 @@ pub extern "C" fn tc_environment_key_light(name: *const c_char, direction: *mut 
     }
     true
 }
+
+/// Renders a built-in library material swatch (`material_id`) in Trigon's studio path tracer as
+/// `size × size` straight-alpha sRGB8 RGBA into `rgba_out` (`rgba_len == size * size * 4`).
+/// Blocks until the swatch finishes: call off the main thread. Returns false on unknown material,
+/// wrong buffer length, or unavailable GPU.
+#[unsafe(no_mangle)]
+pub extern "C" fn tc_render_swatch(material_id: *const c_char, size: u32, samples: u32, rgba_out: *mut u8, rgba_len: u32) -> bool {
+    let Some(id) = arg(material_id) else { return false };
+    if rgba_out.is_null() || !(16..=512).contains(&size) {
+        return false;
+    }
+    if u64::from(rgba_len) != u64::from(size) * u64::from(size) * 4 {
+        return false;
+    }
+    match catch_unwind(AssertUnwindSafe(|| crate::render_swatch(id, size, samples))) {
+        Ok(Ok(rgba)) if rgba.len() == rgba_len as usize => {
+            // SAFETY: checked non-null and exact byte count above.
+            unsafe { std::ptr::copy_nonoverlapping(rgba.as_ptr(), rgba_out, rgba.len()) };
+            true
+        }
+        _ => false,
+    }
+}

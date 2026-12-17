@@ -250,6 +250,19 @@ pub struct Packed {
     pub decals: [u32; 2],
 }
 
+fn pack_material(m: &crate::scene::Material) -> [[u32; 4]; 5] {
+    let [r, g, b] = m.base_color;
+    let (kind, tex) = m.texture.gpu();
+    let [er, eg, eb] = m.emission;
+    [
+        [r.to_bits(), g.to_bits(), b.to_bits(), m.opacity.to_bits()],
+        [m.metallic.to_bits(), m.roughness.to_bits(), m.ior.to_bits(), u32::from(m.lambertian)],
+        [m.transmission.to_bits(), m.clearcoat.to_bits(), m.clearcoat_roughness.to_bits(), kind],
+        [er.to_bits(), eg.to_bits(), eb.to_bits(), 0],
+        tex.map(f32::to_bits),
+    ]
+}
+
 pub fn pack_scene(scene: &FlatScene, bvh: &Bvh) -> Result<Packed> {
     let mut out = reserve(2 * bvh.nodes.len() + 6 * scene.triangles.len() + 5 * scene.materials.len() + 1)?;
     for n in &bvh.nodes {
@@ -271,14 +284,7 @@ pub fn pack_scene(scene: &FlatScene, bvh: &Bvh) -> Result<Packed> {
     }
     let mat_offset = out.len();
     for m in &scene.materials {
-        let [r, g, b] = m.base_color;
-        out.push([r.to_bits(), g.to_bits(), b.to_bits(), m.opacity.to_bits()]);
-        out.push([m.metallic.to_bits(), m.roughness.to_bits(), m.ior.to_bits(), u32::from(m.lambertian)]);
-        let (kind, tex) = m.texture.gpu();
-        out.push([m.transmission.to_bits(), m.clearcoat.to_bits(), m.clearcoat_roughness.to_bits(), kind]);
-        let [er, eg, eb] = m.emission;
-        out.push([er.to_bits(), eg.to_bits(), eb.to_bits(), 0]);
-        out.push(tex.map(f32::to_bits));
+        out.extend_from_slice(&pack_material(m));
     }
     let dec_offset = out.len();
     let decals = pack_decals(&mut out, scene)?;
@@ -373,7 +379,9 @@ pub struct Tracer {
     trace_bind: wgpu::BindGroup,
     tone_bind: wgpu::BindGroup,
     samples: u32,
-    _scene: wgpu::Buffer,
+    scene: wgpu::Buffer,
+    mat_offset: u32,
+    mat_count: u32,
     _env: wgpu::Buffer,
 }
 
@@ -431,7 +439,7 @@ impl Tracer {
         let scene_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("pathtrace scene"),
             contents: &bytes(&table, u32::to_le_bytes)?,
-            usage: storage,
+            usage: storage | wgpu::BufferUsages::COPY_DST,
         });
         drop(table);
         let env_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -454,7 +462,7 @@ impl Tracer {
         let guide = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("pathtrace denoising guide"),
             size: guide_bytes,
-            usage: storage | wgpu::BufferUsages::COPY_SRC,
+            usage: storage | wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         let out = device.create_buffer(&wgpu::BufferDescriptor {
@@ -504,7 +512,9 @@ impl Tracer {
             trace_bind,
             tone_bind,
             samples: 0,
-            _scene: scene_buf,
+            scene: scene_buf,
+            mat_offset,
+            mat_count: u32::try_from(scene.materials.len()).unwrap_or(u32::MAX),
             _env: env_buf,
         })
     }
@@ -584,6 +594,35 @@ impl Tracer {
 
     pub fn samples(&self) -> u32 {
         self.samples
+    }
+
+    /// True if the underlying GPU device has been lost.
+    pub fn is_lost(&self) -> bool {
+        self.gpu.is_lost()
+    }
+
+    /// Replaces material `index` in the uploaded scene buffer and resets accumulated samples to 0,
+    /// so the same geometry, BVH and environment can trace another material without reallocating.
+    pub fn reset_material(&mut self, index: u32, material: &crate::scene::Material) -> Result<()> {
+        if self.gpu.is_lost() {
+            return Err(Error::DeviceLost);
+        }
+        if index >= self.mat_count {
+            return Err(Error::InvalidRequest(format!("material index {index} out of range (have {})", self.mat_count)));
+        }
+        let packed = pack_material(material);
+        let offset = (u64::from(self.mat_offset) + u64::from(index) * 5) * 16;
+        let guard = scopes(&self.gpu.device);
+        self.gpu.queue.write_buffer(&self.scene, offset, &bytes(&packed, u32::to_le_bytes)?);
+        let mut enc = self.gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("pathtrace reset") });
+        enc.clear_buffer(&self.accum, 0, None);
+        enc.clear_buffer(&self.guide, 0, None);
+        self.gpu.queue.submit([enc.finish()]);
+        if let Some(e) = caught(guard) {
+            return Err(Error::Gpu(e));
+        }
+        self.samples = 0;
+        Ok(())
     }
 
     /// Submits `count` more samples per pixel and waits for them. Each sample is split into

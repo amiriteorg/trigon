@@ -781,3 +781,57 @@ fn procedural_wood_stone_fabric_and_leather_vary_across_a_surface() -> Result<()
     }
     Ok(())
 }
+
+/// The reusable studio swatch renderer renders distinct material classes (metal, glass, emissive,
+/// wood, stone, fabric, leather) on a single uploaded sphere without reallocating buffers.
+#[test]
+fn studio_swatches_render_distinct_material_classes() -> Result<(), String> {
+    let Some(gpu) = gpu()? else { return Ok(()) };
+    let size = 64u32;
+    let mut studio = trigon_render::swatch::SwatchStudio::new(gpu, size).got()?;
+    let lib = trigon_studio::material::library();
+    let mut images: Vec<(&str, Vec<u8>)> = Vec::new();
+    for id in ["chrome", "glass-clear", "wood-oak", "stone-marble-white", "fabric-denim", "leather-saddle", "light-warm"] {
+        let m = lib.iter().find(|m| m.id == id).ok_or_else(|| format!("missing material `{id}`"))?;
+        let rgba = studio.render(m, 16).got()?;
+        if rgba.len() != (size * size * 4) as usize {
+            return Err(format!("{id}: unexpected byte count {}", rgba.len()));
+        }
+        // Corners outside the sphere silhouette must be transparent; center pixel must be opaque.
+        if rgba[3] != 0 {
+            return Err(format!("{id}: top-left corner alpha should be 0, got {}", rgba[3]));
+        }
+        let mid = ((size / 2) * size + (size / 2)) as usize * 4;
+        if rgba[mid + 3] != 255 {
+            return Err(format!("{id}: center alpha should be 255, got {}", rgba[mid + 3]));
+        }
+        // Emissive warm light should render brightly near the center.
+        if id == "light-warm" {
+            let bright = rgba[mid].max(rgba[mid + 1]).max(rgba[mid + 2]);
+            if bright < 200 {
+                return Err(format!("light-warm center expected bright (>=200), got {bright}"));
+            }
+        }
+        images.push((id, rgba));
+    }
+    // Every pair of distinct materials must produce noticeably different studio swatches.
+    for i in 0..images.len() {
+        for j in (i + 1)..images.len() {
+            let (id_a, a) = &images[i];
+            let (id_b, b) = &images[j];
+            let mut diff_sum = 0u64;
+            let mut opaque = 0u64;
+            for (pa, pb) in a.as_chunks::<4>().0.iter().zip(b.as_chunks::<4>().0.iter()) {
+                if pa[3] > 200 && pb[3] > 200 {
+                    opaque += 1;
+                    diff_sum += u64::from(pa[0].abs_diff(pb[0])) + u64::from(pa[1].abs_diff(pb[1])) + u64::from(pa[2].abs_diff(pb[2]));
+                }
+            }
+            let mean = (diff_sum as f64) / ((opaque.max(1) * 3) as f64);
+            if mean < 8.0 {
+                return Err(format!("swatches `{id_a}` and `{id_b}` look too similar (mean channel diff {mean:.2})"));
+            }
+        }
+    }
+    Ok(())
+}

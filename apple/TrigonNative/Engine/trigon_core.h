@@ -95,3 +95,8 @@ bool tc_environment_pixels(const char *name, bool irradiance, float *out, uint32
 // Lighting environment `name`'s dominant upper-hemisphere light: unit direction (three floats,
 // environment +Z-up frame), concentration in [0, 1] and angular spread in radians.
 bool tc_environment_key_light(const char *name, float *direction, float *concentration, float *spread);
+
+// Renders a built-in library material swatch in Trigon's studio path tracer as `size × size`
+// straight-alpha sRGB8 RGBA into `rgba_out` (`rgba_len == size * size * 4`). Call off the main
+// thread; returns false on unknown material, wrong length, or unavailable GPU.
+bool tc_render_swatch(const char *material_id, uint32_t size, uint32_t samples, uint8_t *rgba_out, uint32_t rgba_len);

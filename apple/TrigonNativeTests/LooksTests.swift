@@ -260,4 +260,26 @@ final class RenderCameraTests: XCTestCase {
         XCTAssertEqual(face.tex.x, 3.6, accuracy: 1e-4)
         XCTAssertEqual(face.tex.w, 0.35, accuracy: 1e-4)
     }
+
+    func testSwatchImageCacheConvertsRGBAAndRoundTripsPNGOnDisk() throws {
+        let size = 16
+        var rgba = [UInt8](repeating: 0, count: size * size * 4)
+        // Center pixel opaque warm oak; corner pixel transparent.
+        let mid = (8 * size + 8) * 4
+        rgba[mid] = 180; rgba[mid + 1] = 120; rgba[mid + 2] = 60; rgba[mid + 3] = 255
+        let img = try XCTUnwrap(SwatchImageCache.cgImage(rgba: Data(rgba), size: size))
+        XCTAssertEqual(img.width, size)
+        XCTAssertEqual(img.height, size)
+        // Wrong length or invalid size is rejected cleanly.
+        XCTAssertNil(SwatchImageCache.cgImage(rgba: Data(repeating: 0, count: 10), size: size))
+        XCTAssertNil(SwatchImageCache.cgImage(rgba: Data(rgba), size: 8))
+
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("trigon-swatch-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        XCTAssertNil(SwatchImageCache.load(id: "wood-oak", directory: tmp))
+        SwatchImageCache.save(id: "wood-oak", image: img, directory: tmp)
+        let loaded = try XCTUnwrap(SwatchImageCache.load(id: "wood-oak", directory: tmp))
+        XCTAssertEqual(loaded.width, size)
+        XCTAssertEqual(loaded.height, size)
+    }
 }

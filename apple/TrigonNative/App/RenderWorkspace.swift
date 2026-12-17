@@ -18,35 +18,84 @@ enum RenderQuality: Int, CaseIterable, Identifiable {
     }
 }
 
-/// A material's swatch: a ball lit as the viewport lights the model, so metals, gloss and
-/// glass read at a glance.
+/// Renders and caches studio path-traced swatches lazily by visible category, backed by an
+/// on-disk PNG cache so repeat launches and tab switches appear immediately.
+@MainActor
+final class SwatchStore: ObservableObject {
+    static let shared = SwatchStore()
+
+    @Published private(set) var images: [String: CGImage] = [:]
+    private var queue: [String] = []
+    private var worker: Task<Void, Never>?
+
+    func prioritize(_ materials: [LookMaterial]) {
+        let missing = materials.map(\.id).filter { images[$0] == nil }
+        guard !missing.isEmpty else { return }
+        let front = Set(missing)
+        queue = missing + queue.filter { !front.contains($0) }
+        guard worker == nil else { return }
+        worker = Task { [weak self] in
+            await self?.drain()
+        }
+    }
+
+    private func drain() async {
+        defer { worker = nil }
+        while !queue.isEmpty {
+            let id = queue.removeFirst()
+            if images[id] != nil { continue }
+            let rendered: CGImage? = await Task.detached(priority: .userInitiated) {
+                if let cached = SwatchImageCache.load(id: id) {
+                    return cached
+                }
+                guard let img = Engine.renderSwatch(id: id) else { return nil }
+                SwatchImageCache.save(id: id, image: img)
+                return img
+            }.value
+            if let rendered {
+                images[id] = rendered
+            }
+        }
+    }
+}
+
+/// A material's swatch: a 30 mm sphere path-traced in Trigon's studio (with a quick gradient
+/// placeholder while the first studio render completes), so metals, glass, lights and procedural
+/// wood, stone, fabric and leather read at a glance.
 struct MaterialSwatch: View {
     let material: LookMaterial
     var selected = false
     var size: CGFloat = 46
+    @ObservedObject private var swatches = SwatchStore.shared
 
     var body: some View {
-        // Linear material colour → display.
-        // A light shows the colour it gives off.
+        // Linear material colour → display (for the emissive aura and initial fallback).
         let glow = material.emission.max() > 0
         let shown = glow ? material.emission / material.emission.max() : material.color
         let c = SIMD3(pow(max(shown.x, 0), 1 / 2.2), pow(max(shown.y, 0), 1 / 2.2), pow(max(shown.z, 0), 1 / 2.2))
         let base = Color(red: c.x, green: c.y, blue: c.z)
         let shine = material.metallic > 0.5 ? 0.85 : 0.45 * (1 - material.roughness)
         ZStack {
-            Circle().fill(base)
-            Circle().fill(RadialGradient(colors: [.white.opacity(shine), .clear], center: UnitPoint(x: 0.32, y: 0.28),
-                                         startRadius: 0, endRadius: size * 0.55))
-            Circle().fill(LinearGradient(colors: [.clear, .black.opacity(material.metallic > 0.5 ? 0.45 : 0.3)],
-                                         startPoint: .top, endPoint: .bottom))
-            if material.transmission > 0.5 {
-                Circle().stroke(.white.opacity(0.6), lineWidth: 1)
-                Circle().fill(.white.opacity(0.08))
+            if let img = swatches.images[material.id] {
+                Image(decorative: img, scale: 2)
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: size, height: size)
+            } else {
+                Circle().fill(base)
+                Circle().fill(RadialGradient(colors: [.white.opacity(shine), .clear], center: UnitPoint(x: 0.32, y: 0.28),
+                                             startRadius: 0, endRadius: size * 0.55))
+                Circle().fill(LinearGradient(colors: [.clear, .black.opacity(material.metallic > 0.5 ? 0.45 : 0.3)],
+                                             startPoint: .top, endPoint: .bottom))
+                if material.transmission > 0.5 {
+                    Circle().stroke(.white.opacity(0.6), lineWidth: 1)
+                    Circle().fill(.white.opacity(0.08))
+                }
             }
         }
         .frame(width: size, height: size)
         .shadow(color: glow ? base.opacity(0.8) : .clear, radius: glow ? size * 0.2 : 0)
-        .overlay(Circle().stroke(selected ? Theme.text : Theme.border, lineWidth: selected ? 2.5 : 1).padding(-3))
+        .overlay(Circle().stroke(selected ? Theme.text : Theme.border, lineWidth: selected ? 2.5 : 1).padding(-2.5))
     }
 }
 
@@ -147,7 +196,13 @@ struct AppearancePanel: View {
         .frame(width: Theme.panelWidth)
         .foregroundStyle(Theme.text)
         .glassPane()
-        .onAppear { if let c = currentLibrary?.category { category = c } else if let first = looks.categories.first { category = first } }
+        .onAppear {
+            if let c = currentLibrary?.category { category = c } else if let first = looks.categories.first { category = first }
+            SwatchStore.shared.prioritize(looks.materials(in: category))
+        }
+        .onChange(of: category) { _, next in
+            SwatchStore.shared.prioritize(looks.materials(in: next))
+        }
     }
 
     /// A linear colour as the colour well shows it (sRGB), and back.

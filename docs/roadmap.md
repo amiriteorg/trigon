@@ -61,7 +61,10 @@ exposure and background only reach the path tracer. In Render, the viewport beco
       charcoal suede) driven by UV-free 3D procedural textures (concentric cathedral wood grain,
       warped marble veins & Voronoi crystal flecks, triplanar plain/twill textile weave, and
       Voronoi pebbled hide) shared across the GPU path tracer and live Metal studio viewport.
-- [ ] Swatches rendered in the studio instead of drawn.
+- [x] Swatches rendered in the studio instead of drawn: reusable GPU `SwatchStudio` traces each
+      library material on a 30 mm studio sphere (128×128, 48 spp, à-trous denoised, straight-alpha
+      silhouette) via `tc_render_swatch`, prioritized by visible category and PNG-cached on disk
+      under `Caches/TrigonSwatches/`.
 
 ## 2. One coherent look
 

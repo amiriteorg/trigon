@@ -33,6 +33,7 @@ pub mod gpu;
 pub mod hdr;
 pub mod rng;
 pub mod scene;
+pub mod swatch;
 pub mod tonemap;
 
 /// The executor ID registered with the render backend discovery.

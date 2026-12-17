@@ -293,3 +293,22 @@ final class LiveTraceSession: @unchecked Sendable {
         return (Int(done), img)
     }
 }
+
+extension Engine {
+    /// Renders a built-in material swatch onto Trigon's studio sphere using the shared GPU path
+    /// tracer. Thread-safe and detached from any document's `Core`; call off the main thread.
+    nonisolated static func renderSwatch(
+        id: String,
+        size: Int = SwatchImageCache.defaultSize,
+        samples: Int = SwatchImageCache.defaultSamples
+    ) -> CGImage? {
+        let clamped = max(16, min(size, 512))
+        var buffer = [UInt8](repeating: 0, count: clamped * clamped * 4)
+        let ok = buffer.withUnsafeMutableBytes { ptr -> Bool in
+            guard let base = ptr.baseAddress?.assumingMemoryBound(to: UInt8.self) else { return false }
+            return tc_render_swatch(id, UInt32(clamped), UInt32(max(1, samples)), base, UInt32(ptr.count))
+        }
+        guard ok else { return nil }
+        return SwatchImageCache.cgImage(rgba: Data(buffer), size: clamped)
+    }
+}

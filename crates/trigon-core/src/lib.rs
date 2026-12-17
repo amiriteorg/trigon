@@ -2438,6 +2438,29 @@ fn shared_gpu() -> Result<std::sync::Arc<trigon_render::gpu::Gpu>, String> {
     Ok(gpu)
 }
 
+/// Renders a material from Trigon's built-in library onto a studio-lit 30 mm sphere using the
+/// shared GPU path tracer, returning `size * size * 4` straight-alpha sRGB8 RGBA bytes.
+pub fn render_swatch(material_id: &str, size: u32, samples: u32) -> Result<Vec<u8>, String> {
+    let lib = trigon_studio::material::library();
+    let material = lib.iter().find(|m| m.id == material_id).ok_or_else(|| format!("unknown material `{material_id}`"))?;
+    let size = size.clamp(16, 512);
+    let samples = samples.clamp(1, 256);
+    static STUDIO: std::sync::Mutex<Option<trigon_render::swatch::SwatchStudio>> = std::sync::Mutex::new(None);
+    let mut slot = STUDIO.lock().map_err(|_| "swatch studio lock poisoned".to_string())?;
+    let rebuild = match slot.as_ref() {
+        Some(s) => s.size() != size || s.is_lost(),
+        None => true,
+    };
+    if rebuild {
+        let gpu = shared_gpu()?;
+        *slot = Some(trigon_render::swatch::SwatchStudio::new(gpu, size).map_err(|e| e.to_string())?);
+    }
+    let Some(studio) = slot.as_mut() else {
+        return Err("swatch studio unavailable".into());
+    };
+    studio.render(material, samples).map_err(|e| e.to_string())
+}
+
 /// The native viewport's camera, for a render of what it shows: eye and target in world mm,
 /// the screen's up direction, and the vertical field of view in radians.
 #[derive(Clone, Copy, Debug)]
@@ -6611,6 +6634,24 @@ mod tests {
             }
         }
         let _ = std::fs::remove_dir_all(&dir);
+        Ok(())
+    }
+
+    #[test]
+    fn render_swatch_renders_library_material_and_refuses_unknown() -> Result<(), String> {
+        if render_swatch("not-a-real-material", 32, 4).is_ok() {
+            return Err("unknown material id should be refused".into());
+        }
+        // On hosts with a GPU adapter, rendering a real library material yields RGBA8 pixels.
+        if let Ok(rgba) = render_swatch("wood-oak", 32, 4) {
+            if rgba.len() != 32 * 32 * 4 {
+                return Err(format!("expected 4096 swatch bytes, got {}", rgba.len()));
+            }
+            let mid = (16 * 32 + 16) * 4;
+            if rgba[mid + 3] != 255 {
+                return Err(format!("expected opaque center pixel, got alpha {}", rgba[mid + 3]));
+            }
+        }
         Ok(())
     }
 }
