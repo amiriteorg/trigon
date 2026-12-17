@@ -76,6 +76,7 @@ struct ConfigurationsPanel: View {
                 }
             }
         }
+        .trigonAnimation(value: table.active)
     }
 
     /// Configures a parameter or a feature's suppression that is not configured yet.

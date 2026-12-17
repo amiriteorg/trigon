@@ -199,10 +199,42 @@ enum Theme {
         static func resolve(_ animation: Animation = spring, reduceMotion: Bool) -> Animation {
             reduceMotion ? reduced : animation
         }
+
+        /// Press feedback scale: subtle tactile squeeze normally, static under Reduce Motion.
+        static func pressScale(pressed: Bool, reduceMotion: Bool) -> CGFloat {
+            pressed && !reduceMotion ? 0.94 : 1.0
+        }
+
+        /// Trailing panel slide+fade, degrading to cross-fade under Reduce Motion.
+        static func panelTransition(reduceMotion: Bool) -> AnyTransition {
+            reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity)
+        }
+
+        /// Top status banner slide+fade, degrading to cross-fade under Reduce Motion.
+        static func bannerTransition(reduceMotion: Bool) -> AnyTransition {
+            reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity)
+        }
+
+        /// Floating menu / command ring pop-in, degrading to cross-fade under Reduce Motion.
+        static func menuTransition(reduceMotion: Bool) -> AnyTransition {
+            reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.92))
+        }
     }
 
     /// The one spring panels, chips and pressed controls move with.
     static let spring = Motion.spring
+}
+
+/// Animates value changes on Trigon's shared spring (or another `Theme.Motion` curve),
+/// automatically degrading to `Theme.Motion.reduced` when Reduce Motion is enabled.
+private struct ReduceMotionAnimation<V: Equatable>: ViewModifier {
+    let animation: Animation
+    let value: V
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content.animation(Theme.Motion.resolve(animation, reduceMotion: reduceMotion), value: value)
+    }
 }
 
 /// A section's small capitals in a panel ("JOINTS", "SIMULATE"): one style everywhere.
@@ -226,7 +258,7 @@ struct TrigonToggleStyle: ToggleStyle {
                 Circle().fill(configuration.isOn ? Theme.graphite : Theme.knob).frame(width: 22, height: 22).padding(3)
                     .shadow(color: .black.opacity(0.25), radius: 1.5, y: 1)
             }
-            .animation(Theme.spring, value: configuration.isOn)
+            .trigonAnimation(Theme.Motion.spring, value: configuration.isOn)
             .onTapGesture { configuration.isOn.toggle() }
             // Read as a system switch; its own style set, or it would draw with this one again
             // (and again, without end).
@@ -237,6 +269,11 @@ struct TrigonToggleStyle: ToggleStyle {
 }
 
 extension View {
+    /// Animates changes to `value` on Trigon's shared motion tokens, honouring Reduce Motion.
+    func trigonAnimation<V: Equatable>(_ animation: Animation = Theme.Motion.spring, value: V) -> some View {
+        modifier(ReduceMotionAnimation(animation: animation, value: value))
+    }
+
     /// A pane of Liquid Glass (a graphite material before iPadOS and macOS 26).
     @ViewBuilder func glassPane(_ radius: CGFloat = Theme.Radius.pane) -> some View {
         if #available(iOS 26, macOS 26, *) {

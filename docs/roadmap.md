@@ -82,7 +82,9 @@ exposure and background only reach the path tracer. In Render, the viewport beco
       window including the document browser.
 - [x] A light 3D view in the light appearance: a pale ground, the grid soft grey, sketch
       lines, handles and marks in ink; coloured lines (construction, axes) as they are.
-- [ ] Motion: panels, menus and selection all on the shared spring; Reduce Motion honoured.
+- [x] Motion: panels, menus and selection all on the shared spring; Reduce Motion honoured
+      (`View.trigonAnimation`, Reduce Motion transitions/press scale in `Theme.Motion`, instant
+      camera flights in `ViewportModel`, guarded by `DesignSystemTests`).
 - [ ] Empty states that say what to do next (empty design, no selection, no results).
 
 ## 3. Tooling that is quicker and clearer

@@ -211,7 +211,7 @@ struct ContentView: View {
                             rightPanel
                                 .clearOfKeyboard(ceiling: 160)
                                 .id(panelID)
-                                .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
+                                .transition(Theme.Motion.panelTransition(reduceMotion: reduceMotion))
                         }
                     }
                     Spacer()
@@ -223,7 +223,7 @@ struct ContentView: View {
                 .padding(Theme.Space.lg)
                 // A panel slides in from the side it lives on, and out again; only when which panel
                 // is shown changes, not while one is used.
-                .animation(Theme.Motion.resolve(reduceMotion: reduceMotion), value: panelID)
+                .trigonAnimation(value: panelID)
                 }
             }
             #if os(macOS)
@@ -259,7 +259,7 @@ struct ContentView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint("Dismisses the message")
-                .transition(.move(edge: .top).combined(with: .opacity))
+                .transition(Theme.Motion.bannerTransition(reduceMotion: reduceMotion))
                 .task(id: message) {
                     try? await Task.sleep(for: .seconds(EngineMessage.shownFor))
                     if !Task.isCancelled, document.message == message { withAnimation(Theme.Motion.resolve(Theme.Motion.quick, reduceMotion: reduceMotion)) { document.dismissMessage() } }
@@ -276,6 +276,8 @@ struct ContentView: View {
         // The Info.plist locks the app dark (so the document browser is dark before a design
         // opens); the setting reaches every window, the browser's too, past that.
         .onChange(of: appearanceRaw, initial: true) { appearance.applyToWindows() }
+        .onChange(of: reduceMotion, initial: true) { viewport.reduceMotion = reduceMotion }
+        .trigonAnimation(Theme.Motion.quick, value: document.message)
         // The 3D view follows: a pale ground and ink lines in the light appearance.
         .onChange(of: colorScheme, initial: true) { viewport.setLightView(colorScheme == .light) }
         #if os(iOS)
@@ -2122,6 +2124,7 @@ struct LiveSize: View {
 struct HoldMenuLayer: View {
     @ObservedObject var viewport: ViewportModel
     let names: [Int: String]
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { geo in
@@ -2134,10 +2137,10 @@ struct HoldMenuLayer: View {
                         .frame(width: Self.width)
                         .position(Self.place(menu.at, rows: menu.picks.count, in: geo.size))
                 }
-                .transition(.opacity)
+                .transition(Theme.Motion.menuTransition(reduceMotion: reduceMotion))
             }
         }
-        .animation(Theme.spring, value: viewport.holdMenu)
+        .trigonAnimation(value: viewport.holdMenu)
     }
 
     static let width: CGFloat = 240
@@ -2202,6 +2205,7 @@ struct HoldMenuLayer: View {
 struct CommandRing: View {
     @ObservedObject var viewport: ViewportModel
     var open: (ModelCommand) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { geo in
@@ -2230,10 +2234,10 @@ struct CommandRing: View {
                         .accessibilityLabel(c.rawValue)
                     }
                 }
-                .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                .transition(Theme.Motion.menuTransition(reduceMotion: reduceMotion))
             }
         }
-        .animation(Theme.spring, value: viewport.ring)
+        .trigonAnimation(value: viewport.ring)
         .foregroundStyle(Theme.text)
     }
 }

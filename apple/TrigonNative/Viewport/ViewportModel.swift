@@ -215,9 +215,19 @@ final class ViewportModel: ObservableObject {
         fly(to: target)
     }
 
-    /// Flies the view to `target` instead of jumping there.
+    /// When true (system Reduce Motion), camera flights jump straight to the target view.
+    var reduceMotion = false
+
+    /// Flies the view to `target` instead of jumping there (jumps immediately under Reduce Motion).
     func fly(to target: Camera) {
         guard let renderer else { return }
+        if reduceMotion {
+            navigation.stop()
+            renderer.camera = target
+            lastStep = nil
+            redraw()
+            return
+        }
         navigation.fly(from: renderer.camera, to: target)
         lastStep = nil
         redraw()

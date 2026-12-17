@@ -148,6 +148,43 @@ final class DesignSystemTests: XCTestCase {
         XCTAssertTrue(missingPane.isEmpty, "Panels missing PanelPane: \(missingPane)")
         XCTAssertTrue(missingSection.isEmpty, "Panels missing PanelSection: \(missingSection)")
     }
+
+    func testMotionTokensHonourReduceMotionAndNoViewBypassesTrigonAnimation() throws {
+        XCTAssertLessThan(Theme.Motion.pressScale(pressed: true, reduceMotion: false), 1.0)
+        XCTAssertEqual(Theme.Motion.pressScale(pressed: true, reduceMotion: true), 1.0)
+        XCTAssertEqual(Theme.Motion.pressScale(pressed: false, reduceMotion: false), 1.0)
+
+        let testsDir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        let appDir = testsDir.deletingLastPathComponent().appendingPathComponent("TrigonNative/App", isDirectory: true)
+        let files = try FileManager.default.contentsOfDirectory(at: appDir, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "swift" }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+
+        let rawAnim = try #"\.animation\("#.regex()
+        let rawWith = try #"withAnimation\((?!Theme\.Motion\.resolve\()"#.regex()
+        var violations: [String] = []
+        for file in files {
+            let source = try String(contentsOf: file, encoding: .utf8)
+            var inDesignSystem = false
+            for (index, rawLine) in source.components(separatedBy: .newlines).enumerated() {
+                let lineNo = index + 1
+                if file.lastPathComponent == "Commands.swift" {
+                    if rawLine.contains("// MARK: Design System") { inDesignSystem = true; continue }
+                    if rawLine.contains("// MARK: - End Design System") { inDesignSystem = false; continue }
+                    if inDesignSystem { continue }
+                }
+                let code = rawLine.components(separatedBy: "//").first ?? rawLine
+                let range = NSRange(code.startIndex..<code.endIndex, in: code)
+                if rawAnim.firstMatch(in: code, range: range) != nil {
+                    violations.append("\(file.lastPathComponent):\(lineNo): use .trigonAnimation(...) instead of raw .animation(...) -> \(code.trimmingCharacters(in: .whitespaces))")
+                }
+                if rawWith.firstMatch(in: code, range: range) != nil {
+                    violations.append("\(file.lastPathComponent):\(lineNo): use withAnimation(Theme.Motion.resolve(...)) -> \(code.trimmingCharacters(in: .whitespaces))")
+                }
+            }
+        }
+        XCTAssertTrue(violations.isEmpty, "Animations bypassing Reduce Motion:\n" + violations.joined(separator: "\n"))
+    }
 }
 
 private extension String {

@@ -144,11 +144,13 @@ struct BarButton: View {
 
 /// Ribbon and bar buttons: a soft glass highlight when pressed or hovered.
 struct RibbonButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .background(Theme.text.opacity(configuration.isPressed ? 0.14 : 0), in: RoundedRectangle(cornerRadius: Theme.chipRadius))
-            .scaleEffect(configuration.isPressed ? 0.94 : 1)
-            .animation(Theme.Motion.press, value: configuration.isPressed)
+            .scaleEffect(Theme.Motion.pressScale(pressed: configuration.isPressed, reduceMotion: reduceMotion))
+            .trigonAnimation(Theme.Motion.press, value: configuration.isPressed)
             #if os(iOS)
             .hoverEffect(.highlight)
             #endif
@@ -269,6 +271,7 @@ struct RibbonTabs: View {
             if sketching { tabButton("Sketch", selected: true) {} }
             ForEach(RibbonTab.allCases) { t in tabButton(t.rawValue, selected: !sketching && tab == t) { tab = t } }
         }
+        .trigonAnimation(value: tab)
         .foregroundStyle(Theme.text)
     }
 
@@ -639,6 +642,7 @@ struct BrowserPanel: View {
                     .padding(.horizontal, Theme.Space.xs)
             }
         }
+        .trigonAnimation(value: lit)
         .contentShape(Rectangle())
     }
 
@@ -672,6 +676,7 @@ struct BrowserPanel: View {
             .onTapGesture { if open.contains(title) { open.remove(title) } else { open.insert(title) } }
             if open.contains(title) { content() }
         }
+        .trigonAnimation(value: open)
     }
 }
 
@@ -809,6 +814,7 @@ struct BarTileLabel: View {
         .frame(width: 42, height: 38)
         .background(on ? Theme.selected : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
         .overlay(RoundedRectangle(cornerRadius: Theme.Radius.control).stroke(Theme.border.opacity(on ? 1 : 0), lineWidth: 1))
+        .trigonAnimation(value: on)
         .contentShape(Rectangle())
     }
 }
@@ -856,6 +862,7 @@ struct SelectionBar: View {
                 .help("Clear the selection (Esc)")
                 .accessibilityLabel("Clear selection")
             }
+            .trigonAnimation(value: count > 0)
         }
         .padding(Theme.Space.xs)
         .glassPane()
@@ -912,6 +919,7 @@ struct HistoryBar: View {
     @State private var dragFrom: Int?
     /// A feature being moved by taps: chosen Move To…, then the chip where it goes is tapped.
     @State private var moving: Feature?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// One feature's width in the strip (icon, padding and spacing): a drag this far is a step.
     private static let itemWidth: CGFloat = 32
@@ -951,7 +959,7 @@ struct HistoryBar: View {
                                     .opacity(i >= shown || f.suppressed ? 0.35 : 1)
                                     .overlay(RoundedRectangle(cornerRadius: Theme.chipRadius)
                                         .stroke(Theme.text, lineWidth: moving?.id == f.id ? 2 : 0))
-                                    .animation(Theme.Motion.quick, value: shown)
+                                    .trigonAnimation(Theme.Motion.quick, value: shown)
                             }
                             .help(f.name)
                             // Held and dragged onto another chip, the feature moves there.
@@ -980,11 +988,11 @@ struct HistoryBar: View {
                     .overlay(alignment: .leading) {
                         marker(active: active)
                             .offset(x: Self.inset + CGFloat(shown) * Self.stepWidth - Self.gap / 2 - 13)
-                            .animation(dragFrom == nil ? Theme.Motion.spring : Theme.Motion.interactive, value: shown)
+                            .trigonAnimation(dragFrom == nil ? Theme.Motion.spring : Theme.Motion.interactive, value: shown)
                     }
                     .coordinateSpace(.named("history"))
                 }
-                .onChange(of: shown) { withAnimation(Theme.Motion.quick) { reader.scrollTo(max(0, shown - 1), anchor: .center) } }
+                .onChange(of: shown) { withAnimation(Theme.Motion.resolve(Theme.Motion.quick, reduceMotion: reduceMotion)) { reader.scrollTo(max(0, shown - 1), anchor: .center) } }
             }
         }
         .buttonStyle(.plain)
@@ -1006,6 +1014,7 @@ struct HistoryBar: View {
                 .transition(.opacity)
             }
         }
+        .trigonAnimation(value: moving?.id)
         // The engine has rolled to where the marker was dragged: the marker is history's again.
         .onChange(of: active) { if active == scrubTo, dragFrom == nil { scrubTo = nil } }
     }
@@ -1275,6 +1284,7 @@ struct DialogPanel: View {
                                     .padding(.horizontal, Theme.Space.md).padding(.vertical, Theme.Space.sm)
                                     .background(Theme.accent.opacity(active ? 0.22 : 0), in: RoundedRectangle(cornerRadius: Theme.Radius.field))
                                     .overlay(RoundedRectangle(cornerRadius: Theme.Radius.field).stroke(active ? Theme.accent : Theme.border))
+                                    .trigonAnimation(value: active)
                                     .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)

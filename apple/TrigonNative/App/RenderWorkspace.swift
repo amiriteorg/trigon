@@ -96,6 +96,7 @@ struct MaterialSwatch: View {
         .frame(width: size, height: size)
         .shadow(color: glow ? base.opacity(0.8) : .clear, radius: glow ? size * 0.2 : 0)
         .overlay(Circle().stroke(selected ? Theme.text : Theme.border, lineWidth: selected ? 2.5 : 1).padding(-Theme.Space.xxs))
+        .trigonAnimation(value: selected)
     }
 }
 
@@ -115,6 +116,7 @@ struct AppearancePanel: View {
     var close: () -> Void
     @State private var faceOnly = true
     @State private var category = "plastic"
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Whether a change goes on the tapped face rather than the whole body.
     private var onFace: Bool { face != nil && faceOnly }
@@ -145,7 +147,7 @@ struct AppearancePanel: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: Theme.Space.sm) {
                         ForEach(looks.categories, id: \.self) { c in
-                            Button { withAnimation(Theme.spring) { category = c } } label: {
+                            Button { withAnimation(Theme.Motion.resolve(reduceMotion: reduceMotion)) { category = c } } label: {
                                 Text(LookMaterial.categoryName(c)).font(Theme.font(.body, weight: category == c ? .semibold : .regular))
                                     .padding(.horizontal, Theme.Space.xl).frame(height: 32)
                                     .background(category == c ? Theme.field : .clear, in: Capsule())
