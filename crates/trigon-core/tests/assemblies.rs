@@ -33,6 +33,7 @@ fn assembly_reuses_parts_and_updates_both_occurrences_after_moving() -> Result<(
     reopened.open(&path.to_string_lossy())?;
     let links = reopened.execute("component.links", &json!({}))?;
     assert_eq!(links["links"][0]["found"], true, "{links}");
+    assert_eq!(links["links"][0]["changed"], false, "{links}");
     assert_eq!(links["links"].as_array().map(Vec::len), Some(1));
     let bom = reopened.execute("assembly.bom", &json!({}))?;
     assert_eq!(bom["rows"][0]["count"], 2, "{bom}");
@@ -41,7 +42,12 @@ fn assembly_reuses_parts_and_updates_both_occurrences_after_moving() -> Result<(
     assert_eq!(interference(&mut reopened)?["interferences"], json!([]));
     let source = moved.join("plate.trigon");
     plate(&source, 30.0)?;
-    let updated = reopened.execute("component.update_links", &json!({}))?;
+    reopened.open(&path.to_string_lossy())?;
+    let pending = reopened.execute("component.links", &json!({}))?;
+    assert_eq!(pending["links"][0]["changed"], true, "{pending}");
+    assert!((volume(&mut reopened)? - 1200.0).abs() < 1e-5);
+    let updated = reopened.execute("component.update_links", &json!({"component":links["links"][0]["component"]}))?;
+    assert_eq!(reopened.execute("component.links", &json!({}))?["links"][0]["changed"], false);
     assert_eq!(updated["updated"], json!(["plate"]), "{updated}");
     assert!((volume(&mut reopened)? - 1800.0).abs() < 1e-5);
     assert_eq!(interference(&mut reopened)?["interferences"].as_array().map(Vec::len), Some(1));

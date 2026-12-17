@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use solidcraft_engine::host_document::{self, HostDocument, Unwrapped};
 use trigon_render::executor::Looks;
-use trigon_studio::{Document, Studio};
+use trigon_studio::Document;
 
 /// Trigon's file extension.
 pub const EXTENSION: &str = "trigon";
