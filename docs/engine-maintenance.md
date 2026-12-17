@@ -1,0 +1,65 @@
+# Engine maintenance decision log
+
+## 2026-12-17 · Separate the Pages repair from history migration
+
+The engine has two diverging tips. GitHub served an untruncated recursive tree
+for `main` on this date. Count files with `git ls-tree -r REV | wc -l`. API
+entries also include directories.
+
+| Engine ref | Revision | Files | Sum of blob bytes | Packed tip blobs without screenshot GIFs and MP4s |
+| --- | --- | ---: | ---: | ---: |
+| main | bf0f6d64e6 | 2,328 | 96,927,796 | 22,858,558 |
+| trigon/upstream-2026-12-13 | 1086efcd6c | 19,260 | 694,770,192 | 246,008,015 |
+
+The second row is the revision used by all nine engine dependencies in Trigon.
+The last column is a local estimate, excluding commits and trees. Reproduce in a
+full engine checkout for each revision with the following pipeline.
+
+```sh
+git ls-tree -r "$rev" |
+  awk '!/docs\/screenshots\/.*\.(mp4|gif)$/ {print $3}' |
+  git pack-objects --stdout --no-reuse-delta | wc -c
+```
+
+Even a history-free copy of the pinned branch exceeded the 150 MB target in this
+measurement. Removing all blobs above 1 MB would lose Rust source, translations,
+fixture data and licences. The action matrix baseline is a reviewed regression
+oracle. Recreating it from the candidate code would erase the comparison.
+
+## Local preparation
+
+The local engine branch `chore/source-assets` at `b2a2cb9235` contains 2,326
+files totaling 54,505,951 blob bytes. Four recordings were replaced with
+byte-verified links to their original publisher. Packaging now compiles the
+macOS catalog with Xcode 26 or verifies a pinned download on older Xcode.
+The two additions to CI and one packaging script account for the remaining
+file-count change. The font and its OFL licence moved without content changes.
+
+The original 2,328-file requirement applies to the unmodified main snapshot.
+Compare the approved post-cleanup tree with its rewritten counterpart before
+publishing. Neither the local size change nor the recursive GitHub API results
+for both original branches establish the size of a new clone.
+
+## Migration gates
+
+1. Confirm a green Pages build including the release web app's offline update
+   test. Keep deployment conditional on site configuration. Review each PR
+   with Alchemi.
+2. Inventory both tips and compare media against immutable hosted copies.
+   Preserve provenance, licences, source and test inputs. Record intentional
+   path changes separately from the history rewrite.
+3. Before any shared rewrite, obtain owner approval for both refs and the
+   exception to the engine's main-branch rule. Keep the annotated
+   `archive/pre-history-rewrite` tag and both old tips in a separate verified
+   archive. A tag on the live remote keeps the old objects reachable.
+4. Rehearse git-filter-repo on an isolated mirror. Compare complete trees to
+   the approved post-relocation tips, including modes and blob IDs. Require
+   identical file counts across the rewrite itself. Measure a fresh full clone
+   with no local alternates or shallow history, including both branches. Keep
+   the 150 MB gate open until it passes.
+5. Map the pinned branch via the commit map. Update every engine revision
+   together and refresh Cargo.lock. Test locked Rust builds, both Apple hosts
+   and the STEP corpus against the rewritten pin before switching consumers.
+   Verify the recursive tree API for each new tip and retain the rollback map.
+
+No shared rewrite or pin change has been approved by this entry.

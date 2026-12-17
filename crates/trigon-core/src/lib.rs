@@ -8,6 +8,7 @@ use solidcraft_engine::Session;
 #[allow(unused_imports)]
 use solidcraft_engine::geom::prelude::*;
 
+pub mod document;
 pub mod ffi;
 pub mod robot_cad;
 pub mod robots;
@@ -334,46 +335,56 @@ impl Core {
     /// Opens a design (`.solidcraft`), a Trigon document (`.trigon`) or anything the engine
     /// imports (STEP, meshes), with the model the file keeps when it is still the design's.
     pub fn open(&mut self, path: &str) -> Result<Value, String> {
+        self.open_at(path, Some(path))
+    }
+
+    /// SwiftUI supplies snapshot bytes separately from the design's real location.
+    fn open_at(&mut self, path: &str, location: Option<&str>) -> Result<Value, String> {
+        document::register();
         let bytes = solidcraft_engine::io::vfs::read(path, solidcraft_engine::io::MAX_DESIGN_BYTES).map_err(|e| format!("{path}: {e}"))?;
         let (session, studio) = if trigon_studio::Document::is_trigon(&bytes) {
             let doc = trigon_studio::Document::from_bytes(&bytes).map_err(|e| format!("{path}: {e}"))?;
-            (opened(doc.design)?, Some(doc.studio))
+            (opened(doc.design, location)?, Some(doc.studio))
         } else if solidcraft_engine::io::is_design_container(&bytes) {
-            (opened(bytes)?, None)
+            (opened(bytes, location)?, None)
         } else {
             let mut s = Session::default();
             s.execute("doc.open", &json!({ "path": path })).map_err(|e| format!("{path}: {e}"))?;
             (s, None)
         };
         self.session = session;
-        self.session.path = Some(path.to_owned());
+        self.session.path = location.map(str::to_owned);
         if let Some(custom) = studio.as_ref().and_then(|s| s.scene()).and_then(|sc| sc.lighting.custom.as_ref()) {
             let _ = ensure_custom_registered(custom);
         }
         self.studio = studio;
         self.motion_rest = None;
-        self.path = Some(path.to_owned());
+        self.path = location.map(str::to_owned);
         Ok(json!({ "path": path, "features": self.session.doc.features.len(), "bodies": self.world().bodies.len() }))
     }
 
     /// Saves to `path`: a Trigon document (with its looks) for `.trigon`, else a design. While a
     /// motion study is posed, the design is saved as it rests.
     pub fn save(&mut self, path: &str) -> Result<Value, String> {
+        self.save_at(path, Some(path))
+    }
+
+    fn save_at(&mut self, path: &str, location: Option<&str>) -> Result<Value, String> {
         let posed = self.motion_rest.as_ref().map(|r| std::mem::replace(&mut self.session.doc, r.before.doc.clone()));
-        let saved = self.save_as_is(path);
+        let saved = self.save_as_is(path, location);
         if let Some(doc) = posed {
             self.session.doc = doc;
         }
         saved
     }
 
-    fn save_as_is(&mut self, path: &str) -> Result<Value, String> {
+    fn save_as_is(&mut self, path: &str, location: Option<&str>) -> Result<Value, String> {
         if path.ends_with(".trigon") {
             // The design as the engine saves it: its document with what the session shows and
             // hides (visibility lives on the session, not in `doc`).
             // A design holding pictures (decals, canvases) or other binary data goes in as a
             // container, which keeps them; any other stays the plain design it always was.
-            let design = self.session.design();
+            let design = self.session.design_at(location);
             let design = if design.binary_data().is_empty() {
                 solidcraft_engine::io::write_design(&design)
             } else {
@@ -383,15 +394,19 @@ impl Core {
             let doc = trigon_studio::Document { design, studio: self.studio.clone().unwrap_or_default() };
             let bytes = doc.to_bytes().map_err(|e| e.to_string())?;
             std::fs::write(path, bytes).map_err(|e| format!("{path}: {e}"))?;
+            self.session.path = location.map(str::to_owned);
         } else {
             self.session.execute("file.save_as", &json!({ "path": path })).map_err(|e| e.to_string())?;
         }
-        self.path = Some(path.to_owned());
+        self.path = location.map(str::to_owned);
         Ok(json!({ "path": path }))
     }
 
     /// Runs one engine command with JSON parameters, as the toolbar, scripts and agents do.
     pub fn execute(&mut self, command: &str, params: &Value) -> Result<Value, String> {
+        if command.starts_with("component.") {
+            document::register();
+        }
         // While a pose is shown, a command that changes the design or its history (an edit,
         // undo, redo) is for the design at rest: rest first and run it there, or rest would
         // later put back the design from before the pose and drop it. Queries run on the pose.
@@ -2434,8 +2449,9 @@ impl ViewCamera {
 }
 
 /// A design file's session, with the model the file keeps when it is still the design's.
-fn opened(bytes: Vec<u8>) -> Result<Session, String> {
-    let file = solidcraft_engine::io::read_design_bytes(bytes, None::<fn(solidcraft_engine::io::DesignPreview)>).map_err(|e| e.to_string())?;
+fn opened(bytes: Vec<u8>, location: Option<&str>) -> Result<Session, String> {
+    let mut file = solidcraft_engine::io::read_design_bytes(bytes, None::<fn(solidcraft_engine::io::DesignPreview)>).map_err(|e| e.to_string())?;
+    solidcraft_engine::resolve_design_links(&mut file.doc, location);
     Ok(Session::opened(file.doc, file.model.as_ref()))
 }
 
@@ -2450,6 +2466,33 @@ mod tests {
         fn got(self) -> Result<T, String> {
             self.map_err(|e| e.to_string())
         }
+    }
+
+    #[test]
+    fn snapshot_links_follow_the_document_folder_and_reject_a_nested_cycle() -> Result<(), String> {
+        let root = std::env::temp_dir().join(format!("trigon-snapshots-{}", std::process::id()));
+        let folder = root.join("designs");
+        let moved = root.join("moved");
+        std::fs::create_dir_all(&folder).got()?;
+        let source = folder.join("source.trigon");
+        let snapshot = root.join("snapshot.trigon");
+        let document = folder.join("assembly.trigon");
+        let mut part = Core::default();
+        part.execute("solid.box", &json!({"length": 10, "width": 10, "height": 10}))?;
+        part.save(&source.to_string_lossy())?;
+        let mut parent = Core::default();
+        parent.execute("component.insert_design", &json!({"path": source}))?;
+        parent.save_at(&snapshot.to_string_lossy(), document.to_str())?;
+        std::fs::copy(&snapshot, &document).got()?;
+        std::fs::rename(&folder, &moved).got()?;
+        let moved_doc = moved.join("assembly.trigon");
+        let mut loaded = Core::default();
+        loaded.open_at(&snapshot.to_string_lossy(), moved_doc.to_str())?;
+        let links = loaded.execute("component.links", &json!({}))?;
+        assert_eq!(links["links"][0]["found"], true, "{links}");
+        part.open(&moved.join("source.trigon").to_string_lossy())?;
+        assert!(part.execute("component.insert_design", &json!({"path": moved_doc})).is_err());
+        std::fs::remove_dir_all(root).got()
     }
 
     /// A box is 8 corners' worth of mesh: 12 triangles on 6 faces, 12 edges, inside its box; a

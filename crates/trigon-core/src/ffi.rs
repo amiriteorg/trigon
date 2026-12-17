@@ -123,6 +123,18 @@ pub extern "C" fn tc_save(core: *mut Core, path: *const c_char) -> *mut c_char {
     with(core, |c| c.save(arg(path).ok_or("no path")?))
 }
 
+/// Read a snapshot, resolving linked components beside the actual document.
+#[unsafe(no_mangle)]
+pub extern "C" fn tc_open_at(core: *mut Core, snapshot: *const c_char, location: *const c_char) -> *mut c_char {
+    with(core, |c| c.open_at(arg(snapshot).ok_or("no path")?, arg(location)))
+}
+
+/// Write a snapshot with links relative to the document, or absolute for an unsaved design.
+#[unsafe(no_mangle)]
+pub extern "C" fn tc_save_at(core: *mut Core, snapshot: *const c_char, location: *const c_char) -> *mut c_char {
+    with(core, |c| c.save_at(arg(snapshot).ok_or("no path")?, arg(location)))
+}
+
 /// Runs `command` with `params` (a JSON object; null for none).
 #[unsafe(no_mangle)]
 pub extern "C" fn tc_execute(core: *mut Core, command: *const c_char, params: *const c_char) -> *mut c_char {

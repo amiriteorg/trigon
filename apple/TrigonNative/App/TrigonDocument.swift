@@ -17,6 +17,8 @@ final class TrigonDocument: ReferenceFileDocument {
     static var writableContentTypes: [UTType] { [.trigon] }
 
     let engine = Engine()
+    /// The actual folder for relative assembly links, independent of temporary snapshots.
+    var location: URL?
     @Published private(set) var scene = SceneSnapshot()
     @Published private(set) var timeline: [Feature] = []
     /// Every body, shown or hidden (the scene has only the shown ones).
@@ -74,7 +76,7 @@ final class TrigonDocument: ReferenceFileDocument {
             opening = true
             do {
                 try data.write(to: url)
-                try await engine.open(url)
+                try await engine.open(url, location: location)
             } catch {
                 // Nothing is saved over a file that would not open: it stays as it was.
                 files.withLock { $0.save.openFailed(data) }
@@ -441,7 +443,7 @@ final class TrigonDocument: ReferenceFileDocument {
         }
         let url = Self.temporary("trigon")
         do {
-            _ = try await engine.save(url)
+            _ = try await engine.save(url, location: location)
             let data = try Data(contentsOf: url)
             files.withLock { $0.save.engineSaved(data) }
         } catch {
@@ -449,5 +451,23 @@ final class TrigonDocument: ReferenceFileDocument {
             message = "This change can't be saved yet: \(error.localizedDescription)"
         }
         try? FileManager.default.removeItem(at: url)
+    }
+}
+
+extension TrigonDocument {
+    /// Keep the user's original URL and its access grant through the asynchronous engine read.
+    func linkDesign(_ source: URL, placement: AssemblyPlacement, replacing: Int? = nil, undo: UndoManager?) async {
+        guard let (command, params) = placement.command(source, units: units, replacing: replacing) else {
+            explain("Choose a Trigon or SolidCraft design and enter three valid offsets.")
+            return
+        }
+        let granted = source.startAccessingSecurityScopedResource()
+        defer { if granted { source.stopAccessingSecurityScopedResource() } }
+        if let location, location.resolvingSymlinksInPath() == source.resolvingSymlinksInPath() {
+            explain("A design cannot contain itself.")
+            return
+        }
+        let answer = await run(command, params, undo: undo)
+        if let warning = ((answer as? [String: Any])?["warnings"] as? [String])?.first { explain(warning) }
     }
 }
