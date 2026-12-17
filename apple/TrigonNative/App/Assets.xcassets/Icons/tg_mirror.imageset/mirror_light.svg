@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Mirror</title>
+  <polygon points="6.23,40.01 17.76,46.67 17.76,30.29 6.23,23.63" fill="#b6bac4" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="29.29,40.01 17.76,46.67 17.76,30.29 29.29,23.63" fill="#828794" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="17.76,16.98 29.29,23.63 17.76,30.29 6.23,23.63" fill="#e4e6ec" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polyline points="32.00,5.30 32.00,58.70" fill="none" stroke="#8c919e" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
+  <polygon points="34.71,40.01 46.24,46.67 46.24,30.29 34.71,23.63" fill="#e4e6ec" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="57.77,40.01 46.24,46.67 46.24,30.29 57.77,23.63" fill="#b6bac4" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="46.24,16.98 57.77,23.63 46.24,30.29 34.71,23.63" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+</svg>

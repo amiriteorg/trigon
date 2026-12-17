@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Snap fit</title>
-  <polygon points="8.00,60.00 8.00,10.00 24.00,10.00 36.00,22.00 24.00,22.00 24.00,60.00" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
-  <polygon points="24.00,10.00 40.00,10.00 40.00,16.00 36.00,22.00" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
-  <polyline points="48.00,30.00 60.00,30.00" fill="none" stroke="#8a8e96" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <polygon points="51.00,38.00 51.00,34.42 42.00,40.00 51.00,45.58 51.00,42.00 58.00,42.00 58.00,38.00" fill="#ffffff" stroke="#17171b" stroke-width="2" stroke-linejoin="round"/>
+  <polygon points="5.30,57.67 5.30,6.33 21.73,6.33 34.05,18.65 21.73,18.65 21.73,57.67" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="21.73,6.33 38.16,6.33 38.16,12.49 34.05,18.65" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polyline points="46.38,26.87 58.70,26.87" fill="none" stroke="#8a8e96" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <polygon points="49.46,35.08 49.46,31.40 40.22,37.13 49.46,42.86 49.46,39.19 56.65,39.19 56.65,35.08" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
 </svg>

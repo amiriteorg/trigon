@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Axis cylinder</title>
+  <path d="M 19.11,53.18 L 19.11,21.87 A 12.89,5.52 0 0 1 44.89,21.87 L 44.89,53.18 A 12.89,5.52 0 0 1 19.11,53.18 Z" fill="#828794" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 19.11,21.87 A 12.89,5.52 0 0 0 44.89,21.87" fill="none" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="32.00,5.30 32.00,58.70" fill="none" stroke="#14151a" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
+</svg>

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Ws render</title>
+  <circle cx="26.28" cy="37.72" r="20.98" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
+  <path d="M 14.74,30.38 A 14.69,14.69 0 0 1 31.52,21.99" fill="none" stroke="#f2f3f5" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <ellipse cx="26.28" cy="37.72" rx="20.98" ry="6.71" fill="none" stroke="#17171b" stroke-width="2.6" stroke-dasharray="4 3"/>
+  <path d="M 47.26,5.30 l 3.81,7.63 7.63,3.81 -7.63,3.81 -3.81,7.63 -3.81,-7.63 -7.63,-3.81 7.63,-3.81 Z" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

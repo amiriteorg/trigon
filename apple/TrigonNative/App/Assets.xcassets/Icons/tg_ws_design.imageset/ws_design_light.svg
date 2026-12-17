@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Ws design</title>
+  <polygon points="6.00,45.60 28.69,58.70 28.69,40.56 6.00,27.47" fill="#b6bac4" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="51.38,45.60 28.69,58.70 28.69,40.56 51.38,27.47" fill="#828794" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="28.69,14.37 51.38,27.47 28.69,40.56 6.00,27.47" fill="#e4e6ec" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <path d="M 45.18,5.30 L 58.00,18.12 L 37.85,38.27 L 26.86,41.02 L 29.60,30.03 Z" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Chamfer</title>
+  <polygon points="5.30,42.28 32.00,57.69 32.00,47.42 5.30,32.00" fill="#b6bac4" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="58.70,42.28 32.00,57.69 32.00,47.42 40.90,32.00 58.70,21.72" fill="#828794" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="32.00,6.31 58.70,21.72 40.90,32.00 14.20,16.58" fill="#e4e6ec" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="14.20,16.58 40.90,32.00 32.00,47.42 5.30,32.00" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+</svg>

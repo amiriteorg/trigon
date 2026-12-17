@@ -1,10 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Trim</title>
-  <polyline points="6.00,58.00 58.00,6.00" fill="none" stroke="#e6e8ec" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="6.00,12.00 32.00,32.00" fill="none" stroke="#e6e8ec" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="32.00,32.00 54.00,49.00" fill="none" stroke="#8a8e96" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
-  <polyline points="42.00,44.00 56.00,58.00" fill="none" stroke="#17171b" stroke-width="7.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="56.00,44.00 42.00,58.00" fill="none" stroke="#17171b" stroke-width="7.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="42.00,44.00 56.00,58.00" fill="none" stroke="#ffffff" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="56.00,44.00 42.00,58.00" fill="none" stroke="#ffffff" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="7.00,56.20 57.00,6.20" fill="none" stroke="#d8dbe2" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="7.00,11.97 32.00,31.20" fill="none" stroke="#d8dbe2" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="32.00,31.20 53.15,47.55" fill="none" stroke="#8a8e96" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
+  <polyline points="41.62,42.74 55.08,56.20" fill="none" stroke="#17171b" stroke-width="7.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="41.62,42.74 55.08,56.20" fill="none" stroke="#ffffff" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="55.08,42.74 41.62,56.20" fill="none" stroke="#17171b" stroke-width="7.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="55.08,42.74 41.62,56.20" fill="none" stroke="#ffffff" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

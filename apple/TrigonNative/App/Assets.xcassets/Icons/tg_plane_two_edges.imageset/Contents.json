@@ -1,1 +1,1 @@
-{"images": [{"filename": "plane_two_edges.svg", "idiom": "universal"}], "info": {"author": "xcode", "version": 1}, "properties": {"preserves-vector-representation": true}}
+{"images": [{"filename": "plane_two_edges_light.svg", "idiom": "universal"}, {"appearances": [{"appearance": "luminosity", "value": "dark"}], "filename": "plane_two_edges.svg", "idiom": "universal"}], "info": {"author": "xcode", "version": 1}, "properties": {"preserves-vector-representation": true}}

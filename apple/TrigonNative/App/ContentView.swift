@@ -545,7 +545,7 @@ struct ContentView: View {
                         let command = c.command(picked)
                         Button { if let (name, params) = command { applyToSketch(name, params) } } label: {
                             VStack(spacing: Theme.Space.xxs) {
-                                SCIcon(name: c.icon, size: 22)
+                                SCIcon(name: c.icon, size: Theme.Icon.tile)
                                 Text(c.rawValue).font(Theme.font(.footnote)).lineLimit(1).minimumScaleFactor(0.7)
                             }
                             .frame(maxWidth: .infinity).padding(.vertical, Theme.Space.sm)
@@ -2240,7 +2240,7 @@ struct CommandRing: View {
                             open(c)
                         } label: {
                             VStack(spacing: Theme.Space.xxs) {
-                                SCIcon(name: c.spec.icon, size: 22)
+                                SCIcon(name: c.spec.icon, size: Theme.Icon.tile)
                                 Text(c.rawValue).font(Theme.font(.caption, weight: .medium)).lineLimit(1).fixedSize()
                             }
                             .frame(width: 66, height: 58)

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Section</title>
+  <polyline points="19.39,51.42 32.00,58.70 57.22,44.14" fill="none" stroke="#8c919e" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
+  <polyline points="44.61,12.58 57.22,19.86 32.00,34.43 19.39,27.15 44.61,12.58" fill="none" stroke="#8c919e" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
+  <polyline points="19.39,51.42 19.39,27.15" fill="none" stroke="#8c919e" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
+  <polyline points="32.00,58.70 32.00,34.43" fill="none" stroke="#8c919e" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
+  <polyline points="57.22,44.14 57.22,19.86" fill="none" stroke="#8c919e" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
+  <polygon points="6.78,44.14 19.39,51.42 19.39,27.15 6.78,19.86" fill="#b6bac4" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="44.61,36.85 19.39,51.42 19.39,27.15 44.61,12.58" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="32.00,5.30 44.61,12.58 19.39,27.15 6.78,19.86" fill="#e4e6ec" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+</svg>

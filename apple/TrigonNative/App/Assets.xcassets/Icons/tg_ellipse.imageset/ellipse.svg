@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Ellipse</title>
-  <ellipse cx="32.00" cy="32.00" rx="27.00" ry="16.00" fill="none" stroke="#e6e8ec" stroke-width="4.4"/>
-  <polyline points="32.00,32.00 59.00,32.00" fill="none" stroke="#8a8e96" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
-  <circle cx="32.00" cy="32.00" r="4.4" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
-  <circle cx="59.00" cy="32.00" r="4.4" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
-  <circle cx="32.00" cy="16.00" r="4.4" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
+  <ellipse cx="30.47" cy="33.53" rx="24.27" ry="14.38" fill="none" stroke="#d8dbe2" stroke-width="4.4"/>
+  <polyline points="30.47,33.53 54.74,33.53" fill="none" stroke="#8a8e96" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
+  <circle cx="30.47" cy="33.53" r="3.96" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
+  <circle cx="54.74" cy="33.53" r="3.96" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
+  <circle cx="30.47" cy="19.14" r="3.96" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
 </svg>

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Rigid group</title>
+  <polygon points="5.30,36.20 21.08,45.31 21.08,25.69 5.30,16.58" fill="#b6bac4" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="38.07,35.50 21.08,45.31 21.08,25.69 38.07,15.88" fill="#828794" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="22.29,6.77 38.07,15.88 21.08,25.69 5.30,16.58" fill="#e4e6ec" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="25.93,48.12 41.71,57.23 41.71,37.61 25.93,28.50" fill="#b6bac4" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="58.70,47.42 41.71,57.23 41.71,37.61 58.70,27.80" fill="#828794" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="42.92,18.69 58.70,27.80 41.71,37.61 25.93,28.50" fill="#e4e6ec" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polyline points="22.29,16.58 41.71,27.80" fill="none" stroke="#17171b" stroke-width="7.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="22.29,16.58 41.71,27.80" fill="none" stroke="#ffffff" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

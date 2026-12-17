@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Lookat</title>
+  <path d="M 6.20,32.00 Q 32.00,6.20 57.80,32.00 Q 32.00,57.80 6.20,32.00 Z" fill="none" stroke="#424652" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="32.00" cy="32.00" r="10.14" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
+  <circle cx="32.00" cy="32.00" r="4.15" fill="#17171b" stroke="#17171b" stroke-width="0"/>
+</svg>

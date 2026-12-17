@@ -1,1 +1,1 @@
-{"images": [{"filename": "pattern_circ.svg", "idiom": "universal"}], "info": {"author": "xcode", "version": 1}, "properties": {"preserves-vector-representation": true}}
+{"images": [{"filename": "pattern_circ_light.svg", "idiom": "universal"}, {"appearances": [{"appearance": "luminosity", "value": "dark"}], "filename": "pattern_circ.svg", "idiom": "universal"}], "info": {"author": "xcode", "version": 1}, "properties": {"preserves-vector-representation": true}}

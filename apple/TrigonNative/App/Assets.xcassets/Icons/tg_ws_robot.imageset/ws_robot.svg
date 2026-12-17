@@ -1,15 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Ws robot</title>
-  <polygon points="10.00,58.00 34.00,58.00 30.00,48.00 14.00,48.00" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
-  <polyline points="22.00,46.00 22.00,28.00" fill="none" stroke="#17171b" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="22.00,46.00 22.00,28.00" fill="none" stroke="#d9dbe0" stroke-width="5.6" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="22.00,28.00 46.00,16.00" fill="none" stroke="#17171b" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="22.00,28.00 46.00,16.00" fill="none" stroke="#d9dbe0" stroke-width="5.6" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="46.00,16.00 54.00,26.00" fill="none" stroke="#17171b" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="46.00,16.00 58.00,14.00" fill="none" stroke="#17171b" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="46.00,16.00 54.00,26.00" fill="none" stroke="#e6e8ec" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="46.00,16.00 58.00,14.00" fill="none" stroke="#e6e8ec" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="22.00" cy="46.00" r="4.20" fill="#ffffff" stroke="#17171b" stroke-width="1.6"/>
-  <circle cx="22.00" cy="28.00" r="4.20" fill="#ffffff" stroke="#17171b" stroke-width="1.6"/>
-  <circle cx="46.00" cy="16.00" r="3.60" fill="#ffffff" stroke="#17171b" stroke-width="1.6"/>
+  <polygon points="5.30,56.94 31.55,56.94 27.17,46.00 9.67,46.00" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polyline points="18.42,43.81 18.42,24.12" fill="none" stroke="#17171b" stroke-width="7.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="18.42,43.81 18.42,24.12" fill="none" stroke="#d9dbe0" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="18.42,24.12 44.68,11.00" fill="none" stroke="#17171b" stroke-width="7.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="18.42,24.12 44.68,11.00" fill="none" stroke="#d9dbe0" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="44.68,11.00 53.43,21.94" fill="none" stroke="#17171b" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="44.68,11.00 57.80,8.81" fill="none" stroke="#17171b" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="44.68,11.00 53.43,21.94" fill="none" stroke="#d9dbe0" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="44.68,11.00 57.80,8.81" fill="none" stroke="#d9dbe0" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="18.42" cy="43.81" r="4.59" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
+  <circle cx="18.42" cy="24.12" r="4.59" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
+  <circle cx="44.68" cy="11.00" r="3.94" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
 </svg>

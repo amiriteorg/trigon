@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Offset face</title>
+  <polygon points="5.30,39.71 32.00,55.12 32.00,35.85 5.30,20.44" fill="#b6bac4" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="52.02,43.56 32.00,55.12 32.00,35.85 52.02,24.29" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="25.32,8.88 52.02,24.29 32.00,35.85 5.30,20.44" fill="#e4e6ec" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polyline points="25.32,51.27 25.32,32.00 45.34,20.44" fill="none" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="3 3"/>
+  <polygon points="49.35,46.27 47.37,49.70 58.70,49.34 53.34,39.35 51.36,42.78 43.01,37.96 41.00,41.45" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+</svg>

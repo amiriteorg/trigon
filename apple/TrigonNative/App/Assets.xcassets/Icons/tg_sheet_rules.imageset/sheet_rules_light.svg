@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Sheet rules</title>
+  <polygon points="11.46,5.30 41.24,5.30 52.54,16.60 52.54,58.70 11.46,58.70" fill="#e4e6ec" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="41.24,5.30 41.24,16.60 52.54,16.60" fill="#b6bac4" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polyline points="18.65,19.68 45.35,19.68" fill="none" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="18.65,28.92 45.35,28.92" fill="none" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="18.65,38.16 45.35,38.16" fill="none" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="18.65,47.40 45.35,47.40" fill="none" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

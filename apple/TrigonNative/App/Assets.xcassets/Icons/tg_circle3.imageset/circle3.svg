@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Circle3</title>
-  <circle cx="32.00" cy="32.00" r="25.00" fill="none" stroke="#e6e8ec" stroke-width="4.4"/>
-  <circle cx="8.51" cy="23.45" r="4.4" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
-  <circle cx="44.50" cy="10.35" r="4.4" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
-  <circle cx="40.55" cy="55.49" r="4.4" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
+  <circle cx="32.98" cy="31.09" r="24.75" fill="none" stroke="#d8dbe2" stroke-width="4.4"/>
+  <circle cx="9.73" cy="22.62" r="4.36" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
+  <circle cx="45.36" cy="9.66" r="4.36" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
+  <circle cx="41.44" cy="54.34" r="4.36" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
 </svg>

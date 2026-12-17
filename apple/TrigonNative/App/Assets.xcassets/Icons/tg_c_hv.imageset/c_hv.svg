@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>C hv</title>
-  <polyline points="8.00,56.00 56.00,56.00" fill="none" stroke="#e6e8ec" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="8.00,56.00 8.00,8.00" fill="none" stroke="#e6e8ec" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <text x="36" y="42" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="24" font-weight="800" fill="#ffffff" text-anchor="middle">H</text>
+  <polyline points="6.20,57.80 57.80,57.80" fill="none" stroke="#d8dbe2" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="6.20,57.80 6.20,6.20" fill="none" stroke="#d8dbe2" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="36.30" y="42.75" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="25.80" font-weight="800" fill="#ffffff" text-anchor="middle">H</text>
 </svg>

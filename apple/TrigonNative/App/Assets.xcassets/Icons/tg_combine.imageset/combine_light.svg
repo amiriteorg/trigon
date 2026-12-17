@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Combine</title>
+  <polygon points="5.30,39.56 23.43,50.03 23.43,31.42 5.30,20.95" fill="#b6bac4" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="38.54,41.31 23.43,50.03 23.43,31.42 38.54,22.69" fill="#828794" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="20.41,12.22 38.54,22.69 23.43,31.42 5.30,20.95" fill="#e4e6ec" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="23.43,43.05 38.54,51.78 38.54,38.98 23.43,30.25" fill="#e4e6ec" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="58.70,40.14 38.54,51.78 38.54,38.98 58.70,27.35" fill="#b6bac4" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="43.59,18.62 58.70,27.35 38.54,38.98 23.43,30.25" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+</svg>

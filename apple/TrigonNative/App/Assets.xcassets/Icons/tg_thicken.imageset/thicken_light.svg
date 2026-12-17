@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Thicken</title>
+  <path d="M 6.20,54.58 Q 32.00,26.93 57.80,54.58 L 57.80,43.52 Q 32.00,15.87 6.20,43.52 Z" fill="#b6bac4" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 6.20,43.52 Q 32.00,15.87 57.80,43.52" fill="none" stroke="#14151a" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polygon points="33.84,17.72 37.14,17.72 32.00,9.42 26.86,17.72 30.16,17.72 30.16,41.68 33.84,41.68" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+</svg>

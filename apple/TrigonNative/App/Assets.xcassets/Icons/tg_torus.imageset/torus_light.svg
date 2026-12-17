@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Torus</title>
+  <ellipse cx="32.00" cy="32.00" rx="26.70" ry="15.26" fill="#b6bac4" stroke="#17171b" stroke-width="2.6"/>
+  <path d="M 7.21,30.09 A 24.79,12.40 0 0 1 56.79,30.09" fill="none" stroke="#e4e6ec" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <ellipse cx="32.00" cy="32.00" rx="26.70" ry="15.26" fill="none" stroke="#17171b" stroke-width="2.6"/>
+  <ellipse cx="32.00" cy="29.14" rx="10.49" ry="4.77" fill="#f2f2f5" stroke="#17171b" stroke-width="2.6"/>
+  <path d="M 21.51,29.14 A 10.49,4.77 0 0 0 42.49,29.14" fill="#828794" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Conic</title>
-  <polyline points="6.00,56.00 32.00,8.00 58.00,56.00" fill="none" stroke="#8a8e96" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
-  <path d="M6,56 Q32,4 58,56" fill="none" stroke="#e6e8ec" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="6.00" cy="56.00" r="4.4" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
-  <circle cx="58.00" cy="56.00" r="4.4" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
-  <circle cx="32.00" cy="8.00" r="3.4" fill="#8a8e96" stroke="#17171b" stroke-width="2.2"/>
+  <polyline points="9.16,52.64 32.00,10.48 54.84,52.64" fill="none" stroke="#8a8e96" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
+  <path d="M 9.16,52.64 Q 32.00,6.97 54.84,52.64" fill="none" stroke="#d8dbe2" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="9.16" cy="52.64" r="3.86" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
+  <circle cx="54.84" cy="52.64" r="3.86" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
+  <circle cx="32.00" cy="10.48" r="2.99" fill="#8a8e96" stroke="#17171b" stroke-width="2.6"/>
 </svg>

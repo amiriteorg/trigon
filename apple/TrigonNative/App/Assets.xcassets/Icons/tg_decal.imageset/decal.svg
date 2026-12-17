@@ -1,9 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Decal</title>
-  <polygon points="2.90,39.20 32.00,56.00 32.00,41.60 2.90,24.80" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
-  <polygon points="61.10,39.20 32.00,56.00 32.00,41.60 61.10,24.80" fill="#7c8089" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
-  <polygon points="32.00,8.00 61.10,24.80 32.00,41.60 2.90,24.80" fill="#d9dbe0" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
-  <polygon points="32.00,12.80 52.78,24.80 32.00,36.80 11.22,24.80" fill="#ffffff" stroke="#17171b" stroke-width="2.2" stroke-linejoin="round"/>
-  <polygon points="11.22,24.80 32.00,22.40 32.00,28.40 46.55,28.40 32.00,36.80" fill="#7c8089" stroke="#17171b" stroke-width="2" stroke-linejoin="round"/>
-  <ellipse cx="42.39" cy="23.60" rx="4.00" ry="2.40" fill="#a7abb3" stroke="#17171b" stroke-width="1.8"/>
+  <polygon points="5.30,38.61 32.00,54.02 32.00,40.81 5.30,25.39" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="58.70,38.61 32.00,54.02 32.00,40.81 58.70,25.39" fill="#7c8089" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="32.00,9.98 58.70,25.39 32.00,40.81 5.30,25.39" fill="#d9dbe0" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="32.00,14.38 51.07,25.39 32.00,36.40 12.93,25.39" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="12.93,25.39 32.00,23.19 32.00,28.70 45.35,28.70 32.00,36.40" fill="#7c8089" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <ellipse cx="41.53" cy="24.29" rx="3.67" ry="2.20" fill="#a7abb3" stroke="#17171b" stroke-width="2.6"/>
 </svg>

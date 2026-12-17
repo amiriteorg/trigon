@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Web</title>
+  <polygon points="32.00,24.29 52.98,36.40 32.00,48.51 11.02,36.40" fill="#282a32" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="32.00,12.18 52.98,24.29 52.98,36.40 32.00,24.29" fill="#b6bac4" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="32.00,12.18 11.02,24.29 11.02,36.40 32.00,24.29" fill="#828794" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="5.30,39.71 32.00,55.12 32.00,39.71 5.30,24.29" fill="#b6bac4" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="58.70,39.71 32.00,55.12 32.00,39.71 58.70,24.29" fill="#828794" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <path d="M 32.00,8.88 L 58.70,24.29 L 32.00,39.71 L 5.30,24.29 Z M 32.00,12.18 L 11.02,24.29 L 32.00,36.40 L 52.98,24.29 Z" fill="#e4e6ec" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill-rule="evenodd"/>
+  <polygon points="25.71,15.82 46.69,27.93 46.69,40.03 25.71,27.93" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="28.75,14.05 49.73,26.16 46.69,27.93 25.71,15.82" fill="#e4e6ec" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="17.12,20.77 38.10,32.88 38.10,44.99 17.12,32.88" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="20.18,19.01 41.15,31.12 38.10,32.88 17.12,20.77" fill="#e4e6ec" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="5.30,39.71 32.00,55.12 32.00,39.71 5.30,24.29" fill="#b6bac4" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="58.70,39.71 32.00,55.12 32.00,39.71 58.70,24.29" fill="#828794" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+</svg>

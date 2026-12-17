@@ -1,1 +1,1 @@
-{"images": [{"filename": "hole.svg", "idiom": "universal"}], "info": {"author": "xcode", "version": 1}, "properties": {"preserves-vector-representation": true}}
+{"images": [{"filename": "hole_light.svg", "idiom": "universal"}, {"appearances": [{"appearance": "luminosity", "value": "dark"}], "filename": "hole.svg", "idiom": "universal"}], "info": {"author": "xcode", "version": 1}, "properties": {"preserves-vector-representation": true}}

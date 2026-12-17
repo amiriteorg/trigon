@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Sel add</title>
+  <path d="M 6.20,7.27 H 44.77 V 45.84 H 6.20 Z" fill="#d8dbe2" stroke="#424652" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="46.91" cy="45.84" r="11.79" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
+  <polyline points="41.56,45.84 52.27,45.84" fill="none" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="46.91,40.49 46.91,51.20" fill="none" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

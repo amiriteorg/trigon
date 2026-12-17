@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Conic</title>
+  <polyline points="9.16,52.64 32.00,10.48 54.84,52.64" fill="none" stroke="#8c919e" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
+  <path d="M 9.16,52.64 Q 32.00,6.97 54.84,52.64" fill="none" stroke="#424652" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="9.16" cy="52.64" r="3.86" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
+  <circle cx="54.84" cy="52.64" r="3.86" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
+  <circle cx="32.00" cy="10.48" r="2.99" fill="#8c919e" stroke="#17171b" stroke-width="2.6"/>
+</svg>

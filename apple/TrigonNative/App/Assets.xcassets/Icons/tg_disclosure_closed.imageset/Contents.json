@@ -1,1 +1,1 @@
-{"images": [{"filename": "disclosure_closed.svg", "idiom": "universal"}], "info": {"author": "xcode", "version": 1}, "properties": {"preserves-vector-representation": true}}
+{"images": [{"filename": "disclosure_closed_light.svg", "idiom": "universal"}, {"appearances": [{"appearance": "luminosity", "value": "dark"}], "filename": "disclosure_closed.svg", "idiom": "universal"}], "info": {"author": "xcode", "version": 1}, "properties": {"preserves-vector-representation": true}}

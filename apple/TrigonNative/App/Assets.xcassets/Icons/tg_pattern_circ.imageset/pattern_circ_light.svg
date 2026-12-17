@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Pattern circ</title>
+  <circle cx="32.00" cy="32.00" r="20.03" fill="none" stroke="#8c919e" stroke-width="2.6" stroke-dasharray="5 4"/>
+  <circle cx="32.00" cy="11.97" r="6.68" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
+  <circle cx="49.35" cy="21.99" r="6.68" fill="#b6bac4" stroke="#17171b" stroke-width="2.6"/>
+  <circle cx="49.35" cy="42.01" r="6.68" fill="#b6bac4" stroke="#17171b" stroke-width="2.6"/>
+  <circle cx="32.00" cy="52.03" r="6.68" fill="#b6bac4" stroke="#17171b" stroke-width="2.6"/>
+  <circle cx="14.65" cy="42.01" r="6.68" fill="#b6bac4" stroke="#17171b" stroke-width="2.6"/>
+  <circle cx="14.65" cy="21.99" r="6.68" fill="#b6bac4" stroke="#17171b" stroke-width="2.6"/>
+</svg>

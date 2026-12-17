@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Appearance</title>
+  <circle cx="25.69" cy="38.31" r="20.39" fill="#b6bac4" stroke="#17171b" stroke-width="2.6"/>
+  <path d="M 14.48,31.17 A 14.27,14.27 0 0 1 30.79,23.02" fill="none" stroke="#e4e6ec" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <ellipse cx="25.69" cy="38.31" rx="20.39" ry="6.52" fill="none" stroke="#17171b" stroke-width="2.6" stroke-dasharray="4 3"/>
+  <path d="M 39.28,5.30 L 58.70,24.72 L 47.05,30.54 L 33.46,16.95 Z" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

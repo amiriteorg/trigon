@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Zoom</title>
+  <circle cx="25.81" cy="25.81" r="19.61" fill="none" stroke="#424652" stroke-width="4.4"/>
+  <polyline points="40.26,40.26 57.80,57.80" fill="none" stroke="#424652" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="17.55,25.81 34.06,25.81" fill="none" stroke="#424652" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="25.81,17.55 25.81,34.06" fill="none" stroke="#424652" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

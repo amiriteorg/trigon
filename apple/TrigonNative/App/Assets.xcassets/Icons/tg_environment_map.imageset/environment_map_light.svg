@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Environment map</title>
+  <circle cx="32.00" cy="32.00" r="26.70" fill="#828794" stroke="#17171b" stroke-width="2.6"/>
+  <path d="M 5.30,32.00 A 26.70,26.70 0 0 1 58.70,32.00 Z" fill="#e4e6ec" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="44.32" cy="18.65" r="6.16" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
+</svg>

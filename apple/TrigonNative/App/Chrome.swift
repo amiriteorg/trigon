@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// SolidCraft's icon at a size (SVG, vector).
+/// Trigon's vector command icon at an optical size from `Theme.Icon`.
 struct SCIcon: View {
     let name: String
-    var size: CGFloat = 26
+    var size: CGFloat = Theme.Icon.ribbon
     var body: some View {
         Image(name).resizable().interpolation(.high).scaledToFit().frame(width: size, height: size)
     }
@@ -131,7 +131,7 @@ struct BarButton: View {
     @Environment(\.isEnabled) private var enabled
     var body: some View {
         Button(action: action) {
-            SCIcon(name: icon, size: 17)
+            SCIcon(name: icon, size: Theme.Icon.bar)
                 .opacity(enabled ? 1 : 0.35)
                 .frame(width: 40, height: 40)
                 .contentShape(Rectangle())
@@ -202,7 +202,7 @@ struct RibbonGroup: View {
             HStack(spacing: Theme.Space.xxs) {
                 ForEach(items.prefix(shown)) { item in
                     Button(action: item.action) {
-                        SCIcon(name: item.icon, size: 25)
+                        SCIcon(name: item.icon, size: Theme.Icon.ribbon)
                             .frame(width: 40, height: 36)
                             .overlay(alignment: .bottom) {
                                 if let badge = item.badge {
@@ -328,7 +328,7 @@ struct Ribbon: View {
                 }
             } label: {
                 VStack(spacing: Theme.Space.xxs) {
-                    SCIcon(name: workspace.icon, size: 26)
+                    SCIcon(name: workspace.icon, size: Theme.Icon.ribbon)
                     HStack(spacing: Theme.Space.xxs) {
                         Text(workspace.rawValue.uppercased()).font(Theme.font(.caption, weight: .semibold)).tracking(0.6)
                         Image(systemName: "chevron.down").font(Theme.font(.micro, weight: .bold))
@@ -456,7 +456,7 @@ struct Ribbon: View {
         sketchGroup("MODIFY", SketchTool.allCases.filter(\.modifies))
         VStack(spacing: Theme.Space.xxs) {
             Button(action: finishSketch) {
-                SCIcon(name: "tg_finish", size: 25).frame(width: 44, height: 36).contentShape(Rectangle())
+                SCIcon(name: "tg_finish", size: Theme.Icon.ribbon).frame(width: 44, height: 36).contentShape(Rectangle())
             }
             .buttonStyle(RibbonButtonStyle())
             .keyboardShortcut(.return, modifiers: .command)
@@ -472,7 +472,7 @@ struct Ribbon: View {
             HStack(spacing: Theme.Space.xxs) {
                 ForEach(tools) { t in
                     Button { tool = t; endShape() } label: {
-                        SCIcon(name: t.icon, size: 25)
+                        SCIcon(name: t.icon, size: Theme.Icon.ribbon)
                             .frame(width: 40, height: 36)
                             .background(tool == t ? Theme.text.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.field))
                             .contentShape(Rectangle())
@@ -670,7 +670,7 @@ struct BrowserPanel: View {
         HStack(spacing: Theme.Space.xs) {
             // The eye on the left, as SolidCraft and Fusion have it; rows without one line up.
             if let (shown, flip) = eye { eyeButton(shown, flip) } else { Color.clear.frame(width: 40, height: 34) }
-            SCIcon(name: icon, size: 15).opacity(dim ? 0.5 : 1)
+            SCIcon(name: icon, size: Theme.Icon.tree).opacity(dim ? 0.5 : 1)
             Text(title).font(Theme.font(.body)).lineLimit(1).strikethrough(strike).opacity(dim ? 0.5 : 1)
             Spacer(minLength: 4)
         }
@@ -709,8 +709,8 @@ struct BrowserPanel: View {
         VStack(alignment: .leading, spacing: Theme.Space.none) {
             HStack(spacing: Theme.Space.xs) {
                 if let visible, let toggle { eyeButton(visible) { toggle(!visible) } } else { Color.clear.frame(width: 40, height: 34) }
-                SCIcon(name: open.contains(title) ? "tg_disclosure_open" : "tg_disclosure_closed", size: 9)
-                SCIcon(name: "tg_folder", size: 15)
+                SCIcon(name: open.contains(title) ? "tg_disclosure_open" : "tg_disclosure_closed", size: Theme.Icon.disclosure)
+                SCIcon(name: "tg_folder", size: Theme.Icon.tree)
                 Text(title).font(Theme.font(.body))
                 Text("\(count)").font(Theme.font(.caption)).foregroundStyle(Theme.dim)
                 Spacer(minLength: 4)
@@ -800,19 +800,19 @@ struct NavBar: View {
     var view: (String) -> Void
     var body: some View {
         HStack(spacing: Theme.Space.xxs) {
-            BarTile(icon: .symbol("rotate.3d"), label: "Orbit", on: mode == .orbit) { mode = .orbit }
+            BarTile(icon: "tg_orbit", label: "Orbit", on: mode == .orbit) { mode = .orbit }
                 .help("Orbit: drag to turn the model")
-            BarTile(icon: .symbol("arrow.up.and.down.and.arrow.left.and.right"), label: "Pan", on: mode == .pan) { mode = .pan }
+            BarTile(icon: "tg_pan", label: "Pan", on: mode == .pan) { mode = .pan }
                 .help("Pan: drag to slide the view (two fingers always can)")
-            BarTile(icon: .symbol("plus.magnifyingglass"), label: "Zoom", on: mode == .zoom) { mode = .zoom }
+            BarTile(icon: "tg_zoom", label: "Zoom", on: mode == .zoom) { mode = .zoom }
                 .help("Zoom: drag up to zoom in, down to zoom out")
             BarDivider()
-            BarTile(icon: .symbol("viewfinder"), label: "Fit") { fit() }
+            BarTile(icon: "tg_fit", label: "Fit") { fit() }
                 .help("Fit the design (two-finger double tap)")
             Menu {
                 ForEach(["Front", "Back", "Left", "Right", "Top", "Bottom", "Isometric"], id: \.self) { v in Button(v) { view(v) } }
             } label: {
-                BarTileLabel(icon: .symbol("eye"), on: false)
+                BarTileLabel(icon: "tg_lookat", on: false)
             }
             .menuIndicator(.hidden)
             .help("Standard views")
@@ -829,7 +829,7 @@ enum DragMode { case orbit, pan, zoom }
 
 /// One button of the bars over the model: an icon on a finger-sized tile, lit when on.
 struct BarTile: View {
-    let icon: BarIcon
+    let icon: String
     let label: String
     var on = false
     var action: () -> Void
@@ -841,26 +841,16 @@ struct BarTile: View {
     }
 }
 
-enum BarIcon {
-    case trigon(String)
-    case symbol(String)
-}
-
 struct BarTileLabel: View {
-    let icon: BarIcon
+    let icon: String
     let on: Bool
     var body: some View {
-        Group {
-            switch icon {
-            case let .trigon(name): SCIcon(name: name, size: 22)
-            case let .symbol(name): Image(systemName: name).font(Theme.font(.heading, weight: .medium)).foregroundStyle(Theme.text)
-            }
-        }
-        .frame(width: 42, height: 38)
-        .background(on ? Theme.selected : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
-        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.control).stroke(Theme.border.opacity(on ? 1 : 0), lineWidth: 1))
-        .trigonAnimation(value: on)
-        .contentShape(Rectangle())
+        SCIcon(name: icon, size: Theme.Icon.tile)
+            .frame(width: 42, height: 38)
+            .background(on ? Theme.selected : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.control).stroke(Theme.border.opacity(on ? 1 : 0), lineWidth: 1))
+            .trigonAnimation(value: on)
+            .contentShape(Rectangle())
     }
 }
 
@@ -884,11 +874,11 @@ struct SelectionBar: View {
     var body: some View {
         HStack(spacing: Theme.Space.xxs) {
             ForEach(SelectionFilter.allCases) { f in
-                BarTile(icon: .symbol(f.symbol), label: "Select \(f.rawValue)", on: filter == f) { filter = f }
+                BarTile(icon: f.icon, label: "Select \(f.rawValue)", on: filter == f) { filter = f }
                     .help("Select \(f.rawValue.lowercased())")
             }
             BarDivider()
-            BarTile(icon: .symbol("plus.square.on.square"), label: adding ? "Adding to selection" : "Add to selection", on: adding) { adding.toggle() }
+            BarTile(icon: "tg_sel_add", label: adding ? "Adding to selection" : "Add to selection", on: adding) { adding.toggle() }
                 .help("Add to the selection with each tap (⇧ or ⌘ for one)")
             // How much is selected, and Clear; the slot keeps its width so the bars never shift.
             HStack(spacing: Theme.Space.none) {
@@ -978,10 +968,10 @@ struct HistoryBar: View {
         HStack(spacing: Theme.Space.lg) {
             SectionCaption("HISTORY")
             HStack(spacing: Theme.Space.none) {
-                step("backward.end.fill", "To the start") { roll(0) }
-                step("backward.fill", "Step back") { roll(max(0, active - 1)) }
-                step("forward.fill", "Step forward") { roll(min(features.count, active + 1)) }
-                step("forward.end.fill", "To the end") { roll("end") }
+                step("tg_step_first", "To the start") { roll(0) }
+                step("tg_step_prev", "Step back") { roll(max(0, active - 1)) }
+                step("tg_step_next", "Step forward") { roll(min(features.count, active + 1)) }
+                step("tg_step_last", "To the end") { roll("end") }
             }
             if features.isEmpty {
                 Text(EmptyState.emptyHistory)
@@ -1004,7 +994,7 @@ struct HistoryBar: View {
                                     select(f)
                                 }
                             } label: {
-                                SCIcon(name: FeatureIcon.of(f.kind), size: 22)
+                                SCIcon(name: FeatureIcon.of(f.kind), size: Theme.Icon.tile)
                                     .padding(Theme.Space.sm)
                                     .background(f.error != nil ? Theme.danger.opacity(0.35) : Theme.field, in: RoundedRectangle(cornerRadius: Theme.chipRadius))
                                     .opacity(i >= shown || f.suppressed ? 0.35 : 1)
@@ -1015,7 +1005,7 @@ struct HistoryBar: View {
                             .help(f.name)
                             // Held and dragged onto another chip, the feature moves there.
                             .draggable(FeatureAction.dragPayload(f.name)) {
-                                SCIcon(name: FeatureIcon.of(f.kind), size: 22).padding(Theme.Space.sm)
+                                SCIcon(name: FeatureIcon.of(f.kind), size: Theme.Icon.tile).padding(Theme.Space.sm)
                                     .background(Theme.field, in: RoundedRectangle(cornerRadius: Theme.chipRadius))
                             }
                             .dropDestination(for: String.self) { items, _ in
@@ -1109,7 +1099,10 @@ struct HistoryBar: View {
     /// A history step button: drawn small, big enough for a finger.
     private func step(_ icon: String, _ label: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: icon).font(Theme.font(.caption)).frame(width: 34, height: 34).contentShape(Rectangle())
+            SCIcon(name: icon, size: Theme.Icon.tree)
+                .opacity(features.isEmpty ? 0.35 : 1)
+                .frame(width: 34, height: 34)
+                .contentShape(Rectangle())
         }
         .accessibilityLabel(label)
         .disabled(features.isEmpty)
@@ -1184,7 +1177,7 @@ struct EmptyDesignPrompt: View {
     private func action(_ icon: String, _ title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: Theme.Space.xs) {
-                SCIcon(name: icon, size: 16)
+                SCIcon(name: icon, size: Theme.Icon.tree)
                 Text(title).font(Theme.font(.body, weight: .medium))
             }
             .padding(.horizontal, Theme.Space.lg).padding(.vertical, Theme.Space.sm)
@@ -1204,7 +1197,7 @@ struct PanelHeader: View {
 
     var body: some View {
         HStack(spacing: Theme.Space.md) {
-            SCIcon(name: icon, size: 20)
+            SCIcon(name: icon, size: Theme.Icon.panel)
             Text(title).font(Theme.font(.heading, weight: .semibold)).lineLimit(1)
             Spacer(minLength: Theme.Space.sm)
             if let detail, !detail.isEmpty {

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Extend</title>
+  <polyline points="6.20,56.86 28.70,36.24" fill="none" stroke="#424652" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="28.70,36.24 47.45,19.36" fill="none" stroke="#14151a" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 5"/>
+  <polyline points="34.33,6.24 58.70,30.61" fill="none" stroke="#8c919e" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="28.70" cy="36.24" r="4.13" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
+</svg>

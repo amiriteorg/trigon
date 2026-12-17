@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Scale</title>
+  <polyline points="11.60,46.79 32.22,58.70 52.84,46.79" fill="none" stroke="#8c919e" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
+  <polyline points="32.22,11.07 52.84,22.98 32.22,34.89 11.60,22.98 32.22,11.07" fill="none" stroke="#8c919e" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
+  <polyline points="11.60,46.79 11.60,22.98" fill="none" stroke="#8c919e" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
+  <polyline points="32.22,58.70 32.22,34.89" fill="none" stroke="#8c919e" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
+  <polyline points="52.84,46.79 52.84,22.98" fill="none" stroke="#8c919e" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
+  <polygon points="11.16,45.44 23.20,52.39 23.20,40.48 11.16,33.53" fill="#b6bac4" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="35.23,45.44 23.20,52.39 23.20,40.48 35.23,33.53" fill="#828794" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="23.20,26.59 35.23,33.53 23.20,40.48 11.16,33.53" fill="#e4e6ec" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="42.91,13.78 45.78,16.67 48.45,5.30 37.09,7.97 39.97,10.85 27.14,23.67 30.08,26.61" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+</svg>

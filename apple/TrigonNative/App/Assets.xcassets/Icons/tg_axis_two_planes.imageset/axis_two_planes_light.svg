@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Axis two planes</title>
+  <polygon points="8.86,19.54 40.90,8.86 40.90,44.46 8.86,55.14" fill="#b6bac4" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round" fill-opacity="0.85"/>
+  <polygon points="23.10,8.86 55.14,19.54 55.14,55.14 23.10,44.46" fill="#828794" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round" fill-opacity="0.85"/>
+  <polyline points="32.00,5.30 32.00,58.70" fill="none" stroke="#14151a" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
+</svg>

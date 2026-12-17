@@ -64,9 +64,7 @@ struct ViewCube: View {
                 }
             }
             Button(action: home) {
-                Image(systemName: "house")
-                    .font(Theme.font(.body, weight: .semibold))
-                    .foregroundStyle(Theme.text)
+                SCIcon(name: "tg_home", size: Theme.Icon.tree)
                     .frame(width: 40, height: 40)
                     .contentShape(Rectangle())
             }

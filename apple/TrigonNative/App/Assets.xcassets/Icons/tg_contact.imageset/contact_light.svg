@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Contact</title>
+  <polygon points="5.30,35.42 20.13,43.99 20.13,25.73 5.30,17.16" fill="#b6bac4" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="33.97,36.00 20.13,43.99 20.13,25.73 33.97,17.74" fill="#828794" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="19.14,9.17 33.97,17.74 20.13,25.73 5.30,17.16" fill="#e4e6ec" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="30.03,46.26 44.86,54.83 44.86,36.57 30.03,28.00" fill="#b6bac4" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="58.70,46.84 44.86,54.83 44.86,36.57 58.70,28.58" fill="#828794" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="43.87,20.02 58.70,28.58 44.86,36.57 30.03,28.00" fill="#e4e6ec" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polyline points="38.92,18.88 25.08,26.86 25.08,45.12" fill="none" stroke="#17171b" stroke-width="7.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="38.92,18.88 25.08,26.86 25.08,45.12" fill="none" stroke="#ffffff" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

@@ -69,7 +69,25 @@ Neutral graphite and Liquid Glass in both Dark (default) and Light appearances, 
 | `.interactive` | Interactive spring `0.22 s / 0.86` | Drag tracking and keyboard lift |
 | `.reduced` | Ease-in-out `0.15 s` | Reduce Motion fallback via `Theme.Motion.resolve(_:reduceMotion:)` |
 
-## 7. Panel Anatomy (`Chrome.swift`)
+## 7. Command Icons (`Theme.Icon` & `apple/icons/trigon_icons.py`)
+
+Every command across the ribbon, app bar, navigation bar, selection bar, history bar, view cube, command ring, sketch tools, constraints, and panels uses Trigon's single `tg_*` monochrome vector family (`SCIcon`):
+
+- **Geometry & optical size**: 64×64 viewBox normalised to a uniform centred `[4..60]` optical frame (compact solid shapes `[8..56]`, disclosure chevrons `[10..54]`) with zero clipping.
+- **Canonical stroke weights**: every SVG stroke in the catalogue uses only `W = 2.6` (solid outlines, dots, construction dashes, interior rules), `SK = 4.4` (primary sketch, constraint, and bar strokes), `HALO = 7.6` (dark halo backing behind a `SK` stroke over solids), or `0` (borderless fills).
+- **Light & Dark appearances**: every `tg_*.imageset` ships both Light (`<name>_light.svg`) and Dark (`<name>.svg`, `luminosity: dark`) vector variants so strokes and fills stay legible on both dark graphite and light glass chrome.
+- **Optical size tokens (`Theme.Icon`)**:
+
+| Token | Size | Use |
+| --- | ---: | --- |
+| `.disclosure` | 10 pt | Browser folder disclosure chevrons |
+| `.tree` | 16 pt | Browser rows, empty-design pills, View Cube Home, History step controls |
+| `.bar` | 18 pt | Application bar buttons (`Home`, `Undo`, `Redo`) |
+| `.panel` | 20 pt | Right-hand panel and dialog header icons |
+| `.tile` | 22 pt | Viewport tiles (`NavigationBar`, `SelectionBar`), timeline chips, constraints, command ring |
+| `.ribbon` | 24 pt | Primary ribbon commands, sketch tools, and workspace switcher |
+
+## 8. Panel Anatomy (`Chrome.swift`)
 
 Every right-hand panel and command dialog uses the same four-part structure (`PanelPane`, enforced by `DesignSystemTests`):
 

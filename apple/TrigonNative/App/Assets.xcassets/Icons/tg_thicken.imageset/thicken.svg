@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Thicken</title>
-  <path d="M4,52 Q32,22 60,52 L60,40 Q32,10 4,40 Z" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M4,40 Q32,10 60,40" fill="none" stroke="#ffffff" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <polygon points="34.00,12.00 37.58,12.00 32.00,3.00 26.42,12.00 30.00,12.00 30.00,38.00 34.00,38.00" fill="#ffffff" stroke="#17171b" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M 6.20,54.58 Q 32.00,26.93 57.80,54.58 L 57.80,43.52 Q 32.00,15.87 6.20,43.52 Z" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 6.20,43.52 Q 32.00,15.87 57.80,43.52" fill="none" stroke="#ffffff" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polygon points="33.84,17.72 37.14,17.72 32.00,9.42 26.86,17.72 30.16,17.72 30.16,41.68 33.84,41.68" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
 </svg>

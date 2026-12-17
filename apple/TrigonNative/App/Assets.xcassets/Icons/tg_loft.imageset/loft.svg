@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Loft</title>
-  <path d="M10,52 L20,14 L44,14 L54,52 A22,8 0 0 1 10,52 Z" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M32,14 L44,14 L54,52 A22,8 0 0 1 32,60 Z" fill="#7c8089" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M10,52 L20,14 L44,14 L54,52 A22,8 0 0 1 10,52 Z" fill="none" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
-  <ellipse cx="32.00" cy="52.00" rx="22.00" ry="8.00" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
-  <polygon points="20.00,14.00 44.00,14.00 39.00,5.00 25.00,5.00" fill="#d9dbe0" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <path d="M 10.64,50.93 L 20.35,14.04 L 43.65,14.04 L 53.36,50.93 A 21.36,7.77 0 0 1 10.64,50.93 Z" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 32.00,14.04 L 43.65,14.04 L 53.36,50.93 A 21.36,7.77 0 0 1 32.00,58.70 Z" fill="#7c8089" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 10.64,50.93 L 20.35,14.04 L 43.65,14.04 L 53.36,50.93 A 21.36,7.77 0 0 1 10.64,50.93 Z" fill="none" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <ellipse cx="32.00" cy="50.93" rx="21.36" ry="7.77" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
+  <polygon points="20.35,14.04 43.65,14.04 38.80,5.30 25.20,5.30" fill="#d9dbe0" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
 </svg>

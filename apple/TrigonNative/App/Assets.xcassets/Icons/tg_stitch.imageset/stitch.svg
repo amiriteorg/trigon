@@ -1,10 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Stitch</title>
-  <path d="M4,38 L30,26 L30,54 L4,60 Z" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M30,26 L60,32 L60,58 L30,54 Z" fill="#d9dbe0" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="30.00,26.00 30.00,54.00" fill="none" stroke="#17171b" stroke-width="7.0" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="30.00,26.00 30.00,54.00" fill="none" stroke="#ffffff" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="24.00,33.00 36.00,35.00" fill="none" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="24.00,40.00 36.00,42.00" fill="none" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="24.00,47.00 36.00,49.00" fill="none" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 5.30,28.48 L 30.09,17.04 L 30.09,43.74 L 5.30,49.46 Z" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 30.09,17.04 L 58.70,22.76 L 58.70,47.55 L 30.09,43.74 Z" fill="#d9dbe0" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="30.09,17.04 30.09,43.74" fill="none" stroke="#17171b" stroke-width="7.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="30.09,17.04 30.09,43.74" fill="none" stroke="#ffffff" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="24.37,23.71 35.81,25.62" fill="none" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="24.37,30.39 35.81,32.30" fill="none" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="24.37,37.06 35.81,38.97" fill="none" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

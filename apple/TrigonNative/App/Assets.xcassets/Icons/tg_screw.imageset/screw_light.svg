@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Screw</title>
+  <path d="M 17.49,11.40 L 17.49,18.65 A 14.51,6.10 0 0 0 46.51,18.65 L 46.51,11.40 Z" fill="#b6bac4" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 37.08,24.39 A 14.51,6.10 0 0 0 46.51,18.65 L 46.51,11.40 L 37.08,17.13 Z" fill="#828794" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 17.49,11.40 L 17.49,18.65 A 14.51,6.10 0 0 0 46.51,18.65 L 46.51,11.40 Z" fill="none" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <ellipse cx="32.00" cy="11.40" rx="14.51" ry="6.10" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
+  <path d="M 25.20,25.00 L 25.20,55.84 A 6.80,2.86 0 0 0 38.80,55.84 L 38.80,25.00 Z" fill="#b6bac4" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 34.38,58.53 A 6.80,2.86 0 0 0 38.80,55.84 L 38.80,25.00 L 34.38,27.69 Z" fill="#828794" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 25.20,25.00 L 25.20,55.84 A 6.80,2.86 0 0 0 38.80,55.84 L 38.80,25.00 Z" fill="none" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <ellipse cx="32.00" cy="25.00" rx="6.80" ry="2.86" fill="#e4e6ec" stroke="#17171b" stroke-width="2.6"/>
+  <polyline points="25.20,31.80 38.80,28.18" fill="none" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="25.20,37.25 38.80,33.62" fill="none" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="25.20,42.69 38.80,39.06" fill="none" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="25.20,48.13 38.80,44.50" fill="none" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="25.20,53.57 38.80,49.95" fill="none" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="26.56,11.40 37.44,11.40" fill="none" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

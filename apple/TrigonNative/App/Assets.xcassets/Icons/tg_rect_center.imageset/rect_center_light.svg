@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Rect center</title>
+  <path d="M 6.20,12.21 H 54.29 V 48.28 H 6.20 Z" fill="none" stroke="#424652" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="30.25,30.25 54.29,48.28" fill="none" stroke="#8c919e" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
+  <circle cx="30.25" cy="30.25" r="4.41" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
+  <circle cx="54.29" cy="48.28" r="4.41" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
+</svg>

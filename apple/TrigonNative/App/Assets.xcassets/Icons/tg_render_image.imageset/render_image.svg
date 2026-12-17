@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Render image</title>
-  <polygon points="4.00,12.00 60.00,12.00 60.00,54.00 4.00,54.00" fill="#3a3a41" stroke="#e6e8ec" stroke-width="3.4" stroke-linejoin="round"/>
-  <circle cx="26.00" cy="34.00" r="13.00" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
-  <path d="M18.85,29.45 A9.10,9.10 0 0 1 29.25,24.25" fill="none" stroke="#f2f3f5" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
-  <ellipse cx="26.00" cy="34.00" rx="13.00" ry="4.16" fill="none" stroke="#17171b" stroke-width="2" stroke-dasharray="4 3"/>
-  <path d="M38,48 L48,32 L58,48 Z" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <polygon points="5.30,11.97 58.70,11.97 58.70,52.03 5.30,52.03" fill="#3a3a41" stroke="#d8dbe2" stroke-width="2.6" stroke-linejoin="round"/>
+  <circle cx="26.28" cy="32.95" r="12.40" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
+  <path d="M 19.46,28.61 A 8.68,8.68 0 0 1 29.38,23.66" fill="none" stroke="#f2f3f5" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <ellipse cx="26.28" cy="32.95" rx="12.40" ry="3.97" fill="none" stroke="#17171b" stroke-width="2.6" stroke-dasharray="4 3"/>
+  <path d="M 37.72,46.30 L 47.26,31.05 L 56.79,46.30 Z" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

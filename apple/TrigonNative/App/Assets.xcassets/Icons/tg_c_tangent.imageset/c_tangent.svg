@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>C tangent</title>
-  <circle cx="28.00" cy="38.00" r="20.00" fill="none" stroke="#e6e8ec" stroke-width="4.4"/>
-  <polyline points="4.00,18.00 60.00,18.00" fill="none" stroke="#e6e8ec" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="28.00" cy="18.00" r="5.6" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
+  <circle cx="28.31" cy="34.13" r="18.43" fill="none" stroke="#d8dbe2" stroke-width="4.4"/>
+  <polyline points="6.20,15.70 57.80,15.70" fill="none" stroke="#d8dbe2" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="28.31" cy="15.70" r="5.16" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
 </svg>

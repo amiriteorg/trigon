@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Emboss</title>
-  <polygon points="0.82,35.60 32.00,53.60 32.00,46.40 0.82,28.40" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
-  <polygon points="63.18,35.60 32.00,53.60 32.00,46.40 63.18,28.40" fill="#7c8089" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
-  <polygon points="32.00,10.40 63.18,28.40 32.00,46.40 0.82,28.40" fill="#d9dbe0" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
-  <text x="32" y="45" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="34" font-weight="800" fill="#17171b" text-anchor="middle">T</text>
-  <text x="32" y="41" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="34" font-weight="800" fill="#ffffff" text-anchor="middle">T</text>
+  <polygon points="5.30,35.08 32.00,50.50 32.00,44.33 5.30,28.92" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="58.70,35.08 32.00,50.50 32.00,44.33 58.70,28.92" fill="#7c8089" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="32.00,13.50 58.70,28.92 32.00,44.33 5.30,28.92" fill="#d9dbe0" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <text x="32.00" y="43.13" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="29.11" font-weight="800" fill="#17171b" text-anchor="middle">T</text>
+  <text x="32.00" y="39.71" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="29.11" font-weight="800" fill="#ffffff" text-anchor="middle">T</text>
 </svg>

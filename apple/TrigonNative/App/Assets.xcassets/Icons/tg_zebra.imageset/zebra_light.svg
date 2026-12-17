@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Zebra</title>
+  <circle cx="32.00" cy="32.00" r="26.70" fill="#b6bac4" stroke="#17171b" stroke-width="2.6"/>
+  <polyline points="17.00,11.46 47.00,11.46" fill="none" stroke="#ffffff" stroke-width="4.4" stroke-linecap="butt" stroke-linejoin="round"/>
+  <polyline points="9.41,21.73 54.59,21.73" fill="none" stroke="#17171b" stroke-width="4.4" stroke-linecap="butt" stroke-linejoin="round"/>
+  <polyline points="7.35,32.00 56.65,32.00" fill="none" stroke="#ffffff" stroke-width="4.4" stroke-linecap="butt" stroke-linejoin="round"/>
+  <polyline points="9.41,42.27 54.59,42.27" fill="none" stroke="#17171b" stroke-width="4.4" stroke-linecap="butt" stroke-linejoin="round"/>
+  <polyline points="17.00,52.54 47.00,52.54" fill="none" stroke="#ffffff" stroke-width="4.4" stroke-linecap="butt" stroke-linejoin="round"/>
+  <circle cx="32.00" cy="32.00" r="26.70" fill="none" stroke="#17171b" stroke-width="2.6"/>
+</svg>

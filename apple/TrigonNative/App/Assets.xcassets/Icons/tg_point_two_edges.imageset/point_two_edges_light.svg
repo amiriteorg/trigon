@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Point two edges</title>
+  <polyline points="6.20,56.36 39.94,22.62" fill="none" stroke="#424652" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="57.80,56.36 39.94,22.62" fill="none" stroke="#424652" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="39.94,22.62 47.88,6.74" fill="none" stroke="#8c919e" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
+  <circle cx="39.94" cy="22.62" r="5.95" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
+</svg>

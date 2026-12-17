@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Thread</title>
+  <path d="M 16.77,11.70 L 16.77,52.30 A 15.23,6.40 0 0 0 47.23,52.30 L 47.23,11.70 Z" fill="#b6bac4" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 37.33,58.31 A 15.23,6.40 0 0 0 47.23,52.30 L 47.23,11.70 L 37.33,17.71 Z" fill="#828794" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 16.77,11.70 L 16.77,52.30 A 15.23,6.40 0 0 0 47.23,52.30 L 47.23,11.70 Z" fill="none" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <ellipse cx="32.00" cy="11.70" rx="15.23" ry="6.40" fill="#e4e6ec" stroke="#17171b" stroke-width="2.6"/>
+  <path d="M 16.77,16.77 Q 32.00,22.86 47.23,14.23" fill="none" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 16.77,23.47 Q 32.00,29.56 47.23,20.93" fill="none" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 16.77,30.17 Q 32.00,36.26 47.23,27.63" fill="none" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 16.77,36.87 Q 32.00,42.96 47.23,34.33" fill="none" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 16.77,43.57 Q 32.00,49.66 47.23,41.04" fill="none" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 16.77,50.27 Q 32.00,56.37 47.23,47.74" fill="none" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

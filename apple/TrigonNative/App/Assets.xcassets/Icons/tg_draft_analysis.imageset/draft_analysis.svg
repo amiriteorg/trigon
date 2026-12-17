@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Draft analysis</title>
-  <polygon points="6.00,58.00 14.00,6.00 50.00,6.00 58.00,58.00" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
-  <polygon points="6.00,58.00 14.00,6.00 26.00,6.00 22.00,58.00" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
-  <polygon points="42.00,58.00 46.00,6.00 50.00,6.00 58.00,58.00" fill="#7c8089" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="5.30,58.70 13.52,5.30 50.48,5.30 58.70,58.70" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="5.30,58.70 13.52,5.30 25.84,5.30 21.73,58.70" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="42.27,58.70 46.38,5.30 50.48,5.30 58.70,58.70" fill="#7c8089" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
 </svg>

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>C symmetry</title>
+  <polyline points="32.00,5.30 32.00,58.70" fill="none" stroke="#8c919e" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
+  <circle cx="12.93" cy="32.00" r="5.34" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
+  <circle cx="51.07" cy="32.00" r="5.34" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
+  <path d="M 18.65,22.46 L 26.28,32.00 L 18.65,41.54 M 45.35,22.46 L 37.72,32.00 L 45.35,41.54" fill="none" stroke="#424652" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

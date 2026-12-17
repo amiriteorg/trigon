@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Point center</title>
-  <path d="M32,10 A22,22 0 1 1 31.9,10 Z" fill="none" stroke="#e6e8ec" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="10.00,32.00 54.00,32.00" fill="none" stroke="#8a8e96" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
-  <polyline points="32.00,10.00 32.00,54.00" fill="none" stroke="#8a8e96" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
-  <circle cx="32.00" cy="32.00" r="6" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
+  <path d="M 32.06,6.20 A 25.80,25.80 0 1 1 31.94,6.20 Z" fill="none" stroke="#d8dbe2" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="6.26,32.00 57.86,32.00" fill="none" stroke="#8a8e96" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
+  <polyline points="32.06,6.20 32.06,57.80" fill="none" stroke="#8a8e96" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
+  <circle cx="32.06" cy="32.00" r="7.04" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
 </svg>

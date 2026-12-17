@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Plane midplane</title>
-  <polygon points="32.00,-1.00 66.64,19.00 32.00,39.00 -2.64,19.00" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
-  <polygon points="32.00,11.50 66.64,31.50 32.00,51.50 -2.64,31.50" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round" fill-opacity="0.95"/>
-  <polygon points="32.00,24.00 66.64,44.00 32.00,64.00 -2.64,44.00" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="32.00,6.95 58.70,22.37 32.00,37.78 5.30,22.37" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="32.00,16.58 58.70,32.00 32.00,47.42 5.30,32.00" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round" fill-opacity="0.95"/>
+  <polygon points="32.00,26.22 58.70,41.63 32.00,57.05 5.30,41.63" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
 </svg>

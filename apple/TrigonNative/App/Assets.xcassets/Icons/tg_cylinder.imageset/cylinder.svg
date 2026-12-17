@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Cylinder</title>
-  <path d="M11.00,14.00 L11.00,48.00 A21.00,8.82 0 0 0 53.00,48.00 L53.00,14.00 Z" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M39.35,56.29 A21.00,8.82 0 0 0 53.00,48.00 L53.00,14.00 L39.35,22.29 Z" fill="#7c8089" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M11.00,14.00 L11.00,48.00 A21.00,8.82 0 0 0 53.00,48.00 L53.00,14.00 Z" fill="none" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
-  <ellipse cx="32.00" cy="14.00" rx="21.00" ry="8.82" fill="#d9dbe0" stroke="#17171b" stroke-width="2.6"/>
+  <path d="M 10.28,14.42 L 10.28,49.58 A 21.72,9.12 0 0 0 53.72,49.58 L 53.72,14.42 Z" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 39.60,58.15 A 21.72,9.12 0 0 0 53.72,49.58 L 53.72,14.42 L 39.60,22.99 Z" fill="#7c8089" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 10.28,14.42 L 10.28,49.58 A 21.72,9.12 0 0 0 53.72,49.58 L 53.72,14.42 Z" fill="none" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <ellipse cx="32.00" cy="14.42" rx="21.72" ry="9.12" fill="#d9dbe0" stroke="#17171b" stroke-width="2.6"/>
 </svg>

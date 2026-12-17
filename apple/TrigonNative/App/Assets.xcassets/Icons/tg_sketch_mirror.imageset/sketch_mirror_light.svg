@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Sketch mirror</title>
+  <path d="M 26.28,9.11 L 7.21,32.00 L 26.28,54.89" fill="none" stroke="#424652" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 37.72,9.11 L 56.79,32.00 L 37.72,54.89" fill="none" stroke="#14151a" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="32.00,5.30 32.00,58.70" fill="none" stroke="#8c919e" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
+</svg>

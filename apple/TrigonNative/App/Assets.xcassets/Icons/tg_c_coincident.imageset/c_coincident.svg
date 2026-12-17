@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>C coincident</title>
-  <polyline points="6.00,52.00 32.00,30.00" fill="none" stroke="#e6e8ec" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="32.00,30.00 58.00,52.00" fill="none" stroke="#e6e8ec" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="32.00" cy="30.00" r="7" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
+  <polyline points="6.20,45.94 32.00,24.11" fill="none" stroke="#d8dbe2" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="32.00,24.11 57.80,45.94" fill="none" stroke="#d8dbe2" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="32.00" cy="24.11" r="6.95" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
 </svg>

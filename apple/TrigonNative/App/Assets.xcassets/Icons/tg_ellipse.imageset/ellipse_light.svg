@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Ellipse</title>
+  <ellipse cx="30.47" cy="33.53" rx="24.27" ry="14.38" fill="none" stroke="#424652" stroke-width="4.4"/>
+  <polyline points="30.47,33.53 54.74,33.53" fill="none" stroke="#8c919e" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
+  <circle cx="30.47" cy="33.53" r="3.96" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
+  <circle cx="54.74" cy="33.53" r="3.96" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
+  <circle cx="30.47" cy="19.14" r="3.96" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
+</svg>

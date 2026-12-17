@@ -57,12 +57,12 @@ enum SelectionFilter: String, CaseIterable, Identifiable {
         case .edge: [.edge]
         }
     }
-    var symbol: String {
+    var icon: String {
         switch self {
-        case .auto: "cursorarrow.rays"
-        case .body: "cube"
-        case .face: "square.on.square.dashed"
-        case .edge: "line.diagonal"
+        case .auto: "tg_sel_auto"
+        case .body: "tg_sel_body"
+        case .face: "tg_sel_face"
+        case .edge: "tg_sel_edge"
         }
     }
 }

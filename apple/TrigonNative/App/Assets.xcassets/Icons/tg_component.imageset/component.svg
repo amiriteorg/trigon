@@ -1,12 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Component</title>
-  <polygon points="11.04,39.60 23.43,46.75 23.43,32.45 11.04,25.30" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
-  <polygon points="35.81,39.60 23.43,46.75 23.43,32.45 35.81,25.30" fill="#7c8089" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
-  <polygon points="23.43,18.15 35.81,25.30 23.43,32.45 11.04,25.30" fill="#d9dbe0" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
-  <polygon points="35.81,44.00 48.19,51.15 48.19,36.85 35.81,29.70" fill="#d9dbe0" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
-  <polygon points="60.58,44.00 48.19,51.15 48.19,36.85 60.58,29.70" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
-  <polygon points="48.19,22.55 60.58,29.70 48.19,36.85 35.81,29.70" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
-  <polygon points="8.18,51.15 20.57,58.30 20.57,48.40 8.18,41.25" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
-  <polygon points="32.95,51.15 20.57,58.30 20.57,48.40 32.95,41.25" fill="#7c8089" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
-  <polygon points="20.57,34.10 32.95,41.25 20.57,48.40 8.18,41.25" fill="#d9dbe0" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="8.21,33.40 20.84,40.69 20.84,26.11 8.21,18.83" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="33.46,33.40 20.84,40.69 20.84,26.11 33.46,18.83" fill="#7c8089" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="20.84,11.54 33.46,18.83 20.84,26.11 8.21,18.83" fill="#d9dbe0" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="33.46,37.89 46.07,45.17 46.07,30.60 33.46,23.31" fill="#d9dbe0" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="58.70,37.89 46.07,45.17 46.07,30.60 58.70,23.31" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="46.07,16.03 58.70,23.31 46.07,30.60 33.46,23.31" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="5.30,45.17 17.93,52.46 17.93,42.37 5.30,35.08" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="30.54,45.17 17.93,52.46 17.93,42.37 30.54,35.08" fill="#7c8089" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="17.93,27.80 30.54,35.08 17.93,42.37 5.30,35.08" fill="#d9dbe0" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
 </svg>

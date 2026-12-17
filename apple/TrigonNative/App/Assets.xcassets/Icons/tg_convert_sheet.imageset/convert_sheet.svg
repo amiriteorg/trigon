@@ -1,10 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Convert sheet</title>
-  <polygon points="4.98,42.40 32.00,58.00 32.00,50.80 4.98,35.20" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
-  <polygon points="59.02,42.40 32.00,58.00 32.00,50.80 59.02,35.20" fill="#7c8089" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
-  <polygon points="32.00,19.60 59.02,35.20 32.00,50.80 4.98,35.20" fill="#d9dbe0" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
-  <polygon points="34.00,33.00 36.96,33.00 32.00,25.00 27.04,33.00 30.00,33.00 30.00,37.00 34.00,37.00" fill="#ffffff" stroke="#17171b" stroke-width="2" stroke-linejoin="round"/>
-  <polygon points="4.98,13.52 32.00,29.12 32.00,26.12 4.98,10.52" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
-  <polygon points="59.02,13.52 32.00,29.12 32.00,26.12 59.02,10.52" fill="#7c8089" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
-  <polygon points="32.00,-5.08 59.02,10.52 32.00,26.12 4.98,10.52" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="9.13,45.49 32.00,58.70 32.00,52.60 9.13,39.40" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="54.87,45.49 32.00,58.70 32.00,52.60 54.87,39.40" fill="#7c8089" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="32.00,26.19 54.87,39.40 32.00,52.60 9.13,39.40" fill="#d9dbe0" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="33.69,37.54 36.20,37.54 32.00,30.76 27.80,37.54 30.31,37.54 30.31,40.92 33.69,40.92" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="9.13,21.05 32.00,34.25 32.00,31.71 9.13,18.51" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="54.87,21.05 32.00,34.25 32.00,31.71 54.87,18.51" fill="#7c8089" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="32.00,5.30 54.87,18.51 32.00,31.71 9.13,18.51" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
 </svg>

@@ -1,9 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Sketch3d</title>
-  <polygon points="4.00,46.00 30.00,60.00 56.00,46.00 30.00,32.00" fill="#3a3a41" stroke="#8a8e96" stroke-width="2.8" stroke-linejoin="round"/>
-  <polyline points="16.00,47.00 30.00,40.00 30.00,16.00" fill="none" stroke="#e6e8ec" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="16.00" cy="47.00" r="4.4" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
-  <circle cx="30.00" cy="40.00" r="4.4" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
-  <circle cx="30.00" cy="16.00" r="4.4" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
-  <path d="M50,4 L60,14 L44,30 L35,32 L37,23 Z" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <polygon points="5.30,45.35 30.09,58.70 54.89,45.35 30.09,32.00" fill="#3a3a41" stroke="#8a8e96" stroke-width="2.6" stroke-linejoin="round"/>
+  <polyline points="16.74,46.30 30.09,39.63 30.09,16.74" fill="none" stroke="#d8dbe2" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="16.74" cy="46.30" r="4.20" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
+  <circle cx="30.09" cy="39.63" r="4.20" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
+  <circle cx="30.09" cy="16.74" r="4.20" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
+  <path d="M 49.16,5.30 L 58.70,14.84 L 43.44,30.09 L 34.86,32.00 L 36.77,23.42 Z" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

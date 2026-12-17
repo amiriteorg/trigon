@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Sketch</title>
-  <polygon points="4.00,42.00 32.00,58.00 60.00,42.00 32.00,26.00" fill="#3a3a41" stroke="#8a8e96" stroke-width="2.8" stroke-linejoin="round"/>
-  <path d="M16,42 L32,33 L48,42 L32,51 Z" fill="none" stroke="#e6e8ec" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M48,4 L60,16 L38,38 L26,41 L29,29 Z" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="43.00,9.00 55.00,21.00" fill="none" stroke="#17171b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <polygon points="5.30,42.49 32.00,57.75 58.70,42.49 32.00,27.23" fill="#3a3a41" stroke="#8a8e96" stroke-width="2.6" stroke-linejoin="round"/>
+  <path d="M 16.74,42.49 L 32.00,33.91 L 47.26,42.49 L 32.00,51.07 Z" fill="none" stroke="#d8dbe2" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 47.26,6.25 L 58.70,17.70 L 37.72,38.68 L 26.28,41.54 L 29.14,30.09 Z" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="42.49,11.02 53.93,22.46" fill="none" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>C perpendicular</title>
-  <polyline points="6.00,56.00 58.00,56.00" fill="none" stroke="#e6e8ec" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="32.00,56.00 32.00,8.00" fill="none" stroke="#e6e8ec" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M32,44 H44 V56" fill="none" stroke="#ffffff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="6.20,55.82 57.80,55.82" fill="none" stroke="#d8dbe2" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="32.00,55.82 32.00,8.18" fill="none" stroke="#d8dbe2" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 32.00,43.91 H 43.91 V 55.82" fill="none" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

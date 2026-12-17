@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Sphere</title>
+  <circle cx="32.00" cy="32.00" r="26.70" fill="#b6bac4" stroke="#17171b" stroke-width="2.6"/>
+  <path d="M 17.31,22.65 A 18.69,18.69 0 0 1 38.68,11.97" fill="none" stroke="#e4e6ec" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <ellipse cx="32.00" cy="32.00" rx="26.70" ry="8.54" fill="none" stroke="#17171b" stroke-width="2.6" stroke-dasharray="4 3"/>
+</svg>

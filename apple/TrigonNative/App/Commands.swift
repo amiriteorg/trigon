@@ -163,6 +163,26 @@ enum Theme {
     static let controlRadius: CGFloat = Radius.control
     static let chipRadius: CGFloat = Radius.chip
 
+    // MARK: Icons
+
+    /// Optical icon sizes for Trigon's single vector command family (`SCIcon`).
+    /// Every command icon lives in a 64×64 viewBox normalised to a [4..60] optical box with
+    /// canonical stroke weights (`W = 2.6`, `SK = 4.4`, `HALO = 7.6`) and Light + Dark variants.
+    enum Icon {
+        /// Browser folder disclosure chevrons (10 pt).
+        static let disclosure: CGFloat = 10
+        /// Browser tree rows, empty-design pills, View Cube home and history step icons (16 pt).
+        static let tree: CGFloat = 16
+        /// Application bar buttons (Home, Undo, Redo) (18 pt).
+        static let bar: CGFloat = 18
+        /// Right-hand panel and dialog header icons (20 pt).
+        static let panel: CGFloat = 20
+        /// Floating viewport tiles (Navigation, Selection), timeline chips, constraints and ring (22 pt).
+        static let tile: CGFloat = 22
+        /// Primary ribbon command buttons and workspace switcher (24 pt).
+        static let ribbon: CGFloat = 24
+    }
+
     // MARK: Layout
 
     /// Structural chrome dimensions shared across workspaces.

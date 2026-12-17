@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Sel face</title>
+  <polygon points="6.78,44.14 32.00,58.70 32.00,34.43 6.78,19.86" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="57.22,44.14 32.00,58.70 32.00,34.43 57.22,19.86" fill="#7c8089" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="32.00,5.30 57.22,19.86 32.00,34.43 6.78,19.86" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+</svg>

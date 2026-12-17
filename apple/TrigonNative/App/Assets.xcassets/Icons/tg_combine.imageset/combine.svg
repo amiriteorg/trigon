@@ -1,9 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Combine</title>
-  <polygon points="7.06,41.40 25.76,52.20 25.76,33.00 7.06,22.20" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
-  <polygon points="41.35,43.20 25.76,52.20 25.76,33.00 41.35,24.00" fill="#7c8089" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
-  <polygon points="22.65,13.20 41.35,24.00 25.76,33.00 7.06,22.20" fill="#d9dbe0" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
-  <polygon points="25.76,45.00 41.35,54.00 41.35,40.80 25.76,31.80" fill="#d9dbe0" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
-  <polygon points="62.14,42.00 41.35,54.00 41.35,40.80 62.14,28.80" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
-  <polygon points="46.55,19.80 62.14,28.80 41.35,40.80 25.76,31.80" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="5.30,39.56 23.43,50.03 23.43,31.42 5.30,20.95" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="38.54,41.31 23.43,50.03 23.43,31.42 38.54,22.69" fill="#7c8089" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="20.41,12.22 38.54,22.69 23.43,31.42 5.30,20.95" fill="#d9dbe0" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="23.43,43.05 38.54,51.78 38.54,38.98 23.43,30.25" fill="#d9dbe0" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="58.70,40.14 38.54,51.78 38.54,38.98 58.70,27.35" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="43.59,18.62 58.70,27.35 38.54,38.98 23.43,30.25" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
 </svg>

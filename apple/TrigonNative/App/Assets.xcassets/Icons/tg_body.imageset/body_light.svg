@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Body</title>
+  <polygon points="6.78,44.14 32.00,58.70 32.00,46.56 6.78,32.00" fill="#b6bac4" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="57.22,44.14 32.00,58.70 32.00,46.56 57.22,32.00" fill="#828794" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="32.00,17.44 57.22,32.00 32.00,46.56 6.78,32.00" fill="#e4e6ec" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="19.39,24.72 44.61,39.28 44.61,27.15 19.39,12.58" fill="#b6bac4" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="57.22,32.00 44.61,39.28 44.61,27.15 57.22,19.86" fill="#828794" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="32.00,5.30 57.22,19.86 44.61,27.15 19.39,12.58" fill="#e4e6ec" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+</svg>

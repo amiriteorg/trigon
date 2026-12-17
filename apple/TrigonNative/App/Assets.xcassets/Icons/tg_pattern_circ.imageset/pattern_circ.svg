@@ -1,10 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Pattern circ</title>
-  <circle cx="32.00" cy="32.00" r="21.00" fill="none" stroke="#8a8e96" stroke-width="2.8" stroke-dasharray="5 4"/>
-  <circle cx="32.00" cy="11.00" r="7.00" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
-  <circle cx="50.19" cy="21.50" r="7.00" fill="#a7abb3" stroke="#17171b" stroke-width="2.6"/>
-  <circle cx="50.19" cy="42.50" r="7.00" fill="#a7abb3" stroke="#17171b" stroke-width="2.6"/>
-  <circle cx="32.00" cy="53.00" r="7.00" fill="#a7abb3" stroke="#17171b" stroke-width="2.6"/>
-  <circle cx="13.81" cy="42.50" r="7.00" fill="#a7abb3" stroke="#17171b" stroke-width="2.6"/>
-  <circle cx="13.81" cy="21.50" r="7.00" fill="#a7abb3" stroke="#17171b" stroke-width="2.6"/>
+  <circle cx="32.00" cy="32.00" r="20.03" fill="none" stroke="#8a8e96" stroke-width="2.6" stroke-dasharray="5 4"/>
+  <circle cx="32.00" cy="11.97" r="6.68" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
+  <circle cx="49.35" cy="21.99" r="6.68" fill="#a7abb3" stroke="#17171b" stroke-width="2.6"/>
+  <circle cx="49.35" cy="42.01" r="6.68" fill="#a7abb3" stroke="#17171b" stroke-width="2.6"/>
+  <circle cx="32.00" cy="52.03" r="6.68" fill="#a7abb3" stroke="#17171b" stroke-width="2.6"/>
+  <circle cx="14.65" cy="42.01" r="6.68" fill="#a7abb3" stroke="#17171b" stroke-width="2.6"/>
+  <circle cx="14.65" cy="21.99" r="6.68" fill="#a7abb3" stroke="#17171b" stroke-width="2.6"/>
 </svg>

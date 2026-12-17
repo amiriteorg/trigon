@@ -76,7 +76,11 @@ exposure and background only reach the path tracer. In Render, the viewport beco
       (`PanelPane`, `PanelHeader`, `PanelSection`, `PanelField`, and `PanelFooter` in
       `Chrome.swift`, used across all 16 right-hand panels and dialogs, enforced by
       `DesignSystemTests`).
-- [ ] Icons: one family, one stroke weight, one optical size, for every command.
+- [x] Icons: one family, one stroke weight, one optical size, for every command (`trigon_icons.py`
+      generates 167 dark+light vector icons in a 64×64 viewBox normalised to `[4..60]` with
+      canonical stroke weights `{0, 2.6, 4.4, 7.6}`; `Theme.Icon` tokens and unified `tg_*` bars
+      across Ribbon, AppBar, NavBar, SelectionBar, HistoryBar and ViewCube, guarded by
+      `DesignSystemTests`).
 - [x] Light appearance as well as dark (File ▸ Appearance: Dark, Light or System; Dark by
       default): every theme colour has both, the view cube follows, the setting reaches every
       window including the document browser.

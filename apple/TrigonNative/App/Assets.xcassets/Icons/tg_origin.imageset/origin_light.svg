@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Origin</title>
+  <polyline points="32.00,39.44 57.80,54.33" fill="none" stroke="#424652" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="32.00,39.44 6.20,54.33" fill="none" stroke="#424652" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="32.00,39.44 32.00,9.67" fill="none" stroke="#424652" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="32.00" cy="39.44" r="5.16" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
+</svg>

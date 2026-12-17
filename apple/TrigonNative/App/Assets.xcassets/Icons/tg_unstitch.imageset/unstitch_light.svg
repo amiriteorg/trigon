@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Unstitch</title>
+  <path d="M 5.30,34.82 L 24.88,24.14 L 24.88,49.06 L 5.30,54.40 Z" fill="#b6bac4" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 39.12,24.14 L 58.70,29.48 L 58.70,52.62 L 39.12,49.06 Z" fill="#e4e6ec" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="32.00,18.80 32.00,56.18" fill="none" stroke="#14151a" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
+  <polygon points="22.21,10.17 22.21,7.82 15.98,11.68 22.21,15.54 22.21,13.19 28.44,13.19 28.44,10.17" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="41.79,13.19 41.79,15.54 48.02,11.68 41.79,7.82 41.79,10.17 35.56,10.17 35.56,13.19" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+</svg>

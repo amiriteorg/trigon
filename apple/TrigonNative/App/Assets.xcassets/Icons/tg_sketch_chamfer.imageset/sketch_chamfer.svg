@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Sketch chamfer</title>
-  <path d="M10,58 L10,30 L30,10 L58,10" fill="none" stroke="#e6e8ec" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="10.00,30.00 30.00,10.00" fill="none" stroke="#ffffff" stroke-width="6.0" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 6.20,57.80 L 6.20,27.70 L 27.70,6.20 L 57.80,6.20" fill="none" stroke="#d8dbe2" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="6.20,27.70 27.70,6.20" fill="none" stroke="#ffffff" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

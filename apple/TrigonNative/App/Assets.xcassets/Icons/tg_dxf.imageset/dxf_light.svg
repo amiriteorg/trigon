@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Dxf</title>
+  <polygon points="9.11,5.30 42.49,5.30 54.89,17.70 54.89,58.70 9.11,58.70" fill="#e4e6ec" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="42.49,5.30 42.49,17.70 54.89,17.70" fill="#b6bac4" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <text x="32.00" y="44.40" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="16.21" font-weight="800" fill="#17171b" text-anchor="middle">DXF</text>
+</svg>

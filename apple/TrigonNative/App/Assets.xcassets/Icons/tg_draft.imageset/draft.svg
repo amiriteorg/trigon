@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Draft</title>
-  <polygon points="2.11,54.00 28.00,68.95 28.00,37.90 9.08,26.98" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
-  <polygon points="53.89,54.00 28.00,68.95 28.00,37.90 46.92,26.98" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
-  <polygon points="28.00,16.05 46.92,26.98 28.00,37.90 9.08,26.98" fill="#d9dbe0" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
-  <polygon points="56.30,15.00 60.82,15.00 54.00,4.00 47.18,15.00 51.70,15.00 51.70,34.00 56.30,34.00" fill="#ffffff" stroke="#17171b" stroke-width="2" stroke-linejoin="round"/>
+  <polygon points="7.87,46.41 29.15,58.70 29.15,33.17 13.60,24.19" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="50.44,46.41 29.15,58.70 29.15,33.17 44.71,24.19" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="29.15,15.21 44.71,24.19 29.15,33.17 13.60,24.19" fill="#d9dbe0" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="52.42,14.34 56.13,14.34 50.53,5.30 44.92,14.34 48.64,14.34 48.64,29.97 52.42,29.97" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
 </svg>

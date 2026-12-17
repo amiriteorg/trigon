@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Split body</title>
+  <polygon points="21.73,33.48 48.43,48.90 48.43,27.55 21.73,12.14" fill="#b6bac4" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="58.70,42.97 48.43,48.90 48.43,27.55 58.70,21.62" fill="#828794" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="32.00,6.21 58.70,21.62 48.43,27.55 21.73,12.14" fill="#e4e6ec" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="14.54,36.45 49.46,56.61 49.46,25.77 14.54,5.62" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round" fill-opacity="0.95"/>
+  <polygon points="5.30,42.97 32.00,58.38 32.00,37.04 5.30,21.62" fill="#b6bac4" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="42.27,52.45 32.00,58.38 32.00,37.04 42.27,31.11" fill="#828794" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="15.57,15.70 42.27,31.11 32.00,37.04 5.30,21.62" fill="#e4e6ec" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+</svg>

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Plastic rule</title>
-  <polygon points="12.00,6.00 41.00,6.00 52.00,17.00 52.00,58.00 12.00,58.00" fill="#d9dbe0" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
-  <polygon points="41.00,6.00 41.00,17.00 52.00,17.00" fill="#a7abb3" stroke="#17171b" stroke-width="2" stroke-linejoin="round"/>
-  <path d="M20,50 Q20,22 32,22 Q44,22 44,50" fill="none" stroke="#17171b" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polygon points="11.46,5.30 41.24,5.30 52.54,16.60 52.54,58.70 11.46,58.70" fill="#d9dbe0" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="41.24,5.30 41.24,16.60 52.54,16.60" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <path d="M 19.68,50.48 Q 19.68,21.73 32.00,21.73 Q 44.32,21.73 44.32,50.48" fill="none" stroke="#17171b" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

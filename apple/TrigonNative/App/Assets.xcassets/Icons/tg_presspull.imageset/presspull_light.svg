@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Presspull</title>
+  <polygon points="7.04,44.29 32.00,58.70 32.00,45.40 7.04,30.99" fill="#b6bac4" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="56.96,44.29 32.00,58.70 32.00,45.40 56.96,30.99" fill="#828794" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="32.00,16.58 56.96,30.99 32.00,45.40 7.04,30.99" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="34.32,15.38 38.25,15.38 32.00,5.30 25.75,15.38 29.68,15.38 29.68,33.51 25.75,33.51 32.00,43.59 38.25,33.51 34.32,33.51" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+</svg>

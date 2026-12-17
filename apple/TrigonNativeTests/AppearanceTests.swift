@@ -200,6 +200,93 @@ final class DesignSystemTests: XCTestCase {
         XCTAssertTrue(elsewhere.contains("Solid"))
         XCTAssertTrue(elsewhere.contains("Sheet Metal"))
     }
+
+    func testCommandIconsUseOneFamilyCanonicalStrokesOpticalSizeAndBothAppearances() throws {
+        let testsDir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        let nativeDir = testsDir.deletingLastPathComponent().appendingPathComponent("TrigonNative", isDirectory: true)
+        let appDir = nativeDir.appendingPathComponent("App", isDirectory: true)
+        let iconsDir = appDir.appendingPathComponent("Assets.xcassets/Icons", isDirectory: true)
+
+        let fm = FileManager.default
+        let assetDirs = try fm.contentsOfDirectory(at: iconsDir, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "imageset" && $0.lastPathComponent.hasPrefix("tg_") }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+        XCTAssertGreaterThanOrEqual(assetDirs.count, 160, "expected full Trigon icon catalogue")
+
+        let assetNames = Set(assetDirs.map { $0.deletingPathExtension().lastPathComponent })
+        let canonicalWeights: Set<String> = ["0", "2.6", "4.4", "7.6"]
+        let strokeRegex = try #"stroke-width="([^"]+)""#.regex()
+        let tgRefRegex = try #""(tg_[a-z0-9_]+)""#.regex()
+        let rawIconSize = try #"SCIcon\([^)]*size:\s*\d"#.regex()
+        let mixedBarIcon = try #"BarTile\([^)]*\.symbol\("#.regex()
+
+        var missingAssets: [String] = []
+        var swiftViolations: [String] = []
+        for subdir in ["App", "Viewport"] {
+            let dir = nativeDir.appendingPathComponent(subdir, isDirectory: true)
+            let files = try fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
+                .filter { $0.pathExtension == "swift" }
+                .sorted { $0.lastPathComponent < $1.lastPathComponent }
+            for file in files {
+                let source = try String(contentsOf: file, encoding: .utf8)
+                let fullRange = NSRange(source.startIndex..<source.endIndex, in: source)
+                for match in tgRefRegex.matches(in: source, range: fullRange) {
+                    if let r = Range(match.range(at: 1), in: source) {
+                        let name = String(source[r])
+                        if !assetNames.contains(name) {
+                            missingAssets.append("\(file.lastPathComponent): \(name)")
+                        }
+                    }
+                }
+                if subdir == "App" {
+                    for (idx, line) in source.components(separatedBy: .newlines).enumerated() {
+                        let code = line.components(separatedBy: "//").first ?? line
+                        let r = NSRange(code.startIndex..<code.endIndex, in: code)
+                        if rawIconSize.firstMatch(in: code, range: r) != nil {
+                            swiftViolations.append("\(file.lastPathComponent):\(idx + 1): raw SCIcon size (use Theme.Icon.*)")
+                        }
+                        if mixedBarIcon.firstMatch(in: code, range: r) != nil {
+                            swiftViolations.append("\(file.lastPathComponent):\(idx + 1): BarTile must use tg_* family, not .symbol(...)")
+                        }
+                    }
+                }
+            }
+        }
+        XCTAssertTrue(missingAssets.isEmpty, "Missing tg_* assets: \(missingAssets)")
+        XCTAssertTrue(swiftViolations.isEmpty, "Swift icon discipline violations:\n" + swiftViolations.joined(separator: "\n"))
+
+        var svgViolations: [String] = []
+        for dir in assetDirs {
+            let iconName = dir.deletingPathExtension().lastPathComponent
+            let base = String(iconName.dropFirst(3))
+            let contentsURL = dir.appendingPathComponent("Contents.json")
+            let contents = try String(contentsOf: contentsURL, encoding: .utf8)
+            if !contents.contains("\(base)_light.svg") || !contents.contains("\"dark\"") {
+                svgViolations.append("\(iconName): Contents.json must declare both light and dark SVG variants")
+            }
+            for filename in ["\(base).svg", "\(base)_light.svg"] {
+                let svgURL = dir.appendingPathComponent(filename)
+                guard fm.fileExists(atPath: svgURL.path) else {
+                    svgViolations.append("\(iconName): missing \(filename)")
+                    continue
+                }
+                let svg = try String(contentsOf: svgURL, encoding: .utf8)
+                if !svg.contains(#"viewBox="0 0 64 64""#) {
+                    svgViolations.append("\(iconName)/\(filename): missing 64×64 viewBox")
+                }
+                let range = NSRange(svg.startIndex..<svg.endIndex, in: svg)
+                for m in strokeRegex.matches(in: svg, range: range) {
+                    if let wr = Range(m.range(at: 1), in: svg) {
+                        let w = String(svg[wr])
+                        if !canonicalWeights.contains(w) {
+                            svgViolations.append("\(iconName)/\(filename): non-canonical stroke-width=\(w)")
+                        }
+                    }
+                }
+            }
+        }
+        XCTAssertTrue(svgViolations.isEmpty, "SVG icon violations:\n" + svgViolations.prefix(20).joined(separator: "\n"))
+    }
 }
 
 private extension String {

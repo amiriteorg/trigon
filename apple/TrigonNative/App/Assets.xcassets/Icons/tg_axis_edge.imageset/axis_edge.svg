@@ -1,9 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Axis edge</title>
-  <polygon points="32.00,13.00 54.86,26.20 32.00,39.40 9.14,26.20" fill="#d9dbe0" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
-  <polygon points="54.86,26.20 32.00,39.40 32.00,59.20 54.86,46.00" fill="#7c8089" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
-  <polygon points="32.00,13.00 54.86,26.20 54.86,46.00 32.00,32.80" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
-  <polyline points="54.86,8.60 54.86,61.40" fill="none" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
-  <polyline points="54.86,26.20 54.86,46.00" fill="none" stroke="#17171b" stroke-width="6.6" stroke-linecap="round" stroke-linejoin="round"/>
-  <polyline points="54.86,26.20 54.86,46.00" fill="none" stroke="#ffffff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polygon points="30.75,9.75 53.87,23.10 30.75,36.45 7.63,23.10" fill="#d9dbe0" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="53.87,23.10 30.75,36.45 30.75,56.48 53.87,43.13" fill="#7c8089" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="30.75,9.75 53.87,23.10 53.87,43.13 30.75,29.77" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polyline points="53.87,5.30 53.87,58.70" fill="none" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
+  <polyline points="53.87,23.10 53.87,43.13" fill="none" stroke="#17171b" stroke-width="7.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="53.87,23.10 53.87,43.13" fill="none" stroke="#ffffff" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Fit</title>
-  <path d="M6,20 V6 H20 M44,6 H58 V20 M58,44 V58 H44 M20,58 H6 V44" fill="none" stroke="#e6e8ec" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <polygon points="14.85,39.70 32.00,49.60 32.00,34.20 14.85,24.30" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
-  <polygon points="49.15,39.70 32.00,49.60 32.00,34.20 49.15,24.30" fill="#7c8089" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
-  <polygon points="32.00,14.40 49.15,24.30 32.00,34.20 14.85,24.30" fill="#d9dbe0" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <path d="M 6.20,20.09 V 6.20 H 20.09 M 43.91,6.20 H 57.80 V 20.09 M 57.80,43.91 V 57.80 H 43.91 M 20.09,57.80 H 6.20 V 43.91" fill="none" stroke="#d8dbe2" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polygon points="14.98,39.64 32.00,49.46 32.00,34.18 14.98,24.36" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="49.02,39.64 32.00,49.46 32.00,34.18 49.02,24.36" fill="#7c8089" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="32.00,14.54 49.02,24.36 32.00,34.18 14.98,24.36" fill="#d9dbe0" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
 </svg>

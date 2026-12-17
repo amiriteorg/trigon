@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Move</title>
+  <polygon points="18.78,45.35 32.00,52.98 32.00,39.63 18.78,32.00" fill="#b6bac4" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="45.22,45.35 32.00,52.98 32.00,39.63 45.22,32.00" fill="#828794" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="32.00,24.37 45.22,32.00 32.00,39.63 18.78,32.00" fill="#e4e6ec" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="34.19,21.51 38.50,21.51 32.00,11.02 25.50,21.51 29.81,21.51 29.81,24.37 34.19,24.37" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="48.49,48.79 46.37,52.55 58.70,52.03 52.75,41.21 50.63,44.97 44.52,41.54 42.37,45.35" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="13.37,44.97 11.25,41.21 5.30,52.03 17.63,52.55 15.51,48.79 21.63,45.35 19.48,41.54" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+</svg>

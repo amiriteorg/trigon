@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Blend surface</title>
+  <polygon points="5.30,43.44 20.56,43.44 20.56,54.89 5.30,54.89" fill="#b6bac4" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="43.44,9.11 58.70,9.11 58.70,20.56 43.44,20.56" fill="#b6bac4" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <path d="M 20.56,43.44 C 37.72,43.44 26.28,20.56 43.44,20.56 L 43.44,9.11 C 22.46,9.11 39.63,54.89 20.56,54.89 Z" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

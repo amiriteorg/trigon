@@ -1,9 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Move</title>
-  <polygon points="18.14,39.00 32.00,47.00 32.00,33.00 18.14,25.00" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
-  <polygon points="45.86,39.00 32.00,47.00 32.00,33.00 45.86,25.00" fill="#7c8089" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
-  <polygon points="32.00,17.00 45.86,25.00 32.00,33.00 18.14,25.00" fill="#d9dbe0" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
-  <polygon points="34.30,14.00 38.82,14.00 32.00,3.00 25.18,14.00 29.70,14.00 29.70,17.00 34.30,17.00" fill="#ffffff" stroke="#17171b" stroke-width="2" stroke-linejoin="round"/>
-  <polygon points="49.29,42.61 47.07,46.55 60.00,46.00 53.76,34.66 51.54,38.60 45.13,35.00 42.87,39.00" fill="#ffffff" stroke="#17171b" stroke-width="2" stroke-linejoin="round"/>
-  <polygon points="12.46,38.60 10.24,34.66 4.00,46.00 16.93,46.55 14.71,42.61 21.13,39.00 18.87,35.00" fill="#ffffff" stroke="#17171b" stroke-width="2" stroke-linejoin="round"/>
+  <polygon points="18.78,45.35 32.00,52.98 32.00,39.63 18.78,32.00" fill="#a7abb3" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="45.22,45.35 32.00,52.98 32.00,39.63 45.22,32.00" fill="#7c8089" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="32.00,24.37 45.22,32.00 32.00,39.63 18.78,32.00" fill="#d9dbe0" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="34.19,21.51 38.50,21.51 32.00,11.02 25.50,21.51 29.81,21.51 29.81,24.37 34.19,24.37" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="48.49,48.79 46.37,52.55 58.70,52.03 52.75,41.21 50.63,44.97 44.52,41.54 42.37,45.35" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="13.37,44.97 11.25,41.21 5.30,52.03 17.63,52.55 15.51,48.79 21.63,45.35 19.48,41.54" fill="#ffffff" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
 </svg>

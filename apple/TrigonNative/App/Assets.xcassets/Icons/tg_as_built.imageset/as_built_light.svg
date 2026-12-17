@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>As built</title>
+  <polygon points="5.30,41.27 16.87,47.95 16.87,38.70 5.30,32.02" fill="#b6bac4" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="43.57,32.54 16.87,47.95 16.87,38.70 43.57,23.29" fill="#828794" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="32.00,16.61 43.57,23.29 16.87,38.70 5.30,32.02" fill="#e4e6ec" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="20.43,50.00 32.00,56.68 32.00,47.44 20.43,40.75" fill="#b6bac4" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="58.70,41.27 32.00,56.68 32.00,47.44 58.70,32.02" fill="#828794" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="47.13,25.34 58.70,32.02 32.00,47.44 20.43,40.75" fill="#e4e6ec" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <circle cx="32.00" cy="31.13" r="7.15" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
+  <circle cx="32.00" cy="31.13" r="2.32" fill="#17171b" stroke="#17171b" stroke-width="0"/>
+  <circle cx="51.66" cy="12.68" r="5.36" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
+</svg>

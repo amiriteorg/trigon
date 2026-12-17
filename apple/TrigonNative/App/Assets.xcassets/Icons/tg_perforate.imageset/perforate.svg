@@ -1,16 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Perforate</title>
-  <polygon points="8.00,12.00 56.00,12.00 56.00,56.00 8.00,56.00" fill="#d9dbe0" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
-  <circle cx="16.00" cy="20.00" r="3.20" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
-  <circle cx="28.00" cy="20.00" r="3.20" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
-  <circle cx="40.00" cy="20.00" r="3.20" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
-  <circle cx="22.00" cy="31.00" r="3.20" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
-  <circle cx="34.00" cy="31.00" r="3.20" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
-  <circle cx="46.00" cy="31.00" r="3.20" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
-  <circle cx="16.00" cy="42.00" r="3.20" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
-  <circle cx="28.00" cy="42.00" r="3.20" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
-  <circle cx="40.00" cy="42.00" r="3.20" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
-  <circle cx="22.00" cy="53.00" r="3.20" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
-  <circle cx="34.00" cy="53.00" r="3.20" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
-  <circle cx="46.00" cy="53.00" r="3.20" fill="#ffffff" stroke="#17171b" stroke-width="2.2"/>
+  <polygon points="5.30,7.41 58.70,7.41 58.70,56.36 5.30,56.36" fill="#d9dbe0" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <circle cx="14.20" cy="16.31" r="3.56" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
+  <circle cx="27.55" cy="16.31" r="3.56" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
+  <circle cx="40.90" cy="16.31" r="3.56" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
+  <circle cx="20.87" cy="28.55" r="3.56" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
+  <circle cx="34.23" cy="28.55" r="3.56" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
+  <circle cx="47.58" cy="28.55" r="3.56" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
+  <circle cx="14.20" cy="40.79" r="3.56" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
+  <circle cx="27.55" cy="40.79" r="3.56" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
+  <circle cx="40.90" cy="40.79" r="3.56" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
+  <circle cx="20.87" cy="53.03" r="3.56" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
+  <circle cx="34.23" cy="53.03" r="3.56" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
+  <circle cx="47.58" cy="53.03" r="3.56" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
 </svg>

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Spline3d</title>
+  <polyline points="15.24,48.57 58.12,48.57" fill="none" stroke="#8c919e" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
+  <polyline points="15.24,48.57 5.49,58.31" fill="none" stroke="#8c919e" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
+  <polyline points="15.24,48.57 15.24,5.69" fill="none" stroke="#8c919e" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
+  <path d="M 21.09,54.41 C 30.83,29.08 44.47,56.36 54.22,9.59" fill="none" stroke="#424652" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <polyline points="37.65,38.82 37.65,52.46" fill="none" stroke="#8c919e" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4"/>
+  <circle cx="21.09" cy="54.41" r="4.29" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
+  <circle cx="37.65" cy="38.82" r="4.29" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
+  <circle cx="54.22" cy="9.59" r="4.29" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
+</svg>

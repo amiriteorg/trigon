@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Joint</title>
+  <polygon points="5.30,36.62 16.87,43.31 16.87,34.05 5.30,27.38" fill="#b6bac4" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="43.57,27.89 16.87,43.31 16.87,34.05 43.57,18.65" fill="#828794" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="32.00,11.96 43.57,18.65 16.87,34.05 5.30,27.38" fill="#e4e6ec" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="20.43,45.35 32.00,52.04 32.00,42.79 20.43,36.11" fill="#b6bac4" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="58.70,36.62 32.00,52.04 32.00,42.79 58.70,27.38" fill="#828794" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <polygon points="47.13,20.69 58.70,27.38 32.00,42.79 20.43,36.11" fill="#e4e6ec" stroke="#17171b" stroke-width="2.6" stroke-linejoin="round"/>
+  <circle cx="32.00" cy="26.48" r="7.15" fill="#ffffff" stroke="#17171b" stroke-width="2.6"/>
+  <circle cx="32.00" cy="26.48" r="2.32" fill="#17171b" stroke="#17171b" stroke-width="0"/>
+</svg>
