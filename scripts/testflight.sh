@@ -14,6 +14,14 @@ BUILD="${1:-$(git rev-list --count HEAD)}"
 OUT="${OUT:-build/testflight}"
 UPLOAD="${UPLOAD:-1}"
 
+# Run before loading signing settings. A filtered or missing corpus must not pass.
+echo "Checking STEP import for build $BUILD"
+STEP_REPORT=$(cargo test --locked -p trigon-core --test step_conformance -- --nocapture 2>&1) ||
+  { result=$?; printf '%s\n' "$STEP_REPORT" >&2; exit "$result"; }
+printf '%s\n' "$STEP_REPORT"
+grep -q '^STEP: .* files passed both paths' <<<"$STEP_REPORT" ||
+  { echo "error: STEP conformance report missing" >&2; exit 1; }
+
 [ -f "$ENV_FILE" ] || { echo "error: no App Store Connect key settings at $ENV_FILE" >&2; exit 1; }
 # shellcheck disable=SC1090
 set -a; . "$ENV_FILE"; set +a
@@ -23,6 +31,7 @@ AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$KEY" -authenticationKey
 
 rm -rf "$OUT"
 mkdir -p "$OUT"
+printf '%s\n' "$STEP_REPORT" >"$OUT/step-conformance.log"
 echo "Archiving build $BUILD"
 xcodebuild -project apple/Trigon.xcodeproj -scheme TrigonNative -configuration Release \
   -destination 'generic/platform=iOS' -archivePath "$OUT/Trigon.xcarchive" \

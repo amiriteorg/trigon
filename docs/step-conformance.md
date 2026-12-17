@@ -11,6 +11,10 @@ from the repository root. It prints one result per file and operation.
 cargo test --locked -p trigon-core --test step_conformance -- --nocapture
 ```
 
+The [TestFlight script](../scripts/testflight.sh) runs both tests before loading
+signing settings. It stops on failure or a missing summary and saves the results
+beside the archive in `step-conformance.log`.
+
 A part passes when both Open and Insert produce closed solids with the expected
 body and kernel face counts, relative volume error below 0.1%, and each bounding
 box corner within 0.1% of the reference diagonal. The test checks the fixture
