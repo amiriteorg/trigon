@@ -1129,4 +1129,26 @@ extension CommandTests {
         XCTAssertEqual(parts.map(\.name), ["M3", "Arm"])
         XCTAssertEqual(parts.map(\.quantity), [6, 1])
     }
+
+    func testAssemblyBatchOnlyIncludesAvailableChangedDesigns() {
+        let links: [[String: Any]] = [
+            ["component": 1, "name": "Arm", "path": "arm.trigon", "found": false, "changed": true],
+            ["component": 2, "name": "Plate", "path": "plate.sc", "found": true, "changed": true],
+            ["component": 3, "name": "Bolt", "path": "bolt.sc", "found": true, "changed": false],
+            ["component": 4, "name": "Base", "path": "base.trigon", "found": true, "changed": NSNull()],
+            ["component": 5, "name": "Nut", "path": "nut.step", "found": true, "changed": true, "importer": "step"],
+            ["component": 6, "name": "Top", "path": "top.trigon", "found": true, "changed": true]
+        ]
+        let sources = AssemblySource.list(["links": links])
+        XCTAssertEqual(sources.filter(\.needsUpdate).map(\.id), [2, 6])
+    }
+
+    func testAssemblyUpdateReportsPartialSuccessAndAllWarnings() {
+        let reply: [String: Any] = ["updated": ["Plate", "Top"], "failed": [["name": "Arm"]],
+                                    "warnings": ["Arm could not be read.", "Check the hinge."]]
+        XCTAssertEqual(AssemblySource.updateFeedback(reply),
+                       "Updated Plate, Top.\nKept saved geometry for Arm.\nArm could not be read.\nCheck the hinge.")
+        XCTAssertEqual(AssemblySource.updateFeedback(["updated": [String]()]), "Already up to date.")
+        XCTAssertNotEqual(AssemblySource.updateFeedback(nil), "Already up to date.")
+    }
 }

@@ -1446,6 +1446,7 @@ struct AssemblySource: Identifiable {
     let name: String
     let path: String
     let status: String
+    let needsUpdate: Bool
 
     static func list(_ response: Any?) -> [Self] {
         let links = (response as? [String: Any])?["links"] as? [[String: Any]] ?? []
@@ -1456,8 +1457,21 @@ struct AssemblySource: Identifiable {
             if link["found"] as? Bool != true { status = "Source unavailable. Relink to a saved design." }
             else if let changed = link["changed"] as? Bool { status = changed ? "Update available" : "Up to date" }
             else { status = "Source not checked" }
-            return Self(id: id, name: name, path: path, status: status)
+            return Self(id: id, name: name, path: path, status: status,
+                        needsUpdate: link["found"] as? Bool == true && link["changed"] as? Bool == true)
         }
+    }
+
+    static func updateFeedback(_ response: Any?) -> String {
+        guard let result = response as? [String: Any], let updated = result["updated"] as? [String] else {
+            return "Couldn’t confirm which designs were updated."
+        }
+        let failed = (result["failed"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String }
+        var lines: [String] = []
+        if !updated.isEmpty { lines.append("Updated " + updated.joined(separator: ", ") + ".") }
+        if !failed.isEmpty { lines.append("Kept saved geometry for " + failed.joined(separator: ", ") + ".") }
+        lines += result["warnings"] as? [String] ?? []
+        return lines.isEmpty ? "Already up to date." : lines.joined(separator: "\n")
     }
 }
 
