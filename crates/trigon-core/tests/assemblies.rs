@@ -150,3 +150,57 @@ fn batch_update_keeps_unreadable_geometry_and_undoes_all_successes_together() ->
     }
     std::fs::remove_dir_all(dir).map_err(|e| e.to_string())
 }
+
+#[test]
+fn nested_refresh_after_move_distinguishes_internal_and_cross_placement_overlaps() -> Result<(), String> {
+    let dir = std::env::temp_dir().join(format!("trigon-nested-{}", std::process::id()));
+    let origin = dir.join("original");
+    let moved = dir.join("moved");
+    std::fs::create_dir_all(&origin).map_err(|e| e.to_string())?;
+    plate(&origin.join("plate.trigon"), 10.0)?;
+    for (source, parent, spacing) in [("plate", "pair", 8), ("pair", "cell", 22)] {
+        let mut core = Core::default();
+        for x in [0, spacing] {
+            core.execute(
+                "component.insert_design",
+                &json!({"path":origin.join(format!("{source}.trigon")),"translate":[x,0,0],"structure":true,"reuse":true}),
+            )?;
+        }
+        core.save(&origin.join(format!("{parent}.trigon")).to_string_lossy())?;
+    }
+    std::fs::rename(&origin, &moved).map_err(|e| e.to_string())?;
+    plate(&moved.join("plate.trigon"), 16.0)?;
+    let path = moved.join("cell.trigon");
+    let mut cell = Core::default();
+    cell.open(&path.to_string_lossy())?;
+    // The cell links to the saved pair, not directly to its plate.
+    assert_eq!(cell.execute("component.update_links", &json!({}))?["unchanged"], json!(["pair"]));
+    let between = |c: &mut Core| c.execute("inspect.interference", &json!({"skip_within":"component"}));
+    assert_eq!(between(&mut cell)?["count"], 0);
+    assert_eq!(cell.execute("inspect.interference", &json!({}))?["count"], 2);
+
+    let mut pair = Core::default();
+    let pair_path = moved.join("pair.trigon");
+    pair.open(&pair_path.to_string_lossy())?;
+    assert_eq!(pair.execute("component.update_links", &json!({}))?["updated"], json!(["plate"]));
+    pair.save(&pair_path.to_string_lossy())?;
+    assert_eq!(cell.execute("component.links", &json!({}))?["links"][0]["changed"], true);
+    assert!((volume(&mut cell)? - 1200.0).abs() < 1e-5);
+    assert_eq!(cell.execute("component.update_links", &json!({}))?["updated"], json!(["pair"]));
+    assert_eq!(cell.execute("inspect.interference", &json!({}))?["count"], 3);
+    cell.execute("edit.undo", &json!({}))?;
+    assert_eq!(between(&mut cell)?["count"], 0);
+    assert!((volume(&mut cell)? - 1200.0).abs() < 1e-5);
+    cell.execute("edit.redo", &json!({}))?;
+    cell.save(&path.to_string_lossy())?;
+    cell.open(&path.to_string_lossy())?;
+    assert!((volume(&mut cell)? - 1920.0).abs() < 1e-5);
+    assert_eq!(cell.execute("assembly.bom", &json!({}))?["rows"][0]["count"], 4);
+    let report = between(&mut cell)?;
+    assert_eq!(report["unchecked"], json!([]));
+    assert_eq!(report["count"], 1, "{report}");
+    let hit = &report["interferences"][0];
+    assert_ne!(hit["a_part"]["path_ids"][0], hit["b_part"]["path_ids"][0]);
+    assert!((hit["volume_mm3"].as_f64().ok_or("missing overlap")? - 60.0).abs() < 1e-5);
+    std::fs::remove_dir_all(dir).map_err(|e| e.to_string())
+}
