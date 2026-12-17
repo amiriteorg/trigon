@@ -26,6 +26,20 @@ measurement. Removing all blobs above 1 MB would lose Rust source, translations,
 fixture data and licences. The action matrix baseline is a reviewed regression
 oracle. Recreating it from the candidate code would erase the comparison.
 
+## Local preparation
+
+The local engine branch `chore/source-assets` at `b2a2cb9235` contains 2,326
+files totaling 54,505,951 blob bytes. Four recordings were replaced with
+byte-verified links to their original publisher. Packaging now compiles the
+macOS catalog with Xcode 26 or verifies a pinned download on older Xcode.
+The two additions to CI and one packaging script account for the remaining
+file-count change. The font and its OFL licence moved without content changes.
+
+The original 2,328-file requirement applies to the unmodified main snapshot.
+Compare the approved post-cleanup tree with its rewritten counterpart before
+publishing. Neither the local size change nor the recursive GitHub API results
+for both original branches establish the size of a new clone.
+
 ## Migration gates
 
 1. Confirm a green Pages build including the release web app's offline update
