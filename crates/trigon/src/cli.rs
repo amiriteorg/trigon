@@ -15,12 +15,14 @@ trigon-cli mcp [--in DESIGN|SCRIPT] [--allow-path DIR]... [--allow-any-path]
     default, or Streamable HTTP with --http). `trigon-mcp` is this subcommand. Files the tools
     reach are limited to the scratch folder, the open design's folder and --allow-path folders,
     unless --allow-any-path.
-trigon-cli robot build so-101|microduck --out FILE.trigon [--scale S] [--urdf FILE.urdf] [--mjcf FILE.xml]
-trigon-cli robot simulate DESIGN|so-101|microduck [--preset auto|pick_and_place|walk_gait|wave|head_bob|gravity_drop]
+trigon-cli robot build so-101|microduck --out FILE.trigon [--servo sts3215|sts3250] [--scale S] [--urdf FILE.urdf] [--mjcf FILE.xml]
+trigon-cli robot simulate DESIGN|so-101|microduck [--servo sts3215|sts3250] [--preset auto|pick_and_place|walk_gait|wave|head_bob|gravity_drop]
                           [--duration S] [--frames N] [--out RESULTS.json]
-trigon-cli robot inspect DESIGN|URDF
-    Build, inspect, simulate and export articulated robots (SO-101 6-DOF arm, MicroDuck 14-DOF
-    biped, or URDF/Trigon assemblies) directly from the command line.
+trigon-cli robot audit DESIGN|so-101|microduck [--servo sts3215|sts3250] [--preset rest|auto|pick_and_place|walk_gait|wave|head_bob|extremes]
+                       [--samples N] [--min-volume MM3] [--internal]
+trigon-cli robot inspect DESIGN|URDF [--servo sts3215|sts3250]
+    Build, inspect, audit for exact 3D B-rep clipping, simulate and export articulated robots (SO-101
+    6-DOF arm, MicroDuck 14-DOF biped, or URDF/Trigon assemblies) directly from the command line.
 trigon-cli render DOCUMENT|DESIGN|SCRIPT --out FILE.png [--samples N] [--width W] [--height H]
                   [--preview] [--transparent] [--overwrite] [--timeout SECONDS]
     A final image with Trigon's GPU path tracer (denoised), or --preview with the CPU renderer.
@@ -271,7 +273,34 @@ pub fn robot(args: &[String]) -> Result<(), String> {
             println!("{}", serde_json::to_string_pretty(&info).unwrap_or_default());
             Ok(())
         }
-        _ => Err("robot subcommands: build, simulate, inspect".into()),
+        Some("audit") => {
+            let input = args.get(1).filter(|a| !a.starts_with('-')).ok_or("robot audit needs a preset (so-101|microduck) or design/URDF file")?;
+            let servo = flag(args, "--servo").unwrap_or("sts3215");
+            let (mut session, _) = load_robot_or_preset(input, servo)?;
+            let preset = flag(args, "--preset").unwrap_or("rest");
+            let samples = flag(args, "--samples")
+                .map(|s| s.parse::<u64>().map_err(|_| format!("--samples wants a whole number, not `{s}`")))
+                .transpose()?
+                .unwrap_or(5);
+            let min_volume = flag(args, "--min-volume")
+                .map(|s| s.parse::<f64>().map_err(|_| format!("--min-volume wants a number, not `{s}`")))
+                .transpose()?
+                .unwrap_or(0.05);
+            let include_internal = args.iter().any(|a| a == "--internal");
+            let report = trigon_core::robots::audit_robot(
+                &mut session,
+                &json!({
+                    "preset": preset,
+                    "samples": samples,
+                    "min_volume": min_volume,
+                    "include_internal": include_internal,
+                    "servo": servo,
+                }),
+            )?;
+            println!("{}", serde_json::to_string_pretty(&report).unwrap_or_default());
+            Ok(())
+        }
+        _ => Err("robot subcommands: build, simulate, inspect, audit".into()),
     }
 }
 

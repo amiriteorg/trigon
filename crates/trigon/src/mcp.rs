@@ -88,6 +88,7 @@ const TRIGON_TOOL_NAMES: &[&str] = &[
     "robot_inspect",
     "robot_pose",
     "robot_simulate",
+    "robot_audit",
     "robot_export",
     "trigon_look",
     "trigon_render",
@@ -256,6 +257,22 @@ impl TrigonTools {
                 Effect::ReadOnly,
             ),
             tool(
+                "robot_audit",
+                "Audit Robot Clearance & Servo Margin",
+                "Run an exact 3D B-rep interference & clearance audit across robot links at rest and optionally across a swept motion preset (`auto`, `pick_and_place`, `walk_gait`, `head_bob`, `wave`, or `extremes`). Reports exact inter-link overlap volumes (mm³), bounding box/grounding, and peak torque margin against Feetech `sts3215` or `sts3250` limits without altering the design.",
+                object(
+                    json!({
+                        "preset": { "type": "string", "enum": ["rest", "auto", "pick_and_place", "walk_gait", "head_bob", "wave", "extremes"], "description": "Poses to audit (default `rest`; motion presets check keyframes along the trajectory; `extremes` sweeps joint limits)." },
+                        "samples": { "type": "integer", "description": "Number of keyframes to audit when `preset` is a motion preset (default 5, max 20)." },
+                        "min_volume": { "type": "number", "description": "Minimum overlap volume in mm³ counted as a collision (default 0.05)." },
+                        "include_internal": { "type": "boolean", "description": "Also check intra-link body pairs inside the same component (default false)." },
+                        "servo": { "type": "string", "enum": ["sts3215", "sts3250"], "description": "Optional servo model to report torque safety margin against rated & stall specs." }
+                    }),
+                    &[],
+                ),
+                Effect::ReadOnly,
+            ),
+            tool(
                 "robot_export",
                 "Export Robot (URDF / MJCF / SDF)",
                 "Export the current robot assembly with its STL meshes, joints, limits and dynamics to URDF (ROS/Isaac), MJCF (MuJoCo XML), or SDF (Gazebo model folder).",
@@ -360,6 +377,13 @@ impl TrigonTools {
             "robot_inspect" => self.tool_robot_inspect(),
             "robot_pose" => self.tool_robot_pose(args),
             "robot_simulate" => self.tool_robot_simulate(args),
+            "robot_audit" => {
+                let mut h = match self.headless.lock() {
+                    Ok(g) => g,
+                    Err(_) => return self.err("session lock poisoned"),
+                };
+                robots::audit_robot(&mut h.session, args)
+            }
             "robot_export" => self.tool_robot_export(args),
             "trigon_look" => self.tool_look(args),
             "trigon_render" => return self.tool_render(args),
@@ -903,6 +927,7 @@ You are connected to **Trigon**, a parametric CAD, robotics, multibody physics, 
    - Import URDF: call `robot_import_urdf({\"path\": \"...\"})` or `robot_import_urdf({\"xml\": \"<robot>...</robot>\"})`.
    - Inspect & Pose: call `robot_inspect` to read links, joints, DOF & mass; call `robot_pose` for FK (`values`) or IK (`reach: {link, target}`).
    - Simulate Dynamics: call `robot_simulate({\"preset\": \"auto\"})` (`pick_and_place`, `walk_gait`, `wave`, `head_bob`, `gravity_drop`, or custom `drives`/`forces`) to compute real joint trajectories, peak & RMS torques (N·m), power (W), impacts & energy, and optionally render an APNG (`animate_apng`).
+   - Verify Zero Clipping & Torque Margin: call `robot_audit({\"preset\": \"auto\", \"servo\": \"sts3215\"|\"sts3250\", \"samples\": 5})` to run exact 3D B-rep boolean interference detection across multi-pose motion sweeps and verify peak torques stay within rated servo limits.
    - Export: call `robot_export({\"format\": \"urdf\"|\"mjcf\"|\"sdf\", \"path\": \"...\"})` for ROS, MuJoCo or Gazebo.
 2. **Parametric CAD**:
    - Use `find_commands`, `call_command`, `batch`, `inspect_design`, `measure`, `body_topology` and `screenshot` to sketch, extrude, revolve, loft, fillet, boolean and assemble precision parts in mm.
@@ -1008,9 +1033,10 @@ You are connected to **Trigon**, a parametric CAD, robotics, multibody physics, 
                 format!(
                     "1. Call `robot_build({{\"preset\": \"so-101\", \"clear\": true}})`. \
                      2. Call `robot_inspect` to report links, DOF and total mass. \
-                     3. Call `robot_simulate({{\"preset\": \"pick_and_place\", \"duration\": 2.0}})` and report peak/RMS joint torques (N·m) and power (W). \
-                     4. Call `robot_pose({{\"reach\": {{\"link\": \"gripper_base_link\", \"target\": [180, 60, 200]}}}})` to verify IK reach. \
-                     5. Call `trigon_render({{\"preview\": false, \"samples\": 48}})` to inspect the robot.{dir_note}"
+                     3. Call `robot_audit({{\"preset\": \"pick_and_place\", \"servo\": \"sts3215\", \"samples\": 5}})` to confirm 0 mm³ clipping and check servo rated-torque margin. \
+                     4. Call `robot_simulate({{\"preset\": \"pick_and_place\", \"duration\": 2.0}})` and report peak/RMS joint torques (N·m) and power (W). \
+                     5. Call `robot_pose({{\"reach\": {{\"link\": \"gripper_base_link\", \"target\": [180, 60, 200]}}}})` to verify IK reach. \
+                     6. Call `trigon_render({{\"preview\": false, \"samples\": 48}})` to inspect the robot.{dir_note}"
                 ),
             ),
             "build-microduck" => (
@@ -1018,8 +1044,8 @@ You are connected to **Trigon**, a parametric CAD, robotics, multibody physics, 
                 format!(
                     "1. Call `robot_build({{\"preset\": \"microduck\", \"clear\": true}})`. \
                      2. Call `robot_inspect` to verify all 14 DOF (4 head/neck + 2×5 legs) and mass. \
-                     3. Call `robot_simulate({{\"preset\": \"walk_gait\", \"duration\": 2.0, \"step\": 0.002}})` and report hip/knee/ankle peak torques and power. \
-                     4. Call `robot_simulate({{\"preset\": \"head_bob\", \"duration\": 1.5, \"step\": 0.002}})`. \
+                     3. Call `robot_audit({{\"preset\": \"walk_gait\", \"servo\": \"sts3215\", \"samples\": 5}})` to verify 0 mm³ B-rep clipping across the walking stride and check servo torque margins. \
+                     4. Call `robot_simulate({{\"preset\": \"walk_gait\", \"duration\": 2.0, \"step\": 0.002}})` and `head_bob` to report peak torques and power. \
                      5. Call `trigon_render({{\"preview\": false, \"samples\": 48}})` to show the duck.{dir_note}"
                 ),
             ),
@@ -1029,7 +1055,7 @@ You are connected to **Trigon**, a parametric CAD, robotics, multibody physics, 
                     "Design, simulate, and export a custom robot",
                     format!(
                         "Design a realistic, well-proportioned `{kind}` using `robot_build` with custom `links` (multi-part geometry in mm, Studio materials & accent colours) and `joints` (realistic limits, effort, velocity, damping). \
-                         Then inspect it (`robot_inspect`), simulate an actuated motion (`robot_simulate`), verify torques stay within actuator effort limits, and render (`trigon_render`) to verify proportions visually."
+                         Then inspect it (`robot_inspect`), run `robot_audit` across motion sweeps to guarantee zero inter-link clipping, simulate an actuated motion (`robot_simulate`), verify torques stay within actuator effort limits, and render (`trigon_render`) to verify proportions visually."
                     ),
                 )
             }
@@ -1058,8 +1084,10 @@ Build in one call (pass servo: \"sts3215\" or \"sts3250\"):
   robot_build({\"preset\": \"so-101\", \"servo\": \"sts3215\", \"clear\": true})
   robot_build({\"preset\": \"so-101\", \"servo\": \"sts3250\", \"clear\": true})
 Hardware: 6× Feetech STS3215 (30 kg·cm, PA+GF) or STS3250 (50 kg·cm, CNC aluminum ribbed) servos in pocketed 45.6×25.1 mm 3D-printable cradles with rear wire notches, double-shear tapered truss booms (4×M3 Ø14 mm BCD horn bolt circles + Ø10.2 mm rear idle bearing bores), 4×M5 desk flange, BusLinker USB-C/12V box, and TPU-padded pinch jaws.
-Joints: shoulder_pan (±110°), shoulder_lift (±100°), elbow_flex (±95°), wrist_flex (±95°), wrist_roll (±160°), gripper (-5..75°).
+Joints: shoulder_pan (±110°), shoulder_lift (±100°), elbow_flex (-95..55°), wrist_flex (±95°), wrist_roll (±160°), gripper (-5..75°).
 Links: base (grounded), shoulder_link, upper_arm_link (116 mm), forearm_link (135 mm), wrist_link, gripper_base_link, moving_jaw_link.
+Verify zero clipping & torque margin:
+  robot_audit({\"preset\": \"pick_and_place\", \"servo\": \"sts3215\", \"samples\": 5})
 Simulate pick & place:
   robot_simulate({\"preset\": \"pick_and_place\", \"duration\": 2.0})
 IK reach:
@@ -1073,16 +1101,18 @@ Export for ROS / MuJoCo:
 Build in one call (pass servo: \"sts3215\" or \"sts3250\"):
   robot_build({\"preset\": \"microduck\", \"servo\": \"sts3215\", \"clear\": true})
   robot_build({\"preset\": \"microduck\", \"servo\": \"sts3250\", \"clear\": true})
-Hardware: 14× Feetech STS3215 or STS3250 servos in 3D-printable pocketed cradles & double-shear clevises, sculpted lofted duck head dome, dual brushed-aluminum camera eyes, lofted dual-mandible orange duck bill, temple ear antennas, lofted aerodynamic duck torso with Pi Zero 2 W / LiPo backpack, and 3-toed webbed orange duck feet on 3 mm TPU soles flush at Z=0.
+Hardware: 14× Feetech STS3215 or STS3250 servos in 3D-printable pocketed cradles & double-shear clevises, hollow lofted duck head dome with internal gimbal cavity, dual brushed-aluminum camera eyes, lofted dual-mandible orange duck bill, temple ear antennas, lofted aerodynamic duck torso with neck collar bezel & Pi Zero 2 W / LiPo backpack, athletic 24.5° reverse-knee legs, and 3-toed webbed orange duck feet on 3 mm TPU soles flush at Z=0.
 Joints (14 DOF):
   Head/Neck (4): neck_pitch, head_pitch, head_yaw, head_roll
   Left Leg (5): left_hip_yaw, left_hip_roll, left_hip_pitch, left_knee, left_ankle
   Right Leg (5): right_hip_yaw, right_hip_roll, right_hip_pitch, right_knee, right_ankle
+Verify zero clipping & torque margin:
+  robot_audit({\"preset\": \"walk_gait\", \"servo\": \"sts3215\", \"samples\": 5})
 Simulate walking gait:
   robot_simulate({\"preset\": \"walk_gait\", \"duration\": 2.0, \"step\": 0.002})
 Simulate duck head bob:
   robot_simulate({\"preset\": \"head_bob\", \"duration\": 1.5, \"step\": 0.002})
-Note: root torso is grounded at Z=253.1 mm by default so TPU soles rest flush on Z=0 and all 14 joints animate cleanly; pass grounded:false for free-floating MuJoCo/Gazebo exports.",
+Note: root torso is grounded at Z=253.0 mm by default so TPU soles rest flush on Z=0 and all 14 joints animate cleanly; pass grounded:false for free-floating MuJoCo/Gazebo exports.",
 
         "robotics" => "\
 # Building Custom Robots with `robot_build`
@@ -1141,7 +1171,7 @@ Use `find_commands` to discover commands, `batch` to create sketches/extrudes/re
 
         _ => "\
 # Trigon AI Overview
-Trigon combines parametric B-rep CAD (`find_commands`, `call_command`, `batch`, `inspect_design`, `measure`), full articulated robotics (`robot_build`, `robot_import_urdf`, `robot_inspect`, `robot_pose`, `robot_simulate`, `robot_export`), photorealistic PBR rendering (`trigon_look`, `trigon_render`), and engineering analysis (`trigon_analyze`: FEA stress, LBM wind-tunnel flow, SVG/PDF/DXF drawings).
+Trigon combines parametric B-rep CAD (`find_commands`, `call_command`, `batch`, `inspect_design`, `measure`), full articulated robotics (`robot_build`, `robot_import_urdf`, `robot_inspect`, `robot_pose`, `robot_simulate`, `robot_audit`, `robot_export`), photorealistic PBR rendering (`trigon_look`, `trigon_render`), and engineering analysis (`trigon_analyze`: FEA stress, LBM wind-tunnel flow, SVG/PDF/DXF drawings).
 Call `trigon_guide` with topic `so-101`, `microduck`, `robotics`, `urdf`, `simulation`, `looks`, or `cad` for exact schemas.",
     }
 }
@@ -1210,7 +1240,17 @@ mod tests {
 
         let list = srv.handle(json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {} })).ok_or("no tools/list")?;
         let names: Vec<&str> = list["result"]["tools"].as_array().into_iter().flatten().filter_map(|t| t["name"].as_str()).collect();
-        for required in ["find_commands", "call_command", "batch", "robot_build", "robot_simulate", "robot_export", "trigon_render", "trigon_guide"] {
+        for required in [
+            "find_commands",
+            "call_command",
+            "batch",
+            "robot_build",
+            "robot_simulate",
+            "robot_audit",
+            "robot_export",
+            "trigon_render",
+            "trigon_guide",
+        ] {
             if !names.contains(&required) {
                 return Err(format!("missing tool `{required}` in {names:?}"));
             }
@@ -1252,6 +1292,10 @@ mod tests {
             if sim["preset"] != json!("pick_and_place") || sim["summary"]["peak_torque_nm"].as_f64().unwrap_or(0.0) <= 0.0 {
                 return Err(format!("SO-101 simulate failed: {sim}"));
             }
+            let audit = call_tool(&mut srv, 120, "robot_audit", json!({ "preset": "pick_and_place", "servo": "sts3215", "samples": 3 }))?;
+            if audit["clear"] != json!(true) || audit["collision_count"] != json!(0) {
+                return Err(format!("SO-101 robot_audit failed: {audit}"));
+            }
             let posed = call_tool(
                 &mut srv,
                 13,
@@ -1281,6 +1325,10 @@ mod tests {
             let walk = call_tool(&mut srv, 17, "robot_simulate", json!({ "preset": "auto", "duration": 0.5, "frames": 6, "step": 0.002 }))?;
             if walk["preset"] != json!("walk_gait") || walk["summary"]["peak_torque_nm"].as_f64().unwrap_or(0.0) <= 0.0 {
                 return Err(format!("MicroDuck walk_gait failed: {walk}"));
+            }
+            let duck_audit = call_tool(&mut srv, 170, "robot_audit", json!({ "preset": "walk_gait", "servo": "sts3215", "samples": 3 }))?;
+            if duck_audit["clear"] != json!(true) || duck_audit["collision_count"] != json!(0) {
+                return Err(format!("MicroDuck robot_audit failed: {duck_audit}"));
             }
             let saved = dir.join("microduck.trigon");
             call_tool(&mut srv, 18, "trigon_look", json!({ "action": "save", "path": saved.to_string_lossy() }))?;

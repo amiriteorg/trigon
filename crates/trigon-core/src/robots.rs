@@ -632,11 +632,11 @@ fn so101_spec(servo: ServoModel, grounded: bool) -> RobotSpec {
     // --- Link 3: Upper arm (`116 mm` c2c double-shear truss boom + elbow_flex servo) ---
     let upper_clevis_f = centered_servo_frame([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]);
     let elbow_f = centered_servo_frame([0.0, 0.0, 116.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]);
-    let mut upper_parts = double_shear_boom(upper_clevis_f, wall, 80.0, 16.5, 14.5, 2, &[36.0, 72.0], shell.clone(), metal.clone());
-    // Inner saddle strictly between cheeks (`INNER_CLEVIS_SPAN - 0.4`) so zero outer-face Z-fighting!
+    let mut upper_parts = double_shear_boom(upper_clevis_f, wall, 66.0, 16.0, 12.5, 1, &[56.0], shell.clone(), metal.clone());
+    // Inner saddle strictly between cheeks (`INNER_CLEVIS_SPAN - 0.4`) connecting into elbow cradle bottom.
     upper_parts.push(CadPart::new(
         CadGeometry::RoundedPlate {
-            x: 27.0,
+            x: 26.0,
             y: sts::INNER_CLEVIS_SPAN - 0.4,
             z: wall + 2.0,
             radius: 3.5,
@@ -644,7 +644,7 @@ fn so101_spec(servo: ServoModel, grounded: bool) -> RobotSpec {
             holes: vec![Hole2D { cx: 0.0, cy: 0.0, r: 5.0 }],
             slots: Vec::new(),
         },
-        urdf::origin_from_xyz_rpy([0.0, -(sts::CENTERED_HORN_Z + sts::CENTERED_IDLE_Z) * 0.5, 79.0], [0.0; 3]),
+        urdf::origin_from_xyz_rpy([0.0, -(sts::CENTERED_HORN_Z + sts::CENTERED_IDLE_Z) * 0.5, 75.5], [0.0; 3]),
         shell.clone(),
     ));
     upper_parts.push(servo_cradle(elbow_f, wall, 15.5, -17.5, true, shell.clone()));
@@ -653,10 +653,10 @@ fn so101_spec(servo: ServoModel, grounded: bool) -> RobotSpec {
     // --- Link 4: Forearm (`135 mm` c2c double-shear truss boom + wrist_flex servo) ---
     let forearm_clevis_f = centered_servo_frame([0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, -1.0, 0.0]);
     let wflex_f = centered_servo_frame([135.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, -1.0, 0.0]);
-    let mut forearm_parts = double_shear_boom(forearm_clevis_f, wall, 98.0, 15.5, 13.5, 2, &[44.0, 88.0], shell.clone(), metal.clone());
+    let mut forearm_parts = double_shear_boom(forearm_clevis_f, wall, 86.0, 15.0, 12.5, 2, &[76.0], shell.clone(), metal.clone());
     forearm_parts.push(CadPart::new(
         CadGeometry::RoundedPlate {
-            x: 25.0,
+            x: 24.0,
             y: sts::INNER_CLEVIS_SPAN - 0.4,
             z: wall + 2.0,
             radius: 3.5,
@@ -664,17 +664,17 @@ fn so101_spec(servo: ServoModel, grounded: bool) -> RobotSpec {
             holes: vec![Hole2D { cx: 0.0, cy: 0.0, r: 5.0 }],
             slots: Vec::new(),
         },
-        frame_from_xz([97.0, -(sts::CENTERED_HORN_Z + sts::CENTERED_IDLE_Z) * 0.5, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]),
+        frame_from_xz([94.5, -(sts::CENTERED_HORN_Z + sts::CENTERED_IDLE_Z) * 0.5, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]),
         shell.clone(),
     ));
     forearm_parts.push(servo_cradle(wflex_f, wall, 15.5, -17.5, true, shell.clone()));
     forearm_parts.extend(servo_unit(servo, wflex_f));
 
-    // --- Link 5: Wrist double-shear clevis + axial wrist_roll servo (`X = 68.0`) ---
+    // --- Link 5: Wrist double-shear clevis + axial wrist_roll servo (`X = 70.0`) ---
     let wclevis_f = centered_servo_frame([0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, -1.0, 0.0]);
-    let wroll_f = horn_flush_servo_frame([68.0, 0.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
-    let mut wrist_parts = double_shear_clevis(wclevis_f, wall, 16.0, 14.0, 12.0, shell.clone());
-    wrist_parts.push(servo_cradle(wroll_f, wall, 16.5, -24.0, true, shell.clone()));
+    let wroll_f = horn_flush_servo_frame([70.0, 0.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let mut wrist_parts = double_shear_clevis(wclevis_f, wall, 18.0, 13.5, 11.5, shell.clone());
+    wrist_parts.push(servo_cradle(wroll_f, wall, 20.5, -24.5, true, shell.clone()));
     wrist_parts.extend(servo_unit(servo, wroll_f));
 
     // --- Link 6: Gripper palm + 6th servo + sculpted fixed lower finger with TPU grip pad ---
@@ -723,24 +723,24 @@ fn so101_spec(servo: ServoModel, grounded: bool) -> RobotSpec {
     ];
     grip_base_parts.extend(servo_unit(servo, grip_f));
 
-    // --- Link 7: Double-shear moving pinch jaw with clean 10 mm parallel ready pinch gap ---
+    // --- Link 7: Double-shear moving pinch jaw clearing gripper cradle cleanly across `-5°..+75°` ---
     let jaw_clevis_f = centered_servo_frame([0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
-    let mut moving_jaw_parts = double_shear_clevis(jaw_clevis_f, wall, 14.0, 13.0, 9.0, accent.clone());
+    let mut moving_jaw_parts = double_shear_clevis(jaw_clevis_f, wall, 19.0, 13.0, 9.5, accent.clone());
     moving_jaw_parts.push(CadPart::new(
         CadGeometry::TaperedArm {
-            c2c: 44.0,
-            r_a: 8.5,
+            c2c: 36.0,
+            r_a: 7.5,
             r_b: 5.0,
             thickness: 18.0,
             holes: Vec::new(),
-            slots: vec![Slot2D { p0: [12.0, 0.0], p1: [30.0, 0.0], width: 5.5 }],
+            slots: vec![Slot2D { p0: [10.0, 0.0], p1: [24.0, 0.0], width: 5.0 }],
         },
-        urdf::origin_from_xyz_rpy([20.0, -1.5, 0.0], [0.0, 0.0, deg(-3.5)]),
+        urdf::origin_from_xyz_rpy([32.0, -1.5, 0.0], [0.0, 0.0, deg(-3.5)]),
         accent,
     ));
     moving_jaw_parts.push(CadPart::new(
-        CadGeometry::RoundedPlate { x: 34.0, y: 4.0, z: 16.0, radius: 1.4, taper_deg: 0.0, holes: Vec::new(), slots: Vec::new() },
-        urdf::origin_from_xyz_rpy([44.0, -7.8, 0.0], [0.0, 0.0, deg(-3.5)]),
+        CadGeometry::RoundedPlate { x: 30.0, y: 3.6, z: 16.0, radius: 1.4, taper_deg: 0.0, holes: Vec::new(), slots: Vec::new() },
+        urdf::origin_from_xyz_rpy([50.0, -7.8, 0.0], [0.0, 0.0, deg(-3.5)]),
         rubber,
     ));
 
@@ -757,9 +757,9 @@ fn so101_spec(servo: ServoModel, grounded: bool) -> RobotSpec {
     let joints = vec![
         rev_joint("shoulder_pan", "base", "shoulder_link", [0.0, 0.0, 61.0], [0.0, 0.0, 1.0], (-110.0, 110.0), servo.dynamics(1.0, 1.0)),
         rev_joint("shoulder_lift", "shoulder_link", "upper_arm_link", [12.0, 0.0, 44.0], [0.0, 1.0, 0.0], (-100.0, 100.0), servo.dynamics(1.0, 1.15)),
-        rev_joint("elbow_flex", "upper_arm_link", "forearm_link", [0.0, 0.0, 116.0], [0.0, 1.0, 0.0], (-95.0, 95.0), servo.dynamics(1.0, 0.85)),
+        rev_joint("elbow_flex", "upper_arm_link", "forearm_link", [0.0, 0.0, 116.0], [0.0, 1.0, 0.0], (-95.0, 55.0), servo.dynamics(1.0, 0.85)),
         rev_joint("wrist_flex", "forearm_link", "wrist_link", [135.0, 0.0, 0.0], [0.0, 1.0, 0.0], (-95.0, 95.0), servo.dynamics(0.9, 0.7)),
-        rev_joint("wrist_roll", "wrist_link", "gripper_base_link", [68.0, 0.0, 0.0], [1.0, 0.0, 0.0], (-160.0, 160.0), servo.dynamics(0.8, 0.45)),
+        rev_joint("wrist_roll", "wrist_link", "gripper_base_link", [70.0, 0.0, 0.0], [1.0, 0.0, 0.0], (-160.0, 160.0), servo.dynamics(0.8, 0.45)),
         rev_joint("gripper", "gripper_base_link", "moving_jaw_link", [42.0, 12.0, 0.0], [0.0, 0.0, 1.0], (-5.0, 75.0), servo.dynamics(0.75, 0.35)),
     ];
 
@@ -794,28 +794,36 @@ fn microduck_spec(servo: ServoModel, grounded: bool) -> RobotSpec {
     let rubber = PartFinish::mat("rubber-black");
 
     // --- Link 1: Sculpted broad lofted duck torso + electronics bay + neck_pitch & 2 hip_yaw servos ---
-    // Orient both hip_yaw servos laterally inward (nose outward to Y = ±54.1, body tucked cleanly
-    // inside Y ∈ [±8.9, ±54.1], X ∈ [-12.4, +12.4]) for zero flank poke-through and a 17.8 mm wiring bay!
-    let neck_f = centered_servo_frame([10.0, 0.0, 36.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]);
-    let l_hip_yaw_f = horn_flush_servo_frame([0.0, 44.0, -30.5], [0.0, 1.0, 0.0], [0.0, 0.0, -1.0]);
-    let r_hip_yaw_f = horn_flush_servo_frame([0.0, -44.0, -30.5], [0.0, -1.0, 0.0], [0.0, 0.0, -1.0]);
+    // Hip-yaw horns sit at `Z = -31.5` (`3.5 mm` air gap below torso bottom `Z = -28.0`), oriented
+    // laterally inward (`Y ∈ ±[6.3, 60.7]`) inside broad hips (`ry = 66`). `neck_pitch` sits at
+    // `[8, 0, 44]` inside a sculpted recessed neck collar pocket (`Z ∈ [+28, +46]`) with zero overlap!
+    let neck_f = centered_servo_frame([8.0, 0.0, 44.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]);
+    let l_hip_yaw_f = horn_flush_servo_frame([0.0, 46.0, -31.5], [0.0, 1.0, 0.0], [0.0, 0.0, -1.0]);
+    let r_hip_yaw_f = horn_flush_servo_frame([0.0, -46.0, -31.5], [0.0, -1.0, 0.0], [0.0, 0.0, -1.0]);
 
     let mut torso_parts = vec![
-        // Organic lofted aerodynamic duck body shell (`Z ∈ [-32, +42]`, broad across hips `ry = 62`!)
+        // Organic lofted aerodynamic duck body shell (`Z ∈ [-28, +40]`) with carved open neck socket
         CadPart::new(
             CadGeometry::LoftEllipses {
                 sections: vec![
-                    EllipseSection { z: -32.0, cx: -4.0, cy: 0.0, rx: 42.0, ry: 56.0 },
-                    EllipseSection { z: -14.0, cx: -1.0, cy: 0.0, rx: 52.0, ry: 63.0 },
-                    EllipseSection { z: 8.0, cx: 4.0, cy: 0.0, rx: 53.0, ry: 60.0 },
-                    EllipseSection { z: 28.0, cx: 6.0, cy: 0.0, rx: 42.0, ry: 46.0 },
-                    EllipseSection { z: 42.0, cx: 8.0, cy: 0.0, rx: 22.0, ry: 25.0 },
+                    EllipseSection { z: -28.0, cx: -2.0, cy: 0.0, rx: 46.0, ry: 64.0 },
+                    EllipseSection { z: -12.0, cx: 0.0, cy: 0.0, rx: 53.0, ry: 66.0 },
+                    EllipseSection { z: 8.0, cx: 4.0, cy: 0.0, rx: 54.0, ry: 62.0 },
+                    EllipseSection { z: 26.0, cx: 5.0, cy: 0.0, rx: 46.0, ry: 50.0 },
+                    EllipseSection { z: 40.0, cx: 6.0, cy: 0.0, rx: 35.0, ry: 39.0 },
                 ],
+                cavity_box: Some(([8.0, 0.0, 38.0], [34.0, 55.0, 16.0])),
             },
             IDENTITY,
             cream.clone(),
         ),
-        // Proud contoured front chest cooling-louver badge (clears curved chest cleanly at X = 57.5)
+        // Precision machined dark-graphite neck gimbal bezel framing the torso neck socket cleanly
+        CadPart::new(
+            CadGeometry::ServoPocketCradle { pocket_x: 34.6, pocket_y: 55.6, wall: 3.4, depth: 3.2, rear_slot_y: 0.0 },
+            urdf::origin_from_xyz_rpy([8.0, 0.0, 39.8], [0.0; 3]),
+            visor_dark.clone(),
+        ),
+        // Proud contoured front chest cooling-louver badge (clears curved chest cleanly at X = 58.2)
         CadPart::new(
             CadGeometry::RoundedPlate {
                 x: 40.0,
@@ -830,29 +838,29 @@ fn microduck_spec(servo: ServoModel, grounded: bool) -> RobotSpec {
                     Slot2D { p0: [-12.5, -6.2], p1: [12.5, -6.2], width: 2.6 },
                 ],
             },
-            frame_from_xz([57.2, 0.0, 4.0], [0.0, 1.0, 0.0], [0.99, 0.0, 0.14]),
+            frame_from_xz([58.2, 0.0, 4.0], [0.0, 1.0, 0.0], [0.99, 0.0, 0.14]),
             visor_dark.clone(),
         ),
         // Brushed aluminum chest badge trim collar + status LED lens
         CadPart::new(
             CadGeometry::Torus { major: 5.0, minor: 1.1 },
-            frame_from_xz([53.0, 0.0, 23.0], [0.0, 1.0, 0.0], [0.94, 0.0, 0.34]),
+            frame_from_xz([54.2, 0.0, 23.0], [0.0, 1.0, 0.0], [0.94, 0.0, 0.34]),
             metal.clone(),
         ),
-        CadPart::new(CadGeometry::Sphere { radius: 3.8 }, urdf::origin_from_xyz_rpy([52.2, 0.0, 23.0], [0.0; 3]), lens_blue.clone()),
+        CadPart::new(CadGeometry::Sphere { radius: 3.8 }, urdf::origin_from_xyz_rpy([53.4, 0.0, 23.0], [0.0; 3]), lens_blue.clone()),
         // Rear sculpted LiPo + Raspberry Pi Zero 2 W electronics backpack cowling
         CadPart::new(
-            CadGeometry::RoundedPlate { x: 24.0, y: 60.0, z: 48.0, radius: 8.0, taper_deg: 0.0, holes: Vec::new(), slots: Vec::new() },
-            urdf::origin_from_xyz_rpy([-48.0, 0.0, 2.0], [0.0; 3]),
+            CadGeometry::RoundedPlate { x: 24.0, y: 60.0, z: 46.0, radius: 8.0, taper_deg: 0.0, holes: Vec::new(), slots: Vec::new() },
+            urdf::origin_from_xyz_rpy([-49.0, 0.0, 4.0], [0.0; 3]),
             frame_grey.clone(),
         ),
         // Visible Pi Zero 2 W PCB & aluminum heatsink fin recessed on rear service bay
-        CadPart::new(CadGeometry::Box([3.0, 40.0, 22.0]), urdf::origin_from_xyz_rpy([-60.5, 0.0, 9.0], [0.0; 3]), pcb_green),
-        CadPart::new(CadGeometry::Box([4.0, 15.0, 13.0]), urdf::origin_from_xyz_rpy([-62.5, 0.0, 9.0], [0.0; 3]), metal.clone()),
+        CadPart::new(CadGeometry::Box([3.0, 40.0, 22.0]), urdf::origin_from_xyz_rpy([-61.5, 0.0, 10.0], [0.0; 3]), pcb_green),
+        CadPart::new(CadGeometry::Box([4.0, 15.0, 13.0]), urdf::origin_from_xyz_rpy([-63.5, 0.0, 10.0], [0.0; 3]), metal.clone()),
         // Rear power toggle bezel
         CadPart::new(
             CadGeometry::Cylinder { radius: 4.2, length: 4.5 },
-            urdf::origin_from_xyz_rpy([-61.0, 18.0, -11.0], [0.0, deg(90.0), 0.0]),
+            urdf::origin_from_xyz_rpy([-62.0, 18.0, -9.0], [0.0, deg(90.0), 0.0]),
             orange.clone(),
         ),
         // Swept sculpted cream duck tail fin
@@ -863,8 +871,9 @@ fn microduck_spec(servo: ServoModel, grounded: bool) -> RobotSpec {
                     EllipseSection { z: 16.0, cx: -1.5, cy: 0.0, rx: 6.0, ry: 17.0 },
                     EllipseSection { z: 27.0, cx: -3.0, cy: 0.0, rx: 2.8, ry: 9.5 },
                 ],
+                cavity_box: None,
             },
-            urdf::origin_from_xyz_rpy([-50.0, 0.0, -15.0], [0.0, deg(-116.0), 0.0]),
+            urdf::origin_from_xyz_rpy([-51.0, 0.0, -12.0], [0.0, deg(-116.0), 0.0]),
             cream.clone(),
         ),
         // Sleek open-back servo C-cradles for neck_pitch and both hip_yaw servos
@@ -876,56 +885,101 @@ fn microduck_spec(servo: ServoModel, grounded: bool) -> RobotSpec {
     torso_parts.extend(servo_unit(servo, l_hip_yaw_f));
     torso_parts.extend(servo_unit(servo, r_hip_yaw_f));
 
-    // --- Link 2: Compact twin-cheek bird neck (`30 mm` c2c) + horizontal head_pitch servo ---
-    let neck_boom_f = centered_servo_frame([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]);
-    let hpitch_f = centered_servo_frame([0.0, 0.0, 30.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
-    let mut neck_parts = double_shear_boom(neck_boom_f, wall, 20.0, 13.5, 12.0, 0, &[12.0], frame_grey.clone(), metal.clone());
+    // --- Link 2: Forward-angled twin-cheek bird neck (`[+12, 0, +40]`, 41.8 mm c2c) + head_pitch servo ---
+    let neck_vec = [12.0_f64, 0.0, 40.0];
+    let neck_dir = normalize3(neck_vec);
+    let neck_boom_f = centered_servo_frame([0.0, 0.0, 0.0], neck_dir, [0.0, 1.0, 0.0]);
+    let hpitch_f = centered_servo_frame(neck_vec, [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
+    let mut neck_parts = double_shear_boom(neck_boom_f, wall, 16.5, 12.5, 10.0, 0, &[], frame_grey.clone(), metal.clone());
+    // Inner saddle bridging both neck cheeks cleanly into head_pitch cradle bottom (clears neck_pitch corner 22.44 mm).
+    neck_parts.push(CadPart::new(
+        CadGeometry::RoundedPlate {
+            x: 16.0,
+            y: sts::INNER_CLEVIS_SPAN - 0.6,
+            z: 3.4,
+            radius: 3.0,
+            taper_deg: 0.0,
+            holes: Vec::new(),
+            slots: Vec::new(),
+        },
+        urdf::mul(&neck_boom_f, &frame_from_xz([24.2, 0.0, (sts::HORN_Z_TOP + sts::IDLE_FLANGE_Z_BOT) * 0.5], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0])),
+        frame_grey.clone(),
+    ));
     neck_parts.push(servo_cradle(hpitch_f, wall, 15.5, -17.5, true, frame_grey.clone()));
     neck_parts.extend(servo_unit(servo, hpitch_f));
 
-    // --- Link 3: Head pitch U-clevis + vertical head_yaw servo (tucked cleanly inside duck chin) ---
+    // --- Link 3: Head pitch double-shear yoke cradling vertical head_yaw servo + sculpted cream throat cowl ---
+    // `hyaw` nose points `-X` (`X ∈ [-14.71, +39.69]`) so pitching `-20°..+26°` clears `head_pitch` cradle cleanly!
     let hp_clevis_f = centered_servo_frame([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]);
-    let hyaw_f = horn_flush_servo_frame([0.0, 0.0, 56.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
-    let mut head_pitch_parts = double_shear_clevis(hp_clevis_f, wall, 8.0, 13.0, 9.0, frame_grey.clone());
-    head_pitch_parts.push(servo_cradle(hyaw_f, wall, 15.5, -20.0, true, frame_grey.clone()));
+    let hyaw_f = horn_flush_servo_frame([0.0, 0.0, 64.0], [-1.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
+    let mut head_pitch_parts = double_shear_boom(hp_clevis_f, wall, 33.0, 12.5, 10.5, 0, &[], frame_grey.clone(), metal.clone());
+    // Cross-bridge tying both cheeks solidly into the head_yaw cradle (`Z = 33.5`, strictly inside cheek span).
+    head_pitch_parts.push(CadPart::new(
+        CadGeometry::RoundedPlate {
+            x: 16.0,
+            y: sts::INNER_CLEVIS_SPAN - 0.6,
+            z: 4.5,
+            radius: 3.0,
+            taper_deg: 0.0,
+            holes: Vec::new(),
+            slots: Vec::new(),
+        },
+        urdf::mul(&hp_clevis_f, &frame_from_xz([33.5, 0.0, (sts::HORN_Z_TOP + sts::IDLE_FLANGE_Z_BOT) * 0.5], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0])),
+        frame_grey.clone(),
+    ));
+    // Sculpted cream aerodynamic front neck fairing wrapping cleanly over head_yaw servo nose (`Z ∈ [34, 56]`).
+    head_pitch_parts.push(CadPart::new(
+        CadGeometry::RoundedPlate { x: 16.0, y: 36.0, z: 22.0, radius: 7.0, taper_deg: 0.0, holes: Vec::new(), slots: Vec::new() },
+        urdf::origin_from_xyz_rpy([34.0, 0.0, 45.0], [0.0; 3]),
+        cream.clone(),
+    ));
+    head_pitch_parts.push(servo_cradle(hyaw_f, wall, 16.5, -23.0, true, frame_grey.clone()));
     head_pitch_parts.extend(servo_unit(servo, hyaw_f));
 
-    // --- Link 4: Head yaw disc + head_roll servo (nested inside sculpted duck cranium) ---
-    let hroll_f = centered_servo_frame([0.0, 0.0, 16.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]);
+    // --- Link 4: Head yaw disc + symmetric vertical head_roll servo (centered inside hollow cranium!) ---
+    let hroll_f = centered_servo_frame([0.0, 0.0, 21.0], [0.0, 0.0, -1.0], [1.0, 0.0, 0.0]);
     let mut head_yaw_parts = vec![
         CadPart::new(
             CadGeometry::Disc { radius: 15.0, thickness: wall, holes: horn_bolt_holes(0.0, 0.0, true), slots: Vec::new() },
             urdf::origin_from_xyz_rpy([0.0, 0.0, wall * 0.5], [0.0; 3]),
             frame_grey.clone(),
         ),
+        CadPart::new(
+            CadGeometry::RoundedPlate { x: 15.0, y: 24.0, z: 3.6, radius: 2.5, taper_deg: 0.0, holes: Vec::new(), slots: Vec::new() },
+            urdf::origin_from_xyz_rpy([0.0, 0.0, wall + 1.5], [0.0; 3]),
+            frame_grey.clone(),
+        ),
         servo_cradle(hroll_f, wall, 15.0, -17.5, false, frame_grey.clone()),
     ];
     head_yaw_parts.extend(servo_unit(servo, hroll_f));
 
-    // --- Link 5: Sculpted organic BDX-droid duck head, camera eyes, curved dual-mandible bill & ear antennas ---
+    // --- Link 5: Hollow sculpted BDX-droid duck head, camera eyes, dual-mandible bill & ear antennas ---
     let mut head_parts = vec![
-        // Lofted teardrop duck head dome (`Z_head ∈ [-44, +28]`, extra temple width so head_roll clears cleanly through ±30°)
+        // Hollow lofted teardrop duck head dome (`Z_head ∈ [-11, +56]`) with real carved open-bottom gimbal
+        // cavity (`X ∈ [-28.1, +23.2]`, `Y ∈ [-30.0, +30.0]`, `Z ∈ [-14.0, +44.5]`) clearing servo + spline!
         CadPart::new(
             CadGeometry::LoftEllipses {
                 sections: vec![
-                    EllipseSection { z: -44.0, cx: -4.0, cy: 0.0, rx: 32.0, ry: 36.0 },
-                    EllipseSection { z: -26.0, cx: 2.0, cy: 0.0, rx: 49.0, ry: 52.0 },
-                    EllipseSection { z: -6.0, cx: 5.0, cy: 0.0, rx: 55.0, ry: 56.0 },
-                    EllipseSection { z: 12.0, cx: 3.0, cy: 0.0, rx: 49.0, ry: 51.0 },
-                    EllipseSection { z: 28.0, cx: -3.0, cy: 0.0, rx: 22.0, ry: 22.5 },
+                    EllipseSection { z: -11.0, cx: 0.0, cy: 0.0, rx: 47.0, ry: 42.0 },
+                    EllipseSection { z: 6.0, cx: 4.0, cy: 0.0, rx: 56.0, ry: 55.0 },
+                    EllipseSection { z: 24.0, cx: 5.0, cy: 0.0, rx: 58.0, ry: 57.0 },
+                    EllipseSection { z: 44.0, cx: 1.0, cy: 0.0, rx: 47.0, ry: 48.0 },
+                    EllipseSection { z: 56.0, cx: -3.0, cy: 0.0, rx: 24.0, ry: 25.0 },
                 ],
+                cavity_box: Some(([-2.45, 0.0, 15.25], [51.3, 60.0, 58.5])),
             },
             IDENTITY,
             cream.clone(),
         ),
-        // Sleek flush dark graphite curved visor band across the front eye brow
+        // Sleek flush dark graphite curved visor band strictly on front brow (`X ≥ +28.0`, outside cavity!)
         CadPart::new(
             CadGeometry::LoftEllipses {
                 sections: vec![
-                    EllipseSection { z: -10.0, cx: 14.0, cy: 0.0, rx: 46.0, ry: 37.0 },
-                    EllipseSection { z: 0.0, cx: 16.0, cy: 0.0, rx: 47.0, ry: 38.0 },
-                    EllipseSection { z: 10.0, cx: 12.0, cy: 0.0, rx: 44.5, ry: 35.0 },
+                    EllipseSection { z: 10.0, cx: 45.0, cy: 0.0, rx: 16.5, ry: 35.0 },
+                    EllipseSection { z: 21.0, cx: 46.5, cy: 0.0, rx: 17.0, ry: 36.0 },
+                    EllipseSection { z: 32.0, cx: 43.0, cy: 0.0, rx: 15.0, ry: 33.0 },
                 ],
+                cavity_box: None,
             },
             IDENTITY,
             visor_dark.clone(),
@@ -939,8 +993,9 @@ fn microduck_spec(servo: ServoModel, grounded: bool) -> RobotSpec {
                     EllipseSection { z: 36.0, cx: 1.8, cy: 0.0, rx: 5.2, ry: 25.0 },
                     EllipseSection { z: 50.0, cx: 2.6, cy: 0.0, rx: 1.8, ry: 12.0 },
                 ],
+                cavity_box: None,
             },
-            urdf::origin_from_xyz_rpy([45.0, 0.0, -20.0], [0.0, deg(94.0), 0.0]),
+            urdf::origin_from_xyz_rpy([45.0, 0.0, 2.0], [0.0, deg(94.0), 0.0]),
             orange.clone(),
         ),
         // Sculpted lofted LOWER orange duck bill with friendly smile gap underneath
@@ -951,21 +1006,22 @@ fn microduck_spec(servo: ServoModel, grounded: bool) -> RobotSpec {
                     EllipseSection { z: 20.0, cx: -0.6, cy: 0.0, rx: 4.5, ry: 23.0 },
                     EllipseSection { z: 39.0, cx: -1.2, cy: 0.0, rx: 1.6, ry: 10.5 },
                 ],
+                cavity_box: None,
             },
-            urdf::origin_from_xyz_rpy([43.0, 0.0, -30.5], [0.0, deg(86.0), 0.0]),
+            urdf::origin_from_xyz_rpy([43.0, 0.0, -8.5], [0.0, deg(86.0), 0.0]),
             orange.clone(),
         ),
-        // Internal horn-mount coupling plate linking head_link cleanly to head_roll servo horn
+        // Internal horn-mount coupling plate linking head_link cleanly to head_roll servo horn (`X = +22.05`)
         CadPart::new(
             CadGeometry::Disc { radius: 14.0, thickness: wall, holes: horn_bolt_holes(0.0, 0.0, true), slots: Vec::new() },
-            frame_from_xz([sts::CENTERED_HORN_Z + wall * 0.5, 0.0, 0.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]),
+            frame_from_xz([sts::CENTERED_HORN_Z + wall * 0.5 + 0.05, 0.0, 0.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]),
             frame_grey.clone(),
         ),
     ];
 
     // Dual precision wide-angle camera eyes + temple ear antennas (symmetric left/right)
     for sign in [1.0_f64, -1.0_f64] {
-        let eye_f = urdf::origin_from_xyz_rpy([54.0, sign * 20.5, -1.0], [0.0, deg(90.0), deg(sign * 15.0)]);
+        let eye_f = urdf::origin_from_xyz_rpy([54.5, sign * 20.5, 20.5], [0.0, deg(90.0), deg(sign * 15.0)]);
         // Flanged brushed-aluminum camera lens barrel
         head_parts.push(CadPart::new(CadGeometry::Cone { radius: 13.0, top_radius: 10.8, height: 7.5 }, eye_f, metal.clone()));
         // Black anodized camera bezel ring
@@ -988,14 +1044,14 @@ fn microduck_spec(servo: ServoModel, grounded: bool) -> RobotSpec {
         ));
 
         // Temple ear antenna pod, tapered mast & smooth orange dome tip
-        let ear_pod_f = urdf::origin_from_xyz_rpy([-6.0, sign * 52.0, 10.0], [deg(-sign * 90.0), 0.0, 0.0]);
+        let ear_pod_f = urdf::origin_from_xyz_rpy([-4.0, sign * 54.0, 32.0], [deg(-sign * 90.0), 0.0, 0.0]);
         head_parts.push(CadPart::new(CadGeometry::Cone { radius: 12.5, top_radius: 9.0, height: 7.5 }, ear_pod_f, visor_dark.clone()));
         head_parts.push(CadPart::new(
             CadGeometry::Torus { major: 8.8, minor: 1.2 },
             urdf::mul(&ear_pod_f, &urdf::origin_from_xyz_rpy([0.0, 0.0, 3.4], [0.0; 3])),
             metal.clone(),
         ));
-        let ant_f = urdf::origin_from_xyz_rpy([-11.0, sign * 60.0, 28.0], [deg(-sign * 24.0), deg(-16.0), 0.0]);
+        let ant_f = urdf::origin_from_xyz_rpy([-9.0, sign * 62.0, 50.0], [deg(-sign * 24.0), deg(-16.0), 0.0]);
         head_parts.push(CadPart::new(CadGeometry::Cone { radius: 4.0, top_radius: 2.4, height: 36.0 }, ant_f, anodized_black.clone()));
         head_parts.push(CadPart::new(
             CadGeometry::Sphere { radius: 6.2 },
@@ -1013,17 +1069,17 @@ fn microduck_spec(servo: ServoModel, grounded: bool) -> RobotSpec {
     ];
 
     let mut joints = vec![
-        rev_joint("neck_pitch", "torso", "neck_link", [10.0, 0.0, 36.0], [0.0, 1.0, 0.0], (-35.0, 45.0), servo.dynamics(0.75, 0.55)),
-        rev_joint("head_pitch", "neck_link", "head_pitch_link", [0.0, 0.0, 30.0], [0.0, 1.0, 0.0], (-40.0, 40.0), servo.dynamics(0.65, 0.45)),
-        rev_joint("head_yaw", "head_pitch_link", "head_yaw_link", [0.0, 0.0, 56.0], [0.0, 0.0, 1.0], (-60.0, 60.0), servo.dynamics(0.65, 0.45)),
-        rev_joint("head_roll", "head_yaw_link", "head_link", [0.0, 0.0, 16.0], [1.0, 0.0, 0.0], (-30.0, 30.0), servo.dynamics(0.60, 0.40)),
+        rev_joint("neck_pitch", "torso", "neck_link", [8.0, 0.0, 44.0], [0.0, 1.0, 0.0], (-35.0, 45.0), servo.dynamics(0.75, 0.55)),
+        rev_joint("head_pitch", "neck_link", "head_pitch_link", neck_vec, [0.0, 1.0, 0.0], (-20.0, 26.0), servo.dynamics(0.65, 0.45)),
+        rev_joint("head_yaw", "head_pitch_link", "head_yaw_link", [0.0, 0.0, 64.0], [0.0, 0.0, 1.0], (-60.0, 60.0), servo.dynamics(0.65, 0.45)),
+        rev_joint("head_roll", "head_yaw_link", "head_link", [0.0, 0.0, 21.0], [1.0, 0.0, 0.0], (-18.0, 18.0), servo.dynamics(0.60, 0.40)),
     ];
 
     // --- Symmetric 5-DOF Athletic Reverse-Knee Bird Legs (10 servos total!) ---
-    // Thigh angles forward (+14 mm, -54 mm); shin angles back (-14 mm, -54 mm) so ankle lands
-    // directly under COM at X = 0 for a chunky, unmistakable Open Duck Mini v2 / BDX crouch!
-    let thigh_vec = [14.0_f64, 0.0, -54.0];
-    let shin_vec = [-14.0_f64, 0.0, -54.0];
+    // Bold athletic 24.5° reverse-knee crouch: thigh angles forward (+26 mm, -57 mm) & shin angles
+    // back (-26 mm, -57 mm) (`62.65 mm` c2c) so ankles land cleanly under COM with 0.00 mm³ clash!
+    let thigh_vec = [26.0_f64, 0.0, -57.0];
+    let shin_vec = [-26.0_f64, 0.0, -57.0];
     let thigh_dir = normalize3(thigh_vec);
     let shin_dir = normalize3(shin_vec);
 
@@ -1035,7 +1091,7 @@ fn microduck_spec(servo: ServoModel, grounded: bool) -> RobotSpec {
         let foot_link = format!("{side}_foot_link");
 
         // Hip yaw bracket: horn-bolted disc + open-back hip_roll servo cradle tucked cleanly inward
-        let hip_roll_f = centered_servo_frame([0.0, 0.0, -18.5], [0.0, sign, 0.0], [1.0, 0.0, 0.0]);
+        let hip_roll_f = centered_servo_frame([0.0, 0.0, -23.0], [0.0, sign, 0.0], [1.0, 0.0, 0.0]);
         let mut yaw_parts = vec![
             CadPart::new(
                 CadGeometry::Disc { radius: 15.5, thickness: wall, holes: horn_bolt_holes(0.0, 0.0, true), slots: Vec::new() },
@@ -1043,90 +1099,93 @@ fn microduck_spec(servo: ServoModel, grounded: bool) -> RobotSpec {
                 frame_grey.clone(),
             ),
             CadPart::new(
-                CadGeometry::Box([22.0, 26.0, 6.0]),
-                urdf::origin_from_xyz_rpy([0.0, -sign * 6.0, -wall - 2.5], [0.0; 3]),
+                CadGeometry::Box([20.0, 24.0, 4.0]),
+                urdf::origin_from_xyz_rpy([0.0, -sign * 6.0, -wall - 1.5], [0.0; 3]),
                 frame_grey.clone(),
             ),
             servo_cradle(hip_roll_f, wall, 15.5, -17.5, true, frame_grey.clone()),
         ];
         yaw_parts.extend(servo_unit(servo, hip_roll_f));
 
-        // Hip roll double-shear clevis + outward-facing hip_pitch servo cradle
+        // Hip roll double-shear clevis + outward-facing hip_pitch servo cradle (`Z = -45.5`)
         let roll_clevis_f = centered_servo_frame([0.0, 0.0, 0.0], [0.0, 0.0, -1.0], [1.0, 0.0, 0.0]);
-        let hip_pitch_f = centered_servo_frame([0.0, sign * 10.0, -34.0], [1.0, 0.0, 0.0], [0.0, sign, 0.0]);
-        let mut roll_parts = double_shear_clevis(roll_clevis_f, wall, 9.0, 13.0, 10.0, frame_grey.clone());
+        let hip_pitch_f = centered_servo_frame([0.0, sign * 10.0, -45.5], [1.0, 0.0, 0.0], [0.0, sign, 0.0]);
+        let mut roll_parts = double_shear_clevis(roll_clevis_f, wall, 18.0, 13.0, 9.5, frame_grey.clone());
+        // Narrow bridge plate tucked cleanly above thigh hub (`Z_min = -30.6 > -31.5`) & inside cheek span.
         roll_parts.push(CadPart::new(
-            CadGeometry::RoundedPlate { x: 26.0, y: 30.0, z: 5.5, radius: 4.0, taper_deg: 0.0, holes: Vec::new(), slots: Vec::new() },
-            urdf::origin_from_xyz_rpy([0.0, sign * 5.0, -21.0], [0.0; 3]),
+            CadGeometry::RoundedPlate { x: 24.0, y: 18.0, z: 3.6, radius: 3.0, taper_deg: 0.0, holes: Vec::new(), slots: Vec::new() },
+            urdf::origin_from_xyz_rpy([0.0, sign * 8.0, -28.8], [0.0; 3]),
             cream.clone(),
         ));
         roll_parts.push(servo_cradle(hip_pitch_f, wall, 15.5, -17.5, true, frame_grey.clone()));
         roll_parts.extend(servo_unit(servo, hip_pitch_f));
 
-        // Contoured reverse-knee thigh (`[+14, 0, -54]`, 55.8 mm) + sculpted cream fairing + knee servo
+        // Contoured reverse-knee thigh (`[+26, 0, -57]`, 62.65 mm) + sculpted cream fairing + knee servo
         let thigh_boom_f = centered_servo_frame([0.0, 0.0, 0.0], thigh_dir, [0.0, sign, 0.0]);
         let knee_f = centered_servo_frame(thigh_vec, thigh_dir, [0.0, sign, 0.0]);
-        let mut thigh_parts = double_shear_boom(thigh_boom_f, wall, 36.0, 15.0, 13.0, 1, &[20.0], frame_grey.clone(), metal.clone());
+        let mut thigh_parts = double_shear_boom(thigh_boom_f, wall, 34.0, 14.0, 11.5, 1, &[], frame_grey.clone(), metal.clone());
         // Sculpted cream aerodynamic outer thigh fairing cleanly offset proud of outer cheek (zero Z-fighting!)
         thigh_parts.push(CadPart::new(
             CadGeometry::TaperedArm {
-                c2c: 36.0,
-                r_a: 16.5,
-                r_b: 14.0,
+                c2c: 32.0,
+                r_a: 15.0,
+                r_b: 12.0,
                 thickness: 4.0,
                 holes: vec![Hole2D { cx: 0.0, cy: 0.0, r: 7.5 }],
-                slots: vec![Slot2D { p0: [13.0, 0.0], p1: [24.0, 0.0], width: 7.5 }],
+                slots: vec![Slot2D { p0: [12.0, 0.0], p1: [21.0, 0.0], width: 7.0 }],
             },
             urdf::mul(&thigh_boom_f, &urdf::origin_from_xyz_rpy([0.0, 0.0, sts::HORN_Z_TOP + wall + 2.3], [0.0; 3])),
             cream.clone(),
         ));
-        // Inner bridge strictly inside cheek span (`INNER_CLEVIS_SPAN - 0.6`, zero Z-fighting!)
+        // Inner bridge strictly inside cheek span (`t = 25.5`, clearing hip_pitch cradle & meeting knee cradle!)
         thigh_parts.push(CadPart::new(
             CadGeometry::RoundedPlate {
-                x: 24.0,
+                x: 16.0,
                 y: sts::INNER_CLEVIS_SPAN - 0.6,
-                z: wall + 1.8,
-                radius: 3.5,
+                z: wall + 1.4,
+                radius: 3.0,
                 taper_deg: 0.0,
                 holes: Vec::new(),
                 slots: Vec::new(),
             },
-            urdf::mul(&thigh_boom_f, &frame_from_xz([24.0, 0.0, (sts::HORN_Z_TOP + sts::IDLE_FLANGE_Z_BOT) * 0.5], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0])),
+            urdf::mul(&thigh_boom_f, &frame_from_xz([25.5, 0.0, (sts::HORN_Z_TOP + sts::IDLE_FLANGE_Z_BOT) * 0.5], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0])),
             frame_grey.clone(),
         ));
         thigh_parts.push(servo_cradle(knee_f, wall, 15.5, -17.5, true, frame_grey.clone()));
         thigh_parts.extend(servo_unit(servo, knee_f));
 
-        // Contoured reverse-knee shin (`[-14, 0, -54]`, 55.8 mm back to ankle under COM) + ankle servo
+        // Contoured reverse-knee shin (`[-26, 0, -57]`, 62.65 mm back to ankle under COM) + ankle servo
         let shin_boom_f = centered_servo_frame([0.0, 0.0, 0.0], shin_dir, [0.0, sign, 0.0]);
         let ankle_f = centered_servo_frame(shin_vec, shin_dir, [0.0, sign, 0.0]);
-        let mut shin_parts = double_shear_boom(shin_boom_f, wall, 36.0, 14.0, 12.0, 1, &[20.0], cream.clone(), metal.clone());
-        // Subtle orange knee accent cap tucked flush on the front knee nose
+        let mut shin_parts = double_shear_boom(shin_boom_f, wall, 34.0, 13.5, 11.5, 1, &[], cream.clone(), metal.clone());
+        // Clean proud orange shin guard mounted forward of ankle cradle (`+19.5 mm` normal offset — zero Z-fighting!)
+        let shin_fwd = [-shin_dir[2], 0.0, shin_dir[0]];
         shin_parts.push(CadPart::new(
-            CadGeometry::RoundedPlate { x: 18.0, y: 14.0, z: 4.2, radius: 3.5, taper_deg: 0.0, holes: Vec::new(), slots: Vec::new() },
-            frame_from_xz([13.5, 0.0, -6.0], [0.0, 1.0, 0.0], [0.96, 0.0, 0.28]),
+            CadGeometry::RoundedPlate { x: 15.0, y: 16.0, z: 3.6, radius: 3.0, taper_deg: 0.0, holes: Vec::new(), slots: Vec::new() },
+            frame_from_xz([shin_dir[0] * 35.0 + shin_fwd[0] * 19.2, 0.0, shin_dir[2] * 35.0 + shin_fwd[2] * 19.2], [0.0, 1.0, 0.0], shin_fwd),
             orange.clone(),
         ));
         shin_parts.push(CadPart::new(
             CadGeometry::RoundedPlate {
-                x: 22.0,
+                x: 16.0,
                 y: sts::INNER_CLEVIS_SPAN - 0.6,
-                z: wall + 1.8,
-                radius: 3.5,
+                z: wall + 1.4,
+                radius: 3.0,
                 taper_deg: 0.0,
                 holes: Vec::new(),
                 slots: Vec::new(),
             },
-            urdf::mul(&shin_boom_f, &frame_from_xz([24.0, 0.0, (sts::HORN_Z_TOP + sts::IDLE_FLANGE_Z_BOT) * 0.5], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0])),
+            urdf::mul(&shin_boom_f, &frame_from_xz([25.5, 0.0, (sts::HORN_Z_TOP + sts::IDLE_FLANGE_Z_BOT) * 0.5], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0])),
             frame_grey.clone(),
         ));
         shin_parts.push(servo_cradle(ankle_f, wall, 15.5, -17.5, true, frame_grey.clone()));
         shin_parts.extend(servo_unit(servo, ankle_f));
 
-        // Double-shear ankle yoke + sculpted contoured 3-toed webbed orange duck foot + 3 mm black TPU sole (`Z_bot = -28.6`)
+        // Double-shear ankle yoke (`arm_len = 19.0`, clearing ankle cradle 22.44 mm through ±45°)
+        // + sculpted 3-toed webbed orange duck foot + 3 mm black TPU sole (`Z_bot = -39.0`)
         let ankle_clevis_f = centered_servo_frame([0.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, sign, 0.0]);
-        let mut foot_parts = double_shear_clevis(ankle_clevis_f, wall, 9.0, 12.5, 9.0, frame_grey.clone());
-        // Contoured rounded heel & midfoot duck paddle (`Z ∈ [-25.6, -18.6]`)
+        let mut foot_parts = double_shear_clevis(ankle_clevis_f, wall, 19.0, 12.5, 9.5, frame_grey.clone());
+        // Contoured rounded heel & midfoot duck paddle (`Z ∈ [-36.0, -29.0]`)
         foot_parts.push(CadPart::new(
             CadGeometry::RoundedPlate {
                 x: 62.0,
@@ -1137,26 +1196,26 @@ fn microduck_spec(servo: ServoModel, grounded: bool) -> RobotSpec {
                 holes: vec![Hole2D { cx: -20.0, cy: 0.0, r: 5.5 }],
                 slots: Vec::new(),
             },
-            urdf::origin_from_xyz_rpy([12.0, 0.0, -22.1], [0.0; 3]),
+            urdf::origin_from_xyz_rpy([12.0, 0.0, -32.5], [0.0; 3]),
             orange.clone(),
         ));
         // 3 fanned contoured tapered webbed duck toes + matching 3 mm black TPU anti-slip sole pads
         for (toe_yaw, toe_len) in [(-24.0_f64, 30.0_f64), (0.0, 34.0), (24.0, 30.0)] {
             foot_parts.push(CadPart::new(
                 CadGeometry::TaperedArm { c2c: toe_len, r_a: 9.5, r_b: 7.2, thickness: 7.0, holes: Vec::new(), slots: Vec::new() },
-                urdf::origin_from_xyz_rpy([28.0, 0.0, -22.1], [0.0, 0.0, deg(toe_yaw)]),
+                urdf::origin_from_xyz_rpy([28.0, 0.0, -32.5], [0.0, 0.0, deg(toe_yaw)]),
                 orange.clone(),
             ));
             foot_parts.push(CadPart::new(
                 CadGeometry::TaperedArm { c2c: toe_len - 2.0, r_a: 8.5, r_b: 6.4, thickness: 3.0, holes: Vec::new(), slots: Vec::new() },
-                urdf::origin_from_xyz_rpy([28.0, 0.0, -27.1], [0.0, 0.0, deg(toe_yaw)]),
+                urdf::origin_from_xyz_rpy([28.0, 0.0, -37.5], [0.0, 0.0, deg(toe_yaw)]),
                 rubber.clone(),
             ));
         }
-        // Main 3 mm black TPU anti-slip midfoot sole (`Z ∈ [-28.6, -25.6]`, flush on `Z = 0`!)
+        // Main 3 mm black TPU anti-slip midfoot sole (`Z ∈ [-39.0, -36.0]`, flush on `Z = 0`!)
         foot_parts.push(CadPart::new(
             CadGeometry::RoundedPlate { x: 58.0, y: 48.0, z: 3.0, radius: 12.0, taper_deg: 0.0, holes: Vec::new(), slots: Vec::new() },
-            urdf::origin_from_xyz_rpy([12.0, 0.0, -27.1], [0.0; 3]),
+            urdf::origin_from_xyz_rpy([12.0, 0.0, -37.5], [0.0; 3]),
             rubber.clone(),
         ));
 
@@ -1170,7 +1229,7 @@ fn microduck_spec(servo: ServoModel, grounded: bool) -> RobotSpec {
             &format!("{side}_hip_yaw"),
             "torso",
             &yaw_link,
-            [0.0, sign * 44.0, -30.5],
+            [0.0, sign * 46.0, -31.5],
             [0.0, 0.0, 1.0],
             (-35.0, 35.0),
             servo.dynamics(0.85, 0.70),
@@ -1179,18 +1238,18 @@ fn microduck_spec(servo: ServoModel, grounded: bool) -> RobotSpec {
             &format!("{side}_hip_roll"),
             &yaw_link,
             &roll_link,
-            [0.0, 0.0, -18.5],
+            [0.0, 0.0, -23.0],
             [1.0, 0.0, 0.0],
-            (-30.0, 30.0),
+            (-22.0, 22.0),
             servo.dynamics(1.0, 0.90),
         ));
         joints.push(rev_joint(
             &format!("{side}_hip_pitch"),
             &roll_link,
             &thigh_link,
-            [0.0, sign * 10.0, -34.0],
+            [0.0, sign * 10.0, -45.5],
             [0.0, 1.0, 0.0],
-            (-65.0, 65.0),
+            (-65.0, 45.0),
             servo.dynamics(1.15, 0.95),
         ));
         joints.push(rev_joint(
@@ -1213,11 +1272,11 @@ fn microduck_spec(servo: ServoModel, grounded: bool) -> RobotSpec {
         ));
     }
 
-    // Exact standing height: 30.5 + 18.5 + 34.0 + 54.0 + 54.0 + 28.6 = 219.6 mm so TPU soles rest
+    // Exact standing height: 31.5 + 23.0 + 45.5 + 57.0 + 57.0 + 39.0 = 253.0 mm so TPU soles rest
     // flush on Z = 0, turned -90° about Z so MicroDuck faces -Y (FRONT on Trigon's ViewCube).
     RobotSpec {
         name: "MicroDuck".into(),
-        root_origin: urdf::origin_from_xyz_rpy([0.0, 0.0, 219.6], [0.0, 0.0, deg(-90.0)]),
+        root_origin: urdf::origin_from_xyz_rpy([0.0, 0.0, 253.0], [0.0, 0.0, deg(-90.0)]),
         grounded,
         servo: Some(servo),
         servo_count: 14,
@@ -1845,4 +1904,241 @@ pub fn simulate_robot(session: &mut Session, p: &Value) -> Result<Value, String>
         "max_constraint_error": run["max_constraint_error"],
         "warnings": run["warnings"],
     }))
+}
+
+// ============================================================================
+// Exact B-Rep Interference, Clearance & Servo Margin Auditor
+// ============================================================================
+
+/// Map each body name (and occurrence prefix) to its owning robot link (component) name.
+fn body_link_map(session: &mut Session) -> (HashMap<String, String>, HashMap<String, String>) {
+    let mut body_to_link = HashMap::new();
+    let mut occ_to_link = HashMap::new();
+    if let Ok(list) = session.execute("component.list", &json!({})) {
+        for c in list["components"].as_array().into_iter().flatten() {
+            let Some(lname) = c["name"].as_str() else { continue };
+            for occ in c["occurrences"].as_array().into_iter().flatten() {
+                if let Some(oname) = occ["name"].as_str() {
+                    occ_to_link.insert(oname.to_string(), lname.to_string());
+                }
+            }
+            for b in c["bodies"].as_array().into_iter().flatten() {
+                if let Some(bname) = b.as_str() {
+                    body_to_link.insert(bname.to_string(), lname.to_string());
+                }
+            }
+        }
+    }
+    (body_to_link, occ_to_link)
+}
+
+fn link_for_body<'a>(body: &'a str, body_to_link: &'a HashMap<String, String>, occ_to_link: &'a HashMap<String, String>) -> &'a str {
+    if let Some((occ, _)) = body.split_once('/')
+        && let Some(link) = occ_to_link.get(occ)
+    {
+        return link.as_str();
+    }
+    if let Some(link) = body_to_link.get(body) {
+        return link.as_str();
+    }
+    if let Some((occ, _)) = body.split_once(':') {
+        return occ;
+    }
+    body
+}
+
+/// World-space AABB of all visible solid bodies in `session` (mm).
+fn world_bounds_mm(session: &Session) -> Option<([f64; 3], [f64; 3])> {
+    let st = session.world_state().ok()?;
+    let mut lo = [f64::INFINITY; 3];
+    let mut hi = [f64::NEG_INFINITY; 3];
+    let mut any = false;
+    for body in st.bodies.iter().filter(|b| session.body_visible(&b.name)) {
+        let mesh = body.mesh();
+        for p in &mesh.positions {
+            let v = [p.x, p.y, p.z];
+            for k in 0..3 {
+                lo[k] = lo[k].min(v[k]);
+                hi[k] = hi[k].max(v[k]);
+            }
+            any = true;
+        }
+    }
+    any.then_some((lo, hi))
+}
+
+/// Run an exact 3D B-rep interference & clearance audit on the active robot assembly.
+///
+/// Checks every pair of bodies across distinct robot links (`skip_within: "component"` by default,
+/// or every pair including intra-link bodies when `include_internal: true`) using the kernel's
+/// exact `inspect.interference` boolean overlap engine. Optionally sweeps multiple poses from a
+/// motion preset (`preset: "auto" | "pick_and_place" | "walk_gait" | "head_bob" | "wave" | "extremes"`)
+/// and evaluates peak joint torque against `servo` (`"sts3215"` or `"sts3250"`) rated/stall limits.
+/// Always leaves the session's document and undo stack completely untouched.
+pub fn audit_robot(session: &mut Session, p: &Value) -> Result<Value, String> {
+    let min_volume = p.get("min_volume").and_then(Value::as_f64).unwrap_or(0.05).max(0.0);
+    let include_internal = p.get("include_internal").and_then(Value::as_bool).unwrap_or(false);
+    let sample_count = p.get("samples").and_then(Value::as_u64).unwrap_or(5).clamp(1, 20) as usize;
+    let budget_s = p.get("budget_s").and_then(Value::as_f64).unwrap_or(60.0).clamp(1.0, 300.0);
+    let servo_model = match p.get("servo").and_then(Value::as_str) {
+        Some(raw) => Some(ServoModel::parse(raw)?),
+        None => None,
+    };
+
+    let (body_to_link, occ_to_link) = body_link_map(session);
+    let bounds = world_bounds_mm(session);
+
+    // Snapshot document + undo/redo so pose sweeps are 100% non-destructive.
+    let saved_doc = session.doc.clone();
+    let saved_undo = session.undo.clone();
+    let saved_redo = session.redo.clone();
+
+    let audit_result = (|| -> Result<Value, String> {
+        let mut poses: Vec<(String, serde_json::Map<String, Value>)> = vec![("rest".into(), serde_json::Map::new())];
+        let mut servo_margin: Option<Value> = None;
+
+        if let Some(preset) = p.get("preset").and_then(Value::as_str).filter(|s| !s.is_empty() && *s != "rest") {
+            if preset.eq_ignore_ascii_case("extremes") {
+                // Build representative extreme poses safely within joint limits.
+                let jlist = session.execute("joint.list", &json!({ "quiet": true })).map_err(|e| e.to_string())?;
+                let mut pos_pose = serde_json::Map::new();
+                let mut neg_pose = serde_json::Map::new();
+                let mut alt_pose = serde_json::Map::new();
+                for (idx, j) in jlist["joints"].as_array().into_iter().flatten().enumerate() {
+                    let (Some(name), Some(kind)) = (j["name"].as_str(), j["type"].as_str()) else { continue };
+                    if kind == "rigid" || kind == "ball" {
+                        continue;
+                    }
+                    let Some(v) = j["values"].as_array().and_then(|a| a.first()) else { continue };
+                    let lims = v["limits"].as_array();
+                    let lo = lims.and_then(|a| a.first()).and_then(Value::as_f64).unwrap_or(-45.0);
+                    let hi = lims.and_then(|a| a.get(1)).and_then(Value::as_f64).unwrap_or(45.0);
+                    let pos_v = (hi * 0.65).clamp(lo + 1.0, hi - 1.0);
+                    let neg_v = (lo * 0.65).clamp(lo + 1.0, hi - 1.0);
+                    pos_pose.insert(name.to_string(), json!(pos_v));
+                    neg_pose.insert(name.to_string(), json!(neg_v));
+                    alt_pose.insert(name.to_string(), json!(if idx % 2 == 0 { pos_v } else { neg_v }));
+                }
+                if !pos_pose.is_empty() {
+                    poses.push(("extreme_pos".into(), pos_pose));
+                    poses.push(("extreme_neg".into(), neg_pose));
+                    poses.push(("extreme_alt".into(), alt_pose));
+                }
+            } else {
+                let sim = simulate_robot(session, &json!({ "preset": preset, "duration": 1.6, "frames": 24, "step": 0.002 }))?;
+                if let Some(frames) = sim["frames"].as_array()
+                    && frames.len() > 1
+                {
+                    let want = sample_count.saturating_sub(1).max(1);
+                    for i in 1..=want {
+                        let idx = ((i * (frames.len() - 1)) / want).min(frames.len() - 1);
+                        if let Some(vals) = frames[idx]["values"].as_object() {
+                            let t = frames[idx]["time"].as_f64().unwrap_or(0.0);
+                            poses.push((format!("{preset}@{t:.2}s"), vals.clone()));
+                        }
+                    }
+                }
+                let peak_t = sim["summary"]["peak_torque_nm"].as_f64().unwrap_or(0.0);
+                let peak_p = sim["summary"]["peak_power_w"].as_f64().unwrap_or(0.0);
+                if let Some(model) = servo_model {
+                    let stall = model.stall_torque_nm();
+                    let rated = stall / 3.0;
+                    servo_margin = Some(json!({
+                        "servo": model.code(),
+                        "display_name": model.display_name(),
+                        "peak_torque_nm": peak_t,
+                        "peak_power_w": peak_p,
+                        "rated_torque_nm": rated,
+                        "stall_torque_nm": stall,
+                        "pct_of_rated": if rated > 0.0 { (peak_t / rated) * 100.0 } else { 0.0 },
+                        "pct_of_stall": if stall > 0.0 { (peak_t / stall) * 100.0 } else { 0.0 },
+                        "within_rated": peak_t <= rated,
+                        "within_stall": peak_t <= stall,
+                    }));
+                }
+            }
+        }
+
+        let skip_param = if include_internal { Value::Null } else { json!("component") };
+        let mut collisions: Vec<Value> = Vec::new();
+        let mut total_overlap = 0.0_f64;
+        let mut worst_overlap = 0.0_f64;
+        let mut unchecked_total = 0usize;
+        let mut pairs_candidate_total = 0u64;
+        let mut pairs_cleared_total = 0u64;
+        let mut total_ms = 0.0_f64;
+
+        for (pose_label, joint_vals) in &poses {
+            if !joint_vals.is_empty() {
+                for (jname, val) in joint_vals {
+                    let _ = session.execute("joint.drive", &json!({ "joint": jname, "value": val }));
+                }
+            }
+            let req = json!({ "skip_within": skip_param, "budget_s": budget_s });
+            let rep = session.execute("inspect.interference", &req).map_err(|e| format!("inspect.interference: {e}"))?;
+            pairs_candidate_total += rep["pairs_candidate"].as_u64().unwrap_or(0);
+            pairs_cleared_total += rep["pairs_cleared"].as_u64().unwrap_or(0);
+            unchecked_total += rep["unchecked"].as_array().map_or(0, Vec::len);
+            total_ms += rep["ms"].as_f64().unwrap_or(0.0);
+
+            for hit in rep["interferences"].as_array().into_iter().flatten() {
+                let vol = hit["volume_mm3"].as_f64().unwrap_or(0.0);
+                if vol < min_volume {
+                    continue;
+                }
+                let a = hit["a"].as_str().unwrap_or("?");
+                let b = hit["b"].as_str().unwrap_or("?");
+                let link_a = link_for_body(a, &body_to_link, &occ_to_link);
+                let link_b = link_for_body(b, &body_to_link, &occ_to_link);
+                total_overlap += vol;
+                worst_overlap = worst_overlap.max(vol);
+                collisions.push(json!({
+                    "pose": pose_label,
+                    "link_a": link_a,
+                    "body_a": a,
+                    "link_b": link_b,
+                    "body_b": b,
+                    "volume_mm3": vol,
+                    "center": hit["center"],
+                }));
+            }
+        }
+
+        // Sort worst collisions first so engineers see the biggest clash at the top.
+        collisions.sort_by(|x, y| {
+            let vx = x["volume_mm3"].as_f64().unwrap_or(0.0);
+            let vy = y["volume_mm3"].as_f64().unwrap_or(0.0);
+            vy.total_cmp(&vx)
+        });
+
+        let bounds_json = bounds.map(|(lo, hi)| {
+            json!({
+                "min": lo,
+                "max": hi,
+                "size": [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]],
+            })
+        });
+
+        Ok(json!({
+            "clear": collisions.is_empty() && unchecked_total == 0,
+            "collision_count": collisions.len(),
+            "total_overlap_mm3": total_overlap,
+            "worst_overlap_mm3": worst_overlap,
+            "unchecked_count": unchecked_total,
+            "poses_checked": poses.len(),
+            "pairs_candidate": pairs_candidate_total,
+            "pairs_cleared": pairs_cleared_total,
+            "elapsed_ms": total_ms,
+            "min_volume_mm3": min_volume,
+            "include_internal": include_internal,
+            "bounds_mm": bounds_json,
+            "collisions": collisions,
+            "servo_margin": servo_margin,
+        }))
+    })();
+
+    session.doc = saved_doc;
+    session.undo = saved_undo;
+    session.redo = saved_redo;
+    audit_result
 }

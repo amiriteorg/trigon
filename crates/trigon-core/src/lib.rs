@@ -435,6 +435,7 @@ impl Core {
             "trigon.robot_reach" => robots::reach_robot(&mut self.session, params),
             "trigon.robot_run" => self.robot_run(params),
             "trigon.robot_pose" => self.robot_pose(params),
+            "trigon.robot_audit" => robots::audit_robot(&mut self.session, params),
             "trigon.convert_mesh" => self.convert_mesh(params),
             "trigon.motion_pose" => self.motion_pose(params),
             "trigon.motion_rest" => Ok(self.motion_rest()),
@@ -6850,6 +6851,46 @@ mod tests {
         let studio = core.studio.as_ref().ok_or("expected studio materials from URDF")?;
         if studio.assignments.len() < 2 {
             return Err(format!("expected URDF colors applied, got {:?}", studio.assignments));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn so101_is_collision_free_across_motion_sweeps_and_servos() -> Result<(), String> {
+        for (servo, preset) in [("sts3215", "pick_and_place"), ("sts3250", "pick_and_place"), ("sts3250", "wave")] {
+            let mut core = Core::default();
+            core.execute("trigon.robot_build", &json!({ "preset": "so-101", "servo": servo }))?;
+            let audit = core.execute("trigon.robot_audit", &json!({ "preset": preset, "servo": servo, "samples": 5 }))?;
+            if audit["clear"] != json!(true) || audit["collision_count"] != json!(0) || audit["unchecked_count"] != json!(0) {
+                return Err(format!("SO-101 ({servo}, {preset}) failed zero-collision audit: {audit}"));
+            }
+            if audit["servo_margin"]["within_rated"] != json!(true) {
+                return Err(format!("SO-101 ({servo}, {preset}) exceeded rated servo torque: {}", audit["servo_margin"]));
+            }
+            let min_z = audit["bounds_mm"]["min"][2].as_f64().unwrap_or(999.0);
+            if min_z.abs() > 0.5 {
+                return Err(format!("SO-101 ({servo}) not flush on Z=0: min_z={min_z}"));
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn microduck_is_collision_free_across_motion_sweeps_and_extremes() -> Result<(), String> {
+        for (servo, preset) in [("sts3215", "walk_gait"), ("sts3250", "walk_gait"), ("sts3250", "head_bob"), ("sts3250", "extremes")] {
+            let mut core = Core::default();
+            core.execute("trigon.robot_build", &json!({ "preset": "microduck", "servo": servo }))?;
+            let audit = core.execute("trigon.robot_audit", &json!({ "preset": preset, "servo": servo, "samples": 5 }))?;
+            if audit["clear"] != json!(true) || audit["collision_count"] != json!(0) || audit["unchecked_count"] != json!(0) {
+                return Err(format!("MicroDuck ({servo}, {preset}) failed zero-collision audit: {audit}"));
+            }
+            if preset != "extremes" && audit["servo_margin"]["within_rated"] != json!(true) {
+                return Err(format!("MicroDuck ({servo}, {preset}) exceeded rated servo torque: {}", audit["servo_margin"]));
+            }
+            let min_z = audit["bounds_mm"]["min"][2].as_f64().unwrap_or(999.0);
+            if min_z.abs() > 0.5 {
+                return Err(format!("MicroDuck ({servo}) not flush on Z=0: min_z={min_z}"));
+            }
         }
         Ok(())
     }

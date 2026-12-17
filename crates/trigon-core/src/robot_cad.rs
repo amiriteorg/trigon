@@ -318,9 +318,12 @@ pub enum CadGeometry {
         holes: Vec<Hole2D>,
         slots: Vec<Slot2D>,
     },
-    /// Organic B-rep loft across ordered horizontal elliptical cross-sections (XY sketches at `z`).
+    /// Organic B-rep loft across ordered horizontal elliptical cross-sections (XY sketches at `z`),
+    /// with an optional carved internal rectangular cavity `([cx, cy, cz], [sx, sy, sz])` for real
+    /// hollow 3D-printable enclosures (e.g., MicroDuck's head shell housing internal gimbal servos).
     LoftEllipses {
         sections: Vec<EllipseSection>,
+        cavity_box: Option<([f64; 3], [f64; 3])>,
     },
 }
 
@@ -443,13 +446,19 @@ impl CadPart {
                     sl.width *= s;
                 }
             }
-            CadGeometry::LoftEllipses { sections } => {
+            CadGeometry::LoftEllipses { sections, cavity_box } => {
                 for sec in sections {
                     sec.z *= s;
                     sec.cx *= s;
                     sec.cy *= s;
                     sec.rx *= s;
                     sec.ry *= s;
+                }
+                if let Some((c, sz)) = cavity_box {
+                    for k in 0..3 {
+                        c[k] *= s;
+                        sz[k] *= s;
+                    }
                 }
             }
         }
@@ -667,7 +676,7 @@ pub fn double_shear_clevis(servo_frame: Frame, wall: f64, arm_len: f64, r_pivot:
             z: wall + 1.2,
             radius: 3.0,
             taper_deg: 0.0,
-            holes: vec![Hole2D { cx: 0.0, cy: 0.0, r: (r_end * 0.40).clamp(2.8, 6.0) }],
+            holes: vec![Hole2D { cx: 0.0, cy: 0.0, r: (r_end * 0.46).clamp(3.0, 6.0) }],
             slots: Vec::new(),
         },
         web_frame,
@@ -719,14 +728,27 @@ pub fn double_shear_boom(
         }
     }
 
+    // Only drill M3 tie-rod spacer holes where the spacer falls outside every lightening slot
+    // (avoiding even-odd inner islands in solid.extrude!).
     let mut front_holes = horn_bolt_holes(0.0, 0.0, true);
     let mut rear_holes = vec![Hole2D { cx: 0.0, cy: 0.0, r: sts::IDLE_BORE_R }];
+    let hits_slot = |sx: f64| -> bool {
+        slots.iter().any(|sl| {
+            let lo = sl.p0[0].min(sl.p1[0]) - sl.width * 0.5 - sts::M3_CLEARANCE_R - 0.8;
+            let hi = sl.p0[0].max(sl.p1[0]) + sl.width * 0.5 + sts::M3_CLEARANCE_R + 0.8;
+            sx >= lo && sx <= hi
+        })
+    };
+    let mut placed_spacers = Vec::new();
     for &sx in spacer_xs {
-        front_holes.push(Hole2D { cx: sx, cy: 0.0, r: sts::M3_CLEARANCE_R });
-        rear_holes.push(Hole2D { cx: sx, cy: 0.0, r: sts::M3_CLEARANCE_R });
+        if !hits_slot(sx) && sx > r_a + 2.0 && sx < cheek_len + r_b - 4.0 {
+            front_holes.push(Hole2D { cx: sx, cy: 0.0, r: sts::M3_CLEARANCE_R });
+            rear_holes.push(Hole2D { cx: sx, cy: 0.0, r: sts::M3_CLEARANCE_R });
+            placed_spacers.push(sx);
+        }
     }
 
-    let mut parts = Vec::with_capacity(2 + spacer_xs.len());
+    let mut parts = Vec::with_capacity(2 + placed_spacers.len());
     parts.push(CadPart::new(
         CadGeometry::TaperedArm { c2c: cheek_len, r_a, r_b, thickness: wall, holes: front_holes, slots: slots.clone() },
         urdf::mul(&servo_frame, &urdf::origin_from_xyz_rpy([0.0, 0.0, z_front], [0.0; 3])),
@@ -737,7 +759,7 @@ pub fn double_shear_boom(
         urdf::mul(&servo_frame, &urdf::origin_from_xyz_rpy([0.0, 0.0, z_rear], [0.0; 3])),
         cheek_finish,
     ));
-    for &sx in spacer_xs {
+    for sx in placed_spacers {
         parts.push(CadPart::new(
             CadGeometry::Cylinder { radius: 3.4, length: clear_span + 0.4 },
             urdf::mul(&servo_frame, &urdf::origin_from_xyz_rpy([sx, 0.0, z_mid], [0.0; 3])),
@@ -786,6 +808,18 @@ pub fn execute_cad_geometry(
     };
 
     let name = fresh(link_name);
+    let extrude_one = |s: &mut Session, params: Value| -> Result<(), String> {
+        let before = s.world_state().map(|w| w.bodies.len()).unwrap_or(0);
+        s.execute("solid.extrude", &params).map_err(|e| format!("solid.extrude: {e}"))?;
+        let after = s.world_state().map(|w| w.bodies.len()).unwrap_or(0);
+        if after != before + 1 {
+            return Err(format!(
+                "solid.extrude for {name} produced {} bodies (expected 1; overlapping cutout/island?)",
+                after.saturating_sub(before)
+            ));
+        }
+        Ok(())
+    };
     match geometry {
         CadGeometry::Box([x, y, z]) => {
             run(
@@ -843,7 +877,7 @@ pub fn execute_cad_geometry(
             if tapered {
                 ext["taper"] = json!(format!("{taper_deg} deg"));
             }
-            run(session, "solid.extrude", ext)?;
+            extrude_one(session, ext)?;
         }
         CadGeometry::ServoPocketCradle { pocket_x, pocket_y, wall, depth, rear_slot_y } => {
             let sk = next_sketch();
@@ -882,11 +916,7 @@ pub fn execute_cad_geometry(
                 run(session, "sketch.rectangle.rounded", json!({ "p0": [-hx, -hy], "p1": [hx, hy], "radius": 1.6 }))?;
             }
             run(session, "sketch.finish", json!({}))?;
-            run(
-                session,
-                "solid.extrude",
-                json!({ "sketch": sk, "distance": depth, "direction": "symmetric", "operation": "new", "body_name": name }),
-            )?;
+            extrude_one(session, json!({ "sketch": sk, "distance": depth, "direction": "symmetric", "operation": "new", "body_name": name }))?;
         }
         CadGeometry::RibbedHeatsink { x, y, z, fin_depth, fins_per_side } => {
             // Single closed 2D corrugated polygon producing real CNC machined heatsink fins along both
@@ -925,7 +955,7 @@ pub fn execute_cad_geometry(
             run(session, "sketch.create", json!({ "plane": "XY", "name": sk }))?;
             run(session, "sketch.line", json!({ "points": pts, "closed": true, "connect": true, "infer": false }))?;
             run(session, "sketch.finish", json!({}))?;
-            run(session, "solid.extrude", json!({ "sketch": sk, "distance": z, "direction": "symmetric", "operation": "new", "body_name": name }))?;
+            extrude_one(session, json!({ "sketch": sk, "distance": z, "direction": "symmetric", "operation": "new", "body_name": name }))?;
         }
         CadGeometry::Disc { radius, thickness, holes, slots } => {
             let sk = next_sketch();
@@ -933,11 +963,7 @@ pub fn execute_cad_geometry(
             run(session, "sketch.circle.center", json!({ "center": [0.0, 0.0], "radius": radius }))?;
             draw_inner_cutouts(session, holes, slots)?;
             run(session, "sketch.finish", json!({}))?;
-            run(
-                session,
-                "solid.extrude",
-                json!({ "sketch": sk, "distance": thickness, "direction": "symmetric", "operation": "new", "body_name": name }),
-            )?;
+            extrude_one(session, json!({ "sketch": sk, "distance": thickness, "direction": "symmetric", "operation": "new", "body_name": name }))?;
         }
         CadGeometry::TaperedArm { c2c, r_a, r_b, thickness, holes, slots } => {
             let sk = next_sketch();
@@ -961,13 +987,9 @@ pub fn execute_cad_geometry(
             }
             draw_inner_cutouts(session, holes, slots)?;
             run(session, "sketch.finish", json!({}))?;
-            run(
-                session,
-                "solid.extrude",
-                json!({ "sketch": sk, "distance": thickness, "direction": "symmetric", "operation": "new", "body_name": name }),
-            )?;
+            extrude_one(session, json!({ "sketch": sk, "distance": thickness, "direction": "symmetric", "operation": "new", "body_name": name }))?;
         }
-        CadGeometry::LoftEllipses { sections } => {
+        CadGeometry::LoftEllipses { sections, cavity_box } => {
             if sections.len() < 2 {
                 return Err("LoftEllipses requires at least 2 cross-sections".into());
             }
@@ -998,6 +1020,20 @@ pub fn execute_cad_geometry(
             }
             let loft_sections: Vec<Value> = sketch_names.iter().map(|s| json!({ "sketch": s })).collect();
             run(session, "solid.loft", json!({ "sections": loft_sections, "operation": "new", "body_name": name }))?;
+            if let Some((center, sz)) = cavity_box {
+                run(
+                    session,
+                    "solid.box",
+                    json!({
+                        "length": sz[0],
+                        "width": sz[1],
+                        "height": sz[2],
+                        "center": center,
+                        "operation": "cut",
+                        "targets": [name]
+                    }),
+                )?;
+            }
         }
     }
 
