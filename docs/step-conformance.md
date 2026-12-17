@@ -3,6 +3,7 @@
 | Date | Trigon | Engine revision | Corpus | Open | Insert | Both |
 | --- | --- | --- | --- | ---: | ---: | ---: |
 | 2026-12-17 | Development | 1086efcd6c | Analytic v1 | 19/19 | 19/19 | 100% |
+| 2026-12-17 | Development | cbafda1515 | Analytic v1 | 19/19 | 19/19 | 100% |
 
 Run the native core's [integration test](../crates/trigon-core/tests/step_conformance.rs)
 from the repository root. It prints one result per file and operation.

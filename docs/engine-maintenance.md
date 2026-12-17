@@ -1,5 +1,14 @@
 # Engine maintenance decision log
 
+## 2026-12-17 · Pin the host document branch
+
+Trigon’s nine direct engine dependencies use `cbafda15159f473ee31514ae58f62fdb2fcf25e5`
+from `feat/host-document-links` (SolidCraft 0.63). This advances the previous
+`3aa5c2072a` pin while retaining support for linked Trigon documents.
+The engine’s `main` at `a22465f345` is a separate 0.20 line. It lacks
+`solidcraft-engine-app`, `solidcraft-mcp-server` and `cad-values`. The full-turn
+fix on that line targets a different kernel and is outside this pin.
+
 ## 2026-12-17 · Separate the Pages repair from history migration
 
 The engine has two diverging tips. GitHub served an untruncated recursive tree
@@ -11,7 +20,7 @@ entries also include directories.
 | main | bf0f6d64e6 | 2,328 | 96,927,796 | 22,858,558 |
 | trigon/upstream-2026-12-13 | 1086efcd6c | 19,260 | 694,770,192 | 246,008,015 |
 
-The second row is the revision used by all nine engine dependencies in Trigon.
+The second row records the upstream base of the host document branch.
 The last column is a local estimate, excluding commits and trees. Reproduce in a
 full engine checkout for each revision with the following pipeline.
 
