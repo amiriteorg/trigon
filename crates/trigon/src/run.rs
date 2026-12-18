@@ -27,6 +27,11 @@ pub struct Run {
     /// as the app does; a design rebuilt from a script has the script as its source, and a
     /// pipeline that writes into a repository would otherwise leave a backup beside every file.
     pub no_backup: bool,
+    /// Save without the model cache (the evaluated bodies kept so opening needn't rebuild).
+    /// The cache records how long each feature took to build and which build computed it, so
+    /// two runs of one script save different bytes; without it the file is the script's result
+    /// alone, byte for byte, and opening it rebuilds the timeline.
+    pub no_cache: bool,
 }
 
 impl Run {
@@ -42,6 +47,7 @@ impl Run {
                 "--results" => run.results = Some(value("--results")?),
                 "--allow-errors" => run.allow_errors = true,
                 "--no-backup" => run.no_backup = true,
+                "--no-cache" => run.no_cache = true,
                 s if s.starts_with('-') => return Err(format!("run: unknown option `{s}`")),
                 s if run.script.is_empty() => run.script = s.to_owned(),
                 s => return Err(format!("run: one script at a time, not also `{s}`")),
@@ -88,12 +94,12 @@ pub fn execute(run: &Run) -> Result<Outcome, String> {
 
 /// Keeps `session` at `path`, in the format of its extension: a `.trigon` path is a Trigon
 /// document with the looks the design was opened with; links to other designs are kept relative
-/// to where the file is written.
-pub fn save(session: &mut Session, path: &str) -> Result<(), String> {
-    session.execute("file.save_as", &json!({ "path": path })).map(|_| ()).map_err(|e| format!("{path}: {e}"))
+/// to where the file is written. `cache` keeps the model cache in the file, as the app does.
+pub fn save(session: &mut Session, path: &str, cache: bool) -> Result<(), String> {
+    session.execute("file.save_as", &json!({ "path": path, "cache": cache })).map(|_| ()).map_err(|e| format!("{path}: {e}"))
 }
 
-/// `trigon-cli run SCRIPT [--in DESIGN] [--save FILE] [--results FILE] [--allow-errors] [--no-backup]`.
+/// `trigon-cli run SCRIPT [--in DESIGN] [--save FILE] [--results FILE] [--allow-errors] [--no-backup] [--no-cache]`.
 pub fn main(args: &[String]) -> Result<(), String> {
     let run = Run::from_args(args)?;
     let started = std::time::Instant::now();
@@ -111,7 +117,7 @@ pub fn main(args: &[String]) -> Result<(), String> {
         std::fs::write(path, text).map_err(|e| format!("{path}: {e}"))?;
     }
     if let Some(path) = &run.save {
-        save(&mut outcome.session, path)?;
+        save(&mut outcome.session, path, !run.no_cache)?;
         if run.no_backup {
             let backup = solidcraft_engine::io::backup_path(std::path::Path::new(path));
             match std::fs::remove_file(&backup) {
@@ -191,6 +197,34 @@ mod tests {
         Ok(())
     }
 
+    /// The same script saved twice without the model cache is the same file, byte for byte: what
+    /// a repository keeps changes only when the design does.
+    #[test]
+    fn no_cache_saves_the_same_bytes_every_run() -> Result<(), String> {
+        solidcraft_engine_app::install();
+        let dir = temp("no-cache")?;
+        let script = write_script(
+            &dir,
+            json!([
+                {"command": "solid.box", "params": {"length": 20, "width": 10, "height": 5, "body_name": "Plate"}},
+                {"command": "solid.cylinder", "params": {"diameter": 4, "height": 5, "operation": "cut", "targets": ["Plate"]}}
+            ]),
+        )?;
+        let out = dir.join("plate.trigon");
+        let path = out.display().to_string();
+        let mut saves = Vec::new();
+        for _ in 0..2 {
+            main(&args(&[&script, "--save", &path, "--no-backup", "--no-cache"]))?;
+            saves.push(std::fs::read(&out).map_err(|e| e.to_string())?);
+        }
+        assert!(saves[0] == saves[1], "two runs of one script saved different bytes");
+        let (mut reopened, _) = crate::batch::load_document(&path)?;
+        let m = reopened.execute("inspect.measure", &json!({})).map_err(|e| e.to_string())?;
+        let volume = m.pointer("/bodies/0/volume_mm3").and_then(Value::as_f64).unwrap_or_default();
+        assert!(volume > 900.0 && volume < 1000.0 - 1.0, "the cut is in the saved part: {m}");
+        Ok(())
+    }
+
     /// A part kept as a Trigon document goes into an assembly script, as the app inserts one.
     #[test]
     fn a_script_inserts_a_trigon_part() -> Result<(), String> {
@@ -237,8 +271,8 @@ mod tests {
         assert!(Run::from_args(&args(&["a.json", "b.json"])).is_err());
         assert!(Run::from_args(&args(&["a.json", "--bogus"])).is_err());
         assert!(Run::from_args(&args(&["a.json", "--save"])).is_err());
-        let r = Run::from_args(&args(&["a.json", "--in", "d.trigon", "--allow-errors", "--no-backup"]))?;
-        assert_eq!((r.script.as_str(), r.base.as_deref(), r.allow_errors, r.no_backup), ("a.json", Some("d.trigon"), true, true));
+        let r = Run::from_args(&args(&["a.json", "--in", "d.trigon", "--allow-errors", "--no-backup", "--no-cache"]))?;
+        assert_eq!((r.script.as_str(), r.base.as_deref(), r.allow_errors, r.no_backup, r.no_cache), ("a.json", Some("d.trigon"), true, true, true));
         Ok(())
     }
 }

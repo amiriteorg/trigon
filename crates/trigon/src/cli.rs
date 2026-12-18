@@ -15,11 +15,12 @@ trigon-cli mcp [--in DESIGN|SCRIPT] [--allow-path DIR]... [--allow-any-path]
     default, or Streamable HTTP with --http). `trigon-mcp` is this subcommand. Files the tools
     reach are limited to the scratch folder, the open design's folder and --allow-path folders,
     unless --allow-any-path.
-trigon-cli run SCRIPT.json [--in DESIGN|DOCUMENT] [--save FILE.trigon|FILE.json] [--results RESULTS.json] [--allow-errors] [--no-backup]
+trigon-cli run SCRIPT.json [--in DESIGN|DOCUMENT] [--save FILE.trigon|FILE.json] [--results RESULTS.json] [--allow-errors] [--no-backup] [--no-cache]
     Build a design from a command script ({\"commands\": [...]}, the shape of the MCP batch tool),
     exports included as its steps. A failing step or timeline feature fails the run and writes
     nothing; --save keeps the result as a Trigon document (.trigon) or an engine design file,
-    and the file it replaces as FILE.bak unless --no-backup.
+    and the file it replaces as FILE.bak unless --no-backup. --no-cache leaves out the model
+    cache (build times and the build that made it), so the same script saves the same bytes.
 trigon-cli robot build so-101|microduck --out FILE.trigon [--servo sts3215|sts3250] [--scale S] [--urdf FILE.urdf] [--mjcf FILE.xml]
 trigon-cli robot simulate DESIGN|so-101|microduck [--servo sts3215|sts3250] [--preset auto|pick_and_place|walk_gait|wave|head_bob|gravity_drop]
                           [--duration S] [--frames N] [--out RESULTS.json]
