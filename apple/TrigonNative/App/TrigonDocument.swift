@@ -456,8 +456,8 @@ final class TrigonDocument: ReferenceFileDocument {
 
 extension TrigonDocument {
     /// Keep the user's original URL and its access grant through the asynchronous engine read.
-    func linkDesign(_ source: URL, placement: AssemblyPlacement, replacing: Int? = nil, undo: UndoManager?) async {
-        guard let (command, params) = placement.command(source, units: units, replacing: replacing) else {
+    func linkDesign(_ source: URL, placement: AssemblyPlacement, replacing: Int? = nil, occurrence: Int? = nil, undo: UndoManager?) async {
+        guard let (command, params) = placement.command(source, units: units, replacing: replacing, occurrence: occurrence) else {
             explain("Choose a Trigon or SolidCraft design and enter three valid offsets.")
             return
         }

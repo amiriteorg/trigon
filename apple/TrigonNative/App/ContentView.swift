@@ -2451,7 +2451,7 @@ private struct AssemblySheet: View {
     #endif
     @State private var placement = AssemblyPlacement()
     @State private var picking = false
-    @State private var replacing: Int?
+    @State private var replacing: (component: Int, occurrence: Int?)?
     @State private var working = false
     @State private var links: [AssemblySource] = []
     @State private var skipped: Set<Int> = []
@@ -2520,7 +2520,7 @@ private struct AssemblySheet: View {
                                 }
                                 #endif
                                 Button("Update") { Task { await update(["component": link.id]) } }
-                                Button("Relink…") { replacing = link.id; picking = true }
+                                Button("Relink…") { replacing = (link.id, nil); picking = true }
                             }.buttonStyle(.bordered)
                             MakeLocalButton(source: link) {
                                 Task { await makeLocal(link) }
@@ -2528,12 +2528,24 @@ private struct AssemblySheet: View {
                             if let movable = link.movableIDs {
                                 let copies = document.occurrences.filter { $0.component == link.id }
                                 if !copies.isEmpty {
-                                    DisclosureGroup("Placement joints (\(movable.count) of \(copies.count) movable)") {
+                                    DisclosureGroup("Placements (\(movable.count) of \(copies.count) movable)") {
+                                        if copies.count > 1 {
+                                            Text("Replacing one placement keeps its position and starts the new design rigid. Other copies stay linked to this design.")
+                                                .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
+                                        }
                                         ForEach(copies) { copy in
                                             let moving = movable.contains(copy.id)
                                             PlacementJoints(placement: copy, movable: moving,
                                                             enabled: link.jointMode(copy, movable: !moving) != nil) {
                                                 Task { await changeJoints(link, copy, movable: !moving) }
+                                            }
+                                            if copies.count > 1 {
+                                                Button("Replace This Placement…") {
+                                                    replacing = (link.id, copy.id)
+                                                    picking = true
+                                                }
+                                                .buttonStyle(.bordered)
+                                                .accessibilityLabel("Replace \(copy.name)")
                                             }
                                         }
                                     }
@@ -2603,7 +2615,8 @@ private struct AssemblySheet: View {
             Task {
                 working = true
                 defer { working = false }
-                await document.linkDesign(url, placement: placement, replacing: target, undo: undo)
+                await document.linkDesign(url, placement: placement, replacing: target?.component,
+                                          occurrence: target?.occurrence, undo: undo)
                 feedback = document.message
                 await reload()
             }

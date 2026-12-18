@@ -378,3 +378,48 @@ fn making_a_shared_part_local_preserves_placements_and_undo_offline() -> Result<
     assert!((hits["interferences"][0]["volume_mm3"].as_f64().ok_or("missing overlap")? - 150.0).abs() < 1e-5);
     std::fs::remove_dir_all(dir).map_err(|e| e.to_string())
 }
+
+#[test]
+fn replacing_one_plate_preserves_its_position_and_sibling() -> Result<(), String> {
+    let dir = std::env::temp_dir().join(format!("trigon-swap-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let short = dir.join("short.trigon");
+    let long = dir.join("long.trigon");
+    let pair = dir.join("pair.trigon");
+    plate(&short, 20.0)?;
+    plate(&long, 30.0)?;
+    let mut parent = Core::default();
+    let mut place = |x| parent.execute("component.insert_design", &json!({"path":short,"structure":true,"reuse":true,"translate":[x,0,0]}));
+    let first = place(0)?;
+    let second = place(25)?;
+    assert_eq!(first["component"], second["component"]);
+    let swap = parent.execute("component.relink", &json!({"component":second["component"],"occurrence":second["occurrence"],"path":long}))?;
+    assert_ne!(swap["component"], first["component"]);
+    let check = |core: &mut Core| -> Result<(), String> {
+        let list = core.execute("component.list", &json!({}))?;
+        let children: Vec<_> =
+            list["components"].as_array().ok_or("missing components")?.iter().filter_map(|c| c["children"].as_array()).flatten().collect();
+        for (placement, component, x) in [(&first, &first["component"], 0.0), (&second, &swap["component"], 25.0)] {
+            let child = children.iter().find(|c| c["id"] == placement["occurrence"]).ok_or("lost placement")?;
+            assert_eq!(&child["component"], component);
+            assert_eq!(child["transform"][3], json!([x, 0.0, 0.0, 1.0]));
+        }
+        let bom = core.execute("assembly.bom", &json!({}))?;
+        let rows = bom["rows"].as_array().ok_or("missing rows")?;
+        assert_eq!(rows.len(), 2);
+        assert!(rows.iter().all(|r| r["count"] == 1));
+        assert!((volume(core)? - 1500.0).abs() < 1e-5);
+        assert_eq!(core.execute("inspect.interference", &json!({}))?["interferences"], json!([]));
+        Ok(())
+    };
+    check(&mut parent)?;
+    parent.execute("edit.undo", &json!({}))?;
+    assert_eq!(parent.execute("assembly.bom", &json!({}))?["rows"][0]["count"], 2);
+    assert!((volume(&mut parent)? - 1200.0).abs() < 1e-5);
+    parent.execute("edit.redo", &json!({}))?;
+    parent.save(&pair.to_string_lossy())?;
+    let mut reopened = Core::default();
+    reopened.open(&pair.to_string_lossy())?;
+    check(&mut reopened)?;
+    std::fs::remove_dir_all(dir).map_err(|e| e.to_string())
+}

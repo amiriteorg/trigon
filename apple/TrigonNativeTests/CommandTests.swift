@@ -1146,6 +1146,14 @@ extension CommandTests {
             XCTAssertEqual(relink.1["component"] as? Int, 7)
             XCTAssertEqual(relink.1["path"] as? String, url.path)
             XCTAssertNil(relink.1["translate"])
+            XCTAssertNil(relink.1["occurrence"])
+            let swap = try XCTUnwrap(placement.command(url, units: .mm, replacing: 7, occurrence: 42))
+            XCTAssertEqual(swap.0, "component.relink")
+            XCTAssertEqual(swap.1["component"] as? Int, 7)
+            XCTAssertEqual(swap.1["occurrence"] as? Int, 42)
+            XCTAssertNil(swap.1["translate"])
+            XCTAssertNil(swap.1["flexible"])
+            XCTAssertNil(placement.command(url, units: .mm, occurrence: 42))
         }
     }
 

@@ -1432,9 +1432,14 @@ struct AssemblyPlacement {
         return values.count == 3 ? values : nil
     }
 
-    func command(_ url: URL, units: LengthUnit, replacing component: Int? = nil) -> (String, [String: Any])? {
+    func command(_ url: URL, units: LengthUnit, replacing component: Int? = nil, occurrence: Int? = nil) -> (String, [String: Any])? {
         guard Interchange.designExtensions.contains(url.pathExtension.lowercased()) else { return nil }
-        if let component { return ("component.relink", ["component": component, "path": url.path]) }
+        if let component {
+            var params: [String: Any] = ["component": component, "path": url.path]
+            if let occurrence { params["occurrence"] = occurrence }
+            return ("component.relink", params)
+        }
+        guard occurrence == nil else { return nil }
         guard let translation = translation(units) else { return nil }
         return ("component.insert_design", ["path": url.path, "structure": true, "reuse": true,
                                              "flexible": flexible, "translate": translation])
