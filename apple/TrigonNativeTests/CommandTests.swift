@@ -1252,6 +1252,13 @@ extension CommandTests {
         XCTAssertEqual(AssemblySource.localFeedback(nil), "Couldn’t confirm the link was removed.")
     }
 
+    func testRelinkReportsEveryJointWarningInOrder() {
+        let warnings = ["Check the shoulder face.", "Re-pick the elbow face."]
+        XCTAssertEqual(AssemblySource.linkWarnings(["warnings": warnings]), warnings.joined(separator: "\n"))
+        XCTAssertNil(AssemblySource.linkWarnings(["warnings": [String]()]))
+        XCTAssertNil(AssemblySource.linkWarnings(nil))
+    }
+
     func testAssemblyUpdateReportsPartialSuccessAndAllWarnings() {
         let reply: [String: Any] = ["updated": ["Plate", "Top"], "failed": [["name": "Arm"]],
                                     "warnings": ["Arm could not be read.", "Check the hinge."]]

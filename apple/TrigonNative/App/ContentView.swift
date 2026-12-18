@@ -2718,9 +2718,8 @@ private struct AssemblySheet: View {
             await reload()
             return
         }
-        let result = await document.run("component.link_mode", params, undo: undo) as? [String: Any]
-        let warnings = result?["warnings"] as? [String] ?? []
-        feedback = document.message ?? (warnings.isEmpty ? nil : warnings.joined(separator: "\n"))
+        let result = await document.run("component.link_mode", params, undo: undo)
+        feedback = document.message ?? AssemblySource.linkWarnings(result)
         await reload()
     }
 
