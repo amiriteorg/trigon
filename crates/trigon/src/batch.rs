@@ -124,6 +124,9 @@ pub struct Render {
     pub transparent: bool,
     pub overwrite: bool,
     pub timeout_s: u64,
+    /// A view to take instead of the saved one, as (yaw, pitch) in radians (yaw 0 looks along
+    /// +Y, pitch is the elevation), framed on the parts.
+    pub view: Option<(f64, f64)>,
 }
 
 /// Renders `input` (a document, design or script) to the PNG `out` with Trigon's path tracer,
@@ -138,14 +141,23 @@ pub fn render(input: &str, out: &str, r: &Render) -> Result<Value, String> {
     let started = std::time::Instant::now();
     session.execute("render.scene", &json!({})).map_err(|e| e.to_string())?;
     let mut setup = RenderSetup::default();
-    match saved_camera(&session, studio.as_ref()) {
-        Some(camera) => setup.camera = camera,
-        None => setup
-            .camera
-            .fit(&solidcraft_engine::render::view_bounds(&solidcraft_engine::product_scene::extract(&session).map_err(|e| e.to_string())?.bounds)),
-    }
     setup.width = r.width.unwrap_or(setup.width);
     setup.height = r.height.unwrap_or(setup.height);
+    let bounds = || -> Result<_, String> {
+        Ok(solidcraft_engine::render::view_bounds(&solidcraft_engine::product_scene::extract(&session).map_err(|e| e.to_string())?.bounds))
+    };
+    match (r.view, saved_camera(&session, studio.as_ref())) {
+        (Some((yaw, pitch)), _) => {
+            setup.camera.yaw = yaw;
+            setup.camera.pitch = pitch;
+            setup.camera.roll = 0.0;
+            if !setup.camera.fit_aspect(&bounds()?, f64::from(setup.width) / f64::from(setup.height.max(1))) {
+                return Err("render: nothing to frame for the view".into());
+            }
+        }
+        (None, Some(camera)) => setup.camera = camera,
+        (None, None) => setup.camera.fit(&bounds()?),
+    }
     let scene = solidcraft_engine::product_scene::extract(&session).map_err(|e| e.to_string())?;
     let looks: trigon_render::executor::Looks = std::sync::Arc::new(std::sync::RwLock::new(studio));
     let request = image_request(setup.camera, setup.width, setup.height, setup.background, r.transparent);

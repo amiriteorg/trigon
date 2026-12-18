@@ -15,6 +15,12 @@ trigon-cli mcp [--in DESIGN|SCRIPT] [--allow-path DIR]... [--allow-any-path]
     default, or Streamable HTTP with --http). `trigon-mcp` is this subcommand. Files the tools
     reach are limited to the scratch folder, the open design's folder and --allow-path folders,
     unless --allow-any-path.
+trigon-cli run SCRIPT.json [--in DESIGN|DOCUMENT] [--save FILE.trigon|FILE.json] [--results RESULTS.json] [--allow-errors] [--no-backup] [--no-cache]
+    Build a design from a command script ({\"commands\": [...]}, the shape of the MCP batch tool),
+    exports included as its steps. A failing step or timeline feature fails the run and writes
+    nothing; --save keeps the result as a Trigon document (.trigon) or an engine design file,
+    and the file it replaces as FILE.bak unless --no-backup. --no-cache leaves out the model
+    cache (build times and the build that made it), so the same script saves the same bytes.
 trigon-cli robot build so-101|microduck --out FILE.trigon [--servo sts3215|sts3250] [--scale S] [--urdf FILE.urdf] [--mjcf FILE.xml]
 trigon-cli robot simulate DESIGN|so-101|microduck [--servo sts3215|sts3250] [--preset auto|pick_and_place|walk_gait|wave|head_bob|gravity_drop]
                           [--duration S] [--frames N] [--out RESULTS.json]
@@ -25,8 +31,11 @@ trigon-cli robot inspect DESIGN|URDF [--servo sts3215|sts3250]
     6-DOF arm, MicroDuck 14-DOF biped, or URDF/Trigon assemblies) directly from the command line.
 trigon-cli render DOCUMENT|DESIGN|SCRIPT --out FILE.png [--samples N] [--width W] [--height H]
                   [--preview] [--transparent] [--overwrite] [--timeout SECONDS]
+                  [--view front|back|left|right|top|bottom|iso] [--yaw DEG] [--pitch DEG]
     A final image with Trigon's GPU path tracer (denoised), or --preview with the CPU renderer.
-    A .trigon document renders with its materials.
+    A .trigon document renders with its materials. --view (and --yaw/--pitch, which turn it
+    further or stand alone; yaw 0 looks along +Y) frames the parts from that side instead of the
+    saved view.
 trigon-cli look DESIGN|DOCUMENT --out FILE.trigon [--body BODY=MATERIAL]... [--face BODY:FACE=MATERIAL]...
                 [--lighting studio|softbox|sunset|overcast|dark]
     A Trigon document: the design with materials from Trigon's library on bodies and faces,
@@ -59,6 +68,7 @@ pub fn main(args: &[String]) -> ExitCode {
     solidcraft_engine_app::install();
     let result = match args.first().map(String::as_str) {
         Some("mcp") => mcp(&args[1..]),
+        Some("run") => crate::run::main(&args[1..]),
         Some("robot") => robot(&args[1..]),
         Some("render") => render(&args[1..]),
         Some("look") => look(&args[1..]),
@@ -332,6 +342,8 @@ struct RenderArgs {
     transparent: bool,
     overwrite: bool,
     timeout: u64,
+    /// (yaw, pitch) in radians, when a view was asked for.
+    view: Option<(f64, f64)>,
 }
 
 fn render_args(args: &[String]) -> Result<RenderArgs, String> {
@@ -342,10 +354,34 @@ fn render_args(args: &[String]) -> Result<RenderArgs, String> {
     let small = |name: &str| -> Result<Option<u32>, String> {
         number(name)?.map(|v| u32::try_from(v).map_err(|_| format!("{name} is too large"))).transpose()
     };
-    let known = ["--out", "--samples", "--width", "--height", "--timeout", "--preview", "--transparent", "--overwrite"];
+    let known = ["--out", "--samples", "--width", "--height", "--timeout", "--preview", "--transparent", "--overwrite", "--view", "--yaw", "--pitch"];
     if let Some(unknown) = args[1..].iter().filter(|a| a.starts_with("--")).find(|a| !known.contains(&a.as_str())) {
         return Err(format!("render: unknown option {unknown}"));
     }
+    let named = flag(args, "--view")
+        .map(|v| {
+            solidcraft_viewport::StandardView::parse(v)
+                .map(|s| s.angles())
+                .ok_or_else(|| format!("render: --view is front, back, left, right, top, bottom or iso, not `{v}`"))
+        })
+        .transpose()?;
+    let degrees = |name: &str| -> Result<Option<f64>, String> {
+        flag(args, name)
+            .map(|v| v.parse::<f64>().ok().filter(|d| d.is_finite()).map(f64::to_radians).ok_or_else(|| format!("{name} wants degrees, not `{v}`")))
+            .transpose()
+    };
+    let (yaw, pitch) = (degrees("--yaw")?, degrees("--pitch")?);
+    let view = match (named, yaw, pitch) {
+        (None, None, None) => None,
+        (base, yaw, pitch) => {
+            let (y0, p0) = base.unwrap_or((0.0, 0.0));
+            let p = p0 + pitch.unwrap_or(0.0);
+            if !(-std::f64::consts::FRAC_PI_2..=std::f64::consts::FRAC_PI_2).contains(&p) {
+                return Err("render: the view's pitch must stay within ±90°".into());
+            }
+            Some((y0 + yaw.unwrap_or(0.0), p))
+        }
+    };
     let timeout = number("--timeout")?.unwrap_or(600);
     if !(1..=3600).contains(&timeout) {
         return Err("render: --timeout must be 1..3600 seconds".into());
@@ -360,6 +396,7 @@ fn render_args(args: &[String]) -> Result<RenderArgs, String> {
         transparent: args.iter().any(|a| a == "--transparent"),
         overwrite: args.iter().any(|a| a == "--overwrite"),
         timeout,
+        view,
     })
 }
 
@@ -374,6 +411,7 @@ pub fn render(args: &[String]) -> Result<(), String> {
         transparent: a.transparent,
         overwrite: a.overwrite,
         timeout_s: a.timeout,
+        view: a.view,
     };
     let report = crate::batch::render(&a.input, &a.out, &request)?;
     println!("{}", serde_json::to_string_pretty(&report).unwrap_or_default());
@@ -654,12 +692,23 @@ mod tests {
         assert_eq!((a.input.as_str(), a.out.as_str(), a.samples, a.width, a.height), ("part.solidcraft", "p.png", Some(16), Some(800), None));
         assert!(a.transparent && !a.preview && !a.overwrite);
         assert_eq!(a.timeout, 600);
+        assert_eq!(a.view, None);
+        let near = |v: Option<(f64, f64)>, yaw: f64, pitch: f64| {
+            v.is_some_and(|(y, p)| (y - yaw.to_radians()).abs() < 1e-12 && (p - pitch.to_radians()).abs() < 1e-12)
+        };
+        let right = render_args(&args("d --out p.png --view right")).map(|a| a.view);
+        assert!(matches!(right, Ok(v) if near(v, -90.0, 0.0)), "{right:?}");
+        let turned = render_args(&args("d --out p.png --view front --yaw 30 --pitch 20")).map(|a| a.view);
+        assert!(matches!(turned, Ok(v) if near(v, 30.0, 20.0)), "{turned:?}");
         for bad in [
             "part.solidcraft",
             "--out p.png",
             "part.solidcraft --out p.png --samples x",
             "part.solidcraft --out p.png --sample 4",
             "part.solidcraft --out p.png --timeout 0",
+            "part.solidcraft --out p.png --view sideways",
+            "part.solidcraft --out p.png --yaw north",
+            "part.solidcraft --out p.png --view top --pitch 10",
         ] {
             assert!(render_args(&args(bad)).is_err(), "{bad}");
         }
