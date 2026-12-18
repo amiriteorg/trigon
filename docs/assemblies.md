@@ -9,6 +9,12 @@ Save each part as a separate design. Keep the parent and its parts in the same p
 3. Choose **Choose Design…** and pick a saved `.trigon`, `.sc` or `.solidcraft` file. **File → Insert…** places a design at the origin with its joints fixed.
 4. To place another instance, change the offsets and choose the same file. Check the bill of materials in the Assembly sheet. Use **Interference** to check the placements.
 
+## Edit a linked design on Mac
+
+Choose **Open Source** beside a checked design in **File → Assembly…**. Trigon opens the resolved file as a separate document. Save edits there, return to the parent and use **Check for Changes**. The parent keeps its saved geometry until you update the link.
+
+On iPad, open the source in Files. On either platform, the Assembly sheet reports when a file is missing, unreadable or blocked. Use **Relink…** to select a replacement or restore access.
+
 ## Update or recover a link
 
 Opening the parent keeps the geometry it saved. In **File → Assembly…**, use **Check for Changes** after saving edits in another document. Checking leaves the parent geometry and undo history alone.

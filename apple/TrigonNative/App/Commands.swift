@@ -1447,18 +1447,39 @@ struct AssemblySource: Identifiable {
     let path: String
     let status: String
     let needsUpdate: Bool
+    let sourceURL: URL?
 
     static func list(_ response: Any?) -> [Self] {
         let links = (response as? [String: Any])?["links"] as? [[String: Any]] ?? []
         return links.compactMap { link in
             guard link["importer"] == nil, let id = link["component"] as? Int,
                   let name = link["name"] as? String, let path = link["path"] as? String else { return nil }
+            let problem: String?
+            switch link["state"] as? String {
+            case "missing": problem = "Source missing"
+            case "unreadable": problem = "Cannot read source"
+            case "not_allowed": problem = "Access blocked"
+            default: problem = nil
+            }
+            let found = link["found"] as? Bool == true
+            let changed = link["changed"] as? Bool
             let status: String
-            if link["found"] as? Bool != true { status = "Source unavailable. Relink to a saved design." }
-            else if let changed = link["changed"] as? Bool { status = changed ? "Update available" : "Up to date" }
+            if let problem {
+                let reason = link["reason"] as? String ?? ""
+                status = reason.isEmpty ? problem : "\(problem). \(reason)"
+            } else if !found { status = "Source unavailable. Relink to a saved design." }
+            else if let changed { status = changed ? "Update available" : "Up to date" }
             else { status = "Source not checked" }
+
+            // Only use the engine's resolved file. The stored path can be relative to a moved parent.
+            var sourceURL: URL?
+            if problem == nil, found, changed != nil, let file = link["file"] as? String,
+               file.hasPrefix("/"), !file.hasPrefix("//"), !file.contains("\0") {
+                let url = URL(fileURLWithPath: file)
+                if Interchange.designExtensions.contains(url.pathExtension.lowercased()) { sourceURL = url }
+            }
             return Self(id: id, name: name, path: path, status: status,
-                        needsUpdate: link["found"] as? Bool == true && link["changed"] as? Bool == true)
+                        needsUpdate: problem == nil && found && changed == true, sourceURL: sourceURL)
         }
     }
 

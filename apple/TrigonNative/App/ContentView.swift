@@ -2405,6 +2405,9 @@ private struct AssemblySheet: View {
     let undo: UndoManager?
     let inspect: (Bool) -> Void
     @Environment(\.dismiss) private var dismiss
+    #if os(macOS)
+    @Environment(\.openDocument) private var openDocument
+    #endif
     @State private var placement = AssemblyPlacement()
     @State private var picking = false
     @State private var replacing: Int?
@@ -2469,6 +2472,12 @@ private struct AssemblySheet: View {
                             }
                             Text(link.status).font(Theme.font(.body))
                             HStack {
+                                #if os(macOS)
+                                if let url = link.sourceURL {
+                                    Button("Open Source") { Task { await openSource(url) } }
+                                        .help(url.path)
+                                }
+                                #endif
                                 Button("Update") { Task { await update(["component": link.id]) } }
                                 Button("Relink…") { replacing = link.id; picking = true }
                             }.buttonStyle(.bordered)
@@ -2542,6 +2551,20 @@ private struct AssemblySheet: View {
             }
         }
     }
+
+    #if os(macOS)
+    private func openSource(_ url: URL) async {
+        guard !working else { return }
+        working = true
+        defer { working = false }
+        do {
+            try await openDocument(at: url)
+            dismiss()
+        } catch {
+            feedback = "Couldn’t open \(url.lastPathComponent). \(error.localizedDescription)"
+        }
+    }
+    #endif
 
     private func checkSources() async {
         guard !working else { return }

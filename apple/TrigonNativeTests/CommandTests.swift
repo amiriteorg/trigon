@@ -1164,6 +1164,27 @@ extension CommandTests {
         XCTAssertEqual(parts.map(\.quantity), [6, 1])
     }
 
+    func testAssemblySourceUsesResolvedFilesAndReportsAccessFailures() {
+        let base: [String: Any] = ["component": 3, "name": "Plate", "path": "plate.trigon",
+                                   "file": "/moved/plate.trigon", "found": true, "changed": false]
+        func source(_ fields: [String: Any]) -> AssemblySource? {
+            AssemblySource.list(["links": [base.merging(fields) { _, value in value }]]).first
+        }
+        XCTAssertEqual(source([:])?.sourceURL?.path, "/moved/plate.trigon")
+        XCTAssertNil(source(["file": "plate.trigon"])?.sourceURL)
+        XCTAssertNil(source(["file": "/moved/plate.step"])?.sourceURL)
+        XCTAssertNil(source(["file": "//server/plate.trigon"])?.sourceURL)
+        XCTAssertNil(source(["found": false])?.sourceURL)
+        XCTAssertNil(source(["changed": NSNull()])?.sourceURL)
+        for (state, label) in [("missing", "Source missing"), ("unreadable", "Cannot read source"),
+                               ("not_allowed", "Access blocked")] {
+            let link = source(["state": state, "reason": "Details", "changed": true])
+            XCTAssertEqual(link?.status, label + ". Details")
+            XCTAssertNil(link?.sourceURL)
+            XCTAssertEqual(link?.needsUpdate, false)
+        }
+    }
+
     func testAssemblyBuildListKeepsItemPathsAndTotalCounts() {
         let rows: [[String: Any]] = [
             ["item": 1, "definition": "Pair", "count": 2],
