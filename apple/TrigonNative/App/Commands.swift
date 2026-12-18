@@ -1462,6 +1462,10 @@ struct AssemblySource: Identifiable {
         }
     }
 
+    static func updateIDs(_ sources: [Self], excluding skipped: Set<Int>) -> [Int] {
+        sources.compactMap { $0.needsUpdate && !skipped.contains($0.id) ? $0.id : nil }
+    }
+
     static func updateFeedback(_ response: Any?) -> String {
         guard let result = response as? [String: Any], let updated = result["updated"] as? [String] else {
             return "Couldn’t confirm which designs were updated."

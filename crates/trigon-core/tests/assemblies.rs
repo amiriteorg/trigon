@@ -204,3 +204,42 @@ fn nested_refresh_after_move_distinguishes_internal_and_cross_placement_overlaps
     assert!((hit["volume_mm3"].as_f64().ok_or("missing overlap")? - 60.0).abs() < 1e-5);
     std::fs::remove_dir_all(dir).map_err(|e| e.to_string())
 }
+
+#[test]
+fn selective_refresh_defers_a_collision_across_save_and_reopen() -> Result<(), String> {
+    let dir = std::env::temp_dir().join(format!("trigon-selective-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let mut parent = Core::default();
+    let mut ids = Vec::new();
+    for (i, length) in [15.0, 25.0, 18.0].into_iter().enumerate() {
+        let path = dir.join(format!("plate{i}.trigon"));
+        plate(&path, 10.0)?;
+        let placed = parent.execute("component.insert_design", &json!({"path":path,"translate":[i*20,0,0],"structure":true,"reuse":true}))?;
+        ids.push(placed["component"].clone());
+        plate(&path, length)?;
+    }
+    let collisions = |c: &mut Core| c.execute("inspect.interference", &json!({"skip_within":"component"}));
+    let reply = parent.execute("component.update_links", &json!({"components":[ids[0],ids[2]]}))?;
+    assert_eq!(reply["updated"].as_array().map(Vec::len), Some(2), "{reply}");
+    assert!((volume(&mut parent)? - 1290.0).abs() < 1e-5);
+    parent.execute("edit.undo", &json!({}))?;
+    assert!((volume(&mut parent)? - 900.0).abs() < 1e-5);
+    parent.execute("edit.redo", &json!({}))?;
+    let cell = dir.join("cell.trigon");
+    parent.save(&cell.to_string_lossy())?;
+    let mut reopened = Core::default();
+    reopened.open(&cell.to_string_lossy())?;
+    let links = reopened.execute("component.links", &json!({}))?;
+    let rows = links["links"].as_array().ok_or("missing links")?;
+    assert_eq!(rows.len(), 3);
+    for link in rows {
+        assert_eq!(link["changed"], link["component"] == ids[1], "{link}");
+    }
+    assert!((volume(&mut reopened)? - 1290.0).abs() < 1e-5);
+    assert_eq!(collisions(&mut reopened)?["count"], 0);
+    reopened.execute("component.update_links", &json!({"components":[ids[1]]}))?;
+    assert_eq!(collisions(&mut reopened)?["count"], 1);
+    reopened.execute("edit.undo", &json!({}))?;
+    assert_eq!(collisions(&mut reopened)?["count"], 0);
+    std::fs::remove_dir_all(dir).map_err(|e| e.to_string())
+}
