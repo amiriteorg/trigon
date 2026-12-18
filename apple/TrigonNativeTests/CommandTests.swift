@@ -1196,6 +1196,30 @@ extension CommandTests {
         XCTAssertEqual(parts.map(\.quantity), [2, 4])
     }
 
+    func testPlacementJointsTargetOneOccurrenceAndRespectPendingChanges() throws {
+        let base: [String: Any] = ["component": 7, "name": "Arm", "path": "arm.trigon", "structure": true,
+                                   "flexible": [12], "found": true, "changed": false]
+        func link(_ fields: [String: Any]) throws -> AssemblySource {
+            try XCTUnwrap(AssemblySource.list(["links": [base.merging(fields) { _, value in value }]]).first)
+        }
+        let fixed = Occurrence(id: 11, name: "Arm:1", grounded: true, component: 7)
+        let moving = Occurrence(id: 12, name: "Arm:2", grounded: true, component: 7)
+        let other = Occurrence(id: 13, name: "Arm:3", grounded: true, component: 8)
+        let source = try link([:])
+        let params = try XCTUnwrap(source.jointMode(fixed, movable: true))
+        XCTAssertEqual(params["component"] as? Int, 7)
+        XCTAssertEqual(params["occurrence"] as? Int, 11)
+        XCTAssertEqual(params["flexible"] as? Bool, true)
+        XCTAssertNil(source.jointMode(other, movable: true))
+        XCTAssertNil(source.jointMode(moving, movable: true))
+        XCTAssertNil(try link(["structure": false]).jointMode(fixed, movable: true))
+        for state: [String: Any] in [["changed": true], ["changed": NSNull()], ["found": false]] {
+            let stale = try link(state)
+            XCTAssertNil(stale.jointMode(fixed, movable: true))
+            XCTAssertEqual(stale.jointMode(moving, movable: false)?["flexible"] as? Bool, false)
+        }
+    }
+
     func testAssemblyBatchOnlyIncludesAvailableChangedDesigns() {
         let links: [[String: Any]] = [
             ["component": 1, "name": "Arm", "path": "arm.trigon", "found": false, "changed": true],

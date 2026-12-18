@@ -9,6 +9,12 @@ Save each part as a separate design. Keep the parent and its parts in the same p
 3. Choose **Choose Design…** and pick a saved `.trigon`, `.sc` or `.solidcraft` file. **File → Insert…** places a design at the origin with its joints fixed.
 4. To place another instance, change the offsets and choose the same file. Check the bill of materials in the Assembly sheet. Use **Interference** to check the placements.
 
+## Change joints on one placement
+
+In **File → Assembly…**, expand **Placement joints** under a linked design that keeps its component structure. Choose **Make Movable…** beside one copy to give it its own joints. Two arms can share a source and move independently. If the design has no joints, the placement stays rigid.
+
+Making a placement movable reads the source again. Use **Check for Changes** and resolve any pending update or missing file first. **Make Rigid…** also works offline. It removes that placement’s local joints and returns it to the saved pose. Undo restores the previous mode.
+
 ## Edit a linked design on Mac
 
 Choose **Open Source** beside a checked design in **File → Assembly…**. Trigon opens the resolved file as a separate document. Save edits there, return to the parent and use **Check for Changes**. The parent keeps its saved geometry until you update the link.

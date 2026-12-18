@@ -270,3 +270,59 @@ fn selective_refresh_defers_a_collision_across_save_and_reopen() -> Result<(), S
     assert_eq!(collisions(&mut reopened)?["count"], 0);
     std::fs::remove_dir_all(dir).map_err(|e| e.to_string())
 }
+
+#[test]
+fn repeated_arms_keep_independent_joint_modes() -> Result<(), String> {
+    let dir = std::env::temp_dir().join(format!("trigon-joint-modes-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let arm = dir.join("arm.trigon");
+    let cell = dir.join("cell.trigon");
+    let mut source = Core::default();
+    source.execute("trigon.robot_build", &json!({"preset":"so-101","servo":"sts3250"}))?;
+    source.save(&arm.to_string_lossy())?;
+    let mut parent = Core::default();
+    let mut place = |x| parent.execute("component.insert_design", &json!({"path":arm,"structure":true,"reuse":true,"translate":[x,0,0]}));
+    let first = place(0)?;
+    let second = place(1000)?;
+    let component = first["component"].as_u64().ok_or("missing component")?;
+    assert_eq!(second["component"], component);
+    let first = first["occurrence"].as_u64().ok_or("missing first placement")?;
+    let second = second["occurrence"].as_u64().ok_or("missing second placement")?;
+    assert_ne!(first, second);
+    let list = parent.execute("component.list", &json!({}))?;
+    let copies: Vec<_> = list["components"]
+        .as_array()
+        .ok_or("missing components")?
+        .iter()
+        .filter_map(|c| c["children"].as_array())
+        .flatten()
+        .filter(|child| child["component"] == component)
+        .map(|child| child["id"].clone())
+        .collect();
+    assert_eq!(copies, [first, second]);
+    let rows = parent.execute("assembly.bom", &json!({}))?["rows"].clone();
+    let mode = |id: u64, flexible: bool| json!({"component":component,"occurrence":id,"flexible":flexible});
+    let joints = |c: &mut Core| -> Result<usize, String> {
+        c.execute("joint.list", &json!({}))?["joints"].as_array().map(Vec::len).ok_or("no joint list".into())
+    };
+    assert_eq!(joints(&mut parent)?, 0);
+    assert_eq!(parent.execute("component.link_mode", &mode(second, true))?["flexible"], json!([second]));
+    assert_eq!(joints(&mut parent)?, 6);
+    parent.execute("component.link_mode", &mode(first, true))?;
+    assert_eq!(joints(&mut parent)?, 12);
+    parent.save(&cell.to_string_lossy())?;
+    parent.open(&cell.to_string_lossy())?;
+    assert_eq!(joints(&mut parent)?, 12);
+    std::fs::remove_file(&arm).map_err(|e| e.to_string())?;
+    parent.execute("component.link_mode", &mode(second, false))?;
+    let links = parent.execute("component.links", &json!({}))?;
+    assert_eq!(links["links"][0]["structure"], true);
+    assert_eq!(links["links"][0]["flexible"], json!([first]), "{links}");
+    assert_eq!(joints(&mut parent)?, 6);
+    assert_eq!(parent.execute("assembly.bom", &json!({}))?["rows"], rows);
+    parent.execute("edit.undo", &json!({}))?;
+    assert_eq!(joints(&mut parent)?, 12);
+    parent.execute("edit.redo", &json!({}))?;
+    assert_eq!(joints(&mut parent)?, 6);
+    std::fs::remove_dir_all(dir).map_err(|e| e.to_string())
+}
