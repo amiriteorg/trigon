@@ -468,6 +468,6 @@ extension TrigonDocument {
             return
         }
         let answer = await run(command, params, undo: undo)
-        if let warning = ((answer as? [String: Any])?["warnings"] as? [String])?.first { explain(warning) }
+        if let warning = AssemblySource.linkWarnings(answer) { explain(warning) }
     }
 }

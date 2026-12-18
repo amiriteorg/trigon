@@ -1503,6 +1503,11 @@ struct AssemblySource: Identifiable {
         sources.compactMap { $0.needsUpdate && !skipped.contains($0.id) ? $0.id : nil }
     }
 
+    static func linkWarnings(_ answer: Any?) -> String? {
+        guard let warnings = (answer as? [String: Any])?["warnings"] as? [String], !warnings.isEmpty else { return nil }
+        return warnings.joined(separator: "\n")
+    }
+
     static func localFeedback(_ response: Any?) -> String {
         guard let result = response as? [String: Any], let history = result["history"] as? Bool else {
             return "Couldn’t confirm the link was removed."
