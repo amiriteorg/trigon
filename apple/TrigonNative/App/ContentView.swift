@@ -89,7 +89,8 @@ struct ContentView: View {
     @State private var measureRows: [(String, String)] = []
     @State private var sectioning = false
     /// Interference's findings while its panel is open (nil: closed); nil inside while checking.
-    @State private var interference: [Clash]??
+    @State private var interference: InterferenceReport??
+    @State private var interferenceRequest = UUID()
     /// Skip intra-component overlaps when inspecting multi-component assemblies.
     @State private var interferenceBetweenComponents = true
     /// Zebra or Draft, drawn on the model while its panel is open.
@@ -343,7 +344,10 @@ struct ContentView: View {
         }
         .onChange(of: renamed ?? fileURL) { _, url in document.location = url }
         .sheet(isPresented: $showingAssembly) {
-            AssemblySheet(document: document, undo: undo)
+            AssemblySheet(document: document, undo: undo) { between in
+                interferenceBetweenComponents = between
+                checkInterference()
+            }
         }
     }
 
@@ -390,7 +394,7 @@ struct ContentView: View {
             let radius = SurfaceAnalysis.curvatureRadius(new)
             if radius != SurfaceAnalysis.curvatureRadius(old) { Task { await document.curvatureMap(radius) } }
         }
-        .onChange(of: interference) { viewport.markers = (interference ?? nil)?.flatMap(\.edges) ?? [] }
+        .onChange(of: interference) { viewport.markers = (interference ?? nil)?.clashes.flatMap(\.edges) ?? [] }
         .onChange(of: document.scene.revision) { if interference != nil { checkInterference() } }
         .onChange(of: section) { applySection() }
         .onChange(of: sheetOptions) { makeSheet() }
@@ -1269,13 +1273,20 @@ struct ContentView: View {
     /// what clashes and the viewport outlines each overlap.
     private func checkInterference() {
         dialog = nil; feature = nil; measuring = false; sectioning = false; analysis = nil
+        let request = UUID()
+        interferenceRequest = request
         interference = .some(nil)
         let skipWithin = document.occurrences.count > 1 && interferenceBetweenComponents
         let params: [String: Any] = skipWithin ? ["skip_within": "component"] : [:]
         Task {
-            let answer = try? await document.engine.execute("inspect.interference", params) as? [String: Any]
-            let found = answer.map(Clash.all) ?? []
-            if interference != nil { interference = .some(found) }
+            let report: InterferenceReport
+            do {
+                report = InterferenceReport(try await document.engine.execute("inspect.interference", params))
+            } catch {
+                report = InterferenceReport(failure: error.localizedDescription)
+            }
+            guard interference != nil, interferenceRequest == request else { return }
+            interference = .some(report)
         }
     }
 
@@ -1434,10 +1445,9 @@ struct ContentView: View {
         } else if sectioning {
             SectionPanel(section: $section, close: { sectioning = false })
         } else if let found = interference {
-            InterferencePanel(clashes: found, hasComponents: document.occurrences.count > 1,
+            InterferencePanel(report: found, hasComponents: document.occurrences.count > 1,
                               betweenComponents: $interferenceBetweenComponents,
-                              onModeChange: { checkInterference() },
-                              close: { interference = nil })
+                              check: { checkInterference() }, close: { interference = nil })
         } else if analysis != nil {
             AnalysisPanel(analysis: Binding(get: { analysis ?? SurfaceAnalysis(kind: .zebra) }, set: { analysis = $0 }), close: { analysis = nil })
         } else if measuring {
@@ -2040,10 +2050,10 @@ struct MeasurePanel: View {
 /// Interference: the pairs of bodies that overlap, and how much (checked again after each change).
 struct InterferencePanel: View {
     /// nil while checking.
-    let clashes: [Clash]?
+    let report: InterferenceReport?
     var hasComponents = false
     @Binding var betweenComponents: Bool
-    var onModeChange: () -> Void = {}
+    var check: () -> Void
     var close: () -> Void
 
     var body: some View {
@@ -2052,15 +2062,24 @@ struct InterferencePanel: View {
                 if hasComponents {
                     Toggle("Between components", isOn: $betweenComponents)
                         .font(Theme.font(.body)).tint(Theme.accent)
-                        .onChange(of: betweenComponents) { onModeChange() }
+                        .onChange(of: betweenComponents) { check() }
                 }
-                if let clashes {
-                    if clashes.isEmpty {
-                        EmptyHint(icon: "checkmark.circle", title: "No overlaps found", detail: "Every body clears its neighbours. Check again anytime after moving or editing parts.")
-                    } else {
+                if let report {
+                    if let warning = report.warning {
+                        Label("Check incomplete", systemImage: "exclamationmark.triangle")
+                            .font(Theme.font(.body, weight: .semibold))
+                        Text(warning).font(Theme.font(.caption))
+                        Button("Try Again", action: check)
+                    } else if report.clashes.isEmpty {
+                        EmptyHint(icon: "checkmark.circle", title: "No overlaps found",
+                                  detail: hasComponents && betweenComponents
+                                    ? "Pairs inside each top-level placement were skipped."
+                                    : "No shared volume was found among the bodies checked.")
+                    }
+                    if !report.clashes.isEmpty {
                         ScrollView {
                             VStack(alignment: .leading, spacing: Theme.Space.md) {
-                                ForEach(clashes) { c in
+                                ForEach(report.clashes) { c in
                                     VStack(alignment: .leading, spacing: Theme.Space.xxs) {
                                         Text(c.title).font(Theme.font(.body, weight: .semibold))
                                         Text(c.detail).font(Theme.font(.caption, monospacedDigits: true)).foregroundStyle(Theme.dim)
@@ -2074,7 +2093,7 @@ struct InterferencePanel: View {
                         Text("Each overlap is outlined in the viewport.").font(Theme.font(.caption)).foregroundStyle(Theme.dim)
                     }
                 } else {
-                    HStack(spacing: Theme.Space.md) { ProgressView().controlSize(.small); Text("Checking every pair…").font(Theme.font(.body)) }
+                    HStack(spacing: Theme.Space.md) { ProgressView().controlSize(.small); Text("Checking for overlaps…").font(Theme.font(.body)) }
                 }
             }
         }
@@ -2367,6 +2386,7 @@ struct ConstraintLayer: View {
 private struct AssemblySheet: View {
     @ObservedObject var document: TrigonDocument
     let undo: UndoManager?
+    let inspect: (Bool) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var placement = AssemblyPlacement()
     @State private var picking = false
@@ -2421,6 +2441,14 @@ private struct AssemblySheet: View {
                                 Button("Relink…") { replacing = link.id; picking = true }
                             }.buttonStyle(.bordered)
                         }
+                    }
+                }
+                if !document.occurrences.isEmpty {
+                    Section("Interference") {
+                        if document.occurrences.count > 1 {
+                            Button("Check Between Components") { dismiss(); inspect(true) }
+                        }
+                        Button("Check All Bodies") { dismiss(); inspect(false) }
                     }
                 }
                 if !parts.isEmpty {

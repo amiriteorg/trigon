@@ -19,6 +19,18 @@ If a selected file cannot be read, Trigon keeps that design’s saved geometry a
 
 If the source moved or the system needs permission to read it, choose **Relink…** and pick the file again. Relinking affects every placement sharing that definition. A saved parent with embedded geometry can still be inspected while its source is missing. Keep the original part files when sharing the project so the recipient can edit and refresh them.
 
+## Refresh a nested assembly
+
+Work from the part outward. For example, if a cell contains two copies of a bracket assembly, edit and save the plate first. Open the bracket assembly, update the plate and save the assembly. Then use **Check for Changes** and **Update** in the cell. Both brackets refresh together. Undo in the cell restores both previous placements without changing the saved bracket file.
+
+The cell checks the saved bracket file. A change to the plate alone won’t mark the cell’s link as changed.
+
+## Check for overlaps
+
+In **File → Assembly…**, choose **Check Between Components** to skip pairs inside the same top-level placement. Choose **Check All Bodies** to include internal overlaps. The panel updates after edits. Use **Between components** to switch scope without reopening the sheet.
+
+**Check incomplete** means that the panel cannot establish clearance. Valid overlaps still appear with outlines. Check the reported body or time limit and use **Try Again**. Mesh bodies are listed as unchecked because the engine can’t measure their solid overlap.
+
 ## Command example
 
 Run these commands in the same parent session. Paths here are examples and offsets are in millimetres.

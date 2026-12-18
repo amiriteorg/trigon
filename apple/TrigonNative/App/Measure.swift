@@ -121,14 +121,66 @@ struct Clash: Equatable, Identifiable {
     /// The clashes in `inspect.interference`'s answer.
     static func all(_ json: [String: Any]) -> [Clash] {
         func v3(_ any: Any?) -> SIMD3<Double>? {
-            guard let a = any as? [NSNumber], a.count == 3 else { return nil }
+            guard let a = any as? [NSNumber], a.count == 3, a.allSatisfy({ $0.isMeasurement }) else { return nil }
             return SIMD3(a[0].doubleValue, a[1].doubleValue, a[2].doubleValue)
         }
-        return (json["interferences"] as? [[String: Any]] ?? []).compactMap { c in
+        return (json["interferences"] as? [Any] ?? []).compactMap { row in
+            guard let c = row as? [String: Any] else { return nil }
             guard let a = c["a"] as? String, let b = c["b"] as? String, let box = c["bbox"] as? [String: Any],
-                  let lo = v3(box["min"]), let hi = v3(box["max"]) else { return nil }
-            return Clash(a: a, b: b, volume: (c["volume_mm3"] as? NSNumber)?.doubleValue ?? 0, min: lo, max: hi)
+                  !a.isEmpty, !b.isEmpty, let volume = c["volume_mm3"] as? NSNumber, volume.isMeasurement, volume.doubleValue > 0,
+                  let lo = v3(box["min"]), let hi = v3(box["max"]),
+                  lo.x <= hi.x, lo.y <= hi.y, lo.z <= hi.z else { return nil }
+            return Clash(a: a, b: b, volume: volume.doubleValue, min: lo, max: hi)
         }
+    }
+}
+
+private extension NSNumber {
+    var isMeasurement: Bool { CFGetTypeID(self) != CFBooleanGetTypeID() && doubleValue.isFinite }
+}
+
+/// Keep usable markers even if another pair failed. Only a complete reply can establish clearance.
+struct InterferenceReport: Equatable {
+    let clashes: [Clash]
+    let warning: String?
+
+    init(failure: String) {
+        clashes = []
+        warning = failure
+    }
+
+    init(_ answer: Any?) {
+        guard let json = answer as? [String: Any] else {
+            clashes = []
+            warning = "Interference check failed. Try again."
+            return
+        }
+        clashes = Clash.all(json)
+        func count(_ key: String) -> Int? {
+            guard let number = json[key] as? NSNumber, number.isMeasurement,
+                  let value = json[key] as? Int, value >= 0 else { return nil }
+            return value
+        }
+        func flag(_ key: String) -> Bool? {
+            guard let number = json[key] as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else { return nil }
+            return number.boolValue
+        }
+        guard let rows = json["interferences"] as? [Any], count("count") == rows.count, rows.count == clashes.count,
+              let unchecked = json["unchecked"] as? [[String: Any]], let skipped = count("skipped_pairs"),
+              let pending = count("pairs_not_checked"), let timedOut = flag("budget_exceeded"),
+              let truncated = flag("truncated") else {
+            warning = "The engine returned an incomplete interference report."
+            return
+        }
+        var issues = [String]()
+        if timedOut || pending > 0 { issues.append("Time limit reached.") }
+        if truncated || skipped > 0 { issues.append("Pair limit reached. Skipped pairs: \(skipped).") }
+        if let first = unchecked.first {
+            let names = [first["a"], first["b"]].compactMap { $0 as? String }.joined(separator: " and ")
+            let reason = first["reason"] as? String ?? "Could not check geometry."
+            issues.append("Unchecked: \(unchecked.count). \(names) — \(reason)")
+        }
+        warning = issues.isEmpty ? nil : issues.joined(separator: " ")
     }
 }
 

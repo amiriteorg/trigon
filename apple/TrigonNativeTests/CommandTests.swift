@@ -802,6 +802,40 @@ final class CommandTests: XCTestCase {
         XCTAssertEqual(c.max, SIMD3(3, 3, 10))
         XCTAssertEqual(c.edges.count, 12, "a box outline")
         XCTAssertEqual(Clash.all(["interferences": [Any]()]), [])
+        var incomplete = try XCTUnwrap((json["interferences"] as? [[String: Any]])?.first)
+        incomplete.removeValue(forKey: "volume_mm3")
+        XCTAssertTrue(Clash.all(["interferences": [incomplete]]).isEmpty)
+    }
+
+    func testInterferenceRequiresCompleteCoverageBeforeShowingClearance() {
+        let clear: [String: Any] = ["count": 0, "interferences": [Any](), "unchecked": [[String: Any]](),
+                                    "truncated": false, "skipped_pairs": 0, "budget_exceeded": false, "pairs_not_checked": 0]
+        XCTAssertNil(InterferenceReport(clear).warning)
+        XCTAssertNotNil(InterferenceReport(nil).warning)
+        XCTAssertNotNil(InterferenceReport([:]).warning)
+        for (field, value) in ["count": 1, "truncated": true, "skipped_pairs": 2, "budget_exceeded": true,
+                               "pairs_not_checked": 1, "unchecked": [["a": "plate", "reason": "mesh"]]] as [String: Any] {
+            var partial = clear
+            partial[field] = value
+            XCTAssertNotNil(InterferenceReport(partial).warning, field)
+            partial.removeValue(forKey: field)
+            XCTAssertNotNil(InterferenceReport(partial).warning, field)
+        }
+
+        let hit: [String: Any] = ["a": "plate:1", "b": "plate:2", "volume_mm3": 60,
+                                  "bbox": ["min": [22, 0, 0], "max": [24, 10, 3]]]
+        var answer = clear
+        answer["count"] = 1
+        answer["interferences"] = [hit]
+        answer["unchecked"] = [["a": "bracket", "reason": "mesh body"]]
+        let report = InterferenceReport(answer)
+        XCTAssertEqual(report.clashes.first?.edges.count, 12)
+        XCTAssertTrue(report.warning?.contains("bracket") == true)
+        answer["unchecked"] = [[String: Any]]()
+        answer["count"] = 2
+        answer["interferences"] = [hit, NSNull()]
+        XCTAssertEqual(InterferenceReport(answer).clashes.count, 1)
+        XCTAssertNotNil(InterferenceReport(answer).warning)
     }
 
     /// Zebra and Draft as the shader takes them: a mode, a stripe count, the pull direction and

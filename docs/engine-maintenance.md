@@ -1,5 +1,29 @@
 # Engine maintenance decision log
 
+## 2026-12-18 · Verify assembly motion, drawings and full turns
+
+Trigon pins all nine dependencies to `8576cbd43d06e4e44ea5e0525c8c0dc34893739c`
+on the SolidCraft 0.63 line. This revision rejects interference queries when
+a body’s exact bounds cannot be computed. Previously a cancelled bounds
+calculation could silently eliminate an overlapping pair.
+
+Motion traces now follow a directed graph of placements, joints and links.
+A grounded placement stops traversal into unrelated mechanisms. The same
+revision splits projected cylinder rims at silhouette tangencies and reports
+the face limit when an oversized round reaches an exposed end wall, allowing
+the taper fit to close at the tip.
+
+The Truck patch on engine main changes sweep and seam code that SolidCore
+doesn’t use. The compatible branch replays the original macOS command
+sequences for seeds 36 and 71 and checks the full-turn bounds, analytic
+volume, final validity, join volume and SolidCore topology. Run these checks
+from the engine checkout with the following command.
+
+```sh
+cargo test --profile ci --locked -p solidcraft-engine --lib --test integration -- cancelled_bounds_cannot full_turn_filleted full_turn_drilled \
+  motion_trace_stops_at_ground a_trace_at_the_end a_cylinders_sides fillet_fit_taper
+```
+
 ## 2026-12-17 · Pin the host document branch
 
 Trigon’s nine direct engine dependencies use `cbafda15159f473ee31514ae58f62fdb2fcf25e5`
