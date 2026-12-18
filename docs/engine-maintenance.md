@@ -1,5 +1,20 @@
 # Engine maintenance decision log
 
+## 2026-12-18 · Adopt the compatible engine merge
+
+All nine direct engine dependencies use
+`2d9893c61c128a94085630bbf05d8c3c68a6767b`, the merge of
+[engine PR #3](https://github.com/amiriteorg/trigon-engine/pull/3) into
+`feat/host-document-links`. Its tree matches the reviewed revision
+`7af0e827b24d5e09a806d4af143ce1e8721e8f0e`. Trigon remains on SolidCraft 0.63.
+
+The merge includes the G2 corner fixes, folded STEP rim recovery and a
+primitive placement fix that preserves a picked point when focus advances to
+Target Bodies. The plugin runtime now requires Wasmtime 48.0.12 to address
+RUSTSEC-2026-0691 through RUSTSEC-2026-0693.
+
+Verify the pin with `cargo test --locked -p trigon-core --lib --test assemblies --test step_conformance`.
+
 ## 2026-12-18 · Verify assembly motion, drawings and full turns
 
 Trigon pins all nine dependencies to `8576cbd43d06e4e44ea5e0525c8c0dc34893739c`
