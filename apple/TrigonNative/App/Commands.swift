@@ -1448,6 +1448,15 @@ struct AssemblySource: Identifiable {
     let status: String
     let needsUpdate: Bool
     let sourceURL: URL?
+    let movableIDs: Set<Int>?
+    private let current: Bool
+
+    func jointMode(_ placement: Occurrence, movable: Bool) -> [String: Any]? {
+        // Enabling joints rereads the source. Going rigid only needs the embedded design.
+        guard placement.component == id, let movableIDs,
+              movableIDs.contains(placement.id) != movable, !movable || current else { return nil }
+        return ["component": id, "occurrence": placement.id, "flexible": movable]
+    }
 
     static func list(_ response: Any?) -> [Self] {
         let links = (response as? [String: Any])?["links"] as? [[String: Any]] ?? []
@@ -1478,8 +1487,10 @@ struct AssemblySource: Identifiable {
                 let url = URL(fileURLWithPath: file)
                 if Interchange.designExtensions.contains(url.pathExtension.lowercased()) { sourceURL = url }
             }
+            let flexible = link["structure"] as? Bool == true ? link["flexible"] as? [Int] : nil
             return Self(id: id, name: name, path: path, status: status,
-                        needsUpdate: problem == nil && found && changed == true, sourceURL: sourceURL)
+                        needsUpdate: problem == nil && found && changed == true, sourceURL: sourceURL,
+                        movableIDs: flexible.map { Set($0) }, current: problem == nil && found && changed == false)
         }
     }
 

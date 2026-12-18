@@ -2398,6 +2398,29 @@ private struct AssemblyCSV: FileDocument {
     }
 }
 
+private struct PlacementJoints: View {
+    let placement: Occurrence
+    let movable: Bool
+    let enabled: Bool
+    let change: () -> Void
+    @State private var confirming = false
+
+    var body: some View {
+        LabeledContent(placement.name) {
+            Button(movable ? "Make Rigid…" : "Make Movable…") { confirming = true }
+                .buttonStyle(.bordered)
+                .disabled(!enabled)
+                .confirmationDialog(movable ? "Make \(placement.name) rigid?" : "Make \(placement.name) movable?",
+                                    isPresented: $confirming, titleVisibility: .visible) {
+                    Button(movable ? "Make Rigid" : "Make Movable", action: change)
+                } message: {
+                    Text(movable ? "This placement loses its local joints and returns to the saved pose. You can undo this change."
+                                 : "Trigon will read the saved design and add its joints to this placement.")
+                }
+        }
+    }
+}
+
 /// Inspect the assembly on demand. Opening a document alone never refreshes its sources.
 private struct AssemblySheet: View {
     @ObservedObject var document: TrigonDocument
@@ -2481,6 +2504,20 @@ private struct AssemblySheet: View {
                                 Button("Update") { Task { await update(["component": link.id]) } }
                                 Button("Relink…") { replacing = link.id; picking = true }
                             }.buttonStyle(.bordered)
+                            if let movable = link.movableIDs {
+                                let copies = document.occurrences.filter { $0.component == link.id }
+                                if !copies.isEmpty {
+                                    DisclosureGroup("Placement joints (\(movable.count) of \(copies.count) movable)") {
+                                        ForEach(copies) { copy in
+                                            let moving = movable.contains(copy.id)
+                                            PlacementJoints(placement: copy, movable: moving,
+                                                            enabled: link.jointMode(copy, movable: !moving) != nil) {
+                                                Task { await changeJoints(link, copy, movable: !moving) }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -2616,6 +2653,24 @@ private struct AssemblySheet: View {
         if sources == nil || bom == nil {
             feedback = [feedback, "Couldn’t read the complete assembly."].compactMap { $0 }.joined(separator: "\n")
         }
+    }
+
+    private func changeJoints(_ link: AssemblySource, _ copy: Occurrence, movable: Bool) async {
+        guard !working else { return }
+        working = true
+        defer { working = false }
+        // The source may have changed while the sheet was open. Never implicitly accept a pending edit.
+        let sources = movable ? AssemblySource.list(await document.query("component.links")) : links
+        guard let source = sources.first(where: { $0.id == link.id && $0.path == link.path }),
+              let params = source.jointMode(copy, movable: movable) else {
+            feedback = "Check the linked design and resolve any pending updates before changing its joints."
+            await reload()
+            return
+        }
+        let result = await document.run("component.link_mode", params, undo: undo) as? [String: Any]
+        let warnings = result?["warnings"] as? [String] ?? []
+        feedback = document.message ?? (warnings.isEmpty ? nil : warnings.joined(separator: "\n"))
+        await reload()
     }
 
     private func update(_ params: [String: Any]) async {
