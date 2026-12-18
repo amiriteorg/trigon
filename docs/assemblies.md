@@ -15,6 +15,8 @@ Opening the parent keeps the geometry it saved. In **File → Assembly…**, use
 
 Use **Update** on one design to refresh all its instances. **Update Changed** refreshes the available designs marked **Update available** in one undo step. The count is the number of linked definitions, even if a part appears several times. Missing sources and sources whose status is unknown stay out of the batch.
 
+To defer a change, turn off **Include in update** for that design. **Update Selected** applies the remaining changes together. The number on the button counts the selected designs. Skipped designs keep their saved geometry and remain pending, even after saving and reopening. Reopening the sheet selects all available changes again.
+
 If a selected file cannot be read, Trigon keeps that design’s saved geometry and reports the failure alongside the successful updates. Check the warnings for joints that need attention. Undo restores the previous geometry for the whole batch.
 
 If the source moved or the system needs permission to read it, choose **Relink…** and pick the file again. Relinking affects every placement sharing that definition. A saved parent with embedded geometry can still be inspected while its source is missing. Keep the original part files when sharing the project so the recipient can edit and refresh them.

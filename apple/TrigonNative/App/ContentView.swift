@@ -2393,6 +2393,7 @@ private struct AssemblySheet: View {
     @State private var replacing: Int?
     @State private var working = false
     @State private var links: [AssemblySource] = []
+    @State private var skipped: Set<Int> = []
     @State private var parts: [AssemblyPart] = []
     @State private var feedback: String?
 
@@ -2420,10 +2421,10 @@ private struct AssemblySheet: View {
                     if working {
                         ProgressView("Reading assembly…")
                     } else {
-                        let changed = links.filter(\.needsUpdate).map(\.id)
+                        let changed = AssemblySource.updateIDs(links, excluding: skipped)
                         HStack {
                             Button("Check for Changes") { Task { await checkSources() } }
-                            Button("Update Changed (\(changed.count))") {
+                            Button(skipped.isEmpty ? "Update Changed (\(changed.count))" : "Update Selected (\(changed.count))") {
                                 Task { await update(["components": changed]) }
                             }
                             .disabled(changed.isEmpty)
@@ -2435,6 +2436,16 @@ private struct AssemblySheet: View {
                         VStack(alignment: .leading, spacing: Theme.Space.sm) {
                             Text(link.name).font(Theme.font(.body, weight: .semibold))
                             Text(link.path).font(Theme.font(.caption)).foregroundStyle(Theme.dim)
+                            if link.needsUpdate {
+                                Toggle("Include in update", isOn: Binding(
+                                    get: { !skipped.contains(link.id) },
+                                    set: { include in
+                                        if include { skipped.remove(link.id) }
+                                        else { skipped.insert(link.id) }
+                                    }
+                                ))
+                                .accessibilityLabel("Include \(link.name) in update")
+                            }
                             Text(link.status).font(Theme.font(.body))
                             HStack {
                                 Button("Update") { Task { await update(["component": link.id]) } }
@@ -2497,6 +2508,7 @@ private struct AssemblySheet: View {
         let sources = await document.query("component.links")
         let bom = await document.query("assembly.bom")
         links = AssemblySource.list(sources)
+        skipped.formIntersection(links.filter(\.needsUpdate).map(\.id))
         parts = document.occurrences.isEmpty ? [] : AssemblyPart.list(bom)
         if sources == nil || bom == nil {
             feedback = [feedback, "Couldn’t read the complete assembly."].compactMap { $0 }.joined(separator: "\n")

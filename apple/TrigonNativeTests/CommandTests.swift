@@ -1175,6 +1175,9 @@ extension CommandTests {
         ]
         let sources = AssemblySource.list(["links": links])
         XCTAssertEqual(sources.filter(\.needsUpdate).map(\.id), [2, 6])
+        XCTAssertEqual(AssemblySource.updateIDs(sources, excluding: []), [2, 6])
+        XCTAssertEqual(AssemblySource.updateIDs(sources, excluding: [2, 99]), [6])
+        XCTAssertEqual(AssemblySource.updateIDs(sources, excluding: [2, 6]), [])
     }
 
     func testAssemblyUpdateReportsPartialSuccessAndAllWarnings() {
