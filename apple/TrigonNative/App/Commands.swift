@@ -1480,6 +1480,7 @@ struct AssemblySource: Identifiable {
 }
 
 struct AssemblyPart {
+    let item: String
     let name: String
     let quantity: Int
 
@@ -1488,7 +1489,8 @@ struct AssemblyPart {
         return rows.compactMap { row in
             guard let count = row["count"] as? Int, let definition = row["definition"] as? String else { return nil }
             let number = row["part_number"] as? String ?? ""
-            return Self(name: number.isEmpty ? definition : number, quantity: count)
+            let item = row["item"] as? String ?? (row["item"] as? Int).map(String.init) ?? ""
+            return Self(item: item, name: number.isEmpty ? definition : number, quantity: count)
         }
     }
 }
