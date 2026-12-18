@@ -344,7 +344,7 @@ struct ContentView: View {
         }
         .onChange(of: renamed ?? fileURL) { _, url in document.location = url }
         .sheet(isPresented: $showingAssembly) {
-            AssemblySheet(document: document, undo: undo) { between in
+            AssemblySheet(document: document, title: title, undo: undo) { between in
                 interferenceBetweenComponents = between
                 checkInterference()
             }
@@ -2382,9 +2382,26 @@ struct ConstraintLayer: View {
     }
 }
 
+private struct AssemblyCSV: FileDocument {
+    static let readableContentTypes: [UTType] = [.commaSeparatedText]
+    let data: Data
+
+    init(data: Data) { self.data = data }
+
+    init(configuration: ReadConfiguration) throws {
+        guard let bytes = configuration.file.regularFileContents else { throw CocoaError(.fileReadCorruptFile) }
+        data = bytes
+    }
+
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: data)
+    }
+}
+
 /// Inspect the assembly on demand. Opening a document alone never refreshes its sources.
 private struct AssemblySheet: View {
     @ObservedObject var document: TrigonDocument
+    let title: String
     let undo: UndoManager?
     let inspect: (Bool) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -2395,6 +2412,10 @@ private struct AssemblySheet: View {
     @State private var links: [AssemblySource] = []
     @State private var skipped: Set<Int> = []
     @State private var parts: [AssemblyPart] = []
+    @State private var levels = "flat"
+    @State private var bomError: String?
+    @State private var csv: AssemblyCSV?
+    @State private var exporting = false
     @State private var feedback: String?
 
     var body: some View {
@@ -2461,12 +2482,33 @@ private struct AssemblySheet: View {
                         }
                         Button("Check All Bodies") { dismiss(); inspect(false) }
                     }
-                }
-                if !parts.isEmpty {
                     Section("Bill of materials") {
-                        ForEach(parts.indices, id: \.self) { i in
-                            LabeledContent(parts[i].name, value: String(parts[i].quantity))
+                        Picker("View", selection: Binding(get: { levels }, set: { view in
+                            Task { await changeView(view) }
+                        })) {
+                            Text("Flat").tag("flat")
+                            Text("Top level").tag("top")
+                            Text("All levels").tag("all")
                         }
+                        if let bomError { Text(bomError).font(Theme.font(.body)) }
+                        else if !working && parts.isEmpty {
+                            Text("No parts to list").foregroundStyle(Theme.dim)
+                        }
+                        ForEach(parts.indices, id: \.self) { i in
+                            let part = parts[i]
+                            LabeledContent {
+                                Text(String(part.quantity)).monospacedDigit()
+                            } label: {
+                                HStack {
+                                    Text(part.item).monospacedDigit().foregroundStyle(Theme.dim)
+                                    Text(part.name)
+                                }
+                            }
+                        }
+                        Button("Export CSV…", systemImage: "square.and.arrow.up") {
+                            Task { await exportParts() }
+                        }
+                        .disabled(parts.isEmpty)
                     }
                 }
             }
@@ -2483,6 +2525,11 @@ private struct AssemblySheet: View {
         .frame(minWidth: 450, minHeight: 480)
         #endif
         .task { await checkSources() }
+        .fileExporter(isPresented: $exporting, document: csv, contentType: .commaSeparatedText,
+                      defaultFilename: "\(title) BOM") { result in
+            csv = nil
+            if case .failure(let error) = result { bomError = error.localizedDescription }
+        }
         .fileImporter(isPresented: $picking, allowedContentTypes: Interchange.designExtensions.compactMap { UTType(filenameExtension: $0) }) { result in
             guard case .success(let url) = result else { return }
             let target = replacing
@@ -2504,9 +2551,42 @@ private struct AssemblySheet: View {
         await reload()
     }
 
+    private func changeView(_ view: String) async {
+        guard !working, view != levels else { return }
+        working = true
+        bomError = nil
+        defer { working = false }
+        guard let bom = await document.query("assembly.bom", ["levels": view]) else {
+            bomError = "Couldn’t load the bill of materials."
+            return
+        }
+        levels = view
+        parts = AssemblyPart.list(bom)
+    }
+
+    private func exportParts() async {
+        guard !working, !parts.isEmpty else { return }
+        working = true
+        bomError = nil
+        defer { working = false }
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".csv")
+        defer { try? FileManager.default.removeItem(at: file) }
+        guard let url = await document.export("assembly.bom", ["levels": levels, "path": file.path, "format": "csv"]) else {
+            bomError = document.message ?? "Couldn’t export the bill of materials."
+            return
+        }
+        do {
+            csv = try AssemblyCSV(data: Data(contentsOf: url))
+            exporting = true
+        } catch {
+            bomError = error.localizedDescription
+        }
+    }
+
     private func reload() async {
         let sources = await document.query("component.links")
-        let bom = await document.query("assembly.bom")
+        let bom = await document.query("assembly.bom", ["levels": levels])
+        bomError = bom == nil ? "Couldn’t load the bill of materials." : nil
         links = AssemblySource.list(sources)
         skipped.formIntersection(links.filter(\.needsUpdate).map(\.id))
         parts = document.occurrences.isEmpty ? [] : AssemblyPart.list(bom)

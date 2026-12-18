@@ -196,6 +196,23 @@ fn nested_refresh_after_move_distinguishes_internal_and_cross_placement_overlaps
     cell.open(&path.to_string_lossy())?;
     assert!((volume(&mut cell)? - 1920.0).abs() < 1e-5);
     assert_eq!(cell.execute("assembly.bom", &json!({}))?["rows"][0]["count"], 4);
+    // A flat purchasing list and the nested build list describe the same four plates.
+    let history = cell.execute("trigon.history", &json!({}))?;
+    let top = cell.execute("assembly.bom", &json!({"levels":"top"}))?;
+    assert_eq!(top["rows"].as_array().map(Vec::len), Some(1), "{top}");
+    assert_eq!(top["rows"][0]["count"], 2, "{top}");
+    let csv = moved.join("build.csv");
+    let build = cell.execute("assembly.bom", &json!({"levels":"all","path":csv,"format":"csv"}))?;
+    assert_eq!(build["rows"].as_array().map(Vec::len), Some(2), "{build}");
+    assert_eq!(build["rows"][1]["item"], "1.1", "{build}");
+    assert_eq!(build["rows"][1]["each"], 2);
+    assert_eq!(build["rows"][1]["count"], 4);
+    let text = std::fs::read_to_string(csv).map_err(|e| e.to_string())?;
+    let lines: Vec<_> = text.lines().collect();
+    assert_eq!(lines.len(), 3, "{text}");
+    assert!(lines[1].starts_with(r#""1","","","","2","pair""#), "{text}");
+    assert!(lines[2].starts_with(r#""1.1","","","","4","plate""#), "{text}");
+    assert_eq!(cell.execute("trigon.history", &json!({}))?, history);
     let report = between(&mut cell)?;
     assert_eq!(report["unchecked"], json!([]));
     assert_eq!(report["count"], 1, "{report}");

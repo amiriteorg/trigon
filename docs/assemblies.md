@@ -27,6 +27,16 @@ Work from the part outward. For example, if a cell contains two copies of a brac
 
 The cell checks the saved bracket file. A change to the plate alone won’t mark the cell’s link as changed.
 
+## Export a bill of materials
+
+In **File → Assembly…**, choose a view under **Bill of materials**.
+
+- **Flat** totals parts across the assembly.
+- **Top level** lists direct placements, counting a subassembly as a unit.
+- **All levels** lists the contents beneath each subassembly. Item numbers show the hierarchy. For example, two copies of assembly 1 with two plates each show four plates at item 1.1.
+
+Choose **Export CSV…** to save that view. It reflects the geometry currently in the parent, including saved copies of parts with pending updates. Exporting leaves the links and undo history alone.
+
 ## Check for overlaps
 
 In **File → Assembly…**, choose **Check Between Components** to skip pairs inside the same top-level placement. Choose **Check All Bodies** to include internal overlaps. The panel updates after edits. Use **Between components** to switch scope without reopening the sheet.
@@ -42,7 +52,7 @@ Run these commands in the same parent session. Paths here are examples and offse
   ["component.insert_design", {"path": "/project/plate.trigon", "structure": true, "reuse": true, "translate": [0, 0, 0]}],
   ["component.insert_design", {"path": "/project/plate.trigon", "structure": true, "reuse": true, "translate": [25, 0, 0]}],
   ["component.links", {}],
-  ["assembly.bom", {}],
+  ["assembly.bom", {"levels": "all", "path": "/project/build.csv"}],
   ["inspect.interference", {"skip_within": "component"}]
 ]
 ```

@@ -1164,6 +1164,17 @@ extension CommandTests {
         XCTAssertEqual(parts.map(\.quantity), [6, 1])
     }
 
+    func testAssemblyBuildListKeepsItemPathsAndTotalCounts() {
+        let rows: [[String: Any]] = [
+            ["item": 1, "definition": "Pair", "count": 2],
+            ["item": "1.1", "definition": "Plate", "part_number": "P-10", "each": 2, "count": 4]
+        ]
+        let parts = AssemblyPart.list(["rows": rows])
+        XCTAssertEqual(parts.map(\.item), ["1", "1.1"])
+        XCTAssertEqual(parts.map(\.name), ["Pair", "P-10"])
+        XCTAssertEqual(parts.map(\.quantity), [2, 4])
+    }
+
     func testAssemblyBatchOnlyIncludesAvailableChangedDesigns() {
         let links: [[String: Any]] = [
             ["component": 1, "name": "Arm", "path": "arm.trigon", "found": false, "changed": true],
