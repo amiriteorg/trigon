@@ -324,5 +324,57 @@ fn repeated_arms_keep_independent_joint_modes() -> Result<(), String> {
     assert_eq!(joints(&mut parent)?, 12);
     parent.execute("edit.redo", &json!({}))?;
     assert_eq!(joints(&mut parent)?, 6);
+    let local = parent.execute("component.break_link", &json!({"component":component}))?;
+    assert_eq!(local["history"], false);
+    assert!(local["notices"].as_array().is_some_and(|n| !n.is_empty()), "{local}");
+    assert_eq!(joints(&mut parent)?, 0);
+    assert_eq!(parent.execute("assembly.bom", &json!({}))?["rows"], rows);
+    parent.execute("edit.undo", &json!({}))?;
+    assert_eq!(joints(&mut parent)?, 6);
+    assert_eq!(parent.execute("component.links", &json!({}))?["links"][0]["flexible"], json!([first]));
+    std::fs::remove_dir_all(dir).map_err(|e| e.to_string())
+}
+
+#[test]
+fn making_a_shared_part_local_preserves_placements_and_undo_offline() -> Result<(), String> {
+    let dir = std::env::temp_dir().join(format!("trigon-local-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let source = dir.join("plate.trigon");
+    let cell = dir.join("cell.trigon");
+    plate(&source, 20.0)?;
+    let mut parent = Core::default();
+    for x in [0, 15] {
+        parent.execute("component.insert_design", &json!({"path":source,"structure":true,"reuse":true,"translate":[x,0,0]}))?;
+    }
+    parent.save(&cell.to_string_lossy())?;
+    let links = |c: &mut Core| c.execute("component.links", &json!({})).map(|r| r["links"].clone());
+    let original = links(&mut parent)?;
+    let target = json!({"component":original[0]["component"]});
+    let online = parent.execute("component.break_link", &target)?;
+    assert_eq!(online["history"], true, "{online}");
+    assert_eq!(links(&mut parent)?, json!([]));
+    parent.execute("edit.undo", &json!({}))?;
+    assert_eq!(links(&mut parent)?, original);
+
+    std::fs::remove_file(&source).map_err(|e| e.to_string())?;
+    parent.open(&cell.to_string_lossy())?;
+    let rows = parent.execute("assembly.bom", &json!({}))?["rows"].clone();
+    assert_eq!(rows[0]["count"], 2);
+    let offline = parent.execute("component.break_link", &target)?;
+    assert_eq!(offline["history"], false);
+    assert!(offline["warnings"].as_array().is_some_and(|w| !w.is_empty()), "{offline}");
+    assert_eq!(links(&mut parent)?, json!([]));
+    parent.execute("edit.undo", &json!({}))?;
+    assert_eq!(links(&mut parent)?[0]["found"], false);
+    parent.execute("edit.redo", &json!({}))?;
+    parent.save(&cell.to_string_lossy())?;
+    plate(&source, 40.0)?;
+    parent.open(&cell.to_string_lossy())?;
+    assert_eq!(links(&mut parent)?, json!([]));
+    assert_eq!(parent.execute("assembly.bom", &json!({}))?["rows"], rows);
+    assert!((volume(&mut parent)? - 1200.0).abs() < 1e-5);
+    let hits = parent.execute("inspect.interference", &json!({"skip_within":"component"}))?;
+    assert_eq!(hits["count"], 1);
+    assert!((hits["interferences"][0]["volume_mm3"].as_f64().ok_or("missing overlap")? - 150.0).abs() < 1e-5);
     std::fs::remove_dir_all(dir).map_err(|e| e.to_string())
 }

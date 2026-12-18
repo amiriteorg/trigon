@@ -1236,6 +1236,14 @@ extension CommandTests {
         XCTAssertEqual(AssemblySource.updateIDs(sources, excluding: [2, 6]), [])
     }
 
+    func testMakeLocalReportsHistoryAndPreservesEngineMessages() {
+        let reply: [String: Any] = ["history": false, "notices": ["Kept components."], "warnings": ["Source missing."]]
+        XCTAssertEqual(AssemblySource.localFeedback(reply),
+                       "Kept the geometry without source history.\nKept components.\nSource missing.")
+        XCTAssertEqual(AssemblySource.localFeedback(["history": true]), "Copied the source history into this design.")
+        XCTAssertEqual(AssemblySource.localFeedback(nil), "Couldn’t confirm the link was removed.")
+    }
+
     func testAssemblyUpdateReportsPartialSuccessAndAllWarnings() {
         let reply: [String: Any] = ["updated": ["Plate", "Top"], "failed": [["name": "Arm"]],
                                     "warnings": ["Arm could not be read.", "Check the hinge."]]
