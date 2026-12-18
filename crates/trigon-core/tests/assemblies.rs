@@ -4,7 +4,7 @@ use trigon_core::Core;
 
 fn plate(path: &Path, length: f64) -> Result<(), String> {
     let mut part = Core::default();
-    part.execute("solid.box", &json!({"length":length,"width":10,"height":3}))?;
+    part.execute("solid.box", &json!({"name":"Base","length":length,"width":10,"height":3}))?;
     part.save(&path.to_string_lossy())?;
     Ok(())
 }
@@ -41,7 +41,17 @@ fn assembly_reuses_parts_and_updates_both_occurrences_after_moving() -> Result<(
     let interference = |c: &mut Core| c.execute("inspect.interference", &json!({"skip_within":"component"}));
     assert_eq!(interference(&mut reopened)?["interferences"], json!([]));
     let source = moved.join("plate.trigon");
-    plate(&source, 30.0)?;
+    let resolved = Path::new(links["links"][0]["file"].as_str().ok_or("missing resolved path")?);
+    assert!(resolved.is_absolute());
+    assert_eq!(resolved.canonicalize().map_err(|e| e.to_string())?, source.canonicalize().map_err(|e| e.to_string())?);
+    // Edit the resolved source independently, as Open Source does after moving the project.
+    let mut editor = Core::default();
+    editor.open(&resolved.to_string_lossy())?;
+    assert!((volume(&mut editor)? - 600.0).abs() < 1e-5);
+    editor.execute("timeline.edit", &json!({"feature":"Base","set":{"length":"30"}}))?;
+    editor.save(&resolved.to_string_lossy())?;
+    assert_eq!(reopened.execute("component.links", &json!({}))?["links"][0]["changed"], true);
+    assert!((volume(&mut reopened)? - 1200.0).abs() < 1e-5);
     reopened.open(&path.to_string_lossy())?;
     let pending = reopened.execute("component.links", &json!({}))?;
     assert_eq!(pending["links"][0]["changed"], true, "{pending}");
