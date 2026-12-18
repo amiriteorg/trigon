@@ -11,9 +11,15 @@ Save each part as a separate design. Keep the parent and its parts in the same p
 
 ## Change joints on one placement
 
-In **File → Assembly…**, expand **Placement joints** under a linked design that keeps its component structure. Choose **Make Movable…** beside one copy to give it its own joints. Two arms can share a source and move independently. If the design has no joints, the placement stays rigid.
+In **File → Assembly…**, expand **Placements** under a linked design that keeps its component structure. Choose **Make Movable…** beside one copy to give it its own joints. Two arms can share a source and move independently. If the design has no joints, the placement stays rigid.
 
 Making a placement movable reads the source again. Use **Check for Changes** and resolve any pending update or missing file first. **Make Rigid…** also works offline. It removes that placement’s local joints and returns it to the saved pose. Undo restores the previous mode.
+
+## Replace one copy
+
+When a structured design has multiple placements, expand **Placements** and choose **Replace This Placement…** under the copy you want to change. Select a different saved design. The copy keeps its position and starts rigid. Its previous internal joints and pose belong to the old design. Review joint warnings, check the bill of materials, and use Undo to restore the previous copy.
+
+The other placements keep their original source. To change the source for every copy together, use **Relink…** beside the design instead.
 
 ## Edit a linked design on Mac
 
