@@ -2398,6 +2398,24 @@ private struct AssemblyCSV: FileDocument {
     }
 }
 
+private struct MakeLocalButton: View {
+    let source: AssemblySource
+    let apply: () -> Void
+    @State private var confirming = false
+
+    var body: some View {
+        Button("Make Local…") { confirming = true }
+            .buttonStyle(.bordered)
+            .disabled(source.needsUpdate)
+            .confirmationDialog("Make all placements of \(source.name) local?",
+                                isPresented: $confirming, titleVisibility: .visible) {
+                Button("Make Local", role: .destructive, action: apply)
+            } message: {
+                Text("All placements will stop receiving updates. Movable placements lose their joints and return to the saved pose. Trigon copies history when possible and otherwise keeps the geometry. You can undo this change.")
+            }
+    }
+}
+
 private struct PlacementJoints: View {
     let placement: Occurrence
     let movable: Bool
@@ -2504,6 +2522,9 @@ private struct AssemblySheet: View {
                                 Button("Update") { Task { await update(["component": link.id]) } }
                                 Button("Relink…") { replacing = link.id; picking = true }
                             }.buttonStyle(.bordered)
+                            MakeLocalButton(source: link) {
+                                Task { await makeLocal(link) }
+                            }
                             if let movable = link.movableIDs {
                                 let copies = document.occurrences.filter { $0.component == link.id }
                                 if !copies.isEmpty {
@@ -2653,6 +2674,23 @@ private struct AssemblySheet: View {
         if sources == nil || bom == nil {
             feedback = [feedback, "Couldn’t read the complete assembly."].compactMap { $0 }.joined(separator: "\n")
         }
+    }
+
+    private func makeLocal(_ link: AssemblySource) async {
+        guard !working else { return }
+        working = true
+        defer { working = false }
+        // Break Link may read source history. Check again after the confirmation dialog.
+        let sources = AssemblySource.list(await document.query("component.links"))
+        guard let source = sources.first(where: { $0.id == link.id && $0.path == link.path }),
+              !source.needsUpdate else {
+            feedback = "Check the linked design and resolve pending updates before making it local."
+            await reload()
+            return
+        }
+        let result = await document.run("component.break_link", ["component": source.id], undo: undo)
+        feedback = document.message ?? AssemblySource.localFeedback(result)
+        await reload()
     }
 
     private func changeJoints(_ link: AssemblySource, _ copy: Occurrence, movable: Bool) async {

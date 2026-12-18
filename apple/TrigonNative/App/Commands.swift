@@ -1498,6 +1498,16 @@ struct AssemblySource: Identifiable {
         sources.compactMap { $0.needsUpdate && !skipped.contains($0.id) ? $0.id : nil }
     }
 
+    static func localFeedback(_ response: Any?) -> String {
+        guard let result = response as? [String: Any], let history = result["history"] as? Bool else {
+            return "Couldn’t confirm the link was removed."
+        }
+        var lines = [history ? "Copied the source history into this design." : "Kept the geometry without source history."]
+        lines += result["notices"] as? [String] ?? []
+        lines += result["warnings"] as? [String] ?? []
+        return lines.joined(separator: "\n")
+    }
+
     static func updateFeedback(_ response: Any?) -> String {
         guard let result = response as? [String: Any], let updated = result["updated"] as? [String] else {
             return "Couldn’t confirm which designs were updated."

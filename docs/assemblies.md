@@ -33,6 +33,12 @@ If a selected file cannot be read, Trigon keeps that design’s saved geometry a
 
 If the source moved or the system needs permission to read it, choose **Relink…** and pick the file again. Relinking affects every placement sharing that definition. A saved parent with embedded geometry can still be inspected while its source is missing. Keep the original part files when sharing the project so the recipient can edit and refresh them.
 
+## Keep a part when its source is missing
+
+Choose **Make Local…** in **File → Assembly…** to stop receiving updates for all placements of one linked design. If an update is pending, review and apply it first. To continue receiving updates after a file moves, use **Relink…** instead.
+
+Trigon copies feature history when possible. Missing or unreadable files leave the embedded geometry without source history. Structured subassemblies keep their components. Movable placements become rigid and return to the saved pose. Review the notices in the sheet, then close it and use Undo to restore the link if needed. The source file stays untouched.
+
 ## Refresh a nested assembly
 
 Work from the part outward. For example, if a cell contains two copies of a bracket assembly, edit and save the plate first. Open the bracket assembly, update the plate and save the assembly. Then use **Check for Changes** and **Update** in the cell. Both brackets refresh together. Undo in the cell restores both previous placements without changing the saved bracket file.
