@@ -23,6 +23,10 @@ pub struct Run {
     pub results: Option<String>,
     /// Write `save` and `results` even when a timeline feature fails.
     pub allow_errors: bool,
+    /// Don't keep the file `save` replaces as `<save>.bak`. The engine keeps one on every save,
+    /// as the app does; a design rebuilt from a script has the script as its source, and a
+    /// pipeline that writes into a repository would otherwise leave a backup beside every file.
+    pub no_backup: bool,
 }
 
 impl Run {
@@ -37,6 +41,7 @@ impl Run {
                 "--save" => run.save = Some(value("--save")?),
                 "--results" => run.results = Some(value("--results")?),
                 "--allow-errors" => run.allow_errors = true,
+                "--no-backup" => run.no_backup = true,
                 s if s.starts_with('-') => return Err(format!("run: unknown option `{s}`")),
                 s if run.script.is_empty() => run.script = s.to_owned(),
                 s => return Err(format!("run: one script at a time, not also `{s}`")),
@@ -88,7 +93,7 @@ pub fn save(session: &mut Session, path: &str) -> Result<(), String> {
     session.execute("file.save_as", &json!({ "path": path })).map(|_| ()).map_err(|e| format!("{path}: {e}"))
 }
 
-/// `trigon-cli run SCRIPT [--in DESIGN] [--save FILE] [--results FILE] [--allow-errors]`.
+/// `trigon-cli run SCRIPT [--in DESIGN] [--save FILE] [--results FILE] [--allow-errors] [--no-backup]`.
 pub fn main(args: &[String]) -> Result<(), String> {
     let run = Run::from_args(args)?;
     let started = std::time::Instant::now();
@@ -107,6 +112,13 @@ pub fn main(args: &[String]) -> Result<(), String> {
     }
     if let Some(path) = &run.save {
         save(&mut outcome.session, path)?;
+        if run.no_backup {
+            let backup = solidcraft_engine::io::backup_path(std::path::Path::new(path));
+            match std::fs::remove_file(&backup) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(format!("{}: {e}", backup.display())),
+                _ => {}
+            }
+        }
     }
     let summary = json!({
         "script": run.script,
@@ -160,6 +172,25 @@ mod tests {
         Ok(())
     }
 
+    /// Saving over a document keeps the old one as `.bak`, as the app does, unless `--no-backup`.
+    #[test]
+    fn no_backup_leaves_no_backup_beside_a_rebuilt_document() -> Result<(), String> {
+        solidcraft_engine_app::install();
+        let dir = temp("backup")?;
+        let script = write_script(&dir, json!([{"command": "solid.box", "params": {"length": 20, "width": 10, "height": 5}}]))?;
+        let out = dir.join("plate.trigon");
+        let backup = dir.join("plate.trigon.bak");
+        let path = out.display().to_string();
+        main(&args(&[&script, "--save", &path]))?;
+        main(&args(&[&script, "--save", &path]))?;
+        assert!(backup.exists(), "the default keeps a backup");
+        main(&args(&[&script, "--save", &path, "--no-backup"]))?;
+        assert!(out.exists() && !backup.exists());
+        main(&args(&[&script, "--save", &path, "--no-backup"]))?;
+        assert!(out.exists() && !backup.exists());
+        Ok(())
+    }
+
     /// A part kept as a Trigon document goes into an assembly script, as the app inserts one.
     #[test]
     fn a_script_inserts_a_trigon_part() -> Result<(), String> {
@@ -188,7 +219,10 @@ mod tests {
     fn a_failing_step_is_named_and_nothing_is_written() -> Result<(), String> {
         solidcraft_engine_app::install();
         let dir = temp("fail")?;
-        let script = write_script(&dir, json!([{"command": "solid.box", "params": {"length": 20, "width": 10, "height": 5}}, {"command": "no.such_command", "params": {}}]))?;
+        let script = write_script(
+            &dir,
+            json!([{"command": "solid.box", "params": {"length": 20, "width": 10, "height": 5}}, {"command": "no.such_command", "params": {}}]),
+        )?;
         let out = dir.join("never.trigon");
         let err = main(&args(&[&script, "--save", &out.display().to_string()])).err().unwrap_or_default();
         assert!(err.contains("step 2 (no.such_command)"), "{err}");
@@ -203,8 +237,8 @@ mod tests {
         assert!(Run::from_args(&args(&["a.json", "b.json"])).is_err());
         assert!(Run::from_args(&args(&["a.json", "--bogus"])).is_err());
         assert!(Run::from_args(&args(&["a.json", "--save"])).is_err());
-        let r = Run::from_args(&args(&["a.json", "--in", "d.trigon", "--allow-errors"]))?;
-        assert_eq!((r.script.as_str(), r.base.as_deref(), r.allow_errors), ("a.json", Some("d.trigon"), true));
+        let r = Run::from_args(&args(&["a.json", "--in", "d.trigon", "--allow-errors", "--no-backup"]))?;
+        assert_eq!((r.script.as_str(), r.base.as_deref(), r.allow_errors, r.no_backup), ("a.json", Some("d.trigon"), true, true));
         Ok(())
     }
 }
