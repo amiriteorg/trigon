@@ -275,4 +275,40 @@ final class TouchTests: XCTestCase {
         view.touchesEnded([finger], with: nil)
         XCTAssertEqual(angles, [100, 180, 200, 280, 200, 180])
     }
+
+    @MainActor
+    func testCancelledDragIgnoresLateSolverFrame() async throws {
+        let view = TouchViewport(frame: CGRect(x: 0, y: 0, width: 1024, height: 768),
+                                 device: try XCTUnwrap(MTLCreateSystemDefaultDevice()))
+        let model = ViewportModel()
+        view.model = model
+        view.isPaused = true
+        let renderer = try XCTUnwrap(model.attach(view))
+        view.delegate = renderer
+        var sketch = SketchInfo()
+        sketch.name = "Plate"
+        sketch.points = [(.zero, .zero)]
+        sketch.pointIDs = ["corner"]
+        model.show(sketch: sketch)
+        model.drawing.tool = .select
+        let p = try XCTUnwrap(renderer.camera.project(.zero, size: model.size))
+        let first = SampleTouch(), second = SampleTouch()
+        let returned = expectation(description: "Solver returned after two-finger grab")
+        model.onSketchDrag = { [weak view] _ in
+            second.point = CGPoint(x: 180, y: 200)
+            view?.touchesBegan([second], with: nil)
+            var stale = sketch
+            stale.points = [(SIMD3(8, 5, 0), SIMD2(8, 5))]
+            DispatchQueue.main.async { returned.fulfill() }
+            return (nil, 1, stale)
+        }
+        first.point = CGPoint(x: p.x, y: p.y)
+        view.touchesBegan([first], with: nil)
+        first.point.x += 50
+        view.touchesMoved([first], with: nil)
+        await fulfillment(of: [returned], timeout: 2)
+        XCTAssertTrue(model.navigation.isGrabbing)
+        XCTAssertEqual(model.sketch?.points.first?.local, .zero)
+        view.touchesEnded([first, second], with: nil)
+    }
 }

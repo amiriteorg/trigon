@@ -151,7 +151,7 @@ final class ViewportModel: ObservableObject {
     /// Active point/curve drag while dragging with the Select tool.
     private var sketchDrag: SketchDrag?
     private var dragDownScreen: SIMD2<Double>?
-    private var dragInFlight = false
+    private var dragFrame: Task<Void, Never>?
     private var pendingDragTarget: (local: SIMD2<Double>, screen: SIMD2<Double>)?
     /// Active 3D wire vertex drag in a 3D sketch.
     private var wireDrag: (wire: String, index: Int, startWorld: SIMD3<Double>, currentWorld: SIMD3<Double>)?
@@ -308,6 +308,8 @@ final class ViewportModel: ObservableObject {
         // A flat sketch turns the view square to its plane; a 3D sketch keeps the view in space.
         if entering, let next, !next.threeD { face(next) }
         if next == nil {
+            dragFrame?.cancel()
+            dragFrame = nil
             drawing.anchor = nil; drawing.cursor = nil; drawing.through = []; drawing.selected = []; drawn = nil; drawing.points3 = []; drawing.cursor3 = nil
             sketchDrag = nil; dragDownScreen = nil; pendingDragTarget = nil; wireDrag = nil; hoveredSketchEntity = nil; live = nil; snapped = nil
         }
@@ -488,17 +490,17 @@ final class ViewportModel: ObservableObject {
     }
 
     private func enqueueSketchDrag(to local: SIMD2<Double>, screen: SIMD2<Double>) {
-        if dragInFlight {
+        if dragFrame != nil {
             pendingDragTarget = (local, screen)
             return
         }
         guard let drag = sketchDrag, let onDrag = onSketchDrag else { return }
-        dragInFlight = true
         let params = drag.params(to: local)
-        Task { @MainActor [weak self] in
+        dragFrame = Task { @MainActor [weak self] in
+            guard !Task.isCancelled else { return }
             let reply = await onDrag(params)
-            guard let self else { return }
-            self.dragInFlight = false
+            guard let self, !Task.isCancelled else { return }
+            self.dragFrame = nil
             if var active = self.sketchDrag {
                 if let at = reply.at { active.fromLocal = at }
                 active.reached = reply.reached
@@ -519,6 +521,10 @@ final class ViewportModel: ObservableObject {
 
     /// Cancels an active live sketch drag (e.g. a second finger dropped down to zoom mid-drag).
     func sketchCancel() {
+        if sketchDrag != nil {
+            dragFrame?.cancel()
+            dragFrame = nil
+        }
         wireDrag = nil
         dragDownScreen = nil
         pendingDragTarget = nil
