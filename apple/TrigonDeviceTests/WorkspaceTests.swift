@@ -3,6 +3,23 @@ import XCTest
 @testable import Trigon
 
 final class WorkspaceTests: XCTestCase {
+    func testBundledFixtureOpensWithAllLinksAfterInstallation() async throws {
+        let bundle = try XCTUnwrap(Bundle.main.resourceURL).appendingPathComponent(Examples.bundleFolder)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let installed = Examples.install(from: bundle, to: folder, record: [:])
+        XCTAssertEqual(installed.keys.filter { $0.hasPrefix("Fixture ") }.count, 4)
+        let path = folder.appendingPathComponent("Fixture Assembly.trigon")
+        let engine = Engine()
+        try await engine.open(path, location: path)
+        let result = try await engine.execute("component.links") as? [String: Any]
+        let links = try XCTUnwrap(result?["links"] as? [[String: Any]])
+        XCTAssertEqual(links.count, 3)
+        XCTAssertTrue(links.allSatisfy { $0["found"] as? Bool == true && $0["changed"] as? Bool == false })
+        let scene = await engine.scene()
+        XCTAssertEqual(scene.bodies.count, 9)
+    }
+
     @MainActor
     func testInterruptedSketchThenBuildAndUndo() async throws {
         let engine = Engine()
