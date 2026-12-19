@@ -1432,6 +1432,11 @@ struct AssemblyPlacement {
         return values.count == 3 ? values : nil
     }
 
+    func duplicate(_ copy: Occurrence, units: LengthUnit) -> (String, [String: Any])? {
+        guard copy.component != nil, let delta = translation(units), delta.contains(where: { $0 != 0 }) else { return nil }
+        return ("occurrence.copy", ["occurrence": copy.id, "translate": delta])
+    }
+
     func command(_ url: URL, units: LengthUnit, replacing component: Int? = nil, occurrence: Int? = nil) -> (String, [String: Any])? {
         guard Interchange.designExtensions.contains(url.pathExtension.lowercased()) else { return nil }
         if let component {
