@@ -2575,7 +2575,7 @@ private struct PlacementOffsetSheet: View {
                         }
                     }
                     if !references.isEmpty {
-                        Menu("Match Coordinate", systemImage: "scope") {
+                        Menu("Match or Align", systemImage: "scope") {
                             ForEach(references) { reference in
                                 if let origin = reference.origin {
                                     Menu(reference.name) {
@@ -2585,11 +2585,19 @@ private struct PlacementOffsetSheet: View {
                                                 offset.match(i, of: reference, for: edit.source, units: units)
                                             }
                                         }
+                                        Section("Align origins along") {
+                                            ForEach(0..<3, id: \.self) { i in
+                                                Button("Parent \(["X", "Y", "Z"][i]) axis") {
+                                                    axis = nil
+                                                    offset.align(along: i, with: reference, for: edit.source, units: units)
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
-                        Text("Copy one origin coordinate from another placement in this parent. No joint is added.")
+                        Text("Match one coordinate, or align origins by matching the other two. No joint is added.")
                             .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
                     }
                     let delta = offset.translation(units, from: edit.source.origin)
