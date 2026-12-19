@@ -20,6 +20,35 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertEqual(scene.bodies.count, 9)
     }
 
+    func testOfflineFixturePinTurnsAroundItsOwnAxisAndUndoes() async throws {
+        let bundle = try XCTUnwrap(Bundle.main.resourceURL).appendingPathComponent(Examples.bundleFolder)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".trigon")
+        try FileManager.default.copyItem(at: bundle.appendingPathComponent("Fixture Assembly.trigon"), to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let engine = Engine()
+        try await engine.open(url, location: url)
+        let initial = await engine.occurrences()
+        let pin = try XCTUnwrap(initial.first { $0.origin == SIMD3(38, 18, 0) })
+        let edit = PlacementEdit(source: pin, action: .move)
+        let (turn, params) = try XCTUnwrap(edit.command(AssemblyPlacement(turnDegrees: 90), units: .mm))
+        try await engine.execute(turn, params)
+        let turned = await engine.occurrences()
+        let selected = try XCTUnwrap(turned.first { $0.id == pin.id })
+        let tilt = AssemblyPlacement(turnAxis: 0, turnDegrees: 90, turnInPlacementAxes: true)
+        let (move, args) = try XCTUnwrap(PlacementEdit(source: selected, action: .move).command(tilt, units: .mm))
+        try await engine.execute(move, args)
+        let tilted = await engine.occurrences()
+        let result = try XCTUnwrap(tilted.first { $0.id == pin.id })
+        let axes = try XCTUnwrap(result.placementAxes)
+        XCTAssertEqual(axes[2].x, 1, accuracy: 1e-9)
+        XCTAssertEqual(axes[0].y, 1, accuracy: 1e-9)
+        XCTAssertEqual(result.origin, pin.origin)
+        XCTAssertEqual(tilted.filter { $0.id != pin.id }, initial.filter { $0.id != pin.id })
+        try await engine.execute("edit.undo")
+        let undone = await engine.occurrences()
+        XCTAssertEqual(undone, turned)
+    }
+
     @MainActor
     func testInterruptedSketchThenBuildAndUndo() async throws {
         let engine = Engine()

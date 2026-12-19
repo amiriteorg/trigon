@@ -12,6 +12,64 @@ private final class SampleTouch: UITouch {
 
 final class TouchTests: XCTestCase {
     @MainActor
+    func testFingerContactDoesNotCancelAPencilRectangle() throws {
+        let view = TouchViewport(frame: CGRect(x: 0, y: 0, width: 1024, height: 768),
+                                 device: try XCTUnwrap(MTLCreateSystemDefaultDevice()))
+        let model = ViewportModel()
+        view.model = model
+        view.isPaused = true
+        view.delegate = try XCTUnwrap(model.attach(view))
+        model.show(sketch: SketchInfo())
+        model.drawing.tool = .rectangle
+        var commands: [String] = []
+        model.onCommand = { name, _ in commands.append(name) }
+        for simultaneous in [false, true] {
+            let pencil = SampleTouch(), finger = SampleTouch()
+            pencil.input = .pencil
+            pencil.point = CGPoint(x: 300, y: 250)
+            finger.point = CGPoint(x: 800, y: 600)
+            view.touchesBegan(simultaneous ? [pencil, finger] : [pencil], with: nil)
+            pencil.point.x += 120
+            view.touchesMoved([pencil], with: nil)
+            if !simultaneous { view.touchesBegan([finger], with: nil) }
+            XCTAssertFalse(model.navigation.isGrabbing)
+            pencil.point.y += 150
+            view.touchesEnded([pencil], with: nil)
+            view.touchesEnded([finger], with: nil)
+        }
+        XCTAssertEqual(commands, ["sketch.rectangle.two_point", "sketch.rectangle.two_point"])
+        XCTAssertNil(model.drawing.anchor)
+    }
+
+    @MainActor
+    func testFingerCancellationLeavesPencilPullActive() throws {
+        let view = TouchViewport(frame: CGRect(x: 0, y: 0, width: 1024, height: 768),
+                                 device: try XCTUnwrap(MTLCreateSystemDefaultDevice()))
+        let model = ViewportModel()
+        view.model = model
+        view.isPaused = true
+        let renderer = try XCTUnwrap(model.attach(view))
+        view.delegate = renderer
+        let cam = renderer.camera
+        let handle = PullHandle(base: cam.focus, normal: cam.right, distance: 6)
+        model.pullHandle = handle
+        let tip = try XCTUnwrap(cam.project(handle.tip, size: model.size))
+        let pencil = SampleTouch(), finger = SampleTouch()
+        pencil.input = .pencil
+        pencil.point = CGPoint(x: tip.x, y: tip.y)
+        view.touchesBegan([pencil], with: nil)
+        pencil.point.x += 40
+        view.touchesMoved([pencil], with: nil)
+        let first = try XCTUnwrap(model.pullHandle).distance
+        view.touchesBegan([finger], with: nil)
+        view.touchesCancelled([finger], with: nil)
+        pencil.point.x += 80
+        view.touchesEnded([pencil], with: nil)
+        XCTAssertGreaterThan(try XCTUnwrap(model.pullHandle).distance, first)
+        XCTAssertFalse(model.navigation.isGrabbing)
+    }
+
+    @MainActor
     func testPencilPaletteUsesHoverOrCenterAndHonorsDisabledActions() throws {
         let view = TouchViewport(frame: CGRect(x: 0, y: 0, width: 1024, height: 768),
                                  device: try XCTUnwrap(MTLCreateSystemDefaultDevice()))

@@ -1448,6 +1448,8 @@ struct AssemblyPlacement {
     /// Offset mode can turn around another origin in the same parent frame.
     var pivotReference: Occurrence?
     var usePlacementAxes = false
+    /// Turning and translating may use different frames, both sampled before the edit.
+    var turnInPlacementAxes = false
 
     var rotationDegrees: Double? {
         if let turnDegrees { return [-90, 0, 90, 180].contains(turnDegrees) ? Double(turnDegrees) : nil }
@@ -1589,9 +1591,15 @@ struct PlacementEdit: Identifiable {
                     guard source.canMatch(reference), let origin = reference.origin else { return nil }
                     pivot = origin
                 }
-                var axis = [0.0, 0.0, 0.0]
-                axis[offset.turnAxis] = 1
-                params["axis"] = axis
+                let basis: simd_double3x3
+                if offset.turnInPlacementAxes {
+                    guard let axes = source.placementAxes else { return nil }
+                    basis = axes
+                } else {
+                    basis = matrix_identity_double3x3
+                }
+                let axis = basis[offset.turnAxis]
+                params["axis"] = [axis.x, axis.y, axis.z]
                 params["origin"] = [pivot.x, pivot.y, pivot.z]
                 params["angle"] = degrees * .pi / 180
             }

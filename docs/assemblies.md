@@ -19,6 +19,8 @@ The copy shares the same linked design and uses its embedded geometry even when 
 
 In **File → Assembly…**, expand **Placements** and choose **Move…** under the copy you want to reposition. Enter a signed offset along the parent’s X, Y or Z axis in the displayed unit. For example, entering −10 mm on X shifts a placement from X = 25 mm to X = 15 mm. The move works offline and leaves the source file untouched.
 
+For a rotated part, choose **Placement axes** in the Rotate section to turn about its own X, Y or Z direction. **Parent axes** is the default. The rotation direction and offset direction are independent. Both use the orientation at the start of the edit. For example, after a quarter turn about parent Z, placement X points along parent Y. Choose placement X to tilt the part around that direction. Picking a sibling as the pivot moves the rotation axis through the sibling’s origin and leaves the sibling fixed.
+
 On iPad, tap an axis to enter its distance. On Mac, use Tab to switch axes, Return to move and Escape to cancel. Undo restores the previous position.
 
 A grounded placement shows **Grounded**. To free it, open its context menu in the browser and choose **Unground**. If a joint returns a placement to its previous position, review the warning before trying another move. Use **Check Between Components** after moving a part and after refreshing its source. A wider replacement can close an earlier gap.

@@ -1241,6 +1241,32 @@ extension CommandTests {
         XCTAssertNil(PlacementEdit(source: fixed, action: .move).command(turn, units: .mm))
     }
 
+    func testRotationFrameIsIndependentOfPivotAndOffsetFrame() throws {
+        let transform: [[Double]] = [[0, 1, 0, 0], [-1, 0, 0, 0], [0, 0, 1, 0], [10, 20, 30, 1]]
+        let child: [String: Any] = ["id": 2, "component": 7, "name": "Pin", "transform": transform]
+        let pin = try XCTUnwrap(Occurrence.all(["components": [["id": 0, "children": [child]]]]).first)
+        let pivot = Occurrence(id: 1, name: "Plate", grounded: true, component: 8, origin: SIMD3(5, 6, 7), parent: 0)
+        let edit = PlacementEdit(source: pin, action: .move)
+        var draft = AssemblyPlacement(offsets: ["3", "0", "0"], turnAxis: 1, turnDegrees: -90,
+                                      pivotReference: pivot, turnInPlacementAxes: true)
+        let (_, local) = try XCTUnwrap(edit.command(draft, units: .mm))
+        XCTAssertEqual(local["axis"] as? [Double], [-1, 0, 0])
+        XCTAssertEqual(local["origin"] as? [Double], [5, 6, 7])
+        XCTAssertEqual(local["translate"] as? [Double], [3, 0, 0])
+        draft.usePlacementAxes = true
+        draft.turnInPlacementAxes = false
+        let (_, parent) = try XCTUnwrap(edit.command(draft, units: .mm))
+        XCTAssertEqual(parent["axis"] as? [Double], [0, 1, 0])
+        XCTAssertEqual(parent["translate"] as? [Double], [0, 3, 0])
+        draft.turnInPlacementAxes = true
+        draft.usePlacementAxes = false
+        var missing = pin
+        missing.placementAxes = nil
+        XCTAssertNil(PlacementEdit(source: missing, action: .move).command(draft, units: .mm))
+        draft.untilContact = true
+        XCTAssertNil(edit.command(draft, units: .mm))
+    }
+
     func testPlacementAxesRotateOffsetsButKeepPositionsInParentCoordinates() throws {
         func placement(xScale: Double) throws -> Occurrence {
             let transform: [[Double]] = [[0, xScale, 0, 0], [-1, 0, 0, 0], [0, 0, 1, 0], [10, 20, 30, 1]]
