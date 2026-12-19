@@ -1432,6 +1432,17 @@ struct AssemblyPlacement {
     var clearance = "0"
     var turnAxis = 2
     var turnDegrees = 0
+    private(set) var absolute = false
+    var alternateCoordinates: [String]?
+
+    /// Switching modes preserves both drafts, including partially typed values.
+    mutating func setAbsolute(_ enabled: Bool, for copy: Occurrence, units: LengthUnit) {
+        guard enabled != absolute, let origin = copy.origin else { return }
+        let previous = offsets
+        offsets = alternateCoordinates ?? (0..<3).map { units.shown(origin[$0]).description }
+        alternateCoordinates = previous
+        absolute = enabled
+    }
 
     /// Fine, standard and coarse steps in the design's display units.
     static func steps(_ units: LengthUnit) -> [Decimal] {
@@ -1459,17 +1470,23 @@ struct AssemblyPlacement {
         return (0...1_000_000).contains(mm) ? mm : nil
     }
 
-    func translation(_ units: LengthUnit) -> [Double]? {
-        let values = offsets.compactMap { text -> Double? in
+    func translation(_ units: LengthUnit, from origin: SIMD3<Double>? = nil) -> [Double]? {
+        guard offsets.count == 3, !absolute || origin != nil else { return nil }
+        let values = offsets.enumerated().compactMap { i, text -> Double? in
             guard let value = Double(text.trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
-            let mm = units.millimetres(value)
+            var mm = units.millimetres(value)
+            if absolute, let origin {
+                // Untouched axes must stay exactly still after a display-unit round trip.
+                if value == units.shown(origin[i]) { return 0 }
+                mm -= origin[i]
+            }
             return mm.isFinite ? mm : nil
         }
         return values.count == 3 ? values : nil
     }
 
     func duplicate(_ copy: Occurrence, units: LengthUnit) -> (String, [String: Any])? {
-        guard copy.component != nil, let delta = translation(units), delta.contains(where: { $0 != 0 }) else { return nil }
+        guard copy.component != nil, let delta = translation(units, from: copy.origin), delta.contains(where: { $0 != 0 }) else { return nil }
         return ("occurrence.copy", ["occurrence": copy.id, "translate": delta])
     }
 
@@ -1500,7 +1517,7 @@ struct PlacementEdit: Identifiable {
             return offset.duplicate(source, units: units)
         case .move:
             guard !source.grounded, source.component != nil,
-                  let delta = offset.translation(units), offset.turnDegrees != 0 || delta.contains(where: { $0 != 0 }) else { return nil }
+                  let delta = offset.translation(units, from: source.origin), offset.turnDegrees != 0 || delta.contains(where: { $0 != 0 }) else { return nil }
             var params: [String: Any] = ["occurrence": source.id, "translate": delta, "space": "local"]
             if offset.turnDegrees != 0 {
                 guard !offset.untilContact, let pivot = source.origin,
