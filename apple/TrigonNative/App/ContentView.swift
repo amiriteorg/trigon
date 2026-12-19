@@ -2481,9 +2481,20 @@ private struct PlacementOffsetSheet: View {
                         }
                         .pickerStyle(.segmented)
                     }
-                    Text(offset.absolute
-                         ? "Enter the placement origin in its parent’s coordinates."
-                         : "Enter an offset along the parent’s axes.")
+                    if !offset.absolute, edit.source.placementAxes != nil {
+                        Picker("Offset axes", selection: $offset.usePlacementAxes) {
+                            Text("Parent axes").tag(false)
+                            Text("Placement axes").tag(true)
+                        }
+                        .pickerStyle(.segmented)
+                    }
+                    if offset.absolute {
+                        Text("Enter the placement origin in its parent’s coordinates.")
+                    } else if offset.usePlacementAxes {
+                        Text("Offsets follow the placement’s axes as they were before this edit.")
+                    } else {
+                        Text("Enter an offset along the parent’s axes.")
+                    }
                     Text(edit.action == .move ? "The source file stays unchanged." : "The copy shares the saved design.")
                         .foregroundStyle(Theme.dim)
                 }
@@ -2589,7 +2600,7 @@ private struct PlacementOffsetSheet: View {
                             #endif
                         }
                     }
-                    if !references.isEmpty, offset.absolute || offset.pivotReference == nil || offset.rotationDegrees == 0 {
+                    if !references.isEmpty, offset.absolute || (!offset.usePlacementAxes && (offset.pivotReference == nil || offset.rotationDegrees == 0)) {
                         Menu("Match, Align or Space", systemImage: "scope") {
                             ForEach(references) { reference in
                                 if let origin = reference.origin {
@@ -2625,7 +2636,7 @@ private struct PlacementOffsetSheet: View {
                         Text("Match one coordinate, align two or set all three from the spacing between origins. No joint is added.")
                             .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
                     }
-                    let delta = offset.translation(units, from: edit.source.origin)
+                    let delta = offset.parentTranslation(units, for: edit.source)
                     if delta == nil {
                         Text("Enter a number for each axis.").foregroundStyle(Theme.dim)
                     } else if offset.rotationDegrees == 0, delta?.allSatisfy({ $0 == 0 }) == true {

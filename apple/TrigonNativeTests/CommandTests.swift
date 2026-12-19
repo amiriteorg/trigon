@@ -1241,6 +1241,30 @@ extension CommandTests {
         XCTAssertNil(PlacementEdit(source: fixed, action: .move).command(turn, units: .mm))
     }
 
+    func testPlacementAxesRotateOffsetsButKeepPositionsInParentCoordinates() throws {
+        func placement(xScale: Double) throws -> Occurrence {
+            let transform: [[Double]] = [[0, xScale, 0, 0], [-1, 0, 0, 0], [0, 0, 1, 0], [10, 20, 30, 1]]
+            let child: [String: Any] = ["id": 2, "component": 7, "name": "Pin", "transform": transform]
+            return try XCTUnwrap(Occurrence.all(["components": [["id": 0, "children": [child]]]]).first)
+        }
+        let pin = try placement(xScale: 1)
+        var draft = AssemblyPlacement(offsets: ["1", "2", "-3"], usePlacementAxes: true)
+        let (_, duplicate) = try XCTUnwrap(draft.duplicate(pin, units: .cm))
+        XCTAssertEqual(duplicate["translate"] as? [Double], [-20, 10, -30])
+        draft.untilContact = true
+        let edit = PlacementEdit(source: pin, action: .move)
+        let (_, contact) = try XCTUnwrap(edit.command(draft, units: .cm))
+        XCTAssertEqual(contact["translate"] as? [Double], [-20, 10, -30])
+        draft.setAbsolute(true, for: pin, units: .cm)
+        draft.offsets[0] = "5"
+        XCTAssertEqual(draft.parentTranslation(.cm, for: pin), [40, 0, 0])
+        draft.setAbsolute(false, for: pin, units: .cm)
+        let scaled = try placement(xScale: 2)
+        XCTAssertNil(draft.parentTranslation(.cm, for: scaled))
+        draft.usePlacementAxes = false
+        XCTAssertEqual(draft.parentTranslation(.cm, for: scaled), [10, 20, -30])
+    }
+
     func testSpacingUsesAllThreeParentCoordinatesAndPreservesTheOtherDraft() throws {
         let start = Occurrence(id: 1, name: "Arm", grounded: false, component: 7, origin: SIMD3(10, 20, 30), parent: 0)
         var end = Occurrence(id: 2, name: "Pin", grounded: true, component: 8, origin: SIMD3(-30, 60, 50), parent: 0)

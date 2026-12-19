@@ -1436,6 +1436,7 @@ struct AssemblyPlacement {
     var customDegrees = ""
     /// Offset mode can turn around another origin in the same parent frame.
     var pivotReference: Occurrence?
+    var usePlacementAxes = false
 
     var rotationDegrees: Double? {
         if let turnDegrees { return [-90, 0, 90, 180].contains(turnDegrees) ? Double(turnDegrees) : nil }
@@ -1526,8 +1527,17 @@ struct AssemblyPlacement {
         return values.count == 3 ? values : nil
     }
 
+    func parentTranslation(_ units: LengthUnit, for copy: Occurrence) -> [Double]? {
+        guard let delta = translation(units, from: copy.origin) else { return nil }
+        guard usePlacementAxes && !absolute else { return delta }
+        guard let axes = copy.placementAxes else { return nil }
+        let parent = axes * SIMD3(delta[0], delta[1], delta[2])
+        let values = [parent.x, parent.y, parent.z]
+        return values.allSatisfy(\.isFinite) ? values : nil
+    }
+
     func duplicate(_ copy: Occurrence, units: LengthUnit) -> (String, [String: Any])? {
-        guard copy.component != nil, let delta = translation(units, from: copy.origin), delta.contains(where: { $0 != 0 }) else { return nil }
+        guard copy.component != nil, let delta = parentTranslation(units, for: copy), delta.contains(where: { $0 != 0 }) else { return nil }
         return ("occurrence.copy", ["occurrence": copy.id, "translate": delta])
     }
 
@@ -1558,7 +1568,7 @@ struct PlacementEdit: Identifiable {
             return offset.duplicate(source, units: units)
         case .move:
             guard !source.grounded, source.component != nil,
-                  let delta = offset.translation(units, from: source.origin), let degrees = offset.rotationDegrees,
+                  let delta = offset.parentTranslation(units, for: source), let degrees = offset.rotationDegrees,
                   degrees != 0 || delta.contains(where: { $0 != 0 }) else { return nil }
             var params: [String: Any] = ["occurrence": source.id, "translate": delta, "space": "local"]
             if degrees != 0 {

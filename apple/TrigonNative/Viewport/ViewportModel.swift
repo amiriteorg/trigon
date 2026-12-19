@@ -354,12 +354,13 @@ final class ViewportModel: ObservableObject {
         return found.point
     }
 
-    /// Preserve fine Pencil strokes when the grid would collapse a rectangle or enlarge a small circle.
+    /// Preserve fine Pencil strokes when grid rounding would erase a line or distort a small shape.
     private func drawingEndpoint(_ p: SIMD2<Double>, pencil: Bool) -> SIMD2<Double>? {
         guard let point = sketchPoint(p) else { return nil }
         guard pencil, let anchor = drawing.anchor, snapped?.kind == .grid else { return point }
         let rectangle = drawing.tool == .rectangle || drawing.tool == .centerRectangle
-        guard drawing.tool == .circle || (rectangle && (anchor.x == point.x || anchor.y == point.y)),
+        let collapsedLine = drawing.tool == .line && simd_distance(anchor, point) < 1e-6
+        guard collapsedLine || drawing.tool == .circle || (rectangle && (anchor.x == point.x || anchor.y == point.y)),
               let raw = sketchPoint(p, grid: false) else { return point }
         if drawing.tool == .circle {
             guard simd_distance(anchor, raw) < drawing.step else { return point }
@@ -1229,7 +1230,8 @@ final class ViewportModel: ObservableObject {
             t.travel += remainder(angle - t.last, 2 * .pi)
             t.last = angle
             turnDrag = t
-            let degrees = (t.travel * 180 / .pi * t.sign / 5).rounded() * 5
+            let step = pencil ? 1.0 : 5.0
+            let degrees = (t.travel * 180 / .pi * t.sign / step).rounded() * step
             onGizmoTurn?(t.v0 + degrees)
             return
         }
