@@ -201,6 +201,8 @@ mod tests {
     /// a repository keeps changes only when the design does.
     #[test]
     fn no_cache_saves_the_same_bytes_every_run() -> Result<(), String> {
+        // A `.trigon` save writes the process's looks, which other tests change.
+        let _turn = crate::document::LOOKS_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         solidcraft_engine_app::install();
         let dir = temp("no-cache")?;
         let script = write_script(
