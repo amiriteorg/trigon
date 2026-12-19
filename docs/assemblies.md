@@ -7,7 +7,13 @@ Save each part as a separate design. Keep the parent and its parts in the same p
 1. In the parent, open **File → Assembly…** and enter X, Y and Z offsets in the parent’s length unit.
 2. Select **Keep joints movable** for a mechanism whose internal joints you want to drive from the parent.
 3. Choose **Choose Design…** and pick a saved `.trigon`, `.sc` or `.solidcraft` file. **File → Insert…** places a design at the origin with its joints fixed.
-4. To place another instance, change the offsets and choose the same file. Check the bill of materials in the Assembly sheet. Use **Interference** to check the placements.
+4. For another copy of a structured design, expand **Placements** and choose **Duplicate…** under the placement you want to copy.
+
+## Duplicate a placement
+
+Enter the X, Y and Z offsets in the displayed unit. The offsets start at the selected placement and follow its parent’s axes. For example, a plate at X = 40 mm copied with an X offset of −25 mm lands at X = 15 mm. At least one offset must be nonzero. On iPad, tap an axis to enter a signed distance. On Mac, use Tab to move between axes, Return to duplicate and Escape to cancel.
+
+The copy shares the same linked design and uses its embedded geometry even when the file is offline. Undo removes just the copy. Check the quantity in **Bill of materials** and use **Check Between Components** to look for overlap. Updating the link refreshes both placements, so check again if the part grows.
 
 ## Change joints on one placement
 

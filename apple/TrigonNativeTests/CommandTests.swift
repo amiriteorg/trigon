@@ -1130,6 +1130,21 @@ final class CommandTests: XCTestCase {
 }
 
 extension CommandTests {
+    func testDuplicateUsesTheSelectedPlacementAndRelativeDesignUnits() throws {
+        let copy = Occurrence(id: 12, name: "Arm:2", grounded: false, component: 7)
+        var offset = AssemblyPlacement(offsets: ["-2", "0", "0.5"])
+        let (command, args) = try XCTUnwrap(offset.duplicate(copy, units: .inch))
+        XCTAssertEqual(command, "occurrence.copy")
+        XCTAssertEqual(args["occurrence"] as? Int, 12)
+        XCTAssertEqual(args["translate"] as? [Double], [-50.8, 0, 12.7])
+        XCTAssertEqual(args.count, 2)
+        XCTAssertNil(AssemblyPlacement().duplicate(copy, units: .mm))
+        for value in ["", "NaN", "inf", "1e308"] {
+            offset.offsets[0] = value
+            XCTAssertNil(offset.duplicate(copy, units: .m))
+        }
+    }
+
     func testLinkedPlacementAndRelink() throws {
         for ext in ["TRIGON", "solidcraft", "sc"] {
             let url = URL(fileURLWithPath: "/parts/Arm.\(ext)")

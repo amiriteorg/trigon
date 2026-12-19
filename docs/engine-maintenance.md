@@ -1,5 +1,21 @@
 # Engine maintenance decision log
 
+## 2026-12-19 · Compare linked placements with SolidCraft
+
+Reviewed [SolidCraft main at 2e34587e1c](https://github.com/tangency-labs/solidcraft/tree/2e34587e1c246dbce92b509ae07a7022344798c8).
+The implementation of `occurrence.copy` matches Trigon’s compatible pin.
+Trigon’s Assembly sheet passes the selected occurrence ID and a relative
+translation. Run `cargo test --locked -p trigon-core --test assemblies` to
+check offline copying, shared updates, BOM quantity and interference.
+
+For the next engine update, compare changes since this revision in
+`crates/engine/src/cmd/component*.rs` and `crates/doc/src/bom*` against
+the compatible branch. Two upstream changes still need targeted Trigon
+verification before claiming parity. [Suppressed linked parts](https://github.com/tangency-labs/solidcraft/commit/0ac954702a)
+should stay out of the BOM, and [quantities and part numbers](https://github.com/tangency-labs/solidcraft/commit/08570043ef)
+should use the linked design’s parameters. The suppression change also
+touches the saved design format.
+
 ## 2026-12-19 · Adopt the geometry repairs
 
 All nine engine dependencies now use

@@ -2439,6 +2439,67 @@ private struct PlacementJoints: View {
     }
 }
 
+private struct DuplicatePlacementSheet: View {
+    let source: Occurrence
+    let units: LengthUnit
+    let apply: (AssemblyPlacement) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var offset = AssemblyPlacement()
+    @FocusState private var axis: Int?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Text(source.name).font(Theme.font(.body, weight: .semibold))
+                    Text("The copy shares the saved design. Enter an offset from this placement along the parent’s axes.")
+                        .foregroundStyle(Theme.dim)
+                }
+                Section("Offset (\(units.symbol))") {
+                    ForEach(0..<3, id: \.self) { i in
+                        let label = ["X", "Y", "Z"][i]
+                        LabeledContent(label) {
+                            TextField("0", text: $offset.offsets[i])
+                                .focused($axis, equals: i)
+                                .multilineTextAlignment(.trailing)
+                                .accessibilityLabel("\(label) offset in \(units.symbol)")
+                                #if os(iOS)
+                                .keyboardType(.numbersAndPunctuation)
+                                .frame(minHeight: 44)
+                                #endif
+                        }
+                    }
+                    if offset.translation(units) == nil {
+                        Text("Enter a number for each axis.").foregroundStyle(Theme.dim)
+                    } else if offset.duplicate(source, units: units) == nil {
+                        Text("Use a nonzero offset to avoid placing the copy directly on the original.")
+                            .foregroundStyle(Theme.dim)
+                    }
+                }
+            }
+            .formStyle(.grouped)
+            .navigationTitle("Duplicate Placement")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Duplicate") {
+                        dismiss()
+                        apply(offset)
+                    }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(offset.duplicate(source, units: units) == nil)
+                }
+            }
+        }
+        #if os(macOS)
+        .frame(minWidth: 380, minHeight: 360)
+        .onAppear { axis = 0 }
+        #endif
+    }
+}
+
 /// Inspect the assembly on demand. Opening a document alone never refreshes its sources.
 private struct AssemblySheet: View {
     @ObservedObject var document: TrigonDocument
@@ -2451,6 +2512,7 @@ private struct AssemblySheet: View {
     #endif
     @State private var placement = AssemblyPlacement()
     @State private var picking = false
+    @State private var duplicating: Occurrence?
     @State private var replacing: (component: Int, occurrence: Int?)?
     @State private var working = false
     @State private var links: [AssemblySource] = []
@@ -2539,14 +2601,14 @@ private struct AssemblySheet: View {
                                                             enabled: link.jointMode(copy, movable: !moving) != nil) {
                                                 Task { await changeJoints(link, copy, movable: !moving) }
                                             }
-                                            if copies.count > 1 {
-                                                Button("Replace This Placement…") {
-                                                    replacing = (link.id, copy.id)
-                                                    picking = true
-                                                }
-                                                .buttonStyle(.bordered)
-                                                .accessibilityLabel("Replace \(copy.name)")
+                                            ViewThatFits(in: .horizontal) {
+                                                HStack { placementActions(copy, link, copies.count) }
+                                                VStack(alignment: .leading) { placementActions(copy, link, copies.count) }
                                             }
+                                            .buttonStyle(.bordered)
+                                            #if os(iOS)
+                                            .controlSize(.large)
+                                            #endif
                                         }
                                     }
                                 }
@@ -2603,6 +2665,11 @@ private struct AssemblySheet: View {
         #if os(macOS)
         .frame(minWidth: 450, minHeight: 480)
         #endif
+        .sheet(item: $duplicating) { source in
+            DuplicatePlacementSheet(source: source, units: document.units) { offset in
+                Task { await duplicate(source, offset) }
+            }
+        }
         .task { await checkSources() }
         .fileExporter(isPresented: $exporting, document: csv, contentType: .commaSeparatedText,
                       defaultFilename: "\(title) BOM") { result in
@@ -2636,6 +2703,33 @@ private struct AssemblySheet: View {
         }
     }
     #endif
+
+    @ViewBuilder
+    private func placementActions(_ copy: Occurrence, _ link: AssemblySource, _ count: Int) -> some View {
+        Button("Duplicate…", systemImage: "plus.square.on.square") { duplicating = copy }
+            .accessibilityLabel("Duplicate \(copy.name)")
+        if count > 1 {
+            Button("Replace This Placement…") {
+                replacing = (link.id, copy.id)
+                picking = true
+            }
+            .accessibilityLabel("Replace \(copy.name)")
+        }
+    }
+
+    private func duplicate(_ source: Occurrence, _ offset: AssemblyPlacement) async {
+        guard !working else { return }
+        guard document.occurrences.contains(source),
+              let (command, params) = offset.duplicate(source, units: document.units) else {
+            feedback = "Check the placement and offset before duplicating."
+            return
+        }
+        working = true
+        defer { working = false }
+        let result = await document.run(command, params, undo: undo)
+        feedback = document.message ?? AssemblySource.linkWarnings(result)
+        await reload()
+    }
 
     private func checkSources() async {
         guard !working else { return }
