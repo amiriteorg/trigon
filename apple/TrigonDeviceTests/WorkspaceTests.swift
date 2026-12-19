@@ -192,6 +192,22 @@ final class WorkspaceTests: XCTestCase {
         let reopened = try await transform(second)
         XCTAssertEqual(reopened, turned)
 
+        // A quarter turn takes placement X to parent Y, even with the source offline.
+        let loaded = await parent.occurrences()
+        let rotated = try XCTUnwrap(loaded.first { $0.id == second })
+        let local = AssemblyPlacement(offsets: ["12", "0", "0"], usePlacementAxes: true)
+        let localEdit = PlacementEdit(source: rotated, action: .move)
+        let (slide, translation) = try XCTUnwrap(localEdit.command(local, units: .mm))
+        try await parent.execute(slide, translation)
+        let shifted = try await transform(second)
+        XCTAssertEqual(shifted[3][0], 50, accuracy: 1e-9)
+        XCTAssertEqual(shifted[3][1], 19, accuracy: 1e-9)
+        let stationary = try await transform(first)
+        XCTAssertEqual(stationary, fixed)
+        try await parent.execute("edit.undo")
+        let unshifted = try await transform(second)
+        XCTAssertEqual(unshifted, turned)
+
         let longer = Engine()
         try await longer.execute("solid.box", ["length": 30, "width": 10, "height": 3])
         try await longer.save(source, location: source)

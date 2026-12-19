@@ -146,6 +146,8 @@ struct Occurrence: Identifiable, Equatable, Sendable {
     var origin: SIMD3<Double>?
     /// The component whose coordinate frame contains this placement.
     var parent: Int?
+    /// Unit axes of this placement in its parent frame, before any draft turn.
+    var placementAxes: simd_double3x3?
 
     func canMatch(_ other: Occurrence) -> Bool {
         parent != nil && parent == other.parent && id != other.id && origin != nil && other.origin != nil
@@ -179,6 +181,14 @@ struct Occurrence: Identifiable, Equatable, Sendable {
                transform.allSatisfy({ $0.count == 4 && $0.allSatisfy(\.isFinite) }), transform[3][3] == 1 {
                 let t = transform[3]
                 copy.origin = SIMD3(t[0], t[1], t[2])
+                let axes = transform.prefix(3).map { SIMD3($0[0], $0[1], $0[2]) }
+                let basis = simd_double3x3(columns: (axes[0], axes[1], axes[2]))
+                // A scaled or sheared transform would change the distance the user entered.
+                let error = basis.transpose * basis - matrix_identity_double3x3
+                if transform.prefix(3).allSatisfy({ $0[3] == 0 }),
+                   (0..<3).allSatisfy({ simd_length(error[$0]) < 1e-8 }) {
+                    copy.placementAxes = basis
+                }
             }
             return copy
         }
