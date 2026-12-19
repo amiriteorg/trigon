@@ -1192,6 +1192,28 @@ extension CommandTests {
         }
     }
 
+    func testCustomPlacementAngleCombinesWithPositionWithoutChangingContactRules() throws {
+        let copy = Occurrence(id: 12, name: "Arm:2", grounded: false, component: 7, origin: SIMD3(25.4, 7, -3))
+        let edit = PlacementEdit(source: copy, action: .move)
+        var draft = AssemblyPlacement(turnAxis: 1, turnDegrees: nil, customDegrees: " −22.5 ")
+        draft.setAbsolute(true, for: copy, units: .inch)
+        draft.offsets[0] = "2"
+        let (_, args) = try XCTUnwrap(edit.command(draft, units: .inch))
+        XCTAssertEqual(args["angle"] as? Double, -Double.pi / 8)
+        XCTAssertEqual(args["axis"] as? [Double], [0, 1, 0])
+        XCTAssertEqual(args["origin"] as? [Double], [25.4, 7, -3])
+        XCTAssertEqual(args["translate"] as? [Double], [25.4, 0, 0])
+        draft.untilContact = true
+        XCTAssertNil(edit.command(draft, units: .inch))
+        draft.customDegrees = "0"
+        XCTAssertNotNil(edit.command(draft, units: .inch))
+        draft.untilContact = false
+        for invalid in ["", "-", "NaN", "inf", "360", "-360", "22 deg"] {
+            draft.customDegrees = invalid
+            XCTAssertNil(edit.command(draft, units: .inch))
+        }
+    }
+
     func testTurnRequiresAFreePlacementWithAKnownOrigin() throws {
         let turn = AssemblyPlacement(turnDegrees: 90)
         let child: [String: Any] = ["id": 8, "name": "Pin", "component": 4, "transform": [[1.0]]]

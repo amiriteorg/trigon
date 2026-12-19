@@ -2490,7 +2490,7 @@ private struct PlacementOffsetSheet: View {
                 if edit.action == .move {
                     Section {
                         Toggle("Move until contact", isOn: $offset.untilContact)
-                            .disabled(offset.turnDegrees != 0)
+                            .disabled(offset.rotationDegrees != 0)
                         if offset.untilContact {
                             LabeledContent("Clearance (\(units.symbol))") {
                                 TextField("0", text: $offset.clearance)
@@ -2513,10 +2513,27 @@ private struct PlacementOffsetSheet: View {
                 if edit.action == .move, !offset.untilContact, edit.source.origin != nil {
                     Section("Rotate about placement origin") {
                         Picker("Angle", selection: $offset.turnDegrees) {
-                            ForEach([0, -90, 90, 180], id: \.self) { Text("\($0)°") }
+                            ForEach([0, -90, 90, 180], id: \.self) { Text("\($0)°").tag(Optional($0)) }
+                            Text("Custom").tag(Int?.none)
                         }
                         .pickerStyle(.segmented)
-                        if offset.turnDegrees != 0 {
+                        if offset.turnDegrees == nil {
+                            LabeledContent("Degrees") {
+                                TextField("e.g. −22.5", text: $offset.customDegrees)
+                                    .focused($axis, equals: 4)
+                                    .multilineTextAlignment(.trailing)
+                                    .accessibilityLabel("Rotation in degrees")
+                                    #if os(iOS)
+                                    .keyboardType(.numbersAndPunctuation)
+                                    .frame(minHeight: 44)
+                                    #endif
+                            }
+                            if offset.rotationDegrees == nil {
+                                Text("Enter an angle greater than −360° and less than 360°.")
+                                    .foregroundStyle(Theme.dim)
+                            }
+                        }
+                        if offset.rotationDegrees != 0 {
                             Picker("Parent axis", selection: $offset.turnAxis) {
                                 Text("X").tag(0)
                                 Text("Y").tag(1)
@@ -2578,7 +2595,7 @@ private struct PlacementOffsetSheet: View {
                     let delta = offset.translation(units, from: edit.source.origin)
                     if delta == nil {
                         Text("Enter a number for each axis.").foregroundStyle(Theme.dim)
-                    } else if offset.turnDegrees == 0, delta?.allSatisfy({ $0 == 0 }) == true {
+                    } else if offset.rotationDegrees == 0, delta?.allSatisfy({ $0 == 0 }) == true {
                         Text(edit.action == .move ? "Choose a different position to move this placement."
                              : "Choose a different position to avoid placing the copy directly on the original.")
                             .foregroundStyle(Theme.dim)
