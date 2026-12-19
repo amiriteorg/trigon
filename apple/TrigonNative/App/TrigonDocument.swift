@@ -285,7 +285,9 @@ final class TrigonDocument: ReferenceFileDocument {
     /// One live frame of dragging a sketch point or curve: solves the sketch in place with no
     /// intermediate undo step and returns the updated sketch inline.
     func dragSketch(_ params: [String: Any]) async -> (at: SIMD2<Double>?, reached: Double, sketch: SketchInfo?) {
-        guard let reply = try? await engine.execute("trigon.sketch_drag", params) as? [String: Any] else {
+        guard !Task.isCancelled,
+              let reply = try? await engine.execute("trigon.sketch_drag", params) as? [String: Any],
+              !Task.isCancelled else {
             return (nil, 0, nil)
         }
         let at: SIMD2<Double>? = (reply["at"] as? [NSNumber]).flatMap { $0.count == 2 ? SIMD2($0[0].doubleValue, $0[1].doubleValue) : nil }

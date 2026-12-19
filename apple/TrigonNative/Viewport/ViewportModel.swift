@@ -112,7 +112,7 @@ final class ViewportModel: ObservableObject {
     var onGizmoTurn: ((Double) -> Void)?
     /// The ring being dragged: the finger's angle round its middle on screen as the drag began,
     /// and the turn then.
-    private var turnDrag: (centre: SIMD2<Double>, a0: Double, v0: Double, sign: Double)?
+    private var turnDrag: (centre: SIMD2<Double>, last: Double, travel: Double, v0: Double, sign: Double)?
 
     /// The turn ring as points in the world: a circle about Z, 95 points out on screen (beyond
     /// the axis arrows' tips, so the two are not confused).
@@ -151,7 +151,7 @@ final class ViewportModel: ObservableObject {
     /// Active point/curve drag while dragging with the Select tool.
     private var sketchDrag: SketchDrag?
     private var dragDownScreen: SIMD2<Double>?
-    private var dragInFlight = false
+    private var dragFrame: Task<Void, Never>?
     private var pendingDragTarget: (local: SIMD2<Double>, screen: SIMD2<Double>)?
     /// Active 3D wire vertex drag in a 3D sketch.
     private var wireDrag: (wire: String, index: Int, startWorld: SIMD3<Double>, currentWorld: SIMD3<Double>)?
@@ -308,6 +308,8 @@ final class ViewportModel: ObservableObject {
         // A flat sketch turns the view square to its plane; a 3D sketch keeps the view in space.
         if entering, let next, !next.threeD { face(next) }
         if next == nil {
+            dragFrame?.cancel()
+            dragFrame = nil
             drawing.anchor = nil; drawing.cursor = nil; drawing.through = []; drawing.selected = []; drawn = nil; drawing.points3 = []; drawing.cursor3 = nil
             sketchDrag = nil; dragDownScreen = nil; pendingDragTarget = nil; wireDrag = nil; hoveredSketchEntity = nil; live = nil; snapped = nil
         }
@@ -488,17 +490,17 @@ final class ViewportModel: ObservableObject {
     }
 
     private func enqueueSketchDrag(to local: SIMD2<Double>, screen: SIMD2<Double>) {
-        if dragInFlight {
+        if dragFrame != nil {
             pendingDragTarget = (local, screen)
             return
         }
         guard let drag = sketchDrag, let onDrag = onSketchDrag else { return }
-        dragInFlight = true
         let params = drag.params(to: local)
-        Task { @MainActor [weak self] in
+        dragFrame = Task { @MainActor [weak self] in
+            guard !Task.isCancelled else { return }
             let reply = await onDrag(params)
-            guard let self else { return }
-            self.dragInFlight = false
+            guard let self, !Task.isCancelled else { return }
+            self.dragFrame = nil
             if var active = self.sketchDrag {
                 if let at = reply.at { active.fromLocal = at }
                 active.reached = reply.reached
@@ -519,6 +521,10 @@ final class ViewportModel: ObservableObject {
 
     /// Cancels an active live sketch drag (e.g. a second finger dropped down to zoom mid-drag).
     func sketchCancel() {
+        if sketchDrag != nil {
+            dragFrame?.cancel()
+            dragFrame = nil
+        }
         wireDrag = nil
         dragDownScreen = nil
         pendingDragTarget = nil
@@ -1176,7 +1182,7 @@ final class ViewportModel: ObservableObject {
         if let t = gizmoTurn, let cam = renderer?.camera, let c = cam.project(t.centre, size: size), grabsTurn(t, at: p) {
             // Seen from below, a turn round +Z goes the other way on screen.
             let sign = simd_dot(cam.back, simd_normalize(t.axis)) >= 0 ? -1.0 : 1.0
-            turnDrag = (c, atan2(p.y - c.y, p.x - c.x), t.value, sign)
+            turnDrag = (c, atan2(p.y - c.y, p.x - c.x), 0, t.value, sign)
             return
         }
         if grabsHandle(p), let handle = pullHandle, let cam = renderer?.camera {
@@ -1197,10 +1203,13 @@ final class ViewportModel: ObservableObject {
     }
 
     func moveDrag(_ p: SIMD2<Double>) {
-        if let t = turnDrag {
-            var d = atan2(p.y - t.centre.y, p.x - t.centre.x) - t.a0
-            d = remainder(d, 2 * .pi)
-            let degrees = (d * 180 / .pi * t.sign / 5).rounded() * 5
+        if var t = turnDrag {
+            // Unwrap each sample so crossing the opposite side of the ring keeps the turn continuous.
+            let angle = atan2(p.y - t.centre.y, p.x - t.centre.x)
+            t.travel += remainder(angle - t.last, 2 * .pi)
+            t.last = angle
+            turnDrag = t
+            let degrees = (t.travel * 180 / .pi * t.sign / 5).rounded() * 5
             onGizmoTurn?(t.v0 + degrees)
             return
         }
