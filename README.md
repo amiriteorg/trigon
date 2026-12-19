@@ -35,6 +35,8 @@ Trigon against SolidCraft, Fusion 360 and Inventor.
 
 ## Input
 
+Try the [linked fixture projects](examples/README.md) or see the [iPad controls and design notes](docs/ipad-input.md).
+
 - **Fingers:** one finger turns the model about the point it touches, two grab it (slide,
   spread and twist at once), a tap picks. A double tap on a face picks its body.
 - **Selection:** bodies, faces and edges, several at once. The bar beside the navigation bar
@@ -42,7 +44,8 @@ Trigon against SolidCraft, Fusion 360 and Inventor.
   fingers alone; the Browser's body rows select too. A command opened with something selected
   takes what fits its fields.
 - **Pencil:** taps, sketches and hovers (pre-selection highlights) like a finger, with its own
-  precision.
+  precision. In Design, supported Pencil gestures can show the quick tools or switch back
+  to the previous sketch tool. On iPad, tap **Tools** beside the sketch ribbon for the same palette.
 - **Mac:** a click picks, a drag turns, two fingers on the trackpad turn (with ⇧ they slide), a
   pinch zooms and a rotation twists, all about the point under the pointer; a wheel zooms there.
   ⇧ or ⌘ adds a click to the selection, Esc clears it and ⌘A selects every body. An iPad with a
