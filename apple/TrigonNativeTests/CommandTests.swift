@@ -1171,6 +1171,36 @@ extension CommandTests {
         }
     }
 
+    func testPlacementTurnsUseParentAxesAndKeepThePivotInMillimetres() throws {
+        let copy = Occurrence(id: 12, name: "Arm:2", grounded: false, component: 7, origin: SIMD3(50, 7, -3))
+        let edit = PlacementEdit(source: copy, action: .move)
+        for axis in 0..<3 {
+            var offset = AssemblyPlacement(turnAxis: axis, turnDegrees: -90)
+            let (command, args) = try XCTUnwrap(edit.command(offset, units: .inch))
+            XCTAssertEqual(command, "occurrence.move")
+            XCTAssertEqual(args["occurrence"] as? Int, 12)
+            XCTAssertEqual(args["axis"] as? [Double], (0..<3).map { $0 == axis ? 1.0 : 0.0 })
+            XCTAssertEqual(args["origin"] as? [Double], [50, 7, -3])
+            XCTAssertEqual(args["angle"] as? Double, -Double.pi / 2)
+            offset.turnDegrees = 180
+            offset.offsets[0] = "2"
+            let combined = try XCTUnwrap(edit.command(offset, units: .inch))
+            XCTAssertEqual(combined.1["translate"] as? [Double], [50.8, 0, 0])
+            XCTAssertEqual(combined.1["angle"] as? Double, Double.pi)
+            offset.untilContact = true
+            XCTAssertNil(edit.command(offset, units: .inch))
+        }
+    }
+
+    func testTurnRequiresAFreePlacementWithAKnownOrigin() throws {
+        let turn = AssemblyPlacement(turnDegrees: 90)
+        let child: [String: Any] = ["id": 8, "name": "Pin", "component": 4, "transform": [[1.0]]]
+        let copy = try XCTUnwrap(Occurrence.all(["components": [["children": [child]]]]).first)
+        XCTAssertNil(PlacementEdit(source: copy, action: .move).command(turn, units: .mm))
+        let fixed = Occurrence(id: 9, name: "Pin", grounded: true, component: 4, origin: .zero)
+        XCTAssertNil(PlacementEdit(source: fixed, action: .move).command(turn, units: .mm))
+    }
+
     func testMovePlacementUsesRelativeOffsetsAndRespectsGrounding() throws {
         let copy = Occurrence(id: 12, name: "Arm:2", grounded: false, component: 7)
         let move = PlacementEdit(source: copy, action: .move)

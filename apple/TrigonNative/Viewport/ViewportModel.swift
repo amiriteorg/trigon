@@ -924,6 +924,11 @@ final class ViewportModel: ObservableObject {
     /// there, or a sketch is being drawn.
     func hold(_ p: SIMD2<Double>) -> Bool {
         guard let renderer, !isSketching else { return false }
+        #if os(iOS)
+        // Resting on a handle before pulling it must leave the drag available.
+        if grabsHandle(p) || gizmo.compactMap(gizmoHandle).contains(where: { grabs($0, p) }) { return false }
+        if let turn = gizmoTurn, grabsTurn(turn, at: p) { return false }
+        #endif
         let (o, d) = renderer.camera.ray(through: p, size: size)
         var picks = PickStack.under(lastScene?.bodies ?? [], origin: o, direction: d)
         if let takes = dialogTakes { picks = picks.filter { takes($0) || takes($0.wholeBody) } }
@@ -1130,6 +1135,14 @@ final class ViewportModel: ObservableObject {
         return simd_distance(a + d * f, p) <= 26 || simd_distance(b, p) <= 34
     }
 
+    private func grabsTurn(_ turn: GizmoTurn, at p: SIMD2<Double>) -> Bool {
+        guard let cam = renderer?.camera else { return false }
+        return turnRing(turn).contains { point in
+            guard let q = cam.project(point, size: size) else { return false }
+            return simd_distance(q, p) <= 22
+        }
+    }
+
     func beginDrag(_ p: SIMD2<Double>) {
         if let cam = renderer?.camera {
             for (i, a) in gizmo.enumerated() {
@@ -1141,14 +1154,11 @@ final class ViewportModel: ObservableObject {
                 }
             }
         }
-        if let t = gizmoTurn, let cam = renderer?.camera, let c = cam.project(t.centre, size: size) {
-            let ring = turnRing(t).compactMap { cam.project($0, size: size) }
-            if let nearest = ring.map({ simd_distance($0, p) }).min(), nearest <= 22 {
-                // Seen from below, a turn round +Z goes the other way on screen.
-                let sign = simd_dot(cam.back, simd_normalize(t.axis)) >= 0 ? -1.0 : 1.0
-                turnDrag = (c, atan2(p.y - c.y, p.x - c.x), t.value, sign)
-                return
-            }
+        if let t = gizmoTurn, let cam = renderer?.camera, let c = cam.project(t.centre, size: size), grabsTurn(t, at: p) {
+            // Seen from below, a turn round +Z goes the other way on screen.
+            let sign = simd_dot(cam.back, simd_normalize(t.axis)) >= 0 ? -1.0 : 1.0
+            turnDrag = (c, atan2(p.y - c.y, p.x - c.x), t.value, sign)
+            return
         }
         if grabsHandle(p) {
             pulling = true

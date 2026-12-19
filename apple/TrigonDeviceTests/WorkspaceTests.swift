@@ -94,4 +94,59 @@ final class WorkspaceTests: XCTestCase {
         let again = try XCTUnwrap((repeated as? [String: Any])?["until_contact"] as? [String: Any])
         XCTAssertEqual(try XCTUnwrap(again["travel_mm"] as? Double), 28, accuracy: 0.01)
     }
+
+    func testRotateLinkedCopyOfflineAboutItsOwnOriginAndUndo() async throws {
+        let source = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".trigon")
+        defer { try? FileManager.default.removeItem(at: source) }
+        let part = Engine()
+        try await part.execute("solid.box", ["length": 20, "width": 10, "height": 3])
+        try await part.save(source, location: source)
+        let parent = Engine()
+        let inserted = try await parent.execute("component.insert_design", ["path": source.path, "structure": true])
+        let first = try XCTUnwrap((inserted as? [String: Any])?["occurrence"] as? Int)
+        let copy = try await parent.execute("occurrence.copy", ["occurrence": first, "translate": [50, 7, 0]])
+        let second = try XCTUnwrap((copy as? [String: Any])?["occurrence"] as? Int)
+        try FileManager.default.removeItem(at: source)
+        func transform(_ id: Int) async throws -> [[Double]] {
+            let list = try await parent.execute("component.list") as? [String: Any]
+            let root = (list?["components"] as? [[String: Any]])?.first
+            let children = try XCTUnwrap(root?["children"] as? [[String: Any]])
+            return try XCTUnwrap(children.first { $0["id"] as? Int == id }?["transform"] as? [[Double]])
+        }
+        let fixed = try await transform(first)
+        let before = try await transform(second)
+        let placements = await parent.occurrences()
+        let target = try XCTUnwrap(placements.first { $0.id == second })
+        let edit = PlacementEdit(source: target, action: .move)
+        let (command, params) = try XCTUnwrap(edit.command(AssemblyPlacement(turnDegrees: 90), units: .inch))
+        try await parent.execute(command, params)
+        let turned = try await transform(second)
+        XCTAssertEqual(turned[0][0], 0, accuracy: 1e-9)
+        XCTAssertEqual(turned[0][1], 1, accuracy: 1e-9)
+        for i in 0..<3 { XCTAssertEqual(turned[3][i], before[3][i], accuracy: 1e-9) }
+        let unchanged = try await transform(first)
+        XCTAssertEqual(unchanged, fixed)
+        try await parent.execute("edit.undo")
+        let restored = try await transform(second)
+        XCTAssertEqual(restored, before)
+
+        try await parent.execute("edit.redo")
+        let assembly = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".trigon")
+        defer { try? FileManager.default.removeItem(at: assembly) }
+        try await parent.save(assembly, location: assembly)
+        try await parent.open(assembly, location: assembly)
+        let reopened = try await transform(second)
+        XCTAssertEqual(reopened, turned)
+
+        let longer = Engine()
+        try await longer.execute("solid.box", ["length": 30, "width": 10, "height": 3])
+        try await longer.save(source, location: source)
+        let component = try XCTUnwrap(target.component)
+        let update = try await parent.execute("component.update_links", ["component": component])
+        XCTAssertEqual(((update as? [String: Any])?["updated"] as? [String])?.count, 1)
+        let refreshed = try await transform(second)
+        let sibling = try await transform(first)
+        XCTAssertEqual(refreshed, turned)
+        XCTAssertEqual(sibling, fixed)
+    }
 }

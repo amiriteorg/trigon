@@ -141,7 +141,8 @@ final class TouchViewport: MTKView {
         guard let start = downAt, !held else { return }
         if model.isSketching {
             if simd_length(p - start) > Self.slop { moved = true }
-            model.sketchMove(p)
+            // Selection stays a tap through the same slop used on lift.
+            if moved || model.drawing.tool != .select { model.sketchMove(p) }
             return
         }
         if !moved, simd_length(p - start) > Self.slop {

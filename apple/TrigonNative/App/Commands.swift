@@ -1430,6 +1430,8 @@ struct AssemblyPlacement {
     var flexible = false
     var untilContact = false
     var clearance = "0"
+    var turnAxis = 2
+    var turnDegrees = 0
 
     /// Fine, standard and coarse steps in the design's display units.
     static func steps(_ units: LengthUnit) -> [Decimal] {
@@ -1498,8 +1500,17 @@ struct PlacementEdit: Identifiable {
             return offset.duplicate(source, units: units)
         case .move:
             guard !source.grounded, source.component != nil,
-                  let delta = offset.translation(units), delta.contains(where: { $0 != 0 }) else { return nil }
+                  let delta = offset.translation(units), offset.turnDegrees != 0 || delta.contains(where: { $0 != 0 }) else { return nil }
             var params: [String: Any] = ["occurrence": source.id, "translate": delta, "space": "local"]
+            if offset.turnDegrees != 0 {
+                guard !offset.untilContact, let pivot = source.origin,
+                      (0...2).contains(offset.turnAxis), [-90, 90, 180].contains(offset.turnDegrees) else { return nil }
+                var axis = [0.0, 0.0, 0.0]
+                axis[offset.turnAxis] = 1
+                params["axis"] = axis
+                params["origin"] = [pivot.x, pivot.y, pivot.z]
+                params["angle"] = Double(offset.turnDegrees) * .pi / 180
+            }
             if offset.untilContact {
                 guard let clearance = offset.clearanceMM(units) else { return nil }
                 params["until_contact"] = ["clearance": clearance]

@@ -142,6 +142,8 @@ struct Occurrence: Identifiable, Equatable, Sendable {
     let grounded: Bool
     /// The component it places.
     var component: Int?
+    /// The placement origin in its parent's frame, in engine millimetres.
+    var origin: SIMD3<Double>?
 
     /// Grounds it, or frees it again.
     var groundCommand: (String, [String: Any]) { ("occurrence.ground", ["occurrence": name, "grounded": !grounded]) }
@@ -162,7 +164,13 @@ struct Occurrence: Identifiable, Equatable, Sendable {
         var seen = Set<Int>()
         return (json["components"] as? [[String: Any]] ?? []).flatMap { ($0["children"] as? [[String: Any]]) ?? [] }.compactMap { o in
             guard let id = (o["id"] as? NSNumber)?.intValue, let name = o["name"] as? String, seen.insert(id).inserted else { return nil }
-            return Occurrence(id: id, name: name, grounded: o["grounded"] as? Bool ?? false, component: (o["component"] as? NSNumber)?.intValue)
+            var copy = Occurrence(id: id, name: name, grounded: o["grounded"] as? Bool ?? false, component: (o["component"] as? NSNumber)?.intValue)
+            if let transform = o["transform"] as? [[Double]], transform.count == 4,
+               transform.allSatisfy({ $0.count == 4 && $0.allSatisfy(\.isFinite) }), transform[3][3] == 1 {
+                let t = transform[3]
+                copy.origin = SIMD3(t[0], t[1], t[2])
+            }
+            return copy
         }
     }
 }

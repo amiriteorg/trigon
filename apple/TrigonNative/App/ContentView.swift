@@ -2478,6 +2478,7 @@ private struct PlacementOffsetSheet: View {
                 if edit.action == .move {
                     Section {
                         Toggle("Move until contact", isOn: $offset.untilContact)
+                            .disabled(offset.turnDegrees != 0)
                         if offset.untilContact {
                             LabeledContent("Clearance (\(units.symbol))") {
                                 TextField("0", text: $offset.clearance)
@@ -2494,6 +2495,24 @@ private struct PlacementOffsetSheet: View {
                             if offset.clearanceMM(units) == nil {
                                 Text("Enter a clearance from zero to \(units.format(1_000_000)).")
                             }
+                        }
+                    }
+                }
+                if edit.action == .move, !offset.untilContact, edit.source.origin != nil {
+                    Section("Rotate about placement origin") {
+                        Picker("Angle", selection: $offset.turnDegrees) {
+                            ForEach([0, -90, 90, 180], id: \.self) { Text("\($0)°") }
+                        }
+                        .pickerStyle(.segmented)
+                        if offset.turnDegrees != 0 {
+                            Picker("Parent axis", selection: $offset.turnAxis) {
+                                Text("X").tag(0)
+                                Text("Y").tag(1)
+                                Text("Z").tag(2)
+                            }
+                            .pickerStyle(.segmented)
+                            Text("Rotate first, then apply the offset. Set the angle to 0° to move until contact.")
+                                .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
                         }
                     }
                 }
@@ -2527,7 +2546,7 @@ private struct PlacementOffsetSheet: View {
                     }
                     if offset.translation(units) == nil {
                         Text("Enter a number for each axis.").foregroundStyle(Theme.dim)
-                    } else if offset.translation(units)?.allSatisfy({ $0 == 0 }) == true {
+                    } else if offset.turnDegrees == 0, offset.translation(units)?.allSatisfy({ $0 == 0 }) == true {
                         Text(edit.action == .move ? "Enter a nonzero offset to move this placement."
                              : "Use a nonzero offset to avoid placing the copy directly on the original.")
                             .foregroundStyle(Theme.dim)

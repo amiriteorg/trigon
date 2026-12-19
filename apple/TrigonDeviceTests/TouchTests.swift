@@ -38,6 +38,30 @@ final class TouchTests: XCTestCase {
     }
 
     @MainActor
+    func testSmallFingerMovementStillSelectsASketchPoint() throws {
+        let view = TouchViewport(frame: CGRect(x: 0, y: 0, width: 1024, height: 768),
+                                 device: try XCTUnwrap(MTLCreateSystemDefaultDevice()))
+        let model = ViewportModel()
+        view.model = model
+        view.isPaused = true
+        let renderer = try XCTUnwrap(model.attach(view))
+        view.delegate = renderer
+        var sketch = SketchInfo()
+        sketch.points = [(.zero, .zero)]
+        sketch.pointIDs = ["corner"]
+        model.show(sketch: sketch)
+        model.drawing.tool = .select
+        let p = try XCTUnwrap(renderer.camera.project(.zero, size: model.size))
+        let finger = SampleTouch()
+        finger.point = CGPoint(x: p.x, y: p.y)
+        view.touchesBegan([finger], with: nil)
+        finger.point.x += 5
+        view.touchesMoved([finger], with: nil)
+        view.touchesEnded([finger], with: nil)
+        XCTAssertEqual(model.drawing.selected, ["corner"])
+    }
+
+    @MainActor
     func testQuickStrokeUsesLiftPosition() throws {
         let view = TouchViewport(frame: CGRect(x: 0, y: 0, width: 1024, height: 768),
                                  device: try XCTUnwrap(MTLCreateSystemDefaultDevice()))
@@ -69,6 +93,9 @@ final class TouchTests: XCTestCase {
         view.delegate = renderer
         let handle = PullHandle(base: renderer.camera.focus, normal: SIMD3(1, 0, 0), distance: 5)
         model.pullHandle = handle
+        let tip = try XCTUnwrap(renderer.camera.project(handle.tip, size: model.size))
+        XCTAssertFalse(model.hold(tip))
+        XCTAssertNil(model.ring)
         var values: [Double] = []
         model.onPull = { values.append($0) }
         let finger = SampleTouch()
