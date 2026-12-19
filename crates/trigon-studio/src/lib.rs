@@ -128,11 +128,14 @@ impl Studio {
     }
 
     /// The material on a face: the face's own, else its body's (the last assignment of each
-    /// wins), else none.
+    /// wins), else, for a placed copy of a part, the part's face's, else the part's, else none.
     pub fn material_for(&self, body: &str, face: u32) -> Option<&Material> {
         let pick = |want: &dyn Fn(&Target) -> bool| self.assignments.iter().rev().find(|a| want(&a.target)).map(|a| a.material.as_str());
-        let id = pick(&|t| matches!(t, Target::Face { body: b, face: f } if b == body && *f == face))
-            .or_else(|| pick(&|t| matches!(t, Target::Body { body: b } if b == body)))?;
+        let on = |body: &str| {
+            pick(&|t| matches!(t, Target::Face { body: b, face: f } if b == body && *f == face))
+                .or_else(|| pick(&|t| matches!(t, Target::Body { body: b } if b == body)))
+        };
+        let id = on(body).or_else(|| part_of_copy(body).and_then(on))?;
         self.materials.iter().find(|m| m.id == id)
     }
 
@@ -273,9 +276,42 @@ impl Document {
     }
 }
 
+/// The part a placed copy is of: the design names the bodies of a part's second and later
+/// placements `NAME (Occ:2)`, or `NAME (Sub:1/Occ:2)` deeper down (the occurrence path, each step
+/// a name, `:` and a number), and a material put on the part by its name is meant for every copy.
+/// `None` for any other name, brackets or not.
+fn part_of_copy(body: &str) -> Option<&str> {
+    let (part, path) = body.strip_suffix(')')?.rsplit_once(" (")?;
+    let step = |s: &str| s.rsplit_once(':').is_some_and(|(name, n)| !name.is_empty() && !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+    (!part.is_empty() && path.split('/').all(step)).then_some(part)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A part placed more than once is one part: the copies the design names `NAME (Occ:2)` or
+    /// `NAME (Sub:1/Occ:2)` wear what `NAME` wears, unless a copy is given its own.
+    #[test]
+    fn every_copy_of_a_part_wears_the_parts_material() {
+        let lib = material::library();
+        let mut s = Studio::default();
+        let gold = s.adopt(&lib[9]);
+        let red = s.adopt(&lib[11]);
+        s.assign(Target::Body { body: "Plate".into() }, &gold);
+        s.assign(Target::Face { body: "Plate".into(), face: 2 }, &red);
+        let id = |body: &str, face: u32| s.material_for(body, face).map(|m| m.id.clone());
+        assert_eq!(id("Plate (shin_r:1/shin_l.plate:2)", 0), Some(gold.clone()), "a nested copy");
+        assert_eq!(id("Plate (Leg:2)", 0), Some(gold.clone()), "a copy one level down");
+        assert_eq!(id("Plate (Leg:2)", 2), Some(red.clone()), "the part's face material too");
+        s.assign(Target::Body { body: "Plate (Leg:2)".into() }, &red);
+        assert_eq!(s.material_for("Plate (Leg:2)", 0).map(|m| m.id.clone()), Some(red.clone()), "a copy's own wins");
+        assert_eq!(s.material_for("Plate (Leg:3)", 0).map(|m| m.id.clone()), Some(gold.clone()), "and stays its own");
+        s.assign(Target::Body { body: "Lamp".into() }, &gold);
+        assert_eq!(s.material_for("Lamp (big)", 0), None, "a name with brackets is not a copy");
+        assert_eq!(s.material_for("Lamp (Leg:2) extra", 0), None);
+        assert_eq!(s.material_for("Other (Leg:2)", 0), None, "a copy of a part with no material");
+    }
 
     /// Clearing a body clears its faces too; clearing a face leaves its body's material.
     #[test]

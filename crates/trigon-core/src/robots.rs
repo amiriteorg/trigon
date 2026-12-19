@@ -2063,7 +2063,7 @@ pub fn audit_robot(session: &mut Session, p: &Value) -> Result<Value, String> {
         let mut collisions: Vec<Value> = Vec::new();
         let mut total_overlap = 0.0_f64;
         let mut worst_overlap = 0.0_f64;
-        let mut unchecked_total = 0usize;
+        let mut unchecked: Vec<Value> = Vec::new();
         let mut pairs_candidate_total = 0u64;
         let mut pairs_cleared_total = 0u64;
         let mut total_ms = 0.0_f64;
@@ -2078,7 +2078,17 @@ pub fn audit_robot(session: &mut Session, p: &Value) -> Result<Value, String> {
             let rep = session.execute("inspect.interference", &req).map_err(|e| format!("inspect.interference: {e}"))?;
             pairs_candidate_total += rep["pairs_candidate"].as_u64().unwrap_or(0);
             pairs_cleared_total += rep["pairs_cleared"].as_u64().unwrap_or(0);
-            unchecked_total += rep["unchecked"].as_array().map_or(0, Vec::len);
+            // A pair the check could not settle (a failed boolean, the budget run out) leaves the
+            // robot unproven: say which pair, in which pose, and why.
+            for pair in rep["unchecked"].as_array().into_iter().flatten() {
+                let mut entry = pair.clone();
+                if let Some(o) = entry.as_object_mut() {
+                    o.insert("pose".into(), json!(pose_label));
+                } else {
+                    entry = json!({ "pose": pose_label, "pair": pair });
+                }
+                unchecked.push(entry);
+            }
             total_ms += rep["ms"].as_f64().unwrap_or(0.0);
 
             for hit in rep["interferences"].as_array().into_iter().flatten() {
@@ -2120,11 +2130,12 @@ pub fn audit_robot(session: &mut Session, p: &Value) -> Result<Value, String> {
         });
 
         Ok(json!({
-            "clear": collisions.is_empty() && unchecked_total == 0,
+            "clear": collisions.is_empty() && unchecked.is_empty(),
             "collision_count": collisions.len(),
             "total_overlap_mm3": total_overlap,
             "worst_overlap_mm3": worst_overlap,
-            "unchecked_count": unchecked_total,
+            "unchecked_count": unchecked.len(),
+            "unchecked": unchecked,
             "poses_checked": poses.len(),
             "pairs_candidate": pairs_candidate_total,
             "pairs_cleared": pairs_cleared_total,

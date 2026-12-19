@@ -10,3 +10,4 @@ pub mod batch;
 pub mod cli;
 pub mod document;
 pub mod mcp;
+pub mod run;

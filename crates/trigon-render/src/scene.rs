@@ -22,8 +22,10 @@ pub fn srgb8_to_linear(channel: u8) -> f64 {
 
 use crate::{Error, Result, reserve};
 
-/// Most triangles the tracer admits (all bodies together).
-pub const MAX_TRIANGLES: usize = 524_288;
+/// Most triangles the tracer admits (all bodies together). A backstop: the job's memory estimate
+/// (`executor::MAX_JOB_BYTES`, about 480 bytes a triangle) and the device's largest binding are
+/// what bound a real scene, and refuse one well short of this on a large image or a small GPU.
+pub const MAX_TRIANGLES: usize = 1 << 20;
 /// Most product bodies (the product extraction's own cap).
 pub const MAX_BODIES: usize = 16_384;
 /// Most distinct materials.
@@ -326,9 +328,9 @@ pub fn count_triangles(scene: &ProductScene) -> Result<usize> {
     let mut n = 0usize;
     for body in &scene.meshes {
         n = n.checked_add(body.mesh.triangles.len()).ok_or_else(|| Error::Limit("triangle count overflow".into()))?;
-        if n > MAX_TRIANGLES {
-            return Err(Error::Limit(format!("the scene has more than {MAX_TRIANGLES} triangles")));
-        }
+    }
+    if n > MAX_TRIANGLES {
+        return Err(Error::Limit(format!("the scene has {n} triangles, over the path tracer's {MAX_TRIANGLES}")));
     }
     Ok(n)
 }
@@ -491,6 +493,20 @@ mod tests {
         ProductMesh { name: "b".into(), mesh: Arc::new(mesh), color: [255, 0, 0], opacity: 1.0, surface: None, transmission: None, faces }
     }
 
+    /// A scene over the limit says how many triangles it has, so its author knows how far over.
+    #[test]
+    fn an_oversized_scene_says_how_many_triangles_it_has() -> std::result::Result<(), String> {
+        let mut big = quad(Vec3::ZERO);
+        big.triangles = vec![[0, 1, 2]; MAX_TRIANGLES];
+        big.tri_face = vec![0; MAX_TRIANGLES];
+        let scene = ProductScene { meshes: vec![body(big, Vec::new()), body(quad(Vec3::ZERO), Vec::new())], bounds: Aabb3::EMPTY };
+        let e = count_triangles(&scene).err().got()?.to_string();
+        assert!(e.contains(&format!("{} triangles", MAX_TRIANGLES + 2)), "{e}");
+        let scene = ProductScene { meshes: vec![body(quad(Vec3::ZERO), Vec::new())], bounds: Aabb3::EMPTY };
+        assert_eq!(count_triangles(&scene).got()?, 2);
+        Ok(())
+    }
+
     #[test]
     fn looks_follow_face_precedence_and_are_shared() -> std::result::Result<(), String> {
         let pbr = OpaqueSurface::new(Vec3::new(0.5, 0.5, 0.5), 1.0, 0.3, 1.5).got()?;
@@ -573,6 +589,23 @@ mod tests {
             let t = Material::from(m);
             assert!(t.roughness >= if m.transmission > 0.0 { 0.0 } else { 0.045 } && t.roughness <= 1.0, "{}", m.id);
         }
+        Ok(())
+    }
+
+    /// A part's material reaches its placed copies, which the scene names `NAME (Occ:2)`.
+    #[test]
+    fn a_parts_material_reaches_its_copies() -> std::result::Result<(), String> {
+        use trigon_studio::{Studio, Target};
+        let lib = trigon_studio::material::library();
+        let chrome = lib.iter().find(|m| m.id == "chrome").cloned().ok_or("chrome is in the library")?;
+        let mut studio = Studio { materials: vec![chrome], ..Default::default() };
+        studio.assign(Target::Body { body: "b".into() }, "chrome");
+        let mut copy = body(quad(Vec3::new(5.0, 0.0, 0.0)), Vec::new());
+        copy.name = "b (Leg:2)".into();
+        let scene = ProductScene { meshes: vec![body(quad(Vec3::ZERO), Vec::new()), copy], bounds: Aabb3::EMPTY };
+        let flat = flatten_with(&scene, Some(&studio), &|| false).got()?;
+        let metallic: Vec<f32> = flat.triangles.iter().map(|t| flat.materials[t.material as usize].metallic).collect();
+        assert_eq!(metallic, vec![1.0; 4], "the part and its copy are both chrome");
         Ok(())
     }
 
