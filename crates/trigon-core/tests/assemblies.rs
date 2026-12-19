@@ -566,3 +566,49 @@ fn moving_one_linked_copy_offline_clears_overlap_and_survives_refresh() -> Resul
     check(&mut reopened, 15.0, 1)?;
     std::fs::remove_dir_all(dir).map_err(|e| e.to_string())
 }
+
+#[test]
+fn linked_copy_stops_before_its_sibling_offline() -> Result<(), String> {
+    let dir = std::env::temp_dir().join(format!("trigon-stop-{}", std::process::id()));
+    std::fs::create_dir(&dir).map_err(|e| e.to_string())?;
+    let source = dir.join("plate.trigon");
+    let pair = dir.join("pair.trigon");
+    plate(&source, 20.0)?;
+    let mut parent = Core::default();
+    let first = parent.execute("component.insert_design", &json!({"path":source,"structure":true}))?;
+    let copy = parent.execute("occurrence.copy", &json!({"occurrence":first["occurrence"],"translate":[50,0,0]}))?;
+    parent.save(&pair.to_string_lossy())?;
+    std::fs::remove_file(&source).map_err(|e| e.to_string())?;
+    parent.open(&pair.to_string_lossy())?;
+    let check = |c: &mut Core, gap: f64| -> Result<(), String> {
+        let list = c.execute("component.list", &json!({}))?;
+        let children = list["components"][0]["children"].as_array().ok_or("missing children")?;
+        for (placement, x) in [(&first, 0.0), (&copy, 20.0 + gap)] {
+            let child = children.iter().find(|c| c["id"] == placement["occurrence"]).ok_or("missing placement")?;
+            let actual = child["transform"][3][0].as_f64().ok_or("missing x")?;
+            assert!((x..=x + 0.01).contains(&actual), "{child}");
+        }
+        let report = c.execute("inspect.interference", &json!({"skip_within":"component"}))?;
+        assert_eq!(report["interferences"], json!([]), "{report}");
+        assert_eq!(c.execute("assembly.bom", &json!({}))?["rows"][0]["count"], 2);
+        Ok(())
+    };
+    for gap in [2.0, 0.0] {
+        let args = json!({"occurrence":copy["occurrence"],"space":"local","translate":[-100,0,0],"until_contact":{"clearance":gap}});
+        let moved = parent.execute("occurrence.move", &args)?;
+        let stop = &moved["until_contact"];
+        let travel = stop["travel_mm"].as_f64().ok_or("missing travel")?;
+        assert!((29.99 - gap..=30.0 - gap).contains(&travel), "{stop}");
+        assert!(stop["stopped_by"]["b"].is_string(), "{stop}");
+        assert_eq!(stop["unchecked"], json!([]));
+        check(&mut parent, gap)?;
+        parent.execute("edit.undo", &json!({}))?;
+        check(&mut parent, 30.0)?;
+    }
+    parent.execute("edit.redo", &json!({}))?;
+    parent.save(&pair.to_string_lossy())?;
+    let mut reopened = Core::default();
+    reopened.open(&pair.to_string_lossy())?;
+    check(&mut reopened, 0.0)?;
+    std::fs::remove_dir_all(dir).map_err(|e| e.to_string())
+}

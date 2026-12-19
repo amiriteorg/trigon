@@ -2457,7 +2457,29 @@ private struct PlacementOffsetSheet: View {
                          : "The copy shares the saved design. Enter an offset from this placement along the parent’s axes.")
                         .foregroundStyle(Theme.dim)
                 }
-                Section("Offset (\(units.symbol))") {
+                if edit.action == .move {
+                    Section {
+                        Toggle("Move until contact", isOn: $offset.untilContact)
+                        if offset.untilContact {
+                            LabeledContent("Clearance (\(units.symbol))") {
+                                TextField("0", text: $offset.clearance)
+                                    .focused($axis, equals: 3)
+                                    .accessibilityLabel("Clearance in \(units.symbol)")
+                                    .multilineTextAlignment(.trailing)
+                                    #if os(iOS)
+                                    .keyboardType(.decimalPad)
+                                    .frame(minHeight: 44)
+                                    #endif
+                            }
+                            Text("The offsets set the direction and maximum travel. Existing overlaps and unchecked bodies won’t stop the move.")
+                                .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
+                            if offset.clearanceMM(units) == nil {
+                                Text("Enter a clearance from zero to \(units.format(1_000_000)).")
+                            }
+                        }
+                    }
+                }
+                Section(offset.untilContact ? "Maximum offset (\(units.symbol))" : "Offset (\(units.symbol))") {
                     ForEach(0..<3, id: \.self) { i in
                         let label = ["X", "Y", "Z"][i]
                         LabeledContent(label) {
@@ -2473,7 +2495,7 @@ private struct PlacementOffsetSheet: View {
                     }
                     if offset.translation(units) == nil {
                         Text("Enter a number for each axis.").foregroundStyle(Theme.dim)
-                    } else if edit.command(offset, units: units) == nil {
+                    } else if offset.translation(units)?.allSatisfy({ $0 == 0 }) == true {
                         Text(edit.action == .move ? "Enter a nonzero offset to move this placement."
                              : "Use a nonzero offset to avoid placing the copy directly on the original.")
                             .foregroundStyle(Theme.dim)
@@ -2497,7 +2519,7 @@ private struct PlacementOffsetSheet: View {
             }
         }
         #if os(macOS)
-        .frame(minWidth: 380, minHeight: 360)
+        .frame(minWidth: 380, minHeight: edit.action == .move ? 500 : 360)
         .onAppear { axis = 0 }
         #endif
     }
@@ -2744,7 +2766,7 @@ private struct AssemblySheet: View {
         working = true
         defer { working = false }
         let result = await document.run(command, params, undo: undo)
-        feedback = document.message ?? edit.feedback(result)
+        feedback = document.message ?? edit.feedback(result, units: document.units, untilContact: offset.untilContact)
         await reload()
     }
 

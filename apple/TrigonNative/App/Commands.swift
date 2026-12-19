@@ -1422,6 +1422,14 @@ enum MarkingMenu {
 struct AssemblyPlacement {
     var offsets = ["0", "0", "0"]
     var flexible = false
+    var untilContact = false
+    var clearance = "0"
+
+    func clearanceMM(_ units: LengthUnit) -> Double? {
+        guard let value = Double(clearance.trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
+        let mm = units.millimetres(value)
+        return (0...1_000_000).contains(mm) ? mm : nil
+    }
 
     func translation(_ units: LengthUnit) -> [Double]? {
         let values = offsets.compactMap { text -> Double? in
@@ -1465,18 +1473,40 @@ struct PlacementEdit: Identifiable {
         case .move:
             guard !source.grounded, source.component != nil,
                   let delta = offset.translation(units), delta.contains(where: { $0 != 0 }) else { return nil }
-            return ("occurrence.move", ["occurrence": source.id, "translate": delta, "space": "local"])
+            var params: [String: Any] = ["occurrence": source.id, "translate": delta, "space": "local"]
+            if offset.untilContact {
+                guard let clearance = offset.clearanceMM(units) else { return nil }
+                params["until_contact"] = ["clearance": clearance]
+            }
+            return ("occurrence.move", params)
         }
     }
 
-    func feedback(_ response: Any?) -> String? {
+    func feedback(_ response: Any?, units: LengthUnit = .mm, untilContact: Bool = false) -> String? {
         guard action == .move else { return AssemblySource.linkWarnings(response) }
         guard let result = response as? [String: Any], result["occurrence"] as? Int == source.id else {
             return "Couldn’t confirm the placement’s new position."
         }
         if let warning = result["warning"] as? String { return warning }
         if result["reverted"] as? Bool == true { return "A joint returned this placement to its previous position." }
-        return AssemblySource.linkWarnings(response)
+        guard untilContact else { return AssemblySource.linkWarnings(response) }
+        guard let stop = result["until_contact"] as? [String: Any],
+              let travel = stop["travel_mm"] as? Double, travel.isFinite,
+              let unchecked = stop["unchecked"] as? [[String: String]],
+              let overlaps = stop["overlapping_at_start"] as? [[String: String]] else {
+            return "Couldn’t verify contact. Check the placement before continuing."
+        }
+        let distance = units.format(travel)
+        var lines: [String] = []
+        if let pair = stop["stopped_by"] as? [String: String], let body = pair["b"] {
+            lines.append("Moved \(distance). Stopped at \(body).")
+        } else {
+            lines.append("Moved the full \(distance). No checked body stopped the move.")
+        }
+        if !overlaps.isEmpty { lines.append("Existing overlaps did not stop the move. Check interference.") }
+        if !unchecked.isEmpty { lines.append("Contact check incomplete. Unchecked pairs: \(unchecked.count).") }
+        if let warnings = AssemblySource.linkWarnings(response) { lines.append(warnings) }
+        return lines.joined(separator: "\n")
     }
 }
 
