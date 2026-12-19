@@ -189,5 +189,17 @@ final class WorkspaceTests: XCTestCase {
         try await parent.execute("edit.undo")
         let restored = await parent.occurrences()
         XCTAssertEqual(restored, pair)
+
+        // Match only the sibling's X coordinate, leaving a separate row along Y.
+        var aligned = AssemblyPlacement(offsets: ["0", "2", "0"])
+        aligned.match(0, of: base, for: copy, units: .cm)
+        let (align, coordinates) = try XCTUnwrap(move.command(aligned, units: .cm))
+        try await parent.execute(align, coordinates)
+        let matched = await parent.occurrences()
+        XCTAssertEqual(matched.first { $0.id == copy.id }?.origin, SIMD3(10, 27, -3))
+        XCTAssertEqual(matched.first { $0.id == base.id }, base)
+        try await parent.execute("edit.undo")
+        let unaligned = await parent.occurrences()
+        XCTAssertEqual(unaligned, pair)
     }
 }

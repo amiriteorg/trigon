@@ -131,10 +131,19 @@ final class TouchViewport: MTKView {
         for t in touches where fingers[t] != nil { fingers[t] = at(t) }
         if fingers.count == 2 {
             let ps = pair
-            model.moveGrab(ps[0], ps[1])
+            movePair(ps, model: model)
             return
         }
         if let p = fingers.values.first { moveSingle(p, model: model) }
+    }
+
+    private func movePair(_ points: [SIMD2<Double>], model: ViewportModel) {
+        // The pair is ordered by touch identity. A pinch that returns to its start is still a pinch.
+        if let down = pairDown, zip(down.points, points).contains(where: { simd_distance($0, $1) >= Self.slop * 2 }) {
+            pairDown = nil
+            lastPairTap = nil
+        }
+        model.moveGrab(points[0], points[1])
     }
 
     private func moveSingle(_ p: SIMD2<Double>, model: ViewportModel) {
@@ -162,15 +171,22 @@ final class TouchViewport: MTKView {
            moved || simd_distance(end, start) > Self.slop {
             moveSingle(end, model: model)
         }
-        // Where both fingers were as the first of them lifts: a two-finger tap ends here.
-        let pairNow = pair
+        if wasGrab {
+            var changed = false
+            for touch in touches where fingers[touch] != nil {
+                let position = at(touch)
+                if fingers[touch] != position {
+                    fingers[touch] = position
+                    changed = true
+                }
+            }
+            if changed { movePair(pair, model: model) }
+        }
         for t in touches { fingers[t] = nil }
         if wasGrab {
             // Two fingers that barely moved and lifted quickly tapped; two such taps fit the design.
             let now = ProcessInfo.processInfo.systemUptime
-            if let down = pairDown, now - down.time < 0.3,
-               pairNow.count == 2,
-               zip(down.points.sorted { $0.x < $1.x }, pairNow.sorted { $0.x < $1.x }).allSatisfy({ simd_length($0 - $1) < Self.slop * 2 }) {
+            if let down = pairDown, now - down.time < 0.3 {
                 if let last = lastPairTap, now - last < 0.45 {
                     lastPairTap = nil
                     pairDown = nil

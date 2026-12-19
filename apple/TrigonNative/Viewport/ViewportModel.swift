@@ -140,7 +140,8 @@ final class ViewportModel: ObservableObject {
     var pullOutlinesProfiles = true
     var pullHandle: PullHandle? { didSet { if pullHandle != oldValue { updateOverlays(); redraw() } } }
     var onPull: ((Double) -> Void)?
-    private var pulling = false
+    /// Signed distance along the arrow from the initial grab to its tip.
+    private var pullOffset: Double?
     /// Where finished sketch shapes go: the document runs them in the engine.
     var onCommand: ((String, [String: Any]) -> Void)?
     /// Live interactive sketch drag callbacks (point/curve dragging in Select mode).
@@ -1178,8 +1179,13 @@ final class ViewportModel: ObservableObject {
             turnDrag = (c, atan2(p.y - c.y, p.x - c.x), t.value, sign)
             return
         }
-        if grabsHandle(p) {
-            pulling = true
+        if grabsHandle(p), let handle = pullHandle, let cam = renderer?.camera {
+            #if os(iOS)
+            let (o, d) = cam.ray(through: p, size: size)
+            pullOffset = handle.distance - (handle.along(rayOrigin: o, direction: d) ?? handle.distance)
+            #else
+            pullOffset = 0
+            #endif
             return
         }
         switch dragMode {
@@ -1205,14 +1211,14 @@ final class ViewportModel: ObservableObject {
             onGizmo?(g.index, g.v0 + PullHandle.snapped(t - g.t0, step: step))
             return
         }
-        if pulling {
+        if let pullOffset {
             // The distance where the finger's ray passes nearest the handle's line, on the
             // zoom's grid so it lands on round sizes.
             guard var h = pullHandle, let cam = renderer?.camera else { return }
             let (o, d) = cam.ray(through: p, size: size)
             guard let t = h.along(rayOrigin: o, direction: d) else { return }
             let step = SketchDrawing.gridStep(mmPerPoint: cam.scale(atDepth: max(cam.depth(of: h.tip), 1e-6), height: size.y))
-            let v = PullHandle.dragged(t, step: step)
+            let v = PullHandle.dragged(t + pullOffset, step: step)
             if v != h.distance {
                 h.distance = v
                 pullHandle = h
@@ -1234,7 +1240,7 @@ final class ViewportModel: ObservableObject {
     func endDrag() {
         if gizmoDrag != nil { gizmoDrag = nil; return }
         if turnDrag != nil { turnDrag = nil; return }
-        if pulling { pulling = false; return }
+        if pullOffset != nil { pullOffset = nil; return }
         if dragStart != nil { dragStart = nil; endGrab() } else { endOrbit() }
     }
 
