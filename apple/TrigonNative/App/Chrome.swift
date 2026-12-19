@@ -203,7 +203,7 @@ struct RibbonGroup: View {
                 ForEach(items.prefix(shown)) { item in
                     Button(action: item.action) {
                         SCIcon(name: item.icon, size: Theme.Icon.ribbon)
-                            .frame(width: 40, height: 36)
+                            .frame(width: Theme.Layout.ribbonButton.width, height: Theme.Layout.ribbonButton.height)
                             .overlay(alignment: .bottom) {
                                 if let badge = item.badge {
                                     Text(badge).font(Theme.font(.micro, weight: .bold)).foregroundStyle(Theme.text)
@@ -456,7 +456,7 @@ struct Ribbon: View {
         sketchGroup("MODIFY", SketchTool.allCases.filter(\.modifies))
         VStack(spacing: Theme.Space.xxs) {
             Button(action: finishSketch) {
-                SCIcon(name: "tg_finish", size: Theme.Icon.ribbon).frame(width: 44, height: 36).contentShape(Rectangle())
+                SCIcon(name: "tg_finish", size: Theme.Icon.ribbon).frame(width: 44, height: Theme.Layout.ribbonButton.height).contentShape(Rectangle())
             }
             .buttonStyle(RibbonButtonStyle())
             .keyboardShortcut(.return, modifiers: .command)
@@ -473,7 +473,7 @@ struct Ribbon: View {
                 ForEach(tools) { t in
                     Button { tool = t; endShape() } label: {
                         SCIcon(name: t.icon, size: Theme.Icon.ribbon)
-                            .frame(width: 40, height: 36)
+                            .frame(width: Theme.Layout.ribbonButton.width, height: Theme.Layout.ribbonButton.height)
                             .background(tool == t ? Theme.text.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.field))
                             .contentShape(Rectangle())
                     }
