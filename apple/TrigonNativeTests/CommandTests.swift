@@ -1113,6 +1113,17 @@ final class CommandTests: XCTestCase {
         XCTAssertEqual(all[0].groundCommand.1["grounded"] as? Bool, false)
     }
 
+    func testGroundingLinkedCopiesAddressesOnlyTheChosenPlacement() {
+        let fixed = Occurrence(id: 5, name: "Plate", grounded: true, component: 7)
+        let free = Occurrence(id: 8, name: "Plate", grounded: false, component: 7)
+        for copy in [fixed, free] {
+            let (command, params) = copy.placementGroundCommand
+            XCTAssertEqual(command, "occurrence.ground")
+            XCTAssertEqual(params["occurrence"] as? Int, copy.id)
+            XCTAssertEqual(params["grounded"] as? Bool, !copy.grounded)
+        }
+    }
+
     /// Delete in the Browser: a component by the component its placement names (trigon-core
     /// takes its bodies with it, as one undo step), bodies by name.
     func testBrowserDeleteSendsWhatTheEngineRuns() throws {
