@@ -1,5 +1,13 @@
 # Engine maintenance decision log
 
+## Suppressed parts in BOM exports
+
+Compared `assembly.bom` with [SolidCraft main at 1bf89ae004](https://github.com/tangency-labs/solidcraft/tree/1bf89ae00496ccb4fde221ae1ea22eb911a5d820).
+Both versions support `show_suppressed_parts`. The native sheet passes
+the same option to the list and the CSV exporter. Run
+`cargo test --locked -p trigon-core --test assemblies offline_bom_retains_suppressed`
+to check both outputs with the source offline.
+
 ## Move until contact
 
 [Engine PR #7](https://github.com/amiriteorg/trigon-engine/pull/7) merged into

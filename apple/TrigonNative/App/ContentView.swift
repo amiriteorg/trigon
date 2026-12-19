@@ -2543,7 +2543,7 @@ private struct AssemblySheet: View {
     @State private var links: [AssemblySource] = []
     @State private var skipped: Set<Int> = []
     @State private var parts: [AssemblyPart] = []
-    @State private var levels = "flat"
+    @State private var bomOptions = AssemblyBOMOptions()
     @State private var bomError: String?
     @State private var bomWarning: String?
     @State private var csv: AssemblyCSV?
@@ -2650,12 +2650,23 @@ private struct AssemblySheet: View {
                         Button("Check All Bodies") { dismiss(); inspect(false) }
                     }
                     Section("Bill of materials") {
-                        Picker("View", selection: Binding(get: { levels }, set: { view in
-                            Task { await changeView(view) }
+                        Picker("View", selection: Binding(get: { bomOptions.levels }, set: { levels in
+                            var next = bomOptions
+                            next.levels = levels
+                            Task { await changeView(next) }
                         })) {
                             Text("Flat").tag("flat")
                             Text("Top level").tag("top")
                             Text("All levels").tag("all")
+                        }
+                        Toggle("Include suppressed parts", isOn: Binding(get: { bomOptions.includeSuppressed }, set: { include in
+                            var next = bomOptions
+                            next.includeSuppressed = include
+                            Task { await changeView(next) }
+                        }))
+                        if bomOptions.includeSuppressed {
+                            Text("The list and CSV count suppressed parts. The assembly stays unchanged.")
+                                .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
                         }
                         if let bomWarning {
                             Label(bomWarning, systemImage: "exclamationmark.triangle")
@@ -2778,16 +2789,16 @@ private struct AssemblySheet: View {
         await reload()
     }
 
-    private func changeView(_ view: String) async {
-        guard !working, view != levels else { return }
+    private func changeView(_ view: AssemblyBOMOptions) async {
+        guard !working, view != bomOptions else { return }
         working = true
         bomError = nil
         defer { working = false }
-        guard let bom = await document.query("assembly.bom", ["levels": view]) else {
+        guard let bom = await document.query("assembly.bom", view.parameters()) else {
             bomError = "Couldn’t load the bill of materials."
             return
         }
-        levels = view
+        bomOptions = view
         bomWarning = AssemblySource.linkWarnings(bom)
         parts = AssemblyPart.list(bom)
     }
@@ -2799,7 +2810,7 @@ private struct AssemblySheet: View {
         defer { working = false }
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".csv")
         defer { try? FileManager.default.removeItem(at: file) }
-        guard let url = await document.export("assembly.bom", ["levels": levels, "path": file.path, "format": "csv"]) else {
+        guard let url = await document.export("assembly.bom", bomOptions.parameters(csv: file)) else {
             bomError = document.message ?? "Couldn’t export the bill of materials."
             return
         }
@@ -2813,7 +2824,7 @@ private struct AssemblySheet: View {
 
     private func reload() async {
         let sources = await document.query("component.links")
-        let bom = await document.query("assembly.bom", ["levels": levels])
+        let bom = await document.query("assembly.bom", bomOptions.parameters())
         bomWarning = AssemblySource.linkWarnings(bom)
         bomError = bom == nil ? "Couldn’t load the bill of materials." : nil
         links = AssemblySource.list(sources)

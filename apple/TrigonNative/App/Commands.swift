@@ -1595,6 +1595,21 @@ struct AssemblySource: Identifiable {
     }
 }
 
+/// A BOM refresh and its CSV export must count the same placements.
+struct AssemblyBOMOptions: Equatable {
+    var levels = "flat"
+    var includeSuppressed = false
+
+    func parameters(csv: URL? = nil) -> [String: Any] {
+        var params: [String: Any] = ["levels": levels, "show_suppressed_parts": includeSuppressed]
+        if let csv {
+            params["path"] = csv.path
+            params["format"] = "csv"
+        }
+        return params
+    }
+}
+
 struct AssemblyPart {
     let item: String
     let name: String

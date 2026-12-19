@@ -512,12 +512,24 @@ fn offline_bom_retains_suppressed_pin_only_when_requested() -> Result<(), String
     source.execute("timeline.suppress", &json!({"feature":"PinBlock","suppressed":true}))?;
     source.execute("component.activate", &json!({"component":"root"}))?;
     let mut reopened = reopen_link_offline("pin", &mut source, Core::default())?;
+    let csv = std::env::temp_dir().join(format!("trigon-suppressed-{}.csv", std::process::id()));
     for show in [true, false] {
-        let bom = reopened.execute("assembly.bom", &json!({"levels":"all","show_suppressed_parts":show}))?;
+        let options = json!({"levels":"all","show_suppressed_parts":show});
+        let bom = reopened.execute("assembly.bom", &options)?;
         let rows = bom["rows"].as_array().ok_or("missing BOM rows")?;
         assert_eq!(rows.iter().any(|r| r["part_number"] == "PN-040"), show, "{bom}");
         assert!(bom.get("warnings").is_none(), "{bom}");
+        let mut export = options.clone();
+        export["format"] = json!("csv");
+        export["path"] = json!(csv);
+        reopened.execute("assembly.bom", &export)?;
+        let contents = std::fs::read_to_string(&csv).map_err(|e| e.to_string())?;
+        std::fs::remove_file(&csv).map_err(|e| e.to_string())?;
+        assert!(contents.contains("part_number"), "{contents}");
+        assert_eq!(contents.contains("PN-040"), show, "{contents}");
     }
+    let default = reopened.execute("assembly.bom", &json!({"levels":"all"}))?;
+    assert_eq!(default["show_suppressed_parts"], false);
     Ok(())
 }
 

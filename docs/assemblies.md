@@ -83,6 +83,8 @@ In **File → Assembly…**, choose a view under **Bill of materials**.
 
 Rows normally show the placement count. For parts with a material quantity, the sheet shows the total in pieces or millimetres. **Mixed units** means one row combines lengths and pieces. **Invalid quantity** means a quantity could not be calculated. Check the source properties before ordering.
 
+Turn on **Include suppressed parts** to count parts switched off in the source configuration. The setting applies to the selected view and its CSV, even when the source is offline. It leaves geometry and source files unchanged. Turn it off to return to the active configuration’s counts. Each time you open the sheet, it starts off.
+
 If the sheet warns that a linked design may include suppressed parts, choose **Update** beside that design, even if its file is up to date. The saved rows remain available while the source is offline.
 
 Choose **Export CSV…** to save that view. It reflects the geometry currently in the parent, including saved copies of parts with pending updates. Exporting leaves the links and undo history alone.

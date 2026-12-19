@@ -1235,6 +1235,29 @@ extension CommandTests {
         }
     }
 
+    func testAssemblyBOMIncludesSuppressedPartsOnlyWhenSelectedForListAndCSV() {
+        let file = URL(fileURLWithPath: "/tmp/assembly.csv")
+        var view = AssemblyBOMOptions()
+        XCTAssertEqual(view.levels, "flat")
+        XCTAssertFalse(view.includeSuppressed)
+        for level in ["flat", "top", "all"] {
+            view.levels = level
+            for include in [false, true, false] {
+                view.includeSuppressed = include
+                let list = view.parameters()
+                let csv = view.parameters(csv: file)
+                for params in [list, csv] {
+                    XCTAssertEqual(params["levels"] as? String, level)
+                    XCTAssertEqual(params["show_suppressed_parts"] as? Bool, include)
+                }
+                XCTAssertNil(list["path"])
+                XCTAssertNil(list["format"])
+                XCTAssertEqual(csv["path"] as? String, file.path)
+                XCTAssertEqual(csv["format"] as? String, "csv")
+            }
+        }
+    }
+
     func testAssemblyStatusAndQuantities() {
         let links: [[String: Any]] = [
             ["component": 1, "name": "Arm", "path": "arm.trigon", "found": false],
