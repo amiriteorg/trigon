@@ -6907,6 +6907,10 @@ mod tests {
             if audit["clear"] != json!(true) || audit["collision_count"] != json!(0) || audit["unchecked_count"] != json!(0) {
                 return Err(format!("SO-101 ({servo}, {preset}) failed zero-collision audit: {audit}"));
             }
+            // The pairs left unchecked are listed, not only counted: none here.
+            if audit["unchecked"] != json!([]) {
+                return Err(format!("SO-101 ({servo}, {preset}) lists unchecked pairs: {}", audit["unchecked"]));
+            }
             if audit["servo_margin"]["within_rated"] != json!(true) {
                 return Err(format!("SO-101 ({servo}, {preset}) exceeded rated servo torque: {}", audit["servo_margin"]));
             }
