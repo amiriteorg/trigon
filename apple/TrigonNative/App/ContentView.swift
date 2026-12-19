@@ -2486,6 +2486,64 @@ private struct PlacementOffsetSheet: View {
     #endif
     @FocusState private var axis: Int?
 
+    @ViewBuilder private var manualRotation: some View {
+        Picker("Angle", selection: $offset.turnDegrees) {
+            ForEach([0, -90, 90, 180], id: \.self) { Text("\($0)°").tag(Optional($0)) }
+            Text("Custom").tag(Int?.none)
+        }
+        .pickerStyle(.segmented)
+        if offset.turnDegrees == nil {
+            LabeledContent("Degrees") {
+                TextField("e.g. −22.5", text: $offset.customDegrees)
+                    .focused($axis, equals: 4)
+                    .multilineTextAlignment(.trailing)
+                    .accessibilityLabel("Rotation in degrees")
+                    #if os(iOS)
+                    .keyboardType(.numbersAndPunctuation)
+                    .frame(minHeight: 44)
+                    #endif
+            }
+            if offset.rotationDegrees == nil {
+                Text("Enter an angle greater than −360° and less than 360°.")
+                    .foregroundStyle(Theme.dim)
+            }
+        }
+        if offset.rotationDegrees != 0 {
+            if !offset.absolute, !references.isEmpty {
+                Menu {
+                    Button("This placement") { offset.pivotReference = nil }
+                    ForEach(references) { reference in
+                        Button(reference.name) { offset.pivotReference = reference }
+                    }
+                } label: {
+                    LabeledContent("Pivot", value: offset.pivotReference?.name ?? "This placement")
+                }
+                Text("Turn about the chosen placement’s origin, then apply the offset.")
+                    .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
+            } else {
+                Text("Turn about this placement’s origin.")
+                    .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
+            }
+            if edit.source.placementAxes != nil {
+                Picker("Rotation axes", selection: $offset.turnInPlacementAxes) {
+                    Text("Parent axes").tag(false)
+                    Text("Placement axes").tag(true)
+                }
+                .pickerStyle(.segmented)
+            }
+            Picker("Rotation axis", selection: $offset.turnAxis) {
+                Text("X").tag(0)
+                Text("Y").tag(1)
+                Text("Z").tag(2)
+            }
+            .pickerStyle(.segmented)
+            Text(offset.turnInPlacementAxes
+                 ? "Turn around the selected placement’s original axis through the pivot, then move."
+                 : "Rotate first, then move. Set the angle to 0° to move until contact.")
+                .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
+        }
+    }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -2521,7 +2579,7 @@ private struct PlacementOffsetSheet: View {
                 if edit.action == .move {
                     Section {
                         Toggle("Move until contact", isOn: $offset.untilContact)
-                            .disabled(offset.rotationDegrees != 0)
+                            .disabled(offset.orientationReference != nil || offset.rotationDegrees != 0)
                         if offset.untilContact {
                             LabeledContent("Clearance (\(units.symbol))") {
                                 TextField("0", text: $offset.clearance)
@@ -2543,60 +2601,22 @@ private struct PlacementOffsetSheet: View {
                 }
                 if edit.action == .move, !offset.untilContact, edit.source.origin != nil {
                     Section("Rotate") {
-                        Picker("Angle", selection: $offset.turnDegrees) {
-                            ForEach([0, -90, 90, 180], id: \.self) { Text("\($0)°").tag(Optional($0)) }
-                            Text("Custom").tag(Int?.none)
-                        }
-                        .pickerStyle(.segmented)
-                        if offset.turnDegrees == nil {
-                            LabeledContent("Degrees") {
-                                TextField("e.g. −22.5", text: $offset.customDegrees)
-                                    .focused($axis, equals: 4)
-                                    .multilineTextAlignment(.trailing)
-                                    .accessibilityLabel("Rotation in degrees")
-                                    #if os(iOS)
-                                    .keyboardType(.numbersAndPunctuation)
-                                    .frame(minHeight: 44)
-                                    #endif
-                            }
-                            if offset.rotationDegrees == nil {
-                                Text("Enter an angle greater than −360° and less than 360°.")
-                                    .foregroundStyle(Theme.dim)
+                        let matches = references.filter { edit.turnToMatch($0) != nil }
+                        if !matches.isEmpty || offset.orientationReference != nil {
+                            Menu {
+                                Button("Set angle") { offset.orientationReference = nil }
+                                ForEach(matches) { other in
+                                    Button(other.name) { offset.orientationReference = other }
+                                }
+                            } label: {
+                                LabeledContent("Match orientation", value: offset.orientationReference?.name ?? "Set angle")
                             }
                         }
-                        if offset.rotationDegrees != 0 {
-                            if !offset.absolute, !references.isEmpty {
-                                Menu {
-                                    Button("This placement") { offset.pivotReference = nil }
-                                    ForEach(references) { reference in
-                                        Button(reference.name) { offset.pivotReference = reference }
-                                    }
-                                } label: {
-                                    LabeledContent("Pivot", value: offset.pivotReference?.name ?? "This placement")
-                                }
-                                Text("Turn about the chosen placement’s origin, then apply the offset.")
-                                    .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
-                            } else {
-                                Text("Turn about this placement’s origin.")
-                                    .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
-                            }
-                            if edit.source.placementAxes != nil {
-                                Picker("Rotation axes", selection: $offset.turnInPlacementAxes) {
-                                    Text("Parent axes").tag(false)
-                                    Text("Placement axes").tag(true)
-                                }
-                                .pickerStyle(.segmented)
-                            }
-                            Picker("Rotation axis", selection: $offset.turnAxis) {
-                                Text("X").tag(0)
-                                Text("Y").tag(1)
-                                Text("Z").tag(2)
-                            }
-                            .pickerStyle(.segmented)
-                            Text(offset.turnInPlacementAxes
-                                 ? "Turn around the selected placement’s original axis through the pivot, then move."
-                                 : "Rotate first, then move. Set the angle to 0° to move until contact.")
+                        if offset.orientationReference != nil {
+                            Text("Match the other placement’s axes about this origin, then move. No joint is added.")
                                 .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
+                        } else {
+                            manualRotation
                         }
                     }
                 }
@@ -2629,7 +2649,7 @@ private struct PlacementOffsetSheet: View {
                             #endif
                         }
                     }
-                    if !references.isEmpty, offset.absolute || (!offset.usePlacementAxes && (offset.pivotReference == nil || offset.rotationDegrees == 0)) {
+                    if !references.isEmpty, offset.absolute || (!offset.usePlacementAxes && (offset.orientationReference != nil || offset.pivotReference == nil || offset.rotationDegrees == 0)) {
                         Menu("Match, Align or Space", systemImage: "scope") {
                             ForEach(references) { reference in
                                 if let origin = reference.origin {
@@ -2668,7 +2688,7 @@ private struct PlacementOffsetSheet: View {
                     let delta = offset.parentTranslation(units, for: edit.source)
                     if delta == nil {
                         Text("Enter a number for each axis.").foregroundStyle(Theme.dim)
-                    } else if offset.rotationDegrees == 0, delta?.allSatisfy({ $0 == 0 }) == true {
+                    } else if offset.orientationReference == nil, offset.rotationDegrees == 0, delta?.allSatisfy({ $0 == 0 }) == true {
                         Text(edit.action == .move ? "Choose a different position to move this placement."
                              : "Choose a different position to avoid placing the copy directly on the original.")
                             .foregroundStyle(Theme.dim)
@@ -2955,6 +2975,7 @@ private struct AssemblySheet: View {
     private func applyOffset(_ edit: PlacementEdit, _ offset: AssemblyPlacement) async {
         guard !working else { return }
         guard document.occurrences.contains(edit.source),
+              offset.orientationReference.map({ document.occurrences.contains($0) }) ?? true,
               let (command, params) = edit.command(offset, units: document.units) else {
             feedback = "Check the placement and offset before applying the change."
             return

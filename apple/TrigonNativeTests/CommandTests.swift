@@ -1241,6 +1241,33 @@ extension CommandTests {
         XCTAssertNil(PlacementEdit(source: fixed, action: .move).command(turn, units: .mm))
     }
 
+    func testOrientationMatchUsesRelativeRotationAndRejectsInvalidTargets() throws {
+        let start = simd_double3x3(simd_quatd(angle: .pi / 3, axis: SIMD3(1, 0, 0)))
+        let pin = Occurrence(id: 1, name: "Pin", grounded: false, component: 7, origin: SIMD3(10, 20, 30),
+                             parent: 0, placementAxes: start)
+        let edit = PlacementEdit(source: pin, action: .move)
+        var other = Occurrence(id: 2, name: "Arm", grounded: true, component: 8, origin: .zero,
+                               parent: 0, placementAxes: start)
+        XCTAssertNil(edit.turnToMatch(other))
+        other.placementAxes = simd_double3x3(diagonal: SIMD3(-1, 1, 1))
+        XCTAssertNil(edit.turnToMatch(other))
+        let target = simd_double3x3(simd_quatd(angle: .pi, axis: SIMD3(0, 1, 0))) * start
+        other.placementAxes = target
+        var draft = AssemblyPlacement(offsets: ["1", "0", "0"], turnDegrees: 90, pivotReference: other,
+                                      orientationReference: other)
+        let (_, args) = try XCTUnwrap(edit.command(draft, units: .cm))
+        let axis = try XCTUnwrap(args["axis"] as? [Double])
+        let rotation = simd_quatd(angle: try XCTUnwrap(args["angle"] as? Double), axis: SIMD3(axis))
+        for i in 0..<3 { XCTAssertLessThan(simd_distance(rotation.act(start[i]), target[i]), 1e-9) }
+        XCTAssertEqual(args["origin"] as? [Double], [10, 20, 30])
+        XCTAssertEqual(args["translate"] as? [Double], [10, 0, 0])
+        draft.untilContact = true
+        XCTAssertNil(edit.command(draft, units: .mm))
+        draft.untilContact = false
+        draft.orientationReference?.parent = 9
+        XCTAssertNil(edit.command(draft, units: .mm))
+    }
+
     func testRotationFrameIsIndependentOfPivotAndOffsetFrame() throws {
         let transform: [[Double]] = [[0, 1, 0, 0], [-1, 0, 0, 0], [0, 0, 1, 0], [10, 20, 30, 1]]
         let child: [String: Any] = ["id": 2, "component": 7, "name": "Pin", "transform": transform]

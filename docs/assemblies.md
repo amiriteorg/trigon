@@ -21,6 +21,8 @@ In **File → Assembly…**, expand **Placements** and choose **Move…** under 
 
 For a rotated part, choose **Placement axes** in the Rotate section to turn about its own X, Y or Z direction. **Parent axes** is the default. The rotation direction and offset direction are independent. Both use the orientation at the start of the edit. For example, after a quarter turn about parent Z, placement X points along parent Y. Choose placement X to tilt the part around that direction. Picking a sibling as the pivot moves the rotation axis through the sibling’s origin and leaves the sibling fixed.
 
+To copy another part’s orientation, choose **Move → Rotate → Match orientation**. The menu lists siblings with a different orientation that can be reached by rotation. The selected part turns about its own origin, then applies any offset. With a zero offset it stays in place. This works from saved placements offline and adds no joint. Choose **Set angle** to return to the manual angle and pivot.
+
 On iPad, tap an axis to enter its distance. On Mac, use Tab to switch axes, Return to move and Escape to cancel. Undo restores the previous position.
 
 A grounded placement shows **Grounded**. To free it, open its context menu in the browser and choose **Unground**. If a joint returns a placement to its previous position, review the warning before trying another move. Use **Check Between Components** after moving a part and after refreshing its source. A wider replacement can close an earlier gap.
