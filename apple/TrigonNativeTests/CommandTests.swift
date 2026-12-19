@@ -1187,6 +1187,18 @@ extension CommandTests {
         XCTAssertEqual(parts.map(\.quantity), [6, 1])
     }
 
+    func testAssemblyShowsMaterialTotalsAndUnknownQuantities() {
+        let rows: [[String: Any]] = [
+            ["definition": "Cable", "count": 1, "quantity": 1050.25, "quantity_unit": "mm"],
+            ["definition": "Pack", "count": 2, "quantity": 12, "quantity_unit": "pieces"],
+            ["definition": "Mixed", "count": 3, "quantity": NSNull(), "quantity_unknown": "mixed"],
+            ["definition": "Broken", "count": 4, "quantity": NSNull(), "quantity_unknown": "invalid"],
+            ["definition": "Bolt", "count": 5]
+        ]
+        let parts = AssemblyPart.list(["rows": rows])
+        XCTAssertEqual(parts.map(\.quantityText), ["1050.25 mm", "12 pieces", "Mixed units", "Invalid quantity", "5"])
+    }
+
     func testAssemblySourceUsesResolvedFilesAndReportsAccessFailures() {
         let base: [String: Any] = ["component": 3, "name": "Plate", "path": "plate.trigon",
                                    "file": "/moved/plate.trigon", "found": true, "changed": false]

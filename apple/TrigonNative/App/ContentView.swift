@@ -2520,6 +2520,7 @@ private struct AssemblySheet: View {
     @State private var parts: [AssemblyPart] = []
     @State private var levels = "flat"
     @State private var bomError: String?
+    @State private var bomWarning: String?
     @State private var csv: AssemblyCSV?
     @State private var exporting = false
     @State private var feedback: String?
@@ -2631,6 +2632,13 @@ private struct AssemblySheet: View {
                             Text("Top level").tag("top")
                             Text("All levels").tag("all")
                         }
+                        if let bomWarning {
+                            Label(bomWarning, systemImage: "exclamationmark.triangle")
+                                .font(Theme.font(.body))
+                                .fixedSize(horizontal: false, vertical: true)
+                            Text("Choose Update beside the named design, even if it says Up to date.")
+                                .foregroundStyle(Theme.dim)
+                        }
                         if let bomError { Text(bomError).font(Theme.font(.body)) }
                         else if !working && parts.isEmpty {
                             Text("No parts to list").foregroundStyle(Theme.dim)
@@ -2638,7 +2646,7 @@ private struct AssemblySheet: View {
                         ForEach(parts.indices, id: \.self) { i in
                             let part = parts[i]
                             LabeledContent {
-                                Text(String(part.quantity)).monospacedDigit()
+                                Text(part.quantityText).monospacedDigit().layoutPriority(1)
                             } label: {
                                 HStack {
                                     Text(part.item).monospacedDigit().foregroundStyle(Theme.dim)
@@ -2749,6 +2757,7 @@ private struct AssemblySheet: View {
             return
         }
         levels = view
+        bomWarning = AssemblySource.linkWarnings(bom)
         parts = AssemblyPart.list(bom)
     }
 
@@ -2774,6 +2783,7 @@ private struct AssemblySheet: View {
     private func reload() async {
         let sources = await document.query("component.links")
         let bom = await document.query("assembly.bom", ["levels": levels])
+        bomWarning = AssemblySource.linkWarnings(bom)
         bomError = bom == nil ? "Couldn’t load the bill of materials." : nil
         links = AssemblySource.list(sources)
         skipped.formIntersection(links.filter(\.needsUpdate).map(\.id))

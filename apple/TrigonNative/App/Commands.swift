@@ -1540,6 +1540,20 @@ struct AssemblyPart {
     let item: String
     let name: String
     let quantity: Int
+    let quantityText: String
+
+    private static func total(_ row: [String: Any], count: Int) -> String {
+        if row["quantity_unknown"] as? String == "mixed" { return "Mixed units" }
+        guard let value = row["quantity"] else { return String(count) }
+        guard let amount = value as? NSNumber, amount.doubleValue.isFinite else { return "Invalid quantity" }
+        let number = amount.stringValue
+        let text = number.hasSuffix(".0") ? String(number.dropLast(2)) : number
+        switch row["quantity_unit"] as? String {
+        case "mm": return text + " mm"
+        case "pieces": return text + (amount.doubleValue == 1 ? " piece" : " pieces")
+        default: return "Invalid quantity"
+        }
+    }
 
     static func list(_ response: Any?) -> [Self] {
         let rows = (response as? [String: Any])?["rows"] as? [[String: Any]] ?? []
@@ -1547,7 +1561,8 @@ struct AssemblyPart {
             guard let count = row["count"] as? Int, let definition = row["definition"] as? String else { return nil }
             let number = row["part_number"] as? String ?? ""
             let item = row["item"] as? String ?? (row["item"] as? Int).map(String.init) ?? ""
-            return Self(item: item, name: number.isEmpty ? definition : number, quantity: count)
+            return Self(item: item, name: number.isEmpty ? definition : number, quantity: count,
+                        quantityText: total(row, count: count))
         }
     }
 }
