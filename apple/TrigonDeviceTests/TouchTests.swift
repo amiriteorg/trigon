@@ -250,4 +250,29 @@ final class TouchTests: XCTestCase {
         }
         XCTAssertEqual(try XCTUnwrap(model.pullHandle).distance, 60, accuracy: 0.001)
     }
+
+    @MainActor
+    func testRotationRingContinuesPastHalfATurnAndReverses() throws {
+        let view = TouchViewport(frame: CGRect(x: 0, y: 0, width: 1024, height: 768),
+                                 device: try XCTUnwrap(MTLCreateSystemDefaultDevice()))
+        let model = ViewportModel()
+        view.model = model
+        view.isPaused = true
+        let renderer = try XCTUnwrap(model.attach(view))
+        view.delegate = renderer
+        let cam = renderer.camera
+        model.gizmoTurn = .init(centre: cam.focus, value: 10, axis: cam.back)
+        var angles: [Double] = []
+        model.onGizmoTurn = { angles.append($0) }
+        let finger = SampleTouch()
+        finger.point = CGPoint(x: 607, y: 384)
+        view.touchesBegan([finger], with: nil)
+        for degrees in [90.0, 170, 190, 270, 190, 170] {
+            let a = degrees * .pi / 180
+            finger.point = CGPoint(x: 512 + 95 * cos(a), y: 384 - 95 * sin(a))
+            view.touchesMoved([finger], with: nil)
+        }
+        view.touchesEnded([finger], with: nil)
+        XCTAssertEqual(angles, [100, 180, 200, 280, 200, 180])
+    }
 }

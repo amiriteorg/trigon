@@ -112,7 +112,7 @@ final class ViewportModel: ObservableObject {
     var onGizmoTurn: ((Double) -> Void)?
     /// The ring being dragged: the finger's angle round its middle on screen as the drag began,
     /// and the turn then.
-    private var turnDrag: (centre: SIMD2<Double>, a0: Double, v0: Double, sign: Double)?
+    private var turnDrag: (centre: SIMD2<Double>, last: Double, travel: Double, v0: Double, sign: Double)?
 
     /// The turn ring as points in the world: a circle about Z, 95 points out on screen (beyond
     /// the axis arrows' tips, so the two are not confused).
@@ -1176,7 +1176,7 @@ final class ViewportModel: ObservableObject {
         if let t = gizmoTurn, let cam = renderer?.camera, let c = cam.project(t.centre, size: size), grabsTurn(t, at: p) {
             // Seen from below, a turn round +Z goes the other way on screen.
             let sign = simd_dot(cam.back, simd_normalize(t.axis)) >= 0 ? -1.0 : 1.0
-            turnDrag = (c, atan2(p.y - c.y, p.x - c.x), t.value, sign)
+            turnDrag = (c, atan2(p.y - c.y, p.x - c.x), 0, t.value, sign)
             return
         }
         if grabsHandle(p), let handle = pullHandle, let cam = renderer?.camera {
@@ -1197,10 +1197,13 @@ final class ViewportModel: ObservableObject {
     }
 
     func moveDrag(_ p: SIMD2<Double>) {
-        if let t = turnDrag {
-            var d = atan2(p.y - t.centre.y, p.x - t.centre.x) - t.a0
-            d = remainder(d, 2 * .pi)
-            let degrees = (d * 180 / .pi * t.sign / 5).rounded() * 5
+        if var t = turnDrag {
+            // Unwrap each sample so crossing the opposite side of the ring keeps the turn continuous.
+            let angle = atan2(p.y - t.centre.y, p.x - t.centre.x)
+            t.travel += remainder(angle - t.last, 2 * .pi)
+            t.last = angle
+            turnDrag = t
+            let degrees = (t.travel * 180 / .pi * t.sign / 5).rounded() * 5
             onGizmoTurn?(t.v0 + degrees)
             return
         }
