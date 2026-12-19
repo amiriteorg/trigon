@@ -182,3 +182,20 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: org.amirite.trigon.tests
         SWIFT_VERSION: "5.0"
+
+  # Hosted by the iPad app to exercise its Metal viewport and linked Rust engine together.
+  TrigonDeviceTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [TrigonDeviceTests]
+    dependencies:
+      - target: TrigonNative
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: org.amirite.trigon.device-tests
+        TARGETED_DEVICE_FAMILY: "2"
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Trigon.app/Trigon"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+    scheme:
+      testTargets: [TrigonDeviceTests]

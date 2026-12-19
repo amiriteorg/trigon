@@ -108,7 +108,10 @@ final class TouchViewport: MTKView {
             cancelHold()
             // A second finger: whatever the first was doing becomes a grab with both.
             if model.isSketching { model.sketchCancel() }
-            if model.navigation.isOrbiting { model.endOrbit(); model.navigation.stop() }
+            if moved && !model.isSketching { model.endDrag() }
+            moved = false
+            held = false
+            model.navigation.stop()
             let ps = pair
             model.beginGrab(ps[0], ps[1])
             pairDown = (ps, ProcessInfo.processInfo.systemUptime)
@@ -167,12 +170,14 @@ final class TouchViewport: MTKView {
             }
             pairDown = nil
             model.endGrab()
-            // The finger left on the glass can keep turning from where it is.
+            // The finger left on the glass can keep turning outside a sketch.
+            // In a sketch wait for a fresh touch before drawing or selecting.
+            guard !model.isSketching else { return }
             if let p = fingers.values.first { downAt = p; moved = true; model.beginOrbit(p) }
             return
         }
         if fingers.isEmpty, model.isSketching {
-            if let t = touches.first { model.sketchUp(at(t), dragged: moved) }
+            if downAt != nil, let t = touches.first { model.sketchUp(at(t), dragged: moved) }
             downAt = nil
             moved = false
             return
@@ -198,7 +203,10 @@ final class TouchViewport: MTKView {
         for t in touches { fingers[t] = nil }
         cancelHold()
         held = false
-        model?.sketchCancel()
+        if model?.isSketching == true { model?.sketchCancel() }
+        else if moved { model?.endDrag() }
+        pairDown = nil
+        lastPairTap = nil
         model?.endGrab()
         model?.navigation.stop()
         downAt = nil

@@ -2750,9 +2750,11 @@ private struct AssemblySheet: View {
 
     @ViewBuilder
     private func placementActions(_ copy: Occurrence, _ link: AssemblySource, _ count: Int) -> some View {
-        if copy.grounded {
-            Label("Grounded", systemImage: "pin.fill").foregroundStyle(Theme.dim)
-        } else {
+        Button(copy.grounded ? "Unground" : "Ground", systemImage: copy.grounded ? "pin.slash" : "pin") {
+            Task { await toggleGround(copy) }
+        }
+        .accessibilityLabel(copy.grounded ? "Unground \(copy.name)" : "Ground \(copy.name)")
+        if !copy.grounded {
             Button("Move…", systemImage: "move.3d") { placementEdit = PlacementEdit(source: copy, action: .move) }
                 .accessibilityLabel("Move \(copy.name)")
         }
@@ -2765,6 +2767,16 @@ private struct AssemblySheet: View {
             }
             .accessibilityLabel("Replace \(copy.name)")
         }
+    }
+
+    private func toggleGround(_ copy: Occurrence) async {
+        guard !working, document.occurrences.contains(copy) else { return }
+        working = true
+        defer { working = false }
+        let (command, params) = copy.placementGroundCommand
+        let result = await document.run(command, params, undo: undo)
+        feedback = document.message ?? AssemblySource.linkWarnings(result)
+        await reload()
     }
 
     private func applyOffset(_ edit: PlacementEdit, _ offset: AssemblyPlacement) async {

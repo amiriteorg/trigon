@@ -146,6 +146,11 @@ struct Occurrence: Identifiable, Equatable, Sendable {
     /// Grounds it, or frees it again.
     var groundCommand: (String, [String: Any]) { ("occurrence.ground", ["occurrence": name, "grounded": !grounded]) }
 
+    /// Linked copies share a source. Address just the selected placement by ID.
+    var placementGroundCommand: (String, [String: Any]) {
+        ("occurrence.ground", ["occurrence": id, "grounded": !grounded])
+    }
+
     /// Deletes its component and the bodies in it, as one undo step; nil without a component.
     var deleteCommand: (String, [String: Any])? { component.map { ("trigon.delete_component", ["component": $0]) } }
 

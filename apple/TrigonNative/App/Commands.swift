@@ -187,6 +187,12 @@ enum Theme {
 
     /// Structural chrome dimensions shared across workspaces.
     enum Layout {
+        /// Keep the desktop ribbon compact and give iPad commands a full finger target.
+        #if os(iOS)
+        static let ribbonButton = CGSize(width: 44, height: 44)
+        #else
+        static let ribbonButton = CGSize(width: 40, height: 36)
+        #endif
         /// One width for every right-hand panel and dialog.
         static let panelWidth: CGFloat = 320
         /// Width of the left-hand Browser panel.
