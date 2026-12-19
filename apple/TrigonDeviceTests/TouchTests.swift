@@ -40,6 +40,39 @@ final class TouchTests: XCTestCase {
     }
 
     @MainActor
+    func testEndOnPullFollowsVerticalTravelAndReturnsToStart() throws {
+        let view = TouchViewport(frame: CGRect(x: 0, y: 0, width: 1024, height: 768),
+                                 device: try XCTUnwrap(MTLCreateSystemDefaultDevice()))
+        let model = ViewportModel()
+        view.model = model
+        view.isPaused = true
+        let renderer = try XCTUnwrap(model.attach(view))
+        view.delegate = renderer
+        model.setCamera(.looking(at: .zero, distance: 200))
+        let cam = renderer.camera
+        for input in [UITouch.TouchType.direct, .pencil] {
+            let handle = PullHandle(base: cam.focus, normal: cam.back, distance: 10)
+            model.pullHandle = handle
+            let tip = try XCTUnwrap(cam.project(handle.tip, size: model.size))
+            let touch = SampleTouch()
+            touch.input = input
+            touch.point = CGPoint(x: tip.x, y: tip.y)
+            view.touchesBegan([touch], with: nil)
+            touch.point.y -= 40
+            view.touchesMoved([touch], with: nil)
+            let depth = try XCTUnwrap(model.pullHandle).distance
+            XCTAssertGreaterThan(depth, 10)
+            XCTAssertLessThan(depth, 20)
+            touch.point.x += 40
+            view.touchesMoved([touch], with: nil)
+            XCTAssertEqual(try XCTUnwrap(model.pullHandle).distance, depth)
+            touch.point.y += 40
+            view.touchesEnded([touch], with: nil)
+            XCTAssertEqual(try XCTUnwrap(model.pullHandle).distance, 10, accuracy: 1e-8)
+        }
+    }
+
+    @MainActor
     func testFingerContactDoesNotCancelAPencilRectangle() throws {
         let view = TouchViewport(frame: CGRect(x: 0, y: 0, width: 1024, height: 768),
                                  device: try XCTUnwrap(MTLCreateSystemDefaultDevice()))
