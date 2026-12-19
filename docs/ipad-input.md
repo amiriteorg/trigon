@@ -6,6 +6,8 @@ During sketching, **Tools** and **Finish Sketch** stay beside the scrollable rib
 
 With a compatible Apple Pencil, choose the contextual palette or previous tool in iPad Settings where available. In Design, the palette opens near the reported hover location or in the center if there is no location. It offers model commands outside a sketch and sketch tools inside one. A 3D sketch adds 3D Line and 3D Spline. Previous Tool switches between the last two sketch tools when no stroke or unfinished shape needs protecting. Trigon leaves disabled actions, system shortcuts and ink-specific actions alone.
 
+A Pencil stroke keeps control until lift, even if a finger brushes the viewport. If both land together, the Pencil takes priority. A finger already drawing or navigating keeps control if the Pencil lands later. Lift the Pencil before starting a two-finger camera gesture.
+
 ## Research and design decisions
 
 These are observations from published documentation. They do not represent hands-on comparisons with other apps.

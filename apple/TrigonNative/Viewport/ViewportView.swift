@@ -103,9 +103,15 @@ final class TouchViewport: MTKView, UIPencilInteractionDelegate {
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let model else { return }
         let before = fingers.count
-        for t in touches where t.type == .direct || t.type == .pencil {
-            if fingers.count == 2 { break }
-            fingers[t] = at(t)
+        // Keep the active input until lift. Only two fingers can start a camera grab.
+        // UIKit delivers a set, so prefer the Pencil explicitly on a simultaneous landing.
+        if before == 0, let pencil = touches.first(where: { $0.type == .pencil }) {
+            fingers[pencil] = at(pencil)
+        } else if fingers.keys.first?.type != .pencil {
+            for t in touches where t.type == .direct {
+                if fingers.count == 2 { break }
+                fingers[t] = at(t)
+            }
         }
         guard fingers.count != before else { return }
         switch fingers.count {
