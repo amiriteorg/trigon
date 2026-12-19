@@ -110,4 +110,93 @@ final class TouchTests: XCTestCase {
         }
         XCTAssertEqual(try XCTUnwrap(values.last), 40, accuracy: 0.001)
     }
+
+    @MainActor
+    func testMoveUsesTheNearestArrowWhenHitAreasOverlap() throws {
+        let view = TouchViewport(frame: CGRect(x: 0, y: 0, width: 1024, height: 768),
+                                 device: try XCTUnwrap(MTLCreateSystemDefaultDevice()))
+        let model = ViewportModel()
+        view.model = model
+        view.isPaused = true
+        let renderer = try XCTUnwrap(model.attach(view))
+        view.delegate = renderer
+        let cam = renderer.camera
+        model.gizmo = [cam.right, cam.upward].map { .init(base: cam.focus, axis: $0, value: 0, color: .zero) }
+        var chosen: Int?
+        model.onGizmo = { index, _ in chosen = index }
+        let finger = SampleTouch()
+        finger.point = CGPoint(x: 512, y: 364)
+        view.touchesBegan([finger], with: nil)
+        finger.point.y -= 30
+        view.touchesEnded([finger], with: nil)
+        XCTAssertEqual(chosen, 1)
+    }
+
+    @MainActor
+    func testSketchCornerFollowsFingerTravelFromEitherSide() async throws {
+        let view = TouchViewport(frame: CGRect(x: 0, y: 0, width: 1024, height: 768),
+                                 device: try XCTUnwrap(MTLCreateSystemDefaultDevice()))
+        let model = ViewportModel()
+        view.model = model
+        view.isPaused = true
+        let renderer = try XCTUnwrap(model.attach(view))
+        view.delegate = renderer
+        var sketch = SketchInfo()
+        sketch.points = [(.zero, .zero)]
+        sketch.pointIDs = ["corner"]
+        model.show(sketch: sketch)
+        model.drawing.tool = .select
+        let p = try XCTUnwrap(renderer.camera.project(.zero, size: model.size))
+        var targets: [[Double]] = []
+        for offset in [-14.0, 14.0] {
+            let frame = expectation(description: "Drag frame")
+            model.onSketchDrag = { params in
+                if let target = params["to"] as? [Double] { targets.append(target) }
+                frame.fulfill()
+                return (nil, 1, nil)
+            }
+            let finger = SampleTouch()
+            finger.point = CGPoint(x: p.x + offset, y: p.y)
+            view.touchesBegan([finger], with: nil)
+            finger.point.x += 85
+            finger.point.y += 52
+            view.touchesMoved([finger], with: nil)
+            await fulfillment(of: [frame], timeout: 2)
+            view.touchesCancelled([finger], with: nil)
+        }
+        XCTAssertEqual(targets.count, 2)
+        XCTAssertEqual(targets.first, targets.last)
+        XCTAssertNotEqual(targets.first, [0, 0])
+    }
+
+    @MainActor
+    func testSpatialVertexKeepsItsDistanceFromTheFinger() throws {
+        let view = TouchViewport(frame: CGRect(x: 0, y: 0, width: 1024, height: 768),
+                                 device: try XCTUnwrap(MTLCreateSystemDefaultDevice()))
+        let model = ViewportModel()
+        view.model = model
+        view.isPaused = true
+        let renderer = try XCTUnwrap(model.attach(view))
+        view.delegate = renderer
+        var sketch = SketchInfo()
+        sketch.threeD = true
+        sketch.wires = [.init(id: "wire", points: [.zero, SIMD3(100, 0, 0)])]
+        model.show(sketch: sketch)
+        model.drawing.tool = .select
+        var target: [Double]?
+        model.onCommand = { name, params in
+            XCTAssertEqual(name, "sketch.move3d")
+            target = params["to"] as? [Double]
+        }
+        let start = try XCTUnwrap(renderer.camera.project(.zero, size: model.size))
+        let finger = SampleTouch()
+        finger.point = CGPoint(x: start.x + 14, y: start.y)
+        view.touchesBegan([finger], with: nil)
+        finger.point.x += 70
+        view.touchesEnded([finger], with: nil)
+        let xyz = try XCTUnwrap(target)
+        let end = try XCTUnwrap(renderer.camera.project(SIMD3(xyz[0], xyz[1], xyz[2]), size: model.size))
+        XCTAssertEqual(end.x - start.x, 70, accuracy: 0.001)
+        XCTAssertEqual(end.y, start.y, accuracy: 0.001)
+    }
 }

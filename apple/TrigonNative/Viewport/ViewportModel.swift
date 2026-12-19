@@ -435,7 +435,8 @@ final class ViewportModel: ObservableObject {
         if drawing.tool == .select {
             if let w = wireDrag, let renderer {
                 let cam = renderer.camera
-                let (o, d) = cam.ray(through: p, size: size)
+                let target = dragPosition(p, from: w.startWorld, camera: cam)
+                let (o, d) = cam.ray(through: target, size: size)
                 let denom = simd_dot(d, cam.back)
                 if abs(denom) > 1e-9 {
                     let t = simd_dot(w.startWorld - o, cam.back) / denom
@@ -450,8 +451,9 @@ final class ViewportModel: ObservableObject {
             guard var drag = sketchDrag, let s = sketch, let renderer else { return }
             if !drag.moved, let down = dragDownScreen, simd_distance(p, down) <= 4 { return }
             drag.moved = true
-            guard let raw = sketchPoint(p, grid: false) else { return }
             let cam = renderer.camera
+            let target = drag.isPoint ? dragPosition(p, from: s.world(drag.startLocal), camera: cam) : p
+            guard let raw = sketchPoint(target, grid: false) else { return }
             let worldRaw = s.world(raw)
             let mmPerPoint = cam.scale(atDepth: max(cam.depth(of: worldRaw), 1e-6), height: size.y)
             let step = SketchDrawing.gridStep(mmPerPoint: mmPerPoint)
@@ -472,6 +474,16 @@ final class ViewportModel: ObservableObject {
         showLive(p)
         updateOverlays()
         redraw()
+    }
+
+    /// A fingertip can land beside a vertex. Move it by the finger's travel before snapping.
+    private func dragPosition(_ p: SIMD2<Double>, from vertex: SIMD3<Double>, camera: Camera) -> SIMD2<Double> {
+        #if os(iOS)
+        if let down = dragDownScreen, let start = camera.project(vertex, size: size) {
+            return start + (p - down)
+        }
+        #endif
+        return p
     }
 
     private func enqueueSketchDrag(to local: SIMD2<Double>, screen: SIMD2<Double>) {
@@ -1128,11 +1140,16 @@ final class ViewportModel: ObservableObject {
 
     /// Whether a finger at `p` is on handle `h`'s arrow (its shaft, or its tip, which is wider).
     private func grabs(_ h: PullHandle, _ p: SIMD2<Double>) -> Bool {
+        handleDistance(h, p) != nil
+    }
+
+    private func handleDistance(_ h: PullHandle, _ p: SIMD2<Double>) -> Double? {
         guard let cam = renderer?.camera,
-              let a = cam.project(h.base, size: size), let b = cam.project(h.tip, size: size) else { return false }
+              let a = cam.project(h.base, size: size), let b = cam.project(h.tip, size: size) else { return nil }
         let d = b - a, l2 = simd_length_squared(d)
         let f = l2 > 0 ? min(max(simd_dot(p - a, d) / l2, 0), 1) : 0
-        return simd_distance(a + d * f, p) <= 26 || simd_distance(b, p) <= 34
+        let distance = simd_distance(a + d * f, p)
+        return distance <= 26 || simd_distance(b, p) <= 34 ? distance : nil
     }
 
     private func grabsTurn(_ turn: GizmoTurn, at p: SIMD2<Double>) -> Bool {
@@ -1144,15 +1161,16 @@ final class ViewportModel: ObservableObject {
     }
 
     func beginDrag(_ p: SIMD2<Double>) {
-        if let cam = renderer?.camera {
+        if !gizmo.isEmpty, let cam = renderer?.camera {
+            let (o, d) = cam.ray(through: p, size: size)
+            var nearest = Double.infinity
             for (i, a) in gizmo.enumerated() {
-                guard let h = gizmoHandle(a), grabs(h, p) else { continue }
-                let (o, d) = cam.ray(through: p, size: size)
-                if let t0 = h.along(rayOrigin: o, direction: d) {
-                    gizmoDrag = (i, h, t0, a.value)
-                    return
-                }
+                guard let h = gizmoHandle(a), let distance = handleDistance(h, p), distance < nearest,
+                      let t0 = h.along(rayOrigin: o, direction: d) else { continue }
+                nearest = distance
+                gizmoDrag = (i, h, t0, a.value)
             }
+            if gizmoDrag != nil { return }
         }
         if let t = gizmoTurn, let cam = renderer?.camera, let c = cam.project(t.centre, size: size), grabsTurn(t, at: p) {
             // Seen from below, a turn round +Z goes the other way on screen.
