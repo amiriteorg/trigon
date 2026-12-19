@@ -59,10 +59,19 @@ final class WorkspaceTests: XCTestCase {
         let first = try XCTUnwrap((insert as? [String: Any])?["occurrence"] as? Int)
         let copy = try await parent.execute("occurrence.copy", ["occurrence": first, "translate": [50, 0, 0]])
         let second = try XCTUnwrap((copy as? [String: Any])?["occurrence"] as? Int)
-        let list = try await parent.execute("component.list")
-        let base = try XCTUnwrap(Occurrence.all(try XCTUnwrap(list as? [String: Any])).first { $0.id == first })
-        let (command, params) = base.placementGroundCommand
-        try await parent.execute(command, params)
+        // The engine grounds the first placement in an empty design. Exercise both actions.
+        let initial = await parent.occurrences()
+        let base = try XCTUnwrap(initial.first { $0.id == first })
+        XCTAssertTrue(base.grounded)
+        XCTAssertEqual(initial.first { $0.id == second }?.grounded, false)
+        let (release, releaseParams) = base.placementGroundCommand
+        try await parent.execute(release, releaseParams)
+        let released = await parent.occurrences()
+        let free = try XCTUnwrap(released.first { $0.id == first })
+        XCTAssertFalse(free.grounded)
+        XCTAssertEqual(released.first { $0.id == second }?.grounded, false)
+        let (ground, groundParams) = free.placementGroundCommand
+        try await parent.execute(ground, groundParams)
         let moved = try await parent.execute("occurrence.move", [
             "occurrence": second, "space": "local", "translate": [-100, 0, 0], "until_contact": ["clearance": 2]
         ])
