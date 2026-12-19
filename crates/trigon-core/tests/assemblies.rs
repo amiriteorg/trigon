@@ -520,3 +520,49 @@ fn offline_bom_retains_suppressed_pin_only_when_requested() -> Result<(), String
     }
     Ok(())
 }
+
+#[test]
+fn moving_one_linked_copy_offline_clears_overlap_and_survives_refresh() -> Result<(), String> {
+    let dir = std::env::temp_dir().join(format!("trigon-move-{}", std::process::id()));
+    std::fs::create_dir(&dir).map_err(|e| e.to_string())?;
+    let source = dir.join("plate.trigon");
+    let pair = dir.join("pair.trigon");
+    plate(&source, 20.0)?;
+    let mut parent = Core::default();
+    let first = parent.execute("component.insert_design", &json!({"path":source,"structure":true,"translate":[40,5,0]}))?;
+    let second = parent.execute("occurrence.copy", &json!({"occurrence":first["occurrence"],"translate":[-15,0,0]}))?;
+    parent.save(&pair.to_string_lossy())?;
+    std::fs::remove_file(&source).map_err(|e| e.to_string())?;
+    parent.open(&pair.to_string_lossy())?;
+    let check = |c: &mut Core, second_x: f64, collisions: usize| -> Result<(), String> {
+        let list = c.execute("component.list", &json!({}))?;
+        let children = list["components"][0]["children"].as_array().ok_or("missing children")?;
+        for (placement, x) in [(&first, 40.0), (&second, second_x)] {
+            let child = children.iter().find(|c| c["id"] == placement["occurrence"]).ok_or("missing placement")?;
+            assert_eq!(child["transform"][3], json!([x, 5.0, 0.0, 1.0]));
+        }
+        let report = c.execute("inspect.interference", &json!({"skip_within":"component"}))?;
+        assert_eq!(report["interferences"].as_array().map(Vec::len), Some(collisions), "{report}");
+        assert_eq!(c.execute("assembly.bom", &json!({}))?["rows"][0]["count"], 2);
+        Ok(())
+    };
+    check(&mut parent, 25.0, 1)?;
+    let delta = json!({"occurrence":second["occurrence"],"translate":[-10,0,0],"space":"local"});
+    parent.execute("occurrence.ground", &json!({"occurrence":second["occurrence"],"grounded":true}))?;
+    assert!(parent.execute("occurrence.move", &delta).is_err());
+    check(&mut parent, 25.0, 1)?;
+    parent.execute("occurrence.ground", &json!({"occurrence":second["occurrence"],"grounded":false}))?;
+    parent.execute("occurrence.move", &delta)?;
+    check(&mut parent, 15.0, 0)?;
+    parent.execute("edit.undo", &json!({}))?;
+    check(&mut parent, 25.0, 1)?;
+    parent.execute("edit.redo", &json!({}))?;
+    parent.save(&pair.to_string_lossy())?;
+    let mut reopened = Core::default();
+    reopened.open(&pair.to_string_lossy())?;
+    check(&mut reopened, 15.0, 0)?;
+    plate(&source, 30.0)?;
+    reopened.execute("component.update_links", &json!({"component":first["component"]}))?;
+    check(&mut reopened, 15.0, 1)?;
+    std::fs::remove_dir_all(dir).map_err(|e| e.to_string())
+}

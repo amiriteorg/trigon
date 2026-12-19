@@ -2439,8 +2439,8 @@ private struct PlacementJoints: View {
     }
 }
 
-private struct DuplicatePlacementSheet: View {
-    let source: Occurrence
+private struct PlacementOffsetSheet: View {
+    let edit: PlacementEdit
     let units: LengthUnit
     let apply: (AssemblyPlacement) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -2451,8 +2451,10 @@ private struct DuplicatePlacementSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    Text(source.name).font(Theme.font(.body, weight: .semibold))
-                    Text("The copy shares the saved design. Enter an offset from this placement along the parent’s axes.")
+                    Text(edit.source.name).font(Theme.font(.body, weight: .semibold))
+                    Text(edit.action == .move
+                         ? "Move this placement along its parent’s axes. The source file stays unchanged."
+                         : "The copy shares the saved design. Enter an offset from this placement along the parent’s axes.")
                         .foregroundStyle(Theme.dim)
                 }
                 Section("Offset (\(units.symbol))") {
@@ -2471,25 +2473,26 @@ private struct DuplicatePlacementSheet: View {
                     }
                     if offset.translation(units) == nil {
                         Text("Enter a number for each axis.").foregroundStyle(Theme.dim)
-                    } else if offset.duplicate(source, units: units) == nil {
-                        Text("Use a nonzero offset to avoid placing the copy directly on the original.")
+                    } else if edit.command(offset, units: units) == nil {
+                        Text(edit.action == .move ? "Enter a nonzero offset to move this placement."
+                             : "Use a nonzero offset to avoid placing the copy directly on the original.")
                             .foregroundStyle(Theme.dim)
                     }
                 }
             }
             .formStyle(.grouped)
-            .navigationTitle("Duplicate Placement")
+            .navigationTitle(edit.action == .move ? "Move Placement" : "Duplicate Placement")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Duplicate") {
+                    Button(edit.action == .move ? "Move" : "Duplicate") {
                         dismiss()
                         apply(offset)
                     }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(offset.duplicate(source, units: units) == nil)
+                    .disabled(edit.command(offset, units: units) == nil)
                 }
             }
         }
@@ -2512,7 +2515,7 @@ private struct AssemblySheet: View {
     #endif
     @State private var placement = AssemblyPlacement()
     @State private var picking = false
-    @State private var duplicating: Occurrence?
+    @State private var placementEdit: PlacementEdit?
     @State private var replacing: (component: Int, occurrence: Int?)?
     @State private var working = false
     @State private var links: [AssemblySource] = []
@@ -2673,9 +2676,9 @@ private struct AssemblySheet: View {
         #if os(macOS)
         .frame(minWidth: 450, minHeight: 480)
         #endif
-        .sheet(item: $duplicating) { source in
-            DuplicatePlacementSheet(source: source, units: document.units) { offset in
-                Task { await duplicate(source, offset) }
+        .sheet(item: $placementEdit) { edit in
+            PlacementOffsetSheet(edit: edit, units: document.units) { offset in
+                Task { await applyOffset(edit, offset) }
             }
         }
         .task { await checkSources() }
@@ -2714,7 +2717,13 @@ private struct AssemblySheet: View {
 
     @ViewBuilder
     private func placementActions(_ copy: Occurrence, _ link: AssemblySource, _ count: Int) -> some View {
-        Button("Duplicate…", systemImage: "plus.square.on.square") { duplicating = copy }
+        if copy.grounded {
+            Label("Grounded", systemImage: "pin.fill").foregroundStyle(Theme.dim)
+        } else {
+            Button("Move…", systemImage: "move.3d") { placementEdit = PlacementEdit(source: copy, action: .move) }
+                .accessibilityLabel("Move \(copy.name)")
+        }
+        Button("Duplicate…", systemImage: "plus.square.on.square") { placementEdit = PlacementEdit(source: copy, action: .duplicate) }
             .accessibilityLabel("Duplicate \(copy.name)")
         if count > 1 {
             Button("Replace This Placement…") {
@@ -2725,17 +2734,17 @@ private struct AssemblySheet: View {
         }
     }
 
-    private func duplicate(_ source: Occurrence, _ offset: AssemblyPlacement) async {
+    private func applyOffset(_ edit: PlacementEdit, _ offset: AssemblyPlacement) async {
         guard !working else { return }
-        guard document.occurrences.contains(source),
-              let (command, params) = offset.duplicate(source, units: document.units) else {
-            feedback = "Check the placement and offset before duplicating."
+        guard document.occurrences.contains(edit.source),
+              let (command, params) = edit.command(offset, units: document.units) else {
+            feedback = "Check the placement and offset before applying the change."
             return
         }
         working = true
         defer { working = false }
         let result = await document.run(command, params, undo: undo)
-        feedback = document.message ?? AssemblySource.linkWarnings(result)
+        feedback = document.message ?? edit.feedback(result)
         await reload()
     }
 
