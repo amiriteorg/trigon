@@ -1407,6 +1407,17 @@ enum CommandPreview {
 /// The press-and-hold command ring (a marking menu, as in Fusion): held on empty space, the
 /// commands used most, round the finger, one tap away.
 enum MarkingMenu {
+    static let tile = CGSize(width: 72, height: 58)
+
+    static func quickSlots(count: Int, at: CGPoint, in size: CGSize) -> [CGPoint] {
+        slots(count: count, at: at, radius: 112, in: size, margin: tile.width / 2 + 4)
+    }
+
+    static func sketchTools(threeD: Bool) -> [SketchTool] {
+        threeD ? [.select, .line3d, .spline3d, .line, .rectangle, .circle] :
+            [.select, .line, .rectangle, .circle, .slot, .spline, .trim, .fillet]
+    }
+
     /// The ring's commands, clockwise from the top.
     static let commands: [ModelCommand] = [.sketch, .extrude, .fillet, .shell, .move, .combine, .box, .hole]
 

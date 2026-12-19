@@ -12,6 +12,80 @@ private final class SampleTouch: UITouch {
 
 final class TouchTests: XCTestCase {
     @MainActor
+    func testPencilPaletteUsesHoverOrCenterAndHonorsDisabledActions() throws {
+        let view = TouchViewport(frame: CGRect(x: 0, y: 0, width: 1024, height: 768),
+                                 device: try XCTUnwrap(MTLCreateSystemDefaultDevice()))
+        let model = ViewportModel()
+        view.model = model
+        view.isPaused = true
+        view.delegate = try XCTUnwrap(model.attach(view))
+        XCTAssertTrue(view.interactions.contains { $0 is UIPencilInteraction })
+        for action in [UIPencilPreferredAction.ignore, .runSystemShortcut, .showColorPalette, .switchEraser] {
+            view.pencilAction(action, at: nil)
+            XCTAssertNil(model.ring)
+        }
+        view.pencilAction(.showContextualPalette, at: CGPoint(x: 350, y: 480))
+        XCTAssertEqual(model.ring, SIMD2(350, 480))
+        view.pencilAction(.showContextualPalette, at: nil)
+        XCTAssertNil(model.ring)
+        model.show(sketch: SketchInfo())
+        view.pencilAction(.showContextualPalette, at: nil)
+        XCTAssertEqual(model.ring, SIMD2(512, 384))
+        model.show(sketch: nil)
+        XCTAssertNil(model.ring)
+        model.pencilCommandsEnabled = false
+        view.pencilAction(.showContextualPalette, at: nil)
+        XCTAssertNil(model.ring)
+    }
+
+    @MainActor
+    func testPencilPreviousToolProtectsPartialWorkAndActiveTouches() throws {
+        let view = TouchViewport(frame: CGRect(x: 0, y: 0, width: 1024, height: 768),
+                                 device: try XCTUnwrap(MTLCreateSystemDefaultDevice()))
+        let model = ViewportModel()
+        view.model = model
+        view.isPaused = true
+        view.delegate = try XCTUnwrap(model.attach(view))
+        model.show(sketch: SketchInfo())
+        model.drawing.tool = .rectangle
+        view.pencilAction(.switchPrevious, at: nil)
+        XCTAssertEqual(model.drawing.tool, .line)
+        view.pencilAction(.switchPrevious, at: nil)
+        XCTAssertEqual(model.drawing.tool, .rectangle)
+        let finger = SampleTouch()
+        finger.point = CGPoint(x: 400, y: 300)
+        view.touchesBegan([finger], with: nil)
+        view.pencilAction(.showContextualPalette, at: nil)
+        XCTAssertNil(model.ring)
+        view.touchesEnded([finger], with: nil)
+        let anchor = try XCTUnwrap(model.drawing.anchor)
+        view.pencilAction(.switchPrevious, at: nil)
+        XCTAssertEqual(model.drawing.tool, .rectangle)
+        XCTAssertEqual(model.drawing.anchor, anchor)
+    }
+
+    @MainActor
+    func testLeavingHoverClearsOnlyThePreviewAndKeepsTheNextLineAnchor() throws {
+        let view = TouchViewport(frame: CGRect(x: 0, y: 0, width: 1024, height: 768),
+                                 device: try XCTUnwrap(MTLCreateSystemDefaultDevice()))
+        let model = ViewportModel()
+        view.model = model
+        view.isPaused = true
+        view.delegate = try XCTUnwrap(model.attach(view))
+        model.show(sketch: SketchInfo())
+        model.drawing.tool = .line
+        model.onCommand = { name, _ in XCTFail("Unexpected command \(name)") }
+        model.sketchDown(SIMD2(400, 350))
+        model.sketchUp(SIMD2(400, 350), dragged: false)
+        let anchor = try XCTUnwrap(model.drawing.anchor)
+        model.sketchHover(SIMD2(650, 400))
+        XCTAssertNotNil(model.drawing.cursor)
+        model.hover(nil)
+        XCTAssertNil(model.drawing.cursor)
+        XCTAssertEqual(model.drawing.anchor, anchor)
+    }
+
+    @MainActor
     func testExtraFingerCannotEndAGrabOrPlaceASketchPoint() throws {
         let view = TouchViewport(frame: CGRect(x: 0, y: 0, width: 1024, height: 768),
                                  device: try XCTUnwrap(MTLCreateSystemDefaultDevice()))
