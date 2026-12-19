@@ -65,6 +65,10 @@ In **File → Assembly…**, choose a view under **Bill of materials**.
 - **Top level** lists direct placements, counting a subassembly as a unit.
 - **All levels** lists the contents beneath each subassembly. Item numbers show the hierarchy. For example, two copies of assembly 1 with two plates each show four plates at item 1.1.
 
+Rows normally show the placement count. For parts with a material quantity, the sheet shows the total in pieces or millimetres. **Mixed units** means one row combines lengths and pieces. **Invalid quantity** means a quantity could not be calculated. Check the source properties before ordering.
+
+If the sheet warns that a linked design may include suppressed parts, choose **Update** beside that design, even if its file is up to date. The saved rows remain available while the source is offline.
+
 Choose **Export CSV…** to save that view. It reflects the geometry currently in the parent, including saved copies of parts with pending updates. Exporting leaves the links and undo history alone.
 
 ## Check for overlaps
