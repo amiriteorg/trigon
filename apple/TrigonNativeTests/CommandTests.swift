@@ -1223,6 +1223,22 @@ extension CommandTests {
         XCTAssertNil(PlacementEdit(source: fixed, action: .move).command(turn, units: .mm))
     }
 
+    func testAlignOriginsKeepsSpacingAlongTheChosenParentAxis() throws {
+        let copy = Occurrence(id: 1, name: "Arm", grounded: false, component: 7, origin: SIMD3(10, 20, 30), parent: 0)
+        var pin = Occurrence(id: 2, name: "Pin", grounded: true, component: 8, origin: SIMD3(40, 60, 80), parent: 0)
+        var draft = AssemblyPlacement(offsets: ["-", "2.50", ""])
+        draft.align(along: 1, with: pin, for: copy, units: .cm)
+        XCTAssertEqual(draft.offsets, ["3.0", "2.50", "5.0"])
+        let (_, args) = try XCTUnwrap(draft.duplicate(copy, units: .cm))
+        XCTAssertEqual(args["translate"] as? [Double], [30, 25, 50])
+        draft.setAbsolute(true, for: copy, units: .cm)
+        draft.align(along: 2, with: pin, for: copy, units: .cm)
+        XCTAssertEqual(draft.translation(.cm, from: copy.origin), [30, 40, 0])
+        pin.parent = 9
+        draft.align(along: 0, with: pin, for: copy, units: .cm)
+        XCTAssertEqual(draft.translation(.cm, from: copy.origin), [30, 40, 0])
+    }
+
     func testMatchingPlacementCoordinatesStaysInTheParentFrame() throws {
         func child(_ id: Int, x: Double) -> [String: Any] {
             ["id": id, "component": 7, "name": "Pin", "transform": [

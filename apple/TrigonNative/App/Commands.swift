@@ -1463,6 +1463,14 @@ struct AssemblyPlacement {
         if value.isFinite { offsets[axis] = value.description }
     }
 
+    /// Line up the origins along one parent axis, leaving its draft spacing untouched.
+    mutating func align(along axis: Int, with reference: Occurrence, for copy: Occurrence, units: LengthUnit) {
+        guard (0..<3).contains(axis) else { return }
+        for i in 0..<3 where i != axis {
+            match(i, of: reference, for: copy, units: units)
+        }
+    }
+
     /// Fine, standard and coarse steps in the design's display units.
     static func steps(_ units: LengthUnit) -> [Decimal] {
         switch units {
