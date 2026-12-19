@@ -2441,6 +2441,7 @@ private struct PlacementJoints: View {
 
 private struct PlacementOffsetSheet: View {
     let edit: PlacementEdit
+    let references: [Occurrence]
     let units: LengthUnit
     let apply: (AssemblyPlacement) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -2555,6 +2556,24 @@ private struct PlacementOffsetSheet: View {
                             }
                             #endif
                         }
+                    }
+                    if !references.isEmpty {
+                        Menu("Match Coordinate", systemImage: "scope") {
+                            ForEach(references) { reference in
+                                if let origin = reference.origin {
+                                    Menu(reference.name) {
+                                        ForEach(0..<3, id: \.self) { i in
+                                            Button("\(["X", "Y", "Z"][i])  \(units.format(origin[i]))") {
+                                                axis = nil
+                                                offset.match(i, of: reference, for: edit.source, units: units)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Text("Copy one origin coordinate from another placement in this parent. No joint is added.")
+                            .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
                     }
                     let delta = offset.translation(units, from: edit.source.origin)
                     if delta == nil {
@@ -2774,7 +2793,7 @@ private struct AssemblySheet: View {
         .frame(minWidth: 450, minHeight: 480)
         #endif
         .sheet(item: $placementEdit) { edit in
-            PlacementOffsetSheet(edit: edit, units: document.units) { offset in
+            PlacementOffsetSheet(edit: edit, references: document.occurrences.filter(edit.source.canMatch), units: document.units) { offset in
                 Task { await applyOffset(edit, offset) }
             }
         }

@@ -1444,6 +1444,14 @@ struct AssemblyPlacement {
         absolute = enabled
     }
 
+    /// Copy a coordinate once, without adding a joint or changing the other two axes.
+    mutating func match(_ axis: Int, of reference: Occurrence, for copy: Occurrence, units: LengthUnit) {
+        guard copy.canMatch(reference), let target = reference.origin, let start = copy.origin,
+              (0..<3).contains(axis) else { return }
+        let value = units.shown(absolute ? target[axis] : target[axis] - start[axis])
+        if value.isFinite { offsets[axis] = value.description }
+    }
+
     /// Fine, standard and coarse steps in the design's display units.
     static func steps(_ units: LengthUnit) -> [Decimal] {
         switch units {

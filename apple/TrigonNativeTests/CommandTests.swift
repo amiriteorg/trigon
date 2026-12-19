@@ -1201,6 +1201,32 @@ extension CommandTests {
         XCTAssertNil(PlacementEdit(source: fixed, action: .move).command(turn, units: .mm))
     }
 
+    func testMatchingPlacementCoordinatesStaysInTheParentFrame() throws {
+        func child(_ id: Int, x: Double) -> [String: Any] {
+            ["id": id, "component": 7, "name": "Pin", "transform": [
+                [1.0, 0, 0, 0], [0.0, 1, 0, 0], [0.0, 0, 1, 0], [x, 7, -3, 1]
+            ]]
+        }
+        let all = Occurrence.all(["components": [
+            ["id": 0, "children": [child(1, x: 25.4), child(2, x: -25.4)]],
+            ["id": 4, "children": [child(3, x: 100)]]
+        ]])
+        let source = try XCTUnwrap(all.first)
+        XCTAssertEqual(all.filter(source.canMatch).map(\.id), [2])
+        let sibling = try XCTUnwrap(all.first { $0.id == 2 })
+        let nested = try XCTUnwrap(all.first { $0.id == 3 })
+        var draft = AssemblyPlacement(offsets: ["0", "2", "-"])
+        draft.match(0, of: sibling, for: source, units: .inch)
+        XCTAssertEqual(draft.offsets, ["-2.0", "2", "-"])
+        draft.match(0, of: nested, for: source, units: .inch)
+        XCTAssertEqual(draft.offsets[0], "-2.0")
+        draft.setAbsolute(true, for: source, units: .inch)
+        draft.match(0, of: sibling, for: source, units: .inch)
+        XCTAssertEqual(draft.offsets[0], "-1.0")
+        let (_, args) = try XCTUnwrap(draft.duplicate(source, units: .inch))
+        XCTAssertEqual(args["translate"] as? [Double], [-50.8, 0, 0])
+    }
+
     func testPositionUsesParentCoordinatesAndRetainsEachDraft() throws {
         let copy = Occurrence(id: 12, name: "Arm:2", grounded: false, component: 7, origin: SIMD3(25.4, -7.3, 0))
         var offset = AssemblyPlacement(offsets: ["-", "0", "0"])

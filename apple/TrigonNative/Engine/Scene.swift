@@ -144,6 +144,12 @@ struct Occurrence: Identifiable, Equatable, Sendable {
     var component: Int?
     /// The placement origin in its parent's frame, in engine millimetres.
     var origin: SIMD3<Double>?
+    /// The component whose coordinate frame contains this placement.
+    var parent: Int?
+
+    func canMatch(_ other: Occurrence) -> Bool {
+        parent != nil && parent == other.parent && id != other.id && origin != nil && other.origin != nil
+    }
 
     /// Grounds it, or frees it again.
     var groundCommand: (String, [String: Any]) { ("occurrence.ground", ["occurrence": name, "grounded": !grounded]) }
@@ -162,9 +168,13 @@ struct Occurrence: Identifiable, Equatable, Sendable {
     /// Every occurrence in `component.list`'s answer, nested ones too, in order, each once.
     static func all(_ json: [String: Any]) -> [Occurrence] {
         var seen = Set<Int>()
-        return (json["components"] as? [[String: Any]] ?? []).flatMap { ($0["children"] as? [[String: Any]]) ?? [] }.compactMap { o in
+        let components = json["components"] as? [[String: Any]] ?? []
+        return components.flatMap { component in
+            (component["children"] as? [[String: Any]] ?? []).map { (component["id"] as? Int, $0) }
+        }.compactMap { parent, o in
             guard let id = (o["id"] as? NSNumber)?.intValue, let name = o["name"] as? String, seen.insert(id).inserted else { return nil }
             var copy = Occurrence(id: id, name: name, grounded: o["grounded"] as? Bool ?? false, component: (o["component"] as? NSNumber)?.intValue)
+            copy.parent = parent
             if let transform = o["transform"] as? [[Double]], transform.count == 4,
                transform.allSatisfy({ $0.count == 4 && $0.allSatisfy(\.isFinite) }), transform[3][3] == 1 {
                 let t = transform[3]
