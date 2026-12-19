@@ -1113,6 +1113,17 @@ final class CommandTests: XCTestCase {
         XCTAssertEqual(all[0].groundCommand.1["grounded"] as? Bool, false)
     }
 
+    func testGroundingLinkedCopiesAddressesOnlyTheChosenPlacement() {
+        let fixed = Occurrence(id: 5, name: "Plate", grounded: true, component: 7)
+        let free = Occurrence(id: 8, name: "Plate", grounded: false, component: 7)
+        for copy in [fixed, free] {
+            let (command, params) = copy.placementGroundCommand
+            XCTAssertEqual(command, "occurrence.ground")
+            XCTAssertEqual(params["occurrence"] as? Int, copy.id)
+            XCTAssertEqual(params["grounded"] as? Bool, !copy.grounded)
+        }
+    }
+
     /// Delete in the Browser: a component by the component its placement names (trigon-core
     /// takes its bodies with it, as one undo step), bodies by name.
     func testBrowserDeleteSendsWhatTheEngineRuns() throws {
@@ -1130,6 +1141,359 @@ final class CommandTests: XCTestCase {
 }
 
 extension CommandTests {
+    func testLinkedPlacementStepsStayExactAndRespectDesignUnits() throws {
+        for unit in LengthUnit.allCases {
+            var offset = AssemblyPlacement(offsets: ["0", "2", "-3"], untilContact: true, clearance: "0.5")
+            let copy = Occurrence(id: 12, name: "Arm:2", grounded: false, component: 7)
+            let steps = AssemblyPlacement.steps(unit)
+            XCTAssertEqual(steps.count, 3)
+            for _ in 0..<10 { offset.offsets[0] = try XCTUnwrap(offset.stepped(0, by: -steps[0])) }
+            let expected = unit == .inch ? -2.54 : -1.0
+            for action in [PlacementEdit.Action.move, .duplicate] {
+                let edit = PlacementEdit(source: copy, action: action)
+                let (_, args) = try XCTUnwrap(edit.command(offset, units: unit))
+                let delta = try XCTUnwrap(args["translate"] as? [Double])
+                XCTAssertEqual(delta[0], expected, accuracy: 1e-10)
+                XCTAssertEqual(delta[1], unit.millimetres(2))
+                XCTAssertEqual(delta[2], unit.millimetres(-3))
+                XCTAssertEqual(args["occurrence"] as? Int, 12)
+                XCTAssertEqual(args["until_contact"] != nil, action == .move)
+            }
+            XCTAssertEqual(offset.stepped(0, by: steps[1]), "0")
+        }
+    }
+
+    func testPlacementStepsLeaveInvalidInputForCorrection() {
+        for bad in ["", "-", "NaN", "inf", "2x", "1e308"] {
+            let offset = AssemblyPlacement(offsets: [bad, "0", "0"])
+            XCTAssertNil(offset.stepped(0, by: 1))
+            XCTAssertEqual(offset.stepped(1, by: -1), "-1")
+        }
+    }
+
+    func testPlacementTurnsUseParentAxesAndKeepThePivotInMillimetres() throws {
+        let copy = Occurrence(id: 12, name: "Arm:2", grounded: false, component: 7, origin: SIMD3(50, 7, -3))
+        let edit = PlacementEdit(source: copy, action: .move)
+        for axis in 0..<3 {
+            var offset = AssemblyPlacement(turnAxis: axis, turnDegrees: -90)
+            let (command, args) = try XCTUnwrap(edit.command(offset, units: .inch))
+            XCTAssertEqual(command, "occurrence.move")
+            XCTAssertEqual(args["occurrence"] as? Int, 12)
+            XCTAssertEqual(args["axis"] as? [Double], (0..<3).map { $0 == axis ? 1.0 : 0.0 })
+            XCTAssertEqual(args["origin"] as? [Double], [50, 7, -3])
+            XCTAssertEqual(args["angle"] as? Double, -Double.pi / 2)
+            offset.turnDegrees = 180
+            offset.offsets[0] = "2"
+            let combined = try XCTUnwrap(edit.command(offset, units: .inch))
+            XCTAssertEqual(combined.1["translate"] as? [Double], [50.8, 0, 0])
+            XCTAssertEqual(combined.1["angle"] as? Double, Double.pi)
+            offset.untilContact = true
+            XCTAssertNil(edit.command(offset, units: .inch))
+        }
+    }
+
+    func testPivotUsesOnlySiblingOriginsInOffsetMode() throws {
+        let arm = Occurrence(id: 1, name: "Arm", grounded: false, component: 7, origin: SIMD3(10, 20, 30), parent: 0)
+        let pin = Occurrence(id: 2, name: "Pin", grounded: true, component: 8, origin: SIMD3(40, 60, 80), parent: 0)
+        let edit = PlacementEdit(source: arm, action: .move)
+        var draft = AssemblyPlacement(offsets: ["1", "0", "0"], turnDegrees: 90, pivotReference: pin)
+        let (_, args) = try XCTUnwrap(edit.command(draft, units: .inch))
+        XCTAssertEqual(args["origin"] as? [Double], [40, 60, 80])
+        XCTAssertEqual(args["translate"] as? [Double], [25.4, 0, 0])
+        draft.setAbsolute(true, for: arm, units: .inch)
+        let (_, absolute) = try XCTUnwrap(edit.command(draft, units: .inch))
+        XCTAssertEqual(absolute["origin"] as? [Double], [10, 20, 30])
+        draft.setAbsolute(false, for: arm, units: .inch)
+        draft.pivotReference?.parent = 9
+        XCTAssertNil(edit.command(draft, units: .inch))
+        draft.pivotReference = arm
+        XCTAssertNil(edit.command(draft, units: .inch))
+    }
+
+    func testCustomPlacementAngleCombinesWithPositionWithoutChangingContactRules() throws {
+        let copy = Occurrence(id: 12, name: "Arm:2", grounded: false, component: 7, origin: SIMD3(25.4, 7, -3))
+        let edit = PlacementEdit(source: copy, action: .move)
+        var draft = AssemblyPlacement(turnAxis: 1, turnDegrees: nil, customDegrees: " −22.5 ")
+        draft.setAbsolute(true, for: copy, units: .inch)
+        draft.offsets[0] = "2"
+        let (_, args) = try XCTUnwrap(edit.command(draft, units: .inch))
+        XCTAssertEqual(args["angle"] as? Double, -Double.pi / 8)
+        XCTAssertEqual(args["axis"] as? [Double], [0, 1, 0])
+        XCTAssertEqual(args["origin"] as? [Double], [25.4, 7, -3])
+        XCTAssertEqual(args["translate"] as? [Double], [25.4, 0, 0])
+        draft.untilContact = true
+        XCTAssertNil(edit.command(draft, units: .inch))
+        draft.customDegrees = "0"
+        XCTAssertNotNil(edit.command(draft, units: .inch))
+        draft.untilContact = false
+        for invalid in ["", "-", "NaN", "inf", "360", "-360", "22 deg"] {
+            draft.customDegrees = invalid
+            XCTAssertNil(edit.command(draft, units: .inch))
+        }
+    }
+
+    func testTurnRequiresAFreePlacementWithAKnownOrigin() throws {
+        let turn = AssemblyPlacement(turnDegrees: 90)
+        let child: [String: Any] = ["id": 8, "name": "Pin", "component": 4, "transform": [[1.0]]]
+        let copy = try XCTUnwrap(Occurrence.all(["components": [["children": [child]]]]).first)
+        XCTAssertNil(PlacementEdit(source: copy, action: .move).command(turn, units: .mm))
+        let fixed = Occurrence(id: 9, name: "Pin", grounded: true, component: 4, origin: .zero)
+        XCTAssertNil(PlacementEdit(source: fixed, action: .move).command(turn, units: .mm))
+    }
+
+    func testOrientationMatchUsesRelativeRotationAndRejectsInvalidTargets() throws {
+        let start = simd_double3x3(simd_quatd(angle: .pi / 3, axis: SIMD3(1, 0, 0)))
+        let pin = Occurrence(id: 1, name: "Pin", grounded: false, component: 7, origin: SIMD3(10, 20, 30),
+                             parent: 0, placementAxes: start)
+        let edit = PlacementEdit(source: pin, action: .move)
+        var other = Occurrence(id: 2, name: "Arm", grounded: true, component: 8, origin: .zero,
+                               parent: 0, placementAxes: start)
+        XCTAssertNil(edit.turnToMatch(other))
+        other.placementAxes = simd_double3x3(diagonal: SIMD3(-1, 1, 1))
+        XCTAssertNil(edit.turnToMatch(other))
+        let target = simd_double3x3(simd_quatd(angle: .pi, axis: SIMD3(0, 1, 0))) * start
+        other.placementAxes = target
+        var draft = AssemblyPlacement(offsets: ["1", "0", "0"], turnDegrees: 90, pivotReference: other,
+                                      orientationReference: other)
+        let (_, args) = try XCTUnwrap(edit.command(draft, units: .cm))
+        let axis = try XCTUnwrap(args["axis"] as? [Double])
+        let rotation = simd_quatd(angle: try XCTUnwrap(args["angle"] as? Double), axis: SIMD3(axis))
+        for i in 0..<3 { XCTAssertLessThan(simd_distance(rotation.act(start[i]), target[i]), 1e-9) }
+        XCTAssertEqual(args["origin"] as? [Double], [10, 20, 30])
+        XCTAssertEqual(args["translate"] as? [Double], [10, 0, 0])
+        draft.untilContact = true
+        XCTAssertNil(edit.command(draft, units: .mm))
+        draft.untilContact = false
+        draft.orientationReference?.parent = 9
+        XCTAssertNil(edit.command(draft, units: .mm))
+    }
+
+    func testRotationFrameIsIndependentOfPivotAndOffsetFrame() throws {
+        let transform: [[Double]] = [[0, 1, 0, 0], [-1, 0, 0, 0], [0, 0, 1, 0], [10, 20, 30, 1]]
+        let child: [String: Any] = ["id": 2, "component": 7, "name": "Pin", "transform": transform]
+        let pin = try XCTUnwrap(Occurrence.all(["components": [["id": 0, "children": [child]]]]).first)
+        let pivot = Occurrence(id: 1, name: "Plate", grounded: true, component: 8, origin: SIMD3(5, 6, 7), parent: 0)
+        let edit = PlacementEdit(source: pin, action: .move)
+        var draft = AssemblyPlacement(offsets: ["3", "0", "0"], turnAxis: 1, turnDegrees: -90,
+                                      pivotReference: pivot, turnInPlacementAxes: true)
+        let (_, local) = try XCTUnwrap(edit.command(draft, units: .mm))
+        XCTAssertEqual(local["axis"] as? [Double], [-1, 0, 0])
+        XCTAssertEqual(local["origin"] as? [Double], [5, 6, 7])
+        XCTAssertEqual(local["translate"] as? [Double], [3, 0, 0])
+        draft.usePlacementAxes = true
+        draft.turnInPlacementAxes = false
+        let (_, parent) = try XCTUnwrap(edit.command(draft, units: .mm))
+        XCTAssertEqual(parent["axis"] as? [Double], [0, 1, 0])
+        XCTAssertEqual(parent["translate"] as? [Double], [0, 3, 0])
+        draft.turnInPlacementAxes = true
+        draft.usePlacementAxes = false
+        var missing = pin
+        missing.placementAxes = nil
+        XCTAssertNil(PlacementEdit(source: missing, action: .move).command(draft, units: .mm))
+        draft.untilContact = true
+        XCTAssertNil(edit.command(draft, units: .mm))
+    }
+
+    func testPlacementAxesRotateOffsetsButKeepPositionsInParentCoordinates() throws {
+        func placement(xScale: Double) throws -> Occurrence {
+            let transform: [[Double]] = [[0, xScale, 0, 0], [-1, 0, 0, 0], [0, 0, 1, 0], [10, 20, 30, 1]]
+            let child: [String: Any] = ["id": 2, "component": 7, "name": "Pin", "transform": transform]
+            return try XCTUnwrap(Occurrence.all(["components": [["id": 0, "children": [child]]]]).first)
+        }
+        let pin = try placement(xScale: 1)
+        var draft = AssemblyPlacement(offsets: ["1", "2", "-3"], usePlacementAxes: true)
+        let (_, duplicate) = try XCTUnwrap(draft.duplicate(pin, units: .cm))
+        XCTAssertEqual(duplicate["translate"] as? [Double], [-20, 10, -30])
+        draft.untilContact = true
+        let edit = PlacementEdit(source: pin, action: .move)
+        let (_, contact) = try XCTUnwrap(edit.command(draft, units: .cm))
+        XCTAssertEqual(contact["translate"] as? [Double], [-20, 10, -30])
+        draft.setAbsolute(true, for: pin, units: .cm)
+        draft.offsets[0] = "5"
+        XCTAssertEqual(draft.parentTranslation(.cm, for: pin), [40, 0, 0])
+        draft.setAbsolute(false, for: pin, units: .cm)
+        let scaled = try placement(xScale: 2)
+        XCTAssertNil(draft.parentTranslation(.cm, for: scaled))
+        draft.usePlacementAxes = false
+        XCTAssertEqual(draft.parentTranslation(.cm, for: scaled), [10, 20, -30])
+    }
+
+    func testSpacingUsesAllThreeParentCoordinatesAndPreservesTheOtherDraft() throws {
+        let start = Occurrence(id: 1, name: "Arm", grounded: false, component: 7, origin: SIMD3(10, 20, 30), parent: 0)
+        var end = Occurrence(id: 2, name: "Pin", grounded: true, component: 8, origin: SIMD3(-30, 60, 50), parent: 0)
+        var draft = AssemblyPlacement(offsets: ["-", "", "0"])
+        draft.space(.halfway, toward: end, from: start, units: .cm)
+        let (_, duplicate) = try XCTUnwrap(draft.duplicate(start, units: .cm))
+        XCTAssertEqual(duplicate["translate"] as? [Double], [-20, 20, 10])
+        draft.setAbsolute(true, for: start, units: .cm)
+        draft.space(.beyond, toward: end, from: start, units: .cm)
+        XCTAssertEqual(draft.offsets, ["-7.0", "10.0", "7.0"])
+        let (_, move) = try XCTUnwrap(PlacementEdit(source: start, action: .move).command(draft, units: .cm))
+        XCTAssertEqual(move["translate"] as? [Double], [-80, 80, 40])
+        draft.setAbsolute(false, for: start, units: .cm)
+        end.parent = 9
+        draft.space(.beyond, toward: end, from: start, units: .cm)
+        XCTAssertEqual(draft.offsets, ["-2.0", "2.0", "1.0"])
+    }
+
+    func testAlignOriginsKeepsSpacingAlongTheChosenParentAxis() throws {
+        let copy = Occurrence(id: 1, name: "Arm", grounded: false, component: 7, origin: SIMD3(10, 20, 30), parent: 0)
+        var pin = Occurrence(id: 2, name: "Pin", grounded: true, component: 8, origin: SIMD3(40, 60, 80), parent: 0)
+        var draft = AssemblyPlacement(offsets: ["-", "2.50", ""])
+        draft.align(along: 1, with: pin, for: copy, units: .cm)
+        XCTAssertEqual(draft.offsets, ["3.0", "2.50", "5.0"])
+        let (_, args) = try XCTUnwrap(draft.duplicate(copy, units: .cm))
+        XCTAssertEqual(args["translate"] as? [Double], [30, 25, 50])
+        draft.setAbsolute(true, for: copy, units: .cm)
+        draft.align(along: 2, with: pin, for: copy, units: .cm)
+        XCTAssertEqual(draft.translation(.cm, from: copy.origin), [30, 40, 0])
+        pin.parent = 9
+        draft.align(along: 0, with: pin, for: copy, units: .cm)
+        XCTAssertEqual(draft.translation(.cm, from: copy.origin), [30, 40, 0])
+    }
+
+    func testMatchingPlacementCoordinatesStaysInTheParentFrame() throws {
+        func child(_ id: Int, x: Double) -> [String: Any] {
+            ["id": id, "component": 7, "name": "Pin", "transform": [
+                [1.0, 0, 0, 0], [0.0, 1, 0, 0], [0.0, 0, 1, 0], [x, 7, -3, 1]
+            ]]
+        }
+        let all = Occurrence.all(["components": [
+            ["id": 0, "children": [child(1, x: 25.4), child(2, x: -25.4)]],
+            ["id": 4, "children": [child(3, x: 100)]]
+        ]])
+        let source = try XCTUnwrap(all.first)
+        XCTAssertEqual(all.filter(source.canMatch).map(\.id), [2])
+        let sibling = try XCTUnwrap(all.first { $0.id == 2 })
+        let nested = try XCTUnwrap(all.first { $0.id == 3 })
+        var draft = AssemblyPlacement(offsets: ["0", "2", "-"])
+        draft.match(0, of: sibling, for: source, units: .inch)
+        XCTAssertEqual(draft.offsets, ["-2.0", "2", "-"])
+        draft.match(0, of: nested, for: source, units: .inch)
+        XCTAssertEqual(draft.offsets[0], "-2.0")
+        draft.setAbsolute(true, for: source, units: .inch)
+        draft.match(0, of: sibling, for: source, units: .inch)
+        XCTAssertEqual(draft.offsets[0], "-1.0")
+        let (_, args) = try XCTUnwrap(draft.duplicate(source, units: .inch))
+        XCTAssertEqual(args["translate"] as? [Double], [-50.8, 0, 0])
+    }
+
+    func testPositionUsesParentCoordinatesAndRetainsEachDraft() throws {
+        let copy = Occurrence(id: 12, name: "Arm:2", grounded: false, component: 7, origin: SIMD3(25.4, -7.3, 0))
+        var offset = AssemblyPlacement(offsets: ["-", "0", "0"])
+        offset.setAbsolute(true, for: copy, units: .inch)
+        XCTAssertEqual(offset.translation(.inch, from: copy.origin), [0, 0, 0])
+        XCTAssertNil(offset.duplicate(copy, units: .inch))
+        offset.offsets[0] = "-2"
+        offset.offsets[2] = "1"
+        for action in [PlacementEdit.Action.move, .duplicate] {
+            let edit = PlacementEdit(source: copy, action: action)
+            let (_, args) = try XCTUnwrap(edit.command(offset, units: .inch))
+            let delta = try XCTUnwrap(args["translate"] as? [Double])
+            XCTAssertEqual(delta[0], -76.2, accuracy: 1e-10)
+            XCTAssertEqual(delta[1], 0)
+            XCTAssertEqual(delta[2], 25.4)
+            XCTAssertEqual(args["occurrence"] as? Int, 12)
+        }
+        offset.setAbsolute(false, for: copy, units: .inch)
+        XCTAssertEqual(offset.offsets, ["-", "0", "0"])
+        offset.setAbsolute(true, for: copy, units: .inch)
+        XCTAssertEqual(offset.offsets[0], "-2")
+        XCTAssertNil(offset.translation(.inch))
+    }
+
+    func testAbsoluteMoveRespectsContactAndRefusesAnOverflowingDelta() throws {
+        let copy = Occurrence(id: 3, name: "Base", grounded: false, component: 7, origin: SIMD3(50, 0, 0))
+        var placement = AssemblyPlacement(untilContact: true, clearance: "2")
+        placement.setAbsolute(true, for: copy, units: .mm)
+        let edit = PlacementEdit(source: copy, action: .move)
+        XCTAssertNil(edit.command(placement, units: .mm))
+        placement.offsets[0] = "0"
+        let (_, args) = try XCTUnwrap(edit.command(placement, units: .mm))
+        XCTAssertEqual(args["translate"] as? [Double], [-50, 0, 0])
+        XCTAssertEqual(args["until_contact"] as? [String: Double], ["clearance": 2])
+        placement.offsets[0] = "1e308"
+        XCTAssertNil(placement.translation(.mm, from: SIMD3(-1e308, 0, 0)))
+    }
+
+    func testMovePlacementUsesRelativeOffsetsAndRespectsGrounding() throws {
+        let copy = Occurrence(id: 12, name: "Arm:2", grounded: false, component: 7)
+        let move = PlacementEdit(source: copy, action: .move)
+        var offset = AssemblyPlacement(offsets: ["-2", "0", "0.5"])
+        let (command, args) = try XCTUnwrap(move.command(offset, units: .inch))
+        XCTAssertEqual(command, "occurrence.move")
+        XCTAssertEqual(args["occurrence"] as? Int, 12)
+        XCTAssertEqual(args["translate"] as? [Double], [-50.8, 0, 12.7])
+        XCTAssertEqual(args["space"] as? String, "local")
+        XCTAssertEqual(args.count, 3)
+        let fixed = Occurrence(id: 12, name: "Arm:2", grounded: true, component: 7)
+        XCTAssertNil(PlacementEdit(source: fixed, action: .move).command(offset, units: .mm))
+        XCTAssertEqual(PlacementEdit(source: fixed, action: .duplicate).command(offset, units: .mm)?.0, "occurrence.copy")
+        XCTAssertNil(move.command(AssemblyPlacement(), units: .mm))
+        for value in ["", "NaN", "inf", "1e308"] {
+            offset.offsets[0] = value
+            XCTAssertNil(move.command(offset, units: .m))
+        }
+    }
+
+    func testContactMoveConvertsClearanceAndKeepsTheTravelLimit() throws {
+        let copy = Occurrence(id: 5, name: "Arm", grounded: false, component: 7)
+        let move = PlacementEdit(source: copy, action: .move)
+        var offset = AssemblyPlacement(offsets: ["-2", "0", "0"], untilContact: true, clearance: "0.5")
+        let (command, args) = try XCTUnwrap(move.command(offset, units: .inch))
+        XCTAssertEqual(command, "occurrence.move")
+        XCTAssertEqual(args["translate"] as? [Double], [-50.8, 0, 0])
+        XCTAssertEqual(args["until_contact"] as? [String: Double], ["clearance": 12.7])
+        XCTAssertNil(PlacementEdit(source: copy, action: .duplicate).command(offset, units: .inch)?.1["until_contact"])
+        for bad in ["-1", "inf", "NaN", "", "1001"] {
+            offset.clearance = bad
+            XCTAssertNil(move.command(offset, units: .m))
+        }
+        offset.untilContact = false
+        XCTAssertNil(try XCTUnwrap(move.command(offset, units: .mm)).1["until_contact"])
+    }
+
+    func testContactMoveReportsStopsAndIncompleteChecks() throws {
+        let edit = PlacementEdit(source: Occurrence(id: 5, name: "Plate", grounded: false, component: 7), action: .move)
+        let pair = ["a": "Plate", "b": "Wall"]
+        var stop: [String: Any] = ["travel_mm": 25.4, "stopped_by": pair, "overlapping_at_start": [], "unchecked": []]
+        func feedback() throws -> String {
+            try XCTUnwrap(edit.feedback(["occurrence": 5, "until_contact": stop], units: .inch, untilContact: true))
+        }
+        XCTAssertEqual(try feedback(), "Moved 1 in. Stopped at Wall.")
+        stop["stopped_by"] = NSNull()
+        stop["unchecked"] = [pair]
+        stop["overlapping_at_start"] = [pair]
+        let report = try feedback()
+        XCTAssertTrue(report.contains("full 1 in"))
+        XCTAssertTrue(report.contains("Existing overlaps"))
+        XCTAssertTrue(report.contains("incomplete"))
+        XCTAssertTrue(edit.feedback(["occurrence": 5], untilContact: true)?.contains("verify contact") == true)
+    }
+
+    func testMovePlacementReportsJointReversion() {
+        let edit = PlacementEdit(source: Occurrence(id: 5, name: "Arm", grounded: false, component: 7), action: .move)
+        XCTAssertNil(edit.feedback(["occurrence": 5]))
+        XCTAssertNotNil(edit.feedback(["occurrence": 6]))
+        XCTAssertNotNil(edit.feedback(["occurrence": 5, "reverted": true]))
+        XCTAssertEqual(edit.feedback(["occurrence": 5, "reverted": true, "warning": "Held by hinge"]), "Held by hinge")
+    }
+
+    func testDuplicateUsesTheSelectedPlacementAndRelativeDesignUnits() throws {
+        let copy = Occurrence(id: 12, name: "Arm:2", grounded: false, component: 7)
+        var offset = AssemblyPlacement(offsets: ["-2", "0", "0.5"])
+        let (command, args) = try XCTUnwrap(offset.duplicate(copy, units: .inch))
+        XCTAssertEqual(command, "occurrence.copy")
+        XCTAssertEqual(args["occurrence"] as? Int, 12)
+        XCTAssertEqual(args["translate"] as? [Double], [-50.8, 0, 12.7])
+        XCTAssertEqual(args.count, 2)
+        XCTAssertNil(AssemblyPlacement().duplicate(copy, units: .mm))
+        for value in ["", "NaN", "inf", "1e308"] {
+            offset.offsets[0] = value
+            XCTAssertNil(offset.duplicate(copy, units: .m))
+        }
+    }
+
     func testLinkedPlacementAndRelink() throws {
         for ext in ["TRIGON", "solidcraft", "sc"] {
             let url = URL(fileURLWithPath: "/parts/Arm.\(ext)")
@@ -1146,6 +1510,37 @@ extension CommandTests {
             XCTAssertEqual(relink.1["component"] as? Int, 7)
             XCTAssertEqual(relink.1["path"] as? String, url.path)
             XCTAssertNil(relink.1["translate"])
+            XCTAssertNil(relink.1["occurrence"])
+            let swap = try XCTUnwrap(placement.command(url, units: .mm, replacing: 7, occurrence: 42))
+            XCTAssertEqual(swap.0, "component.relink")
+            XCTAssertEqual(swap.1["component"] as? Int, 7)
+            XCTAssertEqual(swap.1["occurrence"] as? Int, 42)
+            XCTAssertNil(swap.1["translate"])
+            XCTAssertNil(swap.1["flexible"])
+            XCTAssertNil(placement.command(url, units: .mm, occurrence: 42))
+        }
+    }
+
+    func testAssemblyBOMIncludesSuppressedPartsOnlyWhenSelectedForListAndCSV() {
+        let file = URL(fileURLWithPath: "/tmp/assembly.csv")
+        var view = AssemblyBOMOptions()
+        XCTAssertEqual(view.levels, "flat")
+        XCTAssertFalse(view.includeSuppressed)
+        for level in ["flat", "top", "all"] {
+            view.levels = level
+            for include in [false, true, false] {
+                view.includeSuppressed = include
+                let list = view.parameters()
+                let csv = view.parameters(csv: file)
+                for params in [list, csv] {
+                    XCTAssertEqual(params["levels"] as? String, level)
+                    XCTAssertEqual(params["show_suppressed_parts"] as? Bool, include)
+                }
+                XCTAssertNil(list["path"])
+                XCTAssertNil(list["format"])
+                XCTAssertEqual(csv["path"] as? String, file.path)
+                XCTAssertEqual(csv["format"] as? String, "csv")
+            }
         }
     }
 
@@ -1164,6 +1559,74 @@ extension CommandTests {
         XCTAssertEqual(parts.map(\.quantity), [6, 1])
     }
 
+    func testAssemblyShowsMaterialTotalsAndUnknownQuantities() {
+        let rows: [[String: Any]] = [
+            ["definition": "Cable", "count": 1, "quantity": 1050.25, "quantity_unit": "mm"],
+            ["definition": "Pack", "count": 2, "quantity": 12, "quantity_unit": "pieces"],
+            ["definition": "Mixed", "count": 3, "quantity": NSNull(), "quantity_unknown": "mixed"],
+            ["definition": "Broken", "count": 4, "quantity": NSNull(), "quantity_unknown": "invalid"],
+            ["definition": "Bolt", "count": 5]
+        ]
+        let parts = AssemblyPart.list(["rows": rows])
+        XCTAssertEqual(parts.map(\.quantityText), ["1050.25 mm", "12 pieces", "Mixed units", "Invalid quantity", "5"])
+    }
+
+    func testAssemblySourceUsesResolvedFilesAndReportsAccessFailures() {
+        let base: [String: Any] = ["component": 3, "name": "Plate", "path": "plate.trigon",
+                                   "file": "/moved/plate.trigon", "found": true, "changed": false]
+        func source(_ fields: [String: Any]) -> AssemblySource? {
+            AssemblySource.list(["links": [base.merging(fields) { _, value in value }]]).first
+        }
+        XCTAssertEqual(source([:])?.sourceURL?.path, "/moved/plate.trigon")
+        XCTAssertNil(source(["file": "plate.trigon"])?.sourceURL)
+        XCTAssertNil(source(["file": "/moved/plate.step"])?.sourceURL)
+        XCTAssertNil(source(["file": "//server/plate.trigon"])?.sourceURL)
+        XCTAssertNil(source(["found": false])?.sourceURL)
+        XCTAssertNil(source(["changed": NSNull()])?.sourceURL)
+        for (state, label) in [("missing", "Source missing"), ("unreadable", "Cannot read source"),
+                               ("not_allowed", "Access blocked")] {
+            let link = source(["state": state, "reason": "Details", "changed": true])
+            XCTAssertEqual(link?.status, label + ". Details")
+            XCTAssertNil(link?.sourceURL)
+            XCTAssertEqual(link?.needsUpdate, false)
+        }
+    }
+
+    func testAssemblyBuildListKeepsItemPathsAndTotalCounts() {
+        let rows: [[String: Any]] = [
+            ["item": 1, "definition": "Pair", "count": 2],
+            ["item": "1.1", "definition": "Plate", "part_number": "P-10", "each": 2, "count": 4]
+        ]
+        let parts = AssemblyPart.list(["rows": rows])
+        XCTAssertEqual(parts.map(\.item), ["1", "1.1"])
+        XCTAssertEqual(parts.map(\.name), ["Pair", "P-10"])
+        XCTAssertEqual(parts.map(\.quantity), [2, 4])
+    }
+
+    func testPlacementJointsTargetOneOccurrenceAndRespectPendingChanges() throws {
+        let base: [String: Any] = ["component": 7, "name": "Arm", "path": "arm.trigon", "structure": true,
+                                   "flexible": [12], "found": true, "changed": false]
+        func link(_ fields: [String: Any]) throws -> AssemblySource {
+            try XCTUnwrap(AssemblySource.list(["links": [base.merging(fields) { _, value in value }]]).first)
+        }
+        let fixed = Occurrence(id: 11, name: "Arm:1", grounded: true, component: 7)
+        let moving = Occurrence(id: 12, name: "Arm:2", grounded: true, component: 7)
+        let other = Occurrence(id: 13, name: "Arm:3", grounded: true, component: 8)
+        let source = try link([:])
+        let params = try XCTUnwrap(source.jointMode(fixed, movable: true))
+        XCTAssertEqual(params["component"] as? Int, 7)
+        XCTAssertEqual(params["occurrence"] as? Int, 11)
+        XCTAssertEqual(params["flexible"] as? Bool, true)
+        XCTAssertNil(source.jointMode(other, movable: true))
+        XCTAssertNil(source.jointMode(moving, movable: true))
+        XCTAssertNil(try link(["structure": false]).jointMode(fixed, movable: true))
+        for state: [String: Any] in [["changed": true], ["changed": NSNull()], ["found": false]] {
+            let stale = try link(state)
+            XCTAssertNil(stale.jointMode(fixed, movable: true))
+            XCTAssertEqual(stale.jointMode(moving, movable: false)?["flexible"] as? Bool, false)
+        }
+    }
+
     func testAssemblyBatchOnlyIncludesAvailableChangedDesigns() {
         let links: [[String: Any]] = [
             ["component": 1, "name": "Arm", "path": "arm.trigon", "found": false, "changed": true],
@@ -1175,6 +1638,24 @@ extension CommandTests {
         ]
         let sources = AssemblySource.list(["links": links])
         XCTAssertEqual(sources.filter(\.needsUpdate).map(\.id), [2, 6])
+        XCTAssertEqual(AssemblySource.updateIDs(sources, excluding: []), [2, 6])
+        XCTAssertEqual(AssemblySource.updateIDs(sources, excluding: [2, 99]), [6])
+        XCTAssertEqual(AssemblySource.updateIDs(sources, excluding: [2, 6]), [])
+    }
+
+    func testMakeLocalReportsHistoryAndPreservesEngineMessages() {
+        let reply: [String: Any] = ["history": false, "notices": ["Kept components."], "warnings": ["Source missing."]]
+        XCTAssertEqual(AssemblySource.localFeedback(reply),
+                       "Kept the geometry without source history.\nKept components.\nSource missing.")
+        XCTAssertEqual(AssemblySource.localFeedback(["history": true]), "Copied the source history into this design.")
+        XCTAssertEqual(AssemblySource.localFeedback(nil), "Couldn’t confirm the link was removed.")
+    }
+
+    func testRelinkReportsEveryJointWarningInOrder() {
+        let warnings = ["Check the shoulder face.", "Re-pick the elbow face."]
+        XCTAssertEqual(AssemblySource.linkWarnings(["warnings": warnings]), warnings.joined(separator: "\n"))
+        XCTAssertNil(AssemblySource.linkWarnings(["warnings": [String]()]))
+        XCTAssertNil(AssemblySource.linkWarnings(nil))
     }
 
     func testAssemblyUpdateReportsPartialSuccessAndAllWarnings() {

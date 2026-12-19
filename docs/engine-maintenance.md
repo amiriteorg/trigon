@@ -1,5 +1,85 @@
 # Engine maintenance decision log
 
+## Suppressed parts in BOM exports
+
+Compared `assembly.bom` with [SolidCraft main at 1bf89ae004](https://github.com/tangency-labs/solidcraft/tree/1bf89ae00496ccb4fde221ae1ea22eb911a5d820).
+Both versions support `show_suppressed_parts`. The native sheet passes
+the same option to the list and the CSV exporter. Run
+`cargo test --locked -p trigon-core --test assemblies offline_bom_retains_suppressed`
+to check both outputs with the source offline.
+
+## Move until contact
+
+[Engine PR #7](https://github.com/amiriteorg/trigon-engine/pull/7) merged into
+`feat/host-document-links` at `ae766220c22dd187497c1fc5078cbdf7583b89ef`.
+Its tree matches the reviewed revision `2efa6762061bd8c820f1b9bbfb500d1239f216be`.
+
+The compatible engine adapts [SolidCraft #32342](https://github.com/tangency-labs/solidcraft/commit/65fa6396459553c0881bd19158fcace5aaec32c2),
+including its swept-volume and exact-face distance revisions. Trigon
+sends the maximum translation and the requested clearance to
+`occurrence.move`. The native sheet checks all candidate solids.
+The engine also accepts a narrower `until_contact.against` list.
+Run `cargo test --locked -p trigon-core --test assemblies linked_copy_stops`
+to verify that two copies of one offline file can stop against each other
+and retain their positions after undo, redo and reopening.
+
+## 2026-12-19 · Move linked placements
+
+Compared the pinned engine’s `move_occurrence` with
+[SolidCraft main at a04dce878a](https://github.com/tangency-labs/solidcraft/tree/a04dce878a240584f248ca927836ca20060cd85b).
+The relative translation path matches. Trigon uses an occurrence ID and
+parent-axis offsets, preserving grounding and the engine’s joint checks.
+Run
+`cargo test --locked -p trigon-core --test assemblies moving_one_linked_copy`
+to check the offline move, overlap, undo, redo and source refresh.
+
+## 2026-12-19 · Compare linked placements with SolidCraft
+
+Reviewed [SolidCraft main at 2e34587e1c](https://github.com/tangency-labs/solidcraft/tree/2e34587e1c246dbce92b509ae07a7022344798c8).
+The implementation of `occurrence.copy` matches Trigon’s compatible pin.
+Trigon’s Assembly sheet passes the selected occurrence ID and a relative
+translation. Run `cargo test --locked -p trigon-core --test assemblies` to
+check offline copying, shared updates, BOM quantity and interference.
+
+For the next engine update, compare changes since this revision in
+`crates/engine/src/cmd/component*.rs` and `crates/doc/src/bom*` against
+the compatible branch.
+
+## Linked bills of materials
+
+The previous engine pin was `a679f896abc8ed52777cf79c2fbaec954e370524`
+on `feat/host-document-links`. Its tree matches the reviewed revision
+`39f0a50401d1f2c9139eb4b9a12b7b5e2e4d6557`.
+
+[Engine PR #6](https://github.com/amiriteorg/trigon-engine/pull/6) adapts
+[linked suppression](https://github.com/tangency-labs/solidcraft/commit/0ac954702a)
+and [source quantities and part numbers](https://github.com/tangency-labs/solidcraft/commit/08570043ef).
+Trigon keeps source refresh explicit. An older structured link without a
+suppression record can still open offline. Its BOM warns when affected
+parts appear. Choose **Update** beside that design even if the source
+file has not changed. A recorded empty set needs no such refresh.
+
+Run `cargo test --locked -p trigon-core --test assemblies offline_bom`.
+Both tests remove the source before reopening the parent. The cable
+must remain CAB-500 at 1,050 mm even when the parent defines a different
+span. PN-040 must appear only when suppressed parts are requested.
+
+## 2026-12-19 · Adopt the geometry repairs
+
+The previous pin was
+`4e3f311c69e7dbbd167909d3d47bd1f7e880b7d9`, the merge of
+[engine PR #4](https://github.com/amiriteorg/trigon-engine/pull/4) into
+`feat/host-document-links`. Its tree matches the reviewed revision
+`3e42f7b0eff187d283c1ac77bc12030e535f605e`.
+
+The five former workspace failures passed on the rebuilt engine. They cover
+the crossed-cylinder shell in the naming corpus, the crossed-vane union,
+a shared-edge loft and two sequential fillet cases. The separate fillet rig
+reported 255 passes and 16 known failures. All 3,384 cases in the five
+affected SolidCore comparison units matched the previous pin.
+
+Verify the pin with `cargo test --locked -p trigon-core --lib --test assemblies --test step_conformance`.
+
 ## 2026-12-18 · Adopt the compatible engine merge
 
 All nine direct engine dependencies use

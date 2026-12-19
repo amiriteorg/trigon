@@ -3,6 +3,32 @@ import simd
 
 /// The sketch tools' promises: what each draws, and the plane they draw on.
 final class SketchingTests: XCTestCase {
+    func testPinchDiscardsOnlyTheUnplacedSketchPoint() {
+        var drawing = SketchDrawing()
+        drawing.anchor = SIMD2(5, 6)
+        drawing.cursor = SIMD2(9, 10)
+        drawing.cancelPreview(startedHere: true)
+        XCTAssertNil(drawing.anchor)
+        XCTAssertNil(drawing.cursor)
+
+        drawing.anchor = SIMD2(2, 4)
+        drawing.through = [SIMD2(3, 5)]
+        drawing.cursor = SIMD2(9, 10)
+        drawing.cancelPreview(startedHere: false)
+        XCTAssertEqual(drawing.anchor, SIMD2(2, 4))
+        XCTAssertEqual(drawing.through, [SIMD2(3, 5)])
+        XCTAssertNil(drawing.cursor)
+    }
+
+    func testPinchDropsSpatialPreviewWithoutAddingASplinePoint() {
+        var drawing = SketchDrawing(tool: .spline3d)
+        drawing.points3 = [SIMD3(1, 2, 3)]
+        drawing.cursor3 = SIMD3(3, 4, 5)
+        drawing.cancelPreview(startedHere: false)
+        XCTAssertNil(drawing.cursor3)
+        XCTAssertEqual(drawing.points3, [SIMD3(1, 2, 3)])
+    }
+
     /// A sketch on a plane 5 mm up, tilted: points go into its coordinates and back unchanged.
     func testPointsRoundTripThroughThePlane() throws {
         let json: [String: Any] = [

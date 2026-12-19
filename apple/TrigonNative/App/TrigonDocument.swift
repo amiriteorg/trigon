@@ -285,7 +285,9 @@ final class TrigonDocument: ReferenceFileDocument {
     /// One live frame of dragging a sketch point or curve: solves the sketch in place with no
     /// intermediate undo step and returns the updated sketch inline.
     func dragSketch(_ params: [String: Any]) async -> (at: SIMD2<Double>?, reached: Double, sketch: SketchInfo?) {
-        guard let reply = try? await engine.execute("trigon.sketch_drag", params) as? [String: Any] else {
+        guard !Task.isCancelled,
+              let reply = try? await engine.execute("trigon.sketch_drag", params) as? [String: Any],
+              !Task.isCancelled else {
             return (nil, 0, nil)
         }
         let at: SIMD2<Double>? = (reply["at"] as? [NSNumber]).flatMap { $0.count == 2 ? SIMD2($0[0].doubleValue, $0[1].doubleValue) : nil }
@@ -456,8 +458,8 @@ final class TrigonDocument: ReferenceFileDocument {
 
 extension TrigonDocument {
     /// Keep the user's original URL and its access grant through the asynchronous engine read.
-    func linkDesign(_ source: URL, placement: AssemblyPlacement, replacing: Int? = nil, undo: UndoManager?) async {
-        guard let (command, params) = placement.command(source, units: units, replacing: replacing) else {
+    func linkDesign(_ source: URL, placement: AssemblyPlacement, replacing: Int? = nil, occurrence: Int? = nil, undo: UndoManager?) async {
+        guard let (command, params) = placement.command(source, units: units, replacing: replacing, occurrence: occurrence) else {
             explain("Choose a Trigon or SolidCraft design and enter three valid offsets.")
             return
         }
@@ -468,6 +470,6 @@ extension TrigonDocument {
             return
         }
         let answer = await run(command, params, undo: undo)
-        if let warning = ((answer as? [String: Any])?["warnings"] as? [String])?.first { explain(warning) }
+        if let warning = AssemblySource.linkWarnings(answer) { explain(warning) }
     }
 }

@@ -187,7 +187,8 @@ struct ContentView: View {
                            tabGroups: ribbonActions,
                            sketching: viewport.isSketching, threeD: viewport.sketch?.threeD ?? false,
                            tool: $viewport.drawing.tool, search: search, clearSearch: { search = "" }, run: open,
-                           finishSketch: { run("sketch.finish") }, endShape: { viewport.endShape() })
+                           finishSketch: { run("sketch.finish") }, endShape: { viewport.endShape() },
+                           showTools: { viewport.toggleTools() })
                         .padding(.horizontal, Theme.Space.xs)
                 }
                 .background { TopBarGlass().ignoresSafeArea(edges: .top) }
@@ -344,7 +345,7 @@ struct ContentView: View {
         }
         .onChange(of: renamed ?? fileURL) { _, url in document.location = url }
         .sheet(isPresented: $showingAssembly) {
-            AssemblySheet(document: document, undo: undo) { between in
+            AssemblySheet(document: document, title: title, undo: undo) { between in
                 interferenceBetweenComponents = between
                 checkInterference()
             }
@@ -362,7 +363,11 @@ struct ContentView: View {
         .onChange(of: quality) { liveTracer.invalidate() }
         .onChange(of: document.construction, initial: true) { viewport.construction = document.construction }
         // In Render the viewport is the studio: the scene's lighting and background, live.
-        .onChange(of: workspace, initial: true) { syncStudio() }
+        .onChange(of: workspace, initial: true) {
+            viewport.pencilCommandsEnabled = workspace == .design
+            viewport.ring = nil
+            syncStudio()
+        }
         .onChange(of: document.looks.scene) { syncStudio() }
         .onChange(of: document.sketch) { viewport.show(sketch: document.sketch) }
         .onChange(of: document.shownSketches) { viewport.shownSketches = document.shownSketches }
@@ -2319,28 +2324,61 @@ struct CommandRing: View {
     var body: some View {
         GeometryReader { geo in
             if let at = viewport.ring {
+                let tools = MarkingMenu.sketchTools(threeD: viewport.sketch?.threeD == true)
                 let commands = MarkingMenu.commands
-                let slots = MarkingMenu.slots(count: commands.count, at: CGPoint(x: at.x, y: at.y), radius: 112, in: geo.size)
+                let sketching = viewport.isSketching
+                let count = sketching ? tools.count : commands.count
+                let slots = MarkingMenu.quickSlots(count: count, at: CGPoint(x: at.x, y: at.y), in: geo.size)
                 ZStack(alignment: .topLeading) {
                     Color.black.opacity(0.18)
                         .contentShape(Rectangle())
                         .onTapGesture { viewport.ring = nil }
-                    ForEach(Array(commands.enumerated()), id: \.offset) { i, c in
+                    if sketching, viewport.drawing.hasDraftPoint {
+                        let top = slots[0], bottom = slots[count / 2]
                         Button {
                             viewport.ring = nil
-                            open(c)
+                            viewport.backOnePoint()
                         } label: {
                             VStack(spacing: Theme.Space.xxs) {
-                                SCIcon(name: c.spec.icon, size: Theme.Icon.tile)
-                                Text(c.rawValue).font(Theme.font(.caption, weight: .medium)).lineLimit(1).fixedSize()
+                                Image(systemName: "delete.left").font(Theme.font(.display))
+                                Text("Back").font(Theme.font(.caption, weight: .medium))
                             }
-                            .frame(width: 66, height: 58)
+                            .frame(width: MarkingMenu.tile.width, height: MarkingMenu.tile.height)
+                            .glassPane(Theme.controlRadius)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(RibbonButtonStyle())
+                        .accessibilityLabel("Remove last unfinished point")
+                        .position(x: top.x, y: (top.y + bottom.y) / 2)
+                    }
+                    ForEach(0..<count, id: \.self) { i in
+                        let tool = sketching ? tools[i] : nil
+                        let name = tool?.rawValue ?? commands[i].rawValue
+                        let selected = tool == viewport.drawing.tool
+                        Button {
+                            viewport.ring = nil
+                            if let tool {
+                                if !selected {
+                                    viewport.drawing.tool = tool
+                                    viewport.endShape()
+                                }
+                            } else {
+                                open(commands[i])
+                            }
+                        } label: {
+                            VStack(spacing: Theme.Space.xxs) {
+                                SCIcon(name: tool?.icon ?? commands[i].spec.icon, size: Theme.Icon.tile)
+                                Text(name).font(Theme.font(.caption, weight: .medium)).lineLimit(1).minimumScaleFactor(0.75)
+                            }
+                            .frame(width: MarkingMenu.tile.width, height: MarkingMenu.tile.height)
+                            .background(selected ? Theme.text.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: Theme.controlRadius))
                             .glassPane(Theme.controlRadius)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(RibbonButtonStyle())
                         .position(slots[i])
-                        .accessibilityLabel(c.rawValue)
+                        .accessibilityLabel(name)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
                     }
                 }
                 .transition(Theme.Motion.menuTransition(reduceMotion: reduceMotion))
@@ -2382,18 +2420,345 @@ struct ConstraintLayer: View {
     }
 }
 
+private struct AssemblyCSV: FileDocument {
+    static let readableContentTypes: [UTType] = [.commaSeparatedText]
+    let data: Data
+
+    init(data: Data) { self.data = data }
+
+    init(configuration: ReadConfiguration) throws {
+        guard let bytes = configuration.file.regularFileContents else { throw CocoaError(.fileReadCorruptFile) }
+        data = bytes
+    }
+
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: data)
+    }
+}
+
+private struct MakeLocalButton: View {
+    let source: AssemblySource
+    let apply: () -> Void
+    @State private var confirming = false
+
+    var body: some View {
+        Button("Make Local…") { confirming = true }
+            .buttonStyle(.bordered)
+            .disabled(source.needsUpdate)
+            .confirmationDialog("Make all placements of \(source.name) local?",
+                                isPresented: $confirming, titleVisibility: .visible) {
+                Button("Make Local", role: .destructive, action: apply)
+            } message: {
+                Text("All placements will stop receiving updates. Movable placements lose their joints and return to the saved pose. Trigon copies history when possible and otherwise keeps the geometry. You can undo this change.")
+            }
+    }
+}
+
+private struct PlacementJoints: View {
+    let placement: Occurrence
+    let movable: Bool
+    let enabled: Bool
+    let change: () -> Void
+    @State private var confirming = false
+
+    var body: some View {
+        LabeledContent(placement.name) {
+            Button(movable ? "Make Rigid…" : "Make Movable…") { confirming = true }
+                .buttonStyle(.bordered)
+                .disabled(!enabled)
+                .confirmationDialog(movable ? "Make \(placement.name) rigid?" : "Make \(placement.name) movable?",
+                                    isPresented: $confirming, titleVisibility: .visible) {
+                    Button(movable ? "Make Rigid" : "Make Movable", action: change)
+                } message: {
+                    Text(movable ? "This placement loses its local joints and returns to the saved pose. You can undo this change."
+                                 : "Trigon will read the saved design and add its joints to this placement.")
+                }
+        }
+    }
+}
+
+private struct PlacementOffsetSheet: View {
+    let edit: PlacementEdit
+    let references: [Occurrence]
+    let units: LengthUnit
+    let apply: (AssemblyPlacement) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var offset = AssemblyPlacement()
+    #if os(iOS)
+    @State private var stepIndex = 1
+
+    private func stepButton(_ i: Int, label: String, forward: Bool) -> some View {
+        let step = AssemblyPlacement.steps(units)[stepIndex]
+        let next = offset.stepped(i, by: forward ? step : -step)
+        return Button {
+            axis = nil
+            if let next { offset.offsets[i] = next }
+        } label: {
+            Image(systemName: forward ? "plus" : "minus")
+                .frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .disabled(next == nil)
+        .accessibilityLabel("\(forward ? "Increase" : "Decrease") \(label) by \(step.description) \(units.symbol)")
+    }
+    #endif
+    @FocusState private var axis: Int?
+
+    @ViewBuilder private var manualRotation: some View {
+        Picker("Angle", selection: $offset.turnDegrees) {
+            ForEach([0, -90, 90, 180], id: \.self) { Text("\($0)°").tag(Optional($0)) }
+            Text("Custom").tag(Int?.none)
+        }
+        .pickerStyle(.segmented)
+        if offset.turnDegrees == nil {
+            LabeledContent("Degrees") {
+                TextField("e.g. −22.5", text: $offset.customDegrees)
+                    .focused($axis, equals: 4)
+                    .multilineTextAlignment(.trailing)
+                    .accessibilityLabel("Rotation in degrees")
+                    #if os(iOS)
+                    .keyboardType(.numbersAndPunctuation)
+                    .frame(minHeight: 44)
+                    #endif
+            }
+            if offset.rotationDegrees == nil {
+                Text("Enter an angle greater than −360° and less than 360°.")
+                    .foregroundStyle(Theme.dim)
+            }
+        }
+        if offset.rotationDegrees != 0 {
+            if !offset.absolute, !references.isEmpty {
+                Menu {
+                    Button("This placement") { offset.pivotReference = nil }
+                    ForEach(references) { reference in
+                        Button(reference.name) { offset.pivotReference = reference }
+                    }
+                } label: {
+                    LabeledContent("Pivot", value: offset.pivotReference?.name ?? "This placement")
+                }
+                Text("Turn about the chosen placement’s origin, then apply the offset.")
+                    .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
+            } else {
+                Text("Turn about this placement’s origin.")
+                    .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
+            }
+            if edit.source.placementAxes != nil {
+                Picker("Rotation axes", selection: $offset.turnInPlacementAxes) {
+                    Text("Parent axes").tag(false)
+                    Text("Placement axes").tag(true)
+                }
+                .pickerStyle(.segmented)
+            }
+            Picker("Rotation axis", selection: $offset.turnAxis) {
+                Text("X").tag(0)
+                Text("Y").tag(1)
+                Text("Z").tag(2)
+            }
+            .pickerStyle(.segmented)
+            Text(offset.turnInPlacementAxes
+                 ? "Turn around the selected placement’s original axis through the pivot, then move."
+                 : "Rotate first, then move. Set the angle to 0° to move until contact.")
+                .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Text(edit.source.name).font(Theme.font(.body, weight: .semibold))
+                    if edit.source.origin != nil {
+                        Picker("Coordinates", selection: Binding(
+                            get: { offset.absolute },
+                            set: { offset.setAbsolute($0, for: edit.source, units: units) }
+                        )) {
+                            Text("Offset").tag(false)
+                            Text("Position").tag(true)
+                        }
+                        .pickerStyle(.segmented)
+                    }
+                    if !offset.absolute, edit.source.placementAxes != nil {
+                        Picker("Offset axes", selection: $offset.usePlacementAxes) {
+                            Text("Parent axes").tag(false)
+                            Text("Placement axes").tag(true)
+                        }
+                        .pickerStyle(.segmented)
+                    }
+                    if offset.absolute {
+                        Text("Enter the placement origin in its parent’s coordinates.")
+                    } else if offset.usePlacementAxes {
+                        Text("Offsets follow the placement’s axes as they were before this edit.")
+                    } else {
+                        Text("Enter an offset along the parent’s axes.")
+                    }
+                    Text(edit.action == .move ? "The source file stays unchanged." : "The copy shares the saved design.")
+                        .foregroundStyle(Theme.dim)
+                }
+                if edit.action == .move {
+                    Section {
+                        Toggle("Move until contact", isOn: $offset.untilContact)
+                            .disabled(offset.orientationReference != nil || offset.rotationDegrees != 0)
+                        if offset.untilContact {
+                            LabeledContent("Clearance (\(units.symbol))") {
+                                TextField("0", text: $offset.clearance)
+                                    .focused($axis, equals: 3)
+                                    .accessibilityLabel("Clearance in \(units.symbol)")
+                                    .multilineTextAlignment(.trailing)
+                                    #if os(iOS)
+                                    .keyboardType(.decimalPad)
+                                    .frame(minHeight: 44)
+                                    #endif
+                            }
+                            Text("The move stops at contact or at the requested destination. Existing overlaps and unchecked bodies won’t stop it.")
+                                .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
+                            if offset.clearanceMM(units) == nil {
+                                Text("Enter a clearance from zero to \(units.format(1_000_000)).")
+                            }
+                        }
+                    }
+                }
+                if edit.action == .move, !offset.untilContact, edit.source.origin != nil {
+                    Section("Rotate") {
+                        let matches = references.filter { edit.turnToMatch($0) != nil }
+                        if !matches.isEmpty || offset.orientationReference != nil {
+                            Menu {
+                                Button("Set angle") { offset.orientationReference = nil }
+                                ForEach(matches) { other in
+                                    Button(other.name) { offset.orientationReference = other }
+                                }
+                            } label: {
+                                LabeledContent("Match orientation", value: offset.orientationReference?.name ?? "Set angle")
+                            }
+                        }
+                        if offset.orientationReference != nil {
+                            Text("Match the other placement’s axes about this origin, then move. No joint is added.")
+                                .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
+                        } else {
+                            manualRotation
+                        }
+                    }
+                }
+                let coordinates = offset.absolute ? "Position" : (offset.untilContact ? "Maximum offset" : "Offset")
+                Section("\(coordinates) (\(units.symbol))") {
+                    #if os(iOS)
+                    Picker("Step size", selection: $stepIndex) {
+                        ForEach(Array(AssemblyPlacement.steps(units).enumerated()), id: \.offset) { index, step in
+                            Text("\(step.description) \(units.symbol)").tag(index)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    #endif
+                    ForEach(0..<3, id: \.self) { i in
+                        let label = ["X", "Y", "Z"][i]
+                        LabeledContent(label) {
+                            TextField("0", text: $offset.offsets[i])
+                                .focused($axis, equals: i)
+                                .multilineTextAlignment(.trailing)
+                                .accessibilityLabel("\(label) \(coordinates.lowercased()) in \(units.symbol)")
+                                #if os(iOS)
+                                .keyboardType(.numbersAndPunctuation)
+                                .frame(minHeight: 44)
+                                #endif
+                            #if os(iOS)
+                            HStack(spacing: Theme.Space.xxs) {
+                                stepButton(i, label: label, forward: false)
+                                stepButton(i, label: label, forward: true)
+                            }
+                            #endif
+                        }
+                    }
+                    if !references.isEmpty, offset.absolute || (!offset.usePlacementAxes && (offset.orientationReference != nil || offset.pivotReference == nil || offset.rotationDegrees == 0)) {
+                        Menu("Match, Align or Space", systemImage: "scope") {
+                            ForEach(references) { reference in
+                                if let origin = reference.origin {
+                                    Menu(reference.name) {
+                                        ForEach(0..<3, id: \.self) { i in
+                                            Button("\(["X", "Y", "Z"][i])  \(units.format(origin[i]))") {
+                                                axis = nil
+                                                offset.match(i, of: reference, for: edit.source, units: units)
+                                            }
+                                        }
+                                        Section("Space origins") {
+                                            Button("Halfway to this placement") {
+                                                axis = nil
+                                                offset.space(.halfway, toward: reference, from: edit.source, units: units)
+                                            }
+                                            Button("One equal step beyond") {
+                                                axis = nil
+                                                offset.space(.beyond, toward: reference, from: edit.source, units: units)
+                                            }
+                                        }
+                                        Section("Align origins along") {
+                                            ForEach(0..<3, id: \.self) { i in
+                                                Button("Parent \(["X", "Y", "Z"][i]) axis") {
+                                                    axis = nil
+                                                    offset.align(along: i, with: reference, for: edit.source, units: units)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Text("Match one coordinate, align two or set all three from the spacing between origins. No joint is added.")
+                            .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
+                    }
+                    let delta = offset.parentTranslation(units, for: edit.source)
+                    if delta == nil {
+                        Text("Enter a number for each axis.").foregroundStyle(Theme.dim)
+                    } else if offset.orientationReference == nil, offset.rotationDegrees == 0, delta?.allSatisfy({ $0 == 0 }) == true {
+                        Text(edit.action == .move ? "Choose a different position to move this placement."
+                             : "Choose a different position to avoid placing the copy directly on the original.")
+                            .foregroundStyle(Theme.dim)
+                    }
+                }
+            }
+            .formStyle(.grouped)
+            .navigationTitle(edit.action == .move ? "Move Placement" : "Duplicate Placement")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(edit.action == .move ? "Move" : "Duplicate") {
+                        dismiss()
+                        apply(offset)
+                    }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(edit.command(offset, units: units) == nil)
+                }
+            }
+        }
+        #if os(macOS)
+        .frame(minWidth: 380, minHeight: edit.action == .move ? 500 : 360)
+        .onAppear { axis = 0 }
+        #endif
+    }
+}
+
 /// Inspect the assembly on demand. Opening a document alone never refreshes its sources.
 private struct AssemblySheet: View {
     @ObservedObject var document: TrigonDocument
+    let title: String
     let undo: UndoManager?
     let inspect: (Bool) -> Void
     @Environment(\.dismiss) private var dismiss
+    #if os(macOS)
+    @Environment(\.openDocument) private var openDocument
+    #endif
     @State private var placement = AssemblyPlacement()
     @State private var picking = false
-    @State private var replacing: Int?
+    @State private var placementEdit: PlacementEdit?
+    @State private var replacing: (component: Int, occurrence: Int?)?
     @State private var working = false
     @State private var links: [AssemblySource] = []
+    @State private var skipped: Set<Int> = []
     @State private var parts: [AssemblyPart] = []
+    @State private var bomOptions = AssemblyBOMOptions()
+    @State private var bomError: String?
+    @State private var bomWarning: String?
+    @State private var csv: AssemblyCSV?
+    @State private var exporting = false
     @State private var feedback: String?
 
     var body: some View {
@@ -2420,10 +2785,10 @@ private struct AssemblySheet: View {
                     if working {
                         ProgressView("Reading assembly…")
                     } else {
-                        let changed = links.filter(\.needsUpdate).map(\.id)
+                        let changed = AssemblySource.updateIDs(links, excluding: skipped)
                         HStack {
                             Button("Check for Changes") { Task { await checkSources() } }
-                            Button("Update Changed (\(changed.count))") {
+                            Button(skipped.isEmpty ? "Update Changed (\(changed.count))" : "Update Selected (\(changed.count))") {
                                 Task { await update(["components": changed]) }
                             }
                             .disabled(changed.isEmpty)
@@ -2435,11 +2800,56 @@ private struct AssemblySheet: View {
                         VStack(alignment: .leading, spacing: Theme.Space.sm) {
                             Text(link.name).font(Theme.font(.body, weight: .semibold))
                             Text(link.path).font(Theme.font(.caption)).foregroundStyle(Theme.dim)
+                            if link.needsUpdate {
+                                Toggle("Include in update", isOn: Binding(
+                                    get: { !skipped.contains(link.id) },
+                                    set: { include in
+                                        if include { skipped.remove(link.id) }
+                                        else { skipped.insert(link.id) }
+                                    }
+                                ))
+                                .accessibilityLabel("Include \(link.name) in update")
+                            }
                             Text(link.status).font(Theme.font(.body))
                             HStack {
+                                #if os(macOS)
+                                if let url = link.sourceURL {
+                                    Button("Open Source") { Task { await openSource(url) } }
+                                        .help(url.path)
+                                }
+                                #endif
                                 Button("Update") { Task { await update(["component": link.id]) } }
-                                Button("Relink…") { replacing = link.id; picking = true }
+                                Button("Relink…") { replacing = (link.id, nil); picking = true }
                             }.buttonStyle(.bordered)
+                            MakeLocalButton(source: link) {
+                                Task { await makeLocal(link) }
+                            }
+                            if let movable = link.movableIDs {
+                                let copies = document.occurrences.filter { $0.component == link.id }
+                                if !copies.isEmpty {
+                                    DisclosureGroup("Placements (\(movable.count) of \(copies.count) movable)") {
+                                        if copies.count > 1 {
+                                            Text("Replacing one placement keeps its position and starts the new design rigid. Other copies stay linked to this design.")
+                                                .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
+                                        }
+                                        ForEach(copies) { copy in
+                                            let moving = movable.contains(copy.id)
+                                            PlacementJoints(placement: copy, movable: moving,
+                                                            enabled: link.jointMode(copy, movable: !moving) != nil) {
+                                                Task { await changeJoints(link, copy, movable: !moving) }
+                                            }
+                                            ViewThatFits(in: .horizontal) {
+                                                HStack { placementActions(copy, link, copies.count) }
+                                                VStack(alignment: .leading) { placementActions(copy, link, copies.count) }
+                                            }
+                                            .buttonStyle(.bordered)
+                                            #if os(iOS)
+                                            .controlSize(.large)
+                                            #endif
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -2450,12 +2860,51 @@ private struct AssemblySheet: View {
                         }
                         Button("Check All Bodies") { dismiss(); inspect(false) }
                     }
-                }
-                if !parts.isEmpty {
                     Section("Bill of materials") {
-                        ForEach(parts.indices, id: \.self) { i in
-                            LabeledContent(parts[i].name, value: String(parts[i].quantity))
+                        Picker("View", selection: Binding(get: { bomOptions.levels }, set: { levels in
+                            var next = bomOptions
+                            next.levels = levels
+                            Task { await changeView(next) }
+                        })) {
+                            Text("Flat").tag("flat")
+                            Text("Top level").tag("top")
+                            Text("All levels").tag("all")
                         }
+                        Toggle("Include suppressed parts", isOn: Binding(get: { bomOptions.includeSuppressed }, set: { include in
+                            var next = bomOptions
+                            next.includeSuppressed = include
+                            Task { await changeView(next) }
+                        }))
+                        if bomOptions.includeSuppressed {
+                            Text("The list and CSV count suppressed parts. The assembly stays unchanged.")
+                                .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
+                        }
+                        if let bomWarning {
+                            Label(bomWarning, systemImage: "exclamationmark.triangle")
+                                .font(Theme.font(.body))
+                                .fixedSize(horizontal: false, vertical: true)
+                            Text("Choose Update beside the named design, even if it says Up to date.")
+                                .foregroundStyle(Theme.dim)
+                        }
+                        if let bomError { Text(bomError).font(Theme.font(.body)) }
+                        else if !working && parts.isEmpty {
+                            Text("No parts to list").foregroundStyle(Theme.dim)
+                        }
+                        ForEach(parts.indices, id: \.self) { i in
+                            let part = parts[i]
+                            LabeledContent {
+                                Text(part.quantityText).monospacedDigit().layoutPriority(1)
+                            } label: {
+                                HStack {
+                                    Text(part.item).monospacedDigit().foregroundStyle(Theme.dim)
+                                    Text(part.name)
+                                }
+                            }
+                        }
+                        Button("Export CSV…", systemImage: "square.and.arrow.up") {
+                            Task { await exportParts() }
+                        }
+                        .disabled(parts.isEmpty)
                     }
                 }
             }
@@ -2471,18 +2920,89 @@ private struct AssemblySheet: View {
         #if os(macOS)
         .frame(minWidth: 450, minHeight: 480)
         #endif
+        .sheet(item: $placementEdit) { edit in
+            PlacementOffsetSheet(edit: edit, references: document.occurrences.filter(edit.source.canMatch), units: document.units) { offset in
+                Task { await applyOffset(edit, offset) }
+            }
+        }
         .task { await checkSources() }
+        .fileExporter(isPresented: $exporting, document: csv, contentType: .commaSeparatedText,
+                      defaultFilename: "\(title) BOM") { result in
+            csv = nil
+            if case .failure(let error) = result { bomError = error.localizedDescription }
+        }
         .fileImporter(isPresented: $picking, allowedContentTypes: Interchange.designExtensions.compactMap { UTType(filenameExtension: $0) }) { result in
             guard case .success(let url) = result else { return }
             let target = replacing
             Task {
                 working = true
                 defer { working = false }
-                await document.linkDesign(url, placement: placement, replacing: target, undo: undo)
+                await document.linkDesign(url, placement: placement, replacing: target?.component,
+                                          occurrence: target?.occurrence, undo: undo)
                 feedback = document.message
                 await reload()
             }
         }
+    }
+
+    #if os(macOS)
+    private func openSource(_ url: URL) async {
+        guard !working else { return }
+        working = true
+        defer { working = false }
+        do {
+            try await openDocument(at: url)
+            dismiss()
+        } catch {
+            feedback = "Couldn’t open \(url.lastPathComponent). \(error.localizedDescription)"
+        }
+    }
+    #endif
+
+    @ViewBuilder
+    private func placementActions(_ copy: Occurrence, _ link: AssemblySource, _ count: Int) -> some View {
+        Button(copy.grounded ? "Unground" : "Ground", systemImage: copy.grounded ? "pin.slash" : "pin") {
+            Task { await toggleGround(copy) }
+        }
+        .accessibilityLabel(copy.grounded ? "Unground \(copy.name)" : "Ground \(copy.name)")
+        if !copy.grounded {
+            Button("Move…", systemImage: "move.3d") { placementEdit = PlacementEdit(source: copy, action: .move) }
+                .accessibilityLabel("Move \(copy.name)")
+        }
+        Button("Duplicate…", systemImage: "plus.square.on.square") { placementEdit = PlacementEdit(source: copy, action: .duplicate) }
+            .accessibilityLabel("Duplicate \(copy.name)")
+        if count > 1 {
+            Button("Replace This Placement…") {
+                replacing = (link.id, copy.id)
+                picking = true
+            }
+            .accessibilityLabel("Replace \(copy.name)")
+        }
+    }
+
+    private func toggleGround(_ copy: Occurrence) async {
+        guard !working, document.occurrences.contains(copy) else { return }
+        working = true
+        defer { working = false }
+        let (command, params) = copy.placementGroundCommand
+        let result = await document.run(command, params, undo: undo)
+        feedback = document.message ?? AssemblySource.linkWarnings(result)
+        await reload()
+    }
+
+    private func applyOffset(_ edit: PlacementEdit, _ offset: AssemblyPlacement) async {
+        guard !working else { return }
+        guard document.occurrences.contains(edit.source),
+              offset.orientationReference.map({ document.occurrences.contains($0) }) ?? true,
+              let (command, params) = edit.command(offset, units: document.units) else {
+            feedback = "Check the placement and offset before applying the change."
+            return
+        }
+        working = true
+        defer { working = false }
+        let result = await document.run(command, params, undo: undo)
+        feedback = document.message ?? edit.feedback(result, units: document.units, untilContact: offset.untilContact)
+        await reload()
     }
 
     private func checkSources() async {
@@ -2493,14 +3013,84 @@ private struct AssemblySheet: View {
         await reload()
     }
 
+    private func changeView(_ view: AssemblyBOMOptions) async {
+        guard !working, view != bomOptions else { return }
+        working = true
+        bomError = nil
+        defer { working = false }
+        guard let bom = await document.query("assembly.bom", view.parameters()) else {
+            bomError = "Couldn’t load the bill of materials."
+            return
+        }
+        bomOptions = view
+        bomWarning = AssemblySource.linkWarnings(bom)
+        parts = AssemblyPart.list(bom)
+    }
+
+    private func exportParts() async {
+        guard !working, !parts.isEmpty else { return }
+        working = true
+        bomError = nil
+        defer { working = false }
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".csv")
+        defer { try? FileManager.default.removeItem(at: file) }
+        guard let url = await document.export("assembly.bom", bomOptions.parameters(csv: file)) else {
+            bomError = document.message ?? "Couldn’t export the bill of materials."
+            return
+        }
+        do {
+            csv = try AssemblyCSV(data: Data(contentsOf: url))
+            exporting = true
+        } catch {
+            bomError = error.localizedDescription
+        }
+    }
+
     private func reload() async {
         let sources = await document.query("component.links")
-        let bom = await document.query("assembly.bom")
+        let bom = await document.query("assembly.bom", bomOptions.parameters())
+        bomWarning = AssemblySource.linkWarnings(bom)
+        bomError = bom == nil ? "Couldn’t load the bill of materials." : nil
         links = AssemblySource.list(sources)
+        skipped.formIntersection(links.filter(\.needsUpdate).map(\.id))
         parts = document.occurrences.isEmpty ? [] : AssemblyPart.list(bom)
         if sources == nil || bom == nil {
             feedback = [feedback, "Couldn’t read the complete assembly."].compactMap { $0 }.joined(separator: "\n")
         }
+    }
+
+    private func makeLocal(_ link: AssemblySource) async {
+        guard !working else { return }
+        working = true
+        defer { working = false }
+        // Break Link may read source history. Check again after the confirmation dialog.
+        let sources = AssemblySource.list(await document.query("component.links"))
+        guard let source = sources.first(where: { $0.id == link.id && $0.path == link.path }),
+              !source.needsUpdate else {
+            feedback = "Check the linked design and resolve pending updates before making it local."
+            await reload()
+            return
+        }
+        let result = await document.run("component.break_link", ["component": source.id], undo: undo)
+        feedback = document.message ?? AssemblySource.localFeedback(result)
+        await reload()
+    }
+
+    private func changeJoints(_ link: AssemblySource, _ copy: Occurrence, movable: Bool) async {
+        guard !working else { return }
+        working = true
+        defer { working = false }
+        // The source may have changed while the sheet was open. Never implicitly accept a pending edit.
+        let sources = movable ? AssemblySource.list(await document.query("component.links")) : links
+        guard let source = sources.first(where: { $0.id == link.id && $0.path == link.path }),
+              let params = source.jointMode(copy, movable: movable) else {
+            feedback = "Check the linked design and resolve any pending updates before changing its joints."
+            await reload()
+            return
+        }
+        let result = await document.run("component.link_mode", params, undo: undo)
+        feedback = document.message ?? AssemblySource.linkWarnings(result)
+        await reload()
     }
 
     private func update(_ params: [String: Any]) async {

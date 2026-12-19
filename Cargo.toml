@@ -12,16 +12,16 @@ rust-version = "1.95"
 # feat/host-document-links, SolidCraft as of 2026-12-13), pinned to one commit:
 # Bump all of these together, to the same commit.
 [workspace.dependencies]
-solidcraft-engine = { git = "https://github.com/amiriteorg/trigon-engine", rev = "2cfcef3bbe73889d824639bc8a7bb208e4283220", features = ["mesh-convert"] }
+solidcraft-engine = { git = "https://github.com/amiriteorg/trigon-engine", rev = "328063e6b840597b157bb83ccabe4e43dcbaedb3", features = ["mesh-convert"] }
 # The command families that live in crates of their own: install() before the first command.
-solidcraft-engine-app = { git = "https://github.com/amiriteorg/trigon-engine", rev = "2cfcef3bbe73889d824639bc8a7bb208e4283220" }
-solidcraft-viewport = { git = "https://github.com/amiriteorg/trigon-engine", rev = "2cfcef3bbe73889d824639bc8a7bb208e4283220" }
-cad-values = { git = "https://github.com/amiriteorg/trigon-engine", rev = "2cfcef3bbe73889d824639bc8a7bb208e4283220" }
-solidcraft-mcp = { git = "https://github.com/amiriteorg/trigon-engine", rev = "2cfcef3bbe73889d824639bc8a7bb208e4283220" }
-solidcraft-mcp-server = { git = "https://github.com/amiriteorg/trigon-engine", rev = "2cfcef3bbe73889d824639bc8a7bb208e4283220" }
-solidcraft-gpu = { git = "https://github.com/amiriteorg/trigon-engine", rev = "2cfcef3bbe73889d824639bc8a7bb208e4283220" }
-solidcraft-geom = { git = "https://github.com/amiriteorg/trigon-engine", rev = "2cfcef3bbe73889d824639bc8a7bb208e4283220" }
-solidcraft-render = { git = "https://github.com/amiriteorg/trigon-engine", rev = "2cfcef3bbe73889d824639bc8a7bb208e4283220" }
+solidcraft-engine-app = { git = "https://github.com/amiriteorg/trigon-engine", rev = "328063e6b840597b157bb83ccabe4e43dcbaedb3" }
+solidcraft-viewport = { git = "https://github.com/amiriteorg/trigon-engine", rev = "328063e6b840597b157bb83ccabe4e43dcbaedb3" }
+cad-values = { git = "https://github.com/amiriteorg/trigon-engine", rev = "328063e6b840597b157bb83ccabe4e43dcbaedb3" }
+solidcraft-mcp = { git = "https://github.com/amiriteorg/trigon-engine", rev = "328063e6b840597b157bb83ccabe4e43dcbaedb3" }
+solidcraft-mcp-server = { git = "https://github.com/amiriteorg/trigon-engine", rev = "328063e6b840597b157bb83ccabe4e43dcbaedb3" }
+solidcraft-gpu = { git = "https://github.com/amiriteorg/trigon-engine", rev = "328063e6b840597b157bb83ccabe4e43dcbaedb3" }
+solidcraft-geom = { git = "https://github.com/amiriteorg/trigon-engine", rev = "328063e6b840597b157bb83ccabe4e43dcbaedb3" }
+solidcraft-render = { git = "https://github.com/amiriteorg/trigon-engine", rev = "328063e6b840597b157bb83ccabe4e43dcbaedb3" }
 # The same wgpu as the engine's viewport.
 wgpu = { version = "30", default-features = false, features = ["std", "wgsl"] }
 pollster = "0.4"

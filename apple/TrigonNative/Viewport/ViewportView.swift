@@ -30,13 +30,15 @@ extension ViewportView: UIViewRepresentable {
 /// Fingers move the design directly: one turns it about the point touched, two grab it (drag,
 /// spread and twist at once). A finger that barely moves taps, and picks what it touched. The
 /// pencil taps too; a trackpad's pointer hovers.
-final class TouchViewport: MTKView {
+final class TouchViewport: MTKView, UIPencilInteractionDelegate {
     weak var model: ViewportModel?
     private var fingers: [UITouch: SIMD2<Double>] = [:]
     private var downAt: SIMD2<Double>?
     private var moved = false
     /// Below this movement (points) a touch is a tap, not a drag.
     static let slop = 6.0
+    // Match the sketch point drag threshold for the Pencil. Keep finger taps more forgiving.
+    private var dragThreshold: Double { fingers.keys.first?.type == .pencil ? 4 : Self.slop }
     /// Two fingers landing together: where and when, to tell a two-finger tap from a grab.
     private var pairDown: (points: [SIMD2<Double>], time: TimeInterval)?
     /// The last two-finger tap's time: a second one soon after fits the design.
@@ -74,7 +76,12 @@ final class TouchViewport: MTKView {
         isAccessibilityElement = true
         accessibilityLabel = "Model"
         accessibilityTraits = .allowsDirectInteraction
-        addGestureRecognizer(UIHoverGestureRecognizer(target: self, action: #selector(hovered(_:))))
+        addInteraction(UIPencilInteraction(delegate: self))
+        for type in [UITouch.TouchType.pencil, .indirectPointer] {
+            let hover = UIHoverGestureRecognizer(target: self, action: #selector(hovered(_:)))
+            hover.allowedTouchTypes = [NSNumber(value: type.rawValue)]
+            addGestureRecognizer(hover)
+        }
     }
     required init(coder: NSCoder) { super.init(coder: coder) }
 
@@ -95,7 +102,18 @@ final class TouchViewport: MTKView {
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let model else { return }
-        for t in touches where t.type == .direct || t.type == .pencil { fingers[t] = at(t) }
+        let before = fingers.count
+        // Keep the active input until lift. Only two fingers can start a camera grab.
+        // UIKit delivers a set, so prefer the Pencil explicitly on a simultaneous landing.
+        if before == 0, let pencil = touches.first(where: { $0.type == .pencil }) {
+            fingers[pencil] = at(pencil)
+        } else if fingers.keys.first?.type != .pencil {
+            for t in touches where t.type == .direct {
+                if fingers.count == 2 { break }
+                fingers[t] = at(t)
+            }
+        }
+        guard fingers.count != before else { return }
         switch fingers.count {
         case 1:
             downAt = fingers.values.first
@@ -108,7 +126,10 @@ final class TouchViewport: MTKView {
             cancelHold()
             // A second finger: whatever the first was doing becomes a grab with both.
             if model.isSketching { model.sketchCancel() }
-            if model.navigation.isOrbiting { model.endOrbit(); model.navigation.stop() }
+            if moved && !model.isSketching { model.endDrag() }
+            moved = false
+            held = false
+            model.navigation.stop()
             let ps = pair
             model.beginGrab(ps[0], ps[1])
             pairDown = (ps, ProcessInfo.processInfo.systemUptime)
@@ -119,39 +140,68 @@ final class TouchViewport: MTKView {
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard let model else { return }
+        guard let model, touches.contains(where: { fingers[$0] != nil }) else { return }
         for t in touches where fingers[t] != nil { fingers[t] = at(t) }
         if fingers.count == 2 {
             let ps = pair
-            model.moveGrab(ps[0], ps[1])
+            movePair(ps, model: model)
             return
         }
-        guard fingers.count == 1, let p = fingers.values.first, let start = downAt, !held else { return }
+        if let p = fingers.values.first { moveSingle(p, model: model) }
+    }
+
+    private func movePair(_ points: [SIMD2<Double>], model: ViewportModel) {
+        // The pair is ordered by touch identity. A pinch that returns to its start is still a pinch.
+        if let down = pairDown, zip(down.points, points).contains(where: { simd_distance($0, $1) >= Self.slop * 2 }) {
+            pairDown = nil
+            lastPairTap = nil
+        }
+        model.moveGrab(points[0], points[1])
+    }
+
+    private func moveSingle(_ p: SIMD2<Double>, model: ViewportModel) {
+        guard let start = downAt, !held else { return }
         if model.isSketching {
-            if simd_length(p - start) > Self.slop { moved = true }
-            model.sketchMove(p)
+            if simd_length(p - start) > dragThreshold { moved = true }
+            // Selection stays a tap through the same slop used on lift.
+            if moved || model.drawing.tool != .select {
+                model.sketchMove(p, pencil: moved && fingers.keys.first?.type == .pencil)
+            }
             return
         }
-        if !moved, simd_length(p - start) > Self.slop {
+        if !moved, simd_length(p - start) > dragThreshold {
             moved = true
             cancelHold()
             model.beginDrag(start)
         }
-        if moved { model.moveDrag(p) }
+        if moved { model.moveDrag(p, pencil: fingers.keys.first?.type == .pencil) }
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard let model else { return }
+        guard let model, let ending = touches.first(where: { fingers[$0] != nil }) else { return }
         let wasGrab = fingers.count == 2
-        // Where both fingers were as the first of them lifts: a two-finger tap ends here.
-        let pairNow = pair
+        // UIKit can deliver the final movement only on lift, even for an entire quick stroke.
+        let end = at(ending)
+        if !wasGrab, let start = downAt, fingers[ending] != end,
+           moved || simd_distance(end, start) > dragThreshold {
+            moveSingle(end, model: model)
+        }
+        if wasGrab {
+            var changed = false
+            for touch in touches where fingers[touch] != nil {
+                let position = at(touch)
+                if fingers[touch] != position {
+                    fingers[touch] = position
+                    changed = true
+                }
+            }
+            if changed { movePair(pair, model: model) }
+        }
         for t in touches { fingers[t] = nil }
         if wasGrab {
             // Two fingers that barely moved and lifted quickly tapped; two such taps fit the design.
             let now = ProcessInfo.processInfo.systemUptime
-            if let down = pairDown, now - down.time < 0.3,
-               pairNow.count == 2,
-               zip(down.points.sorted { $0.x < $1.x }, pairNow.sorted { $0.x < $1.x }).allSatisfy({ simd_length($0 - $1) < Self.slop * 2 }) {
+            if let down = pairDown, now - down.time < 0.3 {
                 if let last = lastPairTap, now - last < 0.45 {
                     lastPairTap = nil
                     pairDown = nil
@@ -167,12 +217,14 @@ final class TouchViewport: MTKView {
             }
             pairDown = nil
             model.endGrab()
-            // The finger left on the glass can keep turning from where it is.
+            // The finger left on the glass can keep turning outside a sketch.
+            // In a sketch wait for a fresh touch before drawing or selecting.
+            guard !model.isSketching else { return }
             if let p = fingers.values.first { downAt = p; moved = true; model.beginOrbit(p) }
             return
         }
         if fingers.isEmpty, model.isSketching {
-            if let t = touches.first { model.sketchUp(at(t), dragged: moved) }
+            if downAt != nil { model.sketchUp(end, dragged: moved, pencil: ending.type == .pencil) }
             downAt = nil
             moved = false
             return
@@ -195,17 +247,48 @@ final class TouchViewport: MTKView {
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-        for t in touches { fingers[t] = nil }
+        guard touches.contains(where: { fingers[$0] != nil }) else { return }
+        fingers.removeAll()
         cancelHold()
         held = false
-        model?.sketchCancel()
+        if model?.isSketching == true { model?.sketchCancel() }
+        else if moved { model?.endDrag() }
+        pairDown = nil
+        lastPairTap = nil
         model?.endGrab()
         model?.navigation.stop()
         downAt = nil
         moved = false
     }
 
+    func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveTap tap: UIPencilInteraction.Tap) {
+        pencilAction(UIPencilInteraction.preferredTapAction, at: tap.hoverPose?.location)
+    }
+
+    func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveSqueeze squeeze: UIPencilInteraction.Squeeze) {
+        guard squeeze.phase == .ended else { return }
+        pencilAction(UIPencilInteraction.preferredSqueezeAction, at: squeeze.hoverPose?.location)
+    }
+
+    func pencilAction(_ action: UIPencilPreferredAction, at point: CGPoint?) {
+        guard fingers.isEmpty, let model, model.pencilCommandsEnabled else { return }
+        switch action {
+        case .showContextualPalette:
+            model.toggleTools(at: point.map { SIMD2(Double($0.x), Double($0.y)) })
+        case .switchPrevious:
+            model.switchToPreviousTool()
+        default:
+            break
+        }
+    }
+
     @objc private func hovered(_ g: UIHoverGestureRecognizer) {
+        guard fingers.isEmpty else { return }
+        if g.allowedTouchTypes.first?.intValue == UITouch.TouchType.pencil.rawValue,
+           !UIPencilInteraction.prefersHoverToolPreview {
+            model?.hover(nil)
+            return
+        }
         let p = g.location(in: self)
         let pt = SIMD2(Double(p.x), Double(p.y))
         switch g.state {

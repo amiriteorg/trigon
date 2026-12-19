@@ -35,7 +35,9 @@ final class ViewportModel: ObservableObject {
     /// The sketch tool's state. Published only when what the panels show changes (the tool, the
     /// shape so far, its settings), not as the finger moves: the cursor and the grid step change
     /// every move and are drawn by the viewport alone.
+    private var previousTool: SketchTool?
     var drawing = SketchDrawing() {
+        didSet { if oldValue.tool != drawing.tool { previousTool = oldValue.tool } }
         willSet { if newValue.shown != drawing.shown { objectWillChange.send() } }
     }
     /// What the sketch's points can snap to, and what the point being drawn snapped to last.
@@ -112,7 +114,7 @@ final class ViewportModel: ObservableObject {
     var onGizmoTurn: ((Double) -> Void)?
     /// The ring being dragged: the finger's angle round its middle on screen as the drag began,
     /// and the turn then.
-    private var turnDrag: (centre: SIMD2<Double>, a0: Double, v0: Double, sign: Double)?
+    private var turnDrag: (centre: SIMD2<Double>, last: Double, travel: Double, v0: Double, sign: Double)?
 
     /// The turn ring as points in the world: a circle about Z, 95 points out on screen (beyond
     /// the axis arrows' tips, so the two are not confused).
@@ -140,7 +142,8 @@ final class ViewportModel: ObservableObject {
     var pullOutlinesProfiles = true
     var pullHandle: PullHandle? { didSet { if pullHandle != oldValue { updateOverlays(); redraw() } } }
     var onPull: ((Double) -> Void)?
-    private var pulling = false
+    /// Keep the initial depth and grab offset stable across preview updates.
+    private var pullDrag: (depth: Double, offset: Double, vertical: (y: Double, scale: Double)?)?
     /// Where finished sketch shapes go: the document runs them in the engine.
     var onCommand: ((String, [String: Any]) -> Void)?
     /// Live interactive sketch drag callbacks (point/curve dragging in Select mode).
@@ -150,7 +153,7 @@ final class ViewportModel: ObservableObject {
     /// Active point/curve drag while dragging with the Select tool.
     private var sketchDrag: SketchDrag?
     private var dragDownScreen: SIMD2<Double>?
-    private var dragInFlight = false
+    private var dragFrame: Task<Void, Never>?
     private var pendingDragTarget: (local: SIMD2<Double>, screen: SIMD2<Double>)?
     /// Active 3D wire vertex drag in a 3D sketch.
     private var wireDrag: (wire: String, index: Int, startWorld: SIMD3<Double>, currentWorld: SIMD3<Double>)?
@@ -303,10 +306,16 @@ final class ViewportModel: ObservableObject {
     /// Shows the sketch being edited; entering one turns the view to face its plane.
     func show(sketch next: SketchInfo?) {
         let entering = sketch == nil && next != nil
+        if entering || next == nil {
+            previousTool = nil
+            ring = nil
+        }
         sketch = next
         // A flat sketch turns the view square to its plane; a 3D sketch keeps the view in space.
         if entering, let next, !next.threeD { face(next) }
         if next == nil {
+            dragFrame?.cancel()
+            dragFrame = nil
             drawing.anchor = nil; drawing.cursor = nil; drawing.through = []; drawing.selected = []; drawn = nil; drawing.points3 = []; drawing.cursor3 = nil
             sketchDrag = nil; dragDownScreen = nil; pendingDragTarget = nil; wireDrag = nil; hoveredSketchEntity = nil; live = nil; snapped = nil
         }
@@ -349,6 +358,23 @@ final class ViewportModel: ObservableObject {
                                     anchor: squares ? drawing.anchor : nil, step: drawing.step)
         snapped = found
         return found.point
+    }
+
+    /// Preserve fine Pencil strokes when grid rounding would erase a line or distort a small shape.
+    private func drawingEndpoint(_ p: SIMD2<Double>, pencil: Bool) -> SIMD2<Double>? {
+        guard let point = sketchPoint(p) else { return nil }
+        guard pencil, let anchor = drawing.anchor, snapped?.kind == .grid else { return point }
+        let rectangle = drawing.tool == .rectangle || drawing.tool == .centerRectangle
+        let collapsedLine = drawing.tool == .line && simd_distance(anchor, point) < 1e-6
+        guard collapsedLine || drawing.tool == .circle || (rectangle && (anchor.x == point.x || anchor.y == point.y)),
+              let raw = sketchPoint(p, grid: false) else { return point }
+        if drawing.tool == .circle {
+            guard simd_distance(anchor, raw) < drawing.step else { return point }
+            // The circle command rounds its radius separately from the endpoint.
+            drawing.step = 0
+        }
+        snapped = SketchSnap(point: raw, kind: .free)
+        return raw
     }
 
     /// Shows the shape's size by the finger at `p` (view points), or nothing.
@@ -425,7 +451,7 @@ final class ViewportModel: ObservableObject {
         sketchMove(p)
     }
 
-    func sketchMove(_ p: SIMD2<Double>) {
+    func sketchMove(_ p: SIMD2<Double>, pencil: Bool = false) {
         if drawing.tool.isThreeD {
             drawing.cursor3 = point3(p)
             updateOverlays()
@@ -435,7 +461,8 @@ final class ViewportModel: ObservableObject {
         if drawing.tool == .select {
             if let w = wireDrag, let renderer {
                 let cam = renderer.camera
-                let (o, d) = cam.ray(through: p, size: size)
+                let target = dragPosition(p, from: w.startWorld, camera: cam)
+                let (o, d) = cam.ray(through: target, size: size)
                 let denom = simd_dot(d, cam.back)
                 if abs(denom) > 1e-9 {
                     let t = simd_dot(w.startWorld - o, cam.back) / denom
@@ -450,13 +477,18 @@ final class ViewportModel: ObservableObject {
             guard var drag = sketchDrag, let s = sketch, let renderer else { return }
             if !drag.moved, let down = dragDownScreen, simd_distance(p, down) <= 4 { return }
             drag.moved = true
-            guard let raw = sketchPoint(p, grid: false) else { return }
             let cam = renderer.camera
+            let target = drag.isPoint ? dragPosition(p, from: s.world(drag.startLocal), camera: cam) : p
+            guard let raw = sketchPoint(target, grid: false) else { return }
             let worldRaw = s.world(raw)
             let mmPerPoint = cam.scale(atDepth: max(cam.depth(of: worldRaw), 1e-6), height: size.y)
             let step = SketchDrawing.gridStep(mmPerPoint: mmPerPoint)
             let targets = drag.isPoint ? SnapTargets(s, excludingPointID: drag.entity) : snapTargets
-            let found = SketchSnap.find(raw, in: targets, tolerance: SketchDrawing.snap * mmPerPoint, anchor: drag.startLocal, step: step)
+            var found = SketchSnap.find(raw, in: targets, tolerance: SketchDrawing.snap * mmPerPoint, anchor: drag.startLocal, step: step)
+            // Preserve a fine Pencil adjustment inside the starting grid cell.
+            if pencil, drag.isPoint, found.kind == .grid, simd_distance(found.point, drag.startLocal) < 1e-9 {
+                found = SketchSnap(point: raw, kind: .free)
+            }
             snapped = found
             drag.snapPointID = (drag.isPoint && found.kind == .point) ? s.pointID(at: found.point, excluding: drag.entity) : nil
             sketchDrag = drag
@@ -467,25 +499,35 @@ final class ViewportModel: ObservableObject {
             return
         }
         if drawing.tool.modifies { return }
-        guard let q = sketchPoint(p) else { return }
+        guard let q = drawingEndpoint(p, pencil: pencil) else { return }
         drawing.cursor = q
         showLive(p)
         updateOverlays()
         redraw()
     }
 
+    /// A fingertip can land beside a vertex. Move it by the finger's travel before snapping.
+    private func dragPosition(_ p: SIMD2<Double>, from vertex: SIMD3<Double>, camera: Camera) -> SIMD2<Double> {
+        #if os(iOS)
+        if let down = dragDownScreen, let start = camera.project(vertex, size: size) {
+            return start + (p - down)
+        }
+        #endif
+        return p
+    }
+
     private func enqueueSketchDrag(to local: SIMD2<Double>, screen: SIMD2<Double>) {
-        if dragInFlight {
+        if dragFrame != nil {
             pendingDragTarget = (local, screen)
             return
         }
         guard let drag = sketchDrag, let onDrag = onSketchDrag else { return }
-        dragInFlight = true
         let params = drag.params(to: local)
-        Task { @MainActor [weak self] in
+        dragFrame = Task { @MainActor [weak self] in
+            guard !Task.isCancelled else { return }
             let reply = await onDrag(params)
-            guard let self else { return }
-            self.dragInFlight = false
+            guard let self, !Task.isCancelled else { return }
+            self.dragFrame = nil
             if var active = self.sketchDrag {
                 if let at = reply.at { active.fromLocal = at }
                 active.reached = reply.reached
@@ -506,14 +548,20 @@ final class ViewportModel: ObservableObject {
 
     /// Cancels an active live sketch drag (e.g. a second finger dropped down to zoom mid-drag).
     func sketchCancel() {
+        if sketchDrag != nil {
+            dragFrame?.cancel()
+            dragFrame = nil
+        }
         wireDrag = nil
         dragDownScreen = nil
         pendingDragTarget = nil
-        guard let drag = sketchDrag else { return }
+        drawing.cancelPreview(startedHere: shapeStartedThisTouch)
+        shapeStartedThisTouch = false
+        let cancelDrag = sketchDrag?.moved == true
         sketchDrag = nil
         live = nil
         snapped = nil
-        if drag.moved {
+        if cancelDrag {
             Task { @MainActor [weak self] in
                 await self?.onSketchDragCancel?()
             }
@@ -524,7 +572,7 @@ final class ViewportModel: ObservableObject {
 
     /// The end of a touch: a drag draws from where it began to here; a tap adds a point, and
     /// a tap on the line's last point ends the line.
-    func sketchUp(_ p: SIMD2<Double>, dragged: Bool) {
+    func sketchUp(_ p: SIMD2<Double>, dragged: Bool, pencil: Bool = false) {
         if drawing.tool.isThreeD {
             // Each tap a point in space: a 3D line's next segment, a 3D spline's next point.
             if let q = point3(p), let command = drawing.add3D(q) { onCommand?(command.name, command.params) }
@@ -586,7 +634,7 @@ final class ViewportModel: ObservableObject {
             redraw()
             return
         }
-        guard let q = sketchPoint(p) else { return }
+        guard let q = drawingEndpoint(p, pencil: pencil && dragged) else { return }
         if drawing.tool.isOneTap {
             // A point, or a line of text, is one tap.
             if let command = drawing.command(to: q) { onCommand?(command.name, command.params) }
@@ -629,6 +677,20 @@ final class ViewportModel: ObservableObject {
             onCommand?(command.name, command.params)
         }
         endShape()
+    }
+
+    /// Step back within a draft without undoing an already committed segment.
+    func backOnePoint() {
+        guard isSketching, drawing.hasDraftPoint else { return }
+        if !drawing.points3.isEmpty { drawing.points3.removeLast() }
+        else if !drawing.through.isEmpty { drawing.through.removeLast() }
+        else { drawing.anchor = nil }
+        drawing.cursor = nil
+        drawing.cursor3 = nil
+        live = nil
+        snapped = nil
+        updateOverlays()
+        redraw()
     }
 
     /// Ends the shape in progress (a line's chain), keeping the tool.
@@ -916,12 +978,32 @@ final class ViewportModel: ObservableObject {
     @Published var holdMenu: HoldMenu?
     /// The command ring, held open on empty space at this point (view points), or nil.
     @Published var ring: SIMD2<Double>?
+    var pencilCommandsEnabled = true
+
+    func toggleTools(at point: SIMD2<Double>? = nil) {
+        guard !previewing, dialogTakes == nil, holdMenu == nil else { return }
+        ring = ring == nil ? (point ?? size / 2) : nil
+    }
+
+    /// An accidental Pencil gesture must never discard a partially drawn shape.
+    func switchToPreviousTool() {
+        guard let sketch, let previousTool, !previousTool.isThreeD || sketch.threeD,
+              drawing.anchor == nil, drawing.points3.isEmpty, drawing.through.isEmpty,
+              ring == nil, sketchDrag == nil, wireDrag == nil else { return }
+        drawing.tool = previousTool
+        endShape()
+    }
 
     /// A finger held still at `p`: lists everything under it, front to back, so what is
     /// hidden behind can be picked (as Select Other does in Fusion). False when nothing is
     /// there, or a sketch is being drawn.
     func hold(_ p: SIMD2<Double>) -> Bool {
         guard let renderer, !isSketching else { return false }
+        #if os(iOS)
+        // Resting on a handle before pulling it must leave the drag available.
+        if grabsHandle(p) || gizmo.compactMap(gizmoHandle).contains(where: { grabs($0, p) }) { return false }
+        if let turn = gizmoTurn, grabsTurn(turn, at: p) { return false }
+        #endif
         let (o, d) = renderer.camera.ray(through: p, size: size)
         var picks = PickStack.under(lastScene?.bodies ?? [], origin: o, direction: d)
         if let takes = dialogTakes { picks = picks.filter { takes($0) || takes($0.wholeBody) } }
@@ -1061,6 +1143,15 @@ final class ViewportModel: ObservableObject {
 
     func hover(_ p: SIMD2<Double>?) {
         guard let renderer else { return }
+        if p == nil, isSketching, sketchDrag == nil, wireDrag == nil {
+            hoveredSketchEntity = nil
+            drawing.cursor = nil
+            drawing.cursor3 = nil
+            live = nil
+            snapped = nil
+            updateOverlays()
+            redraw()
+        }
         // Under a dialog the pointer shows what a tap would give it; else what the filter selects.
         var hit = p.flatMap { pick($0, kinds: dialogTakes == nil ? filter.kinds : [.face, .edge]) }
         if dialogTakes == nil, filter == .body { hit = hit?.wholeBody }
@@ -1121,35 +1212,58 @@ final class ViewportModel: ObservableObject {
 
     /// Whether a finger at `p` is on handle `h`'s arrow (its shaft, or its tip, which is wider).
     private func grabs(_ h: PullHandle, _ p: SIMD2<Double>) -> Bool {
+        handleDistance(h, p) != nil
+    }
+
+    private func handleDistance(_ h: PullHandle, _ p: SIMD2<Double>) -> Double? {
         guard let cam = renderer?.camera,
-              let a = cam.project(h.base, size: size), let b = cam.project(h.tip, size: size) else { return false }
+              let a = cam.project(h.base, size: size), let b = cam.project(h.tip, size: size) else { return nil }
         let d = b - a, l2 = simd_length_squared(d)
         let f = l2 > 0 ? min(max(simd_dot(p - a, d) / l2, 0), 1) : 0
-        return simd_distance(a + d * f, p) <= 26 || simd_distance(b, p) <= 34
+        let distance = simd_distance(a + d * f, p)
+        return distance <= 26 || simd_distance(b, p) <= 34 ? distance : nil
+    }
+
+    private func grabsTurn(_ turn: GizmoTurn, at p: SIMD2<Double>) -> Bool {
+        guard let cam = renderer?.camera else { return false }
+        return turnRing(turn).contains { point in
+            guard let q = cam.project(point, size: size) else { return false }
+            return simd_distance(q, p) <= 22
+        }
     }
 
     func beginDrag(_ p: SIMD2<Double>) {
-        if let cam = renderer?.camera {
+        if !gizmo.isEmpty, let cam = renderer?.camera {
+            let (o, d) = cam.ray(through: p, size: size)
+            var nearest = Double.infinity
             for (i, a) in gizmo.enumerated() {
-                guard let h = gizmoHandle(a), grabs(h, p) else { continue }
-                let (o, d) = cam.ray(through: p, size: size)
-                if let t0 = h.along(rayOrigin: o, direction: d) {
-                    gizmoDrag = (i, h, t0, a.value)
-                    return
-                }
+                guard let h = gizmoHandle(a), let distance = handleDistance(h, p), distance < nearest,
+                      let t0 = h.along(rayOrigin: o, direction: d) else { continue }
+                nearest = distance
+                gizmoDrag = (i, h, t0, a.value)
             }
+            if gizmoDrag != nil { return }
         }
-        if let t = gizmoTurn, let cam = renderer?.camera, let c = cam.project(t.centre, size: size) {
-            let ring = turnRing(t).compactMap { cam.project($0, size: size) }
-            if let nearest = ring.map({ simd_distance($0, p) }).min(), nearest <= 22 {
-                // Seen from below, a turn round +Z goes the other way on screen.
-                let sign = simd_dot(cam.back, simd_normalize(t.axis)) >= 0 ? -1.0 : 1.0
-                turnDrag = (c, atan2(p.y - c.y, p.x - c.x), t.value, sign)
-                return
+        if let t = gizmoTurn, let cam = renderer?.camera, let c = cam.project(t.centre, size: size), grabsTurn(t, at: p) {
+            // Seen from below, a turn round +Z goes the other way on screen.
+            let sign = simd_dot(cam.back, simd_normalize(t.axis)) >= 0 ? -1.0 : 1.0
+            turnDrag = (c, atan2(p.y - c.y, p.x - c.x), 0, t.value, sign)
+            return
+        }
+        if grabsHandle(p), let handle = pullHandle, let cam = renderer?.camera {
+            #if os(iOS)
+            let (o, d) = cam.ray(through: p, size: size)
+            // Near parallel rays cannot measure depth reliably. Lock the gesture to vertical
+            // travel at the initial scale so changes in preview depth never feed back into it.
+            if abs(simd_dot(simd_normalize(d), handle.normal)) > 0.95 {
+                let scale = cam.scale(atDepth: max(cam.depth(of: handle.tip), 1e-6), height: size.y)
+                pullDrag = (handle.distance, 0, (p.y, scale))
+            } else if let start = handle.along(rayOrigin: o, direction: d) {
+                pullDrag = (handle.distance, handle.distance - start, nil)
             }
-        }
-        if grabsHandle(p) {
-            pulling = true
+            #else
+            pullDrag = (handle.distance, 0, nil)
+            #endif
             return
         }
         switch dragMode {
@@ -1160,11 +1274,15 @@ final class ViewportModel: ObservableObject {
         }
     }
 
-    func moveDrag(_ p: SIMD2<Double>) {
-        if let t = turnDrag {
-            var d = atan2(p.y - t.centre.y, p.x - t.centre.x) - t.a0
-            d = remainder(d, 2 * .pi)
-            let degrees = (d * 180 / .pi * t.sign / 5).rounded() * 5
+    func moveDrag(_ p: SIMD2<Double>, pencil: Bool = false) {
+        if var t = turnDrag {
+            // Unwrap each sample so crossing the opposite side of the ring keeps the turn continuous.
+            let angle = atan2(p.y - t.centre.y, p.x - t.centre.x)
+            t.travel += remainder(angle - t.last, 2 * .pi)
+            t.last = angle
+            turnDrag = t
+            let step = pencil ? 1.0 : 5.0
+            let degrees = (t.travel * 180 / .pi * t.sign / step).rounded() * step
             onGizmoTurn?(t.v0 + degrees)
             return
         }
@@ -1172,17 +1290,32 @@ final class ViewportModel: ObservableObject {
             let (o, d) = cam.ray(through: p, size: size)
             guard let t = g.start.along(rayOrigin: o, direction: d) else { return }
             let step = SketchDrawing.gridStep(mmPerPoint: cam.scale(atDepth: max(cam.depth(of: g.start.base), 1e-6), height: size.y))
-            onGizmo?(g.index, g.v0 + PullHandle.snapped(t - g.t0, step: step))
+            let travel = t - g.t0
+            let snapped = PullHandle.snapped(travel, step: step)
+            // A short Pencil stroke can be smaller than half a grid step.
+            onGizmo?(g.index, g.v0 + (pencil && snapped == 0 ? travel : snapped))
             return
         }
-        if pulling {
+        if let pullDrag {
             // The distance where the finger's ray passes nearest the handle's line, on the
             // zoom's grid so it lands on round sizes.
             guard var h = pullHandle, let cam = renderer?.camera else { return }
-            let (o, d) = cam.ray(through: p, size: size)
-            guard let t = h.along(rayOrigin: o, direction: d) else { return }
-            let step = SketchDrawing.gridStep(mmPerPoint: cam.scale(atDepth: max(cam.depth(of: h.tip), 1e-6), height: size.y))
-            let v = PullHandle.dragged(t, step: step)
+            let raw: Double
+            let scale: Double
+            if let vertical = pullDrag.vertical {
+                scale = vertical.scale
+                raw = pullDrag.depth + (vertical.y - p.y) * scale
+            } else {
+                let (o, d) = cam.ray(through: p, size: size)
+                guard let t = h.along(rayOrigin: o, direction: d) else { return }
+                scale = cam.scale(atDepth: max(cam.depth(of: h.tip), 1e-6), height: size.y)
+                raw = t + pullDrag.offset
+            }
+            let step = SketchDrawing.gridStep(mmPerPoint: scale)
+            let snapped = PullHandle.dragged(raw, step: step)
+            // Resume snapping only when it cannot drop back into the fine adjustment range.
+            let nearStart = min(abs(raw - pullDrag.depth), abs(snapped - pullDrag.depth)) <= step / 2
+            let v = pencil && nearStart && abs(raw) > 1e-6 ? raw : snapped
             if v != h.distance {
                 h.distance = v
                 pullHandle = h
@@ -1204,7 +1337,7 @@ final class ViewportModel: ObservableObject {
     func endDrag() {
         if gizmoDrag != nil { gizmoDrag = nil; return }
         if turnDrag != nil { turnDrag = nil; return }
-        if pulling { pulling = false; return }
+        if pullDrag != nil { pullDrag = nil; return }
         if dragStart != nil { dragStart = nil; endGrab() } else { endOrbit() }
     }
 

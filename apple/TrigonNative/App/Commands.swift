@@ -187,6 +187,12 @@ enum Theme {
 
     /// Structural chrome dimensions shared across workspaces.
     enum Layout {
+        /// Keep the desktop ribbon compact and give iPad commands a full finger target.
+        #if os(iOS)
+        static let ribbonButton = CGSize(width: 44, height: 44)
+        #else
+        static let ribbonButton = CGSize(width: 40, height: 36)
+        #endif
         /// One width for every right-hand panel and dialog.
         static let panelWidth: CGFloat = 320
         /// Width of the left-hand Browser panel.
@@ -1401,6 +1407,17 @@ enum CommandPreview {
 /// The press-and-hold command ring (a marking menu, as in Fusion): held on empty space, the
 /// commands used most, round the finger, one tap away.
 enum MarkingMenu {
+    static let tile = CGSize(width: 72, height: 58)
+
+    static func quickSlots(count: Int, at: CGPoint, in size: CGSize) -> [CGPoint] {
+        slots(count: count, at: at, radius: 112, in: size, margin: tile.width / 2 + 4)
+    }
+
+    static func sketchTools(threeD: Bool) -> [SketchTool] {
+        threeD ? [.select, .line3d, .spline3d, .line, .rectangle, .circle] :
+            [.select, .line, .rectangle, .circle, .slot, .spline, .trim, .fillet]
+    }
+
     /// The ring's commands, clockwise from the top.
     static let commands: [ModelCommand] = [.sketch, .extrude, .fillet, .shell, .move, .combine, .box, .hole]
 
@@ -1422,22 +1439,222 @@ enum MarkingMenu {
 struct AssemblyPlacement {
     var offsets = ["0", "0", "0"]
     var flexible = false
+    var untilContact = false
+    var clearance = "0"
+    var turnAxis = 2
+    /// Nil selects the typed angle. Keep that draft while trying the presets.
+    var turnDegrees: Int? = 0
+    var customDegrees = ""
+    /// Offset mode can turn around another origin in the same parent frame.
+    var pivotReference: Occurrence?
+    var usePlacementAxes = false
+    /// Turning and translating may use different frames, both sampled before the edit.
+    var turnInPlacementAxes = false
+    var orientationReference: Occurrence?
 
-    func translation(_ units: LengthUnit) -> [Double]? {
-        let values = offsets.compactMap { text -> Double? in
+    var rotationDegrees: Double? {
+        if let turnDegrees { return [-90, 0, 90, 180].contains(turnDegrees) ? Double(turnDegrees) : nil }
+        let text = customDegrees.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "−", with: "-")
+            .replacingOccurrences(of: Locale.current.decimalSeparator ?? ".", with: ".")
+        guard let value = Double(text), abs(value) < 360 else { return nil }
+        return value
+    }
+    private(set) var absolute = false
+    var alternateCoordinates: [String]?
+
+    /// Switching modes preserves both drafts, including partially typed values.
+    mutating func setAbsolute(_ enabled: Bool, for copy: Occurrence, units: LengthUnit) {
+        guard enabled != absolute, let origin = copy.origin else { return }
+        let previous = offsets
+        offsets = alternateCoordinates ?? (0..<3).map { units.shown(origin[$0]).description }
+        alternateCoordinates = previous
+        absolute = enabled
+    }
+
+    /// Copy a coordinate once, without adding a joint or changing the other two axes.
+    mutating func match(_ axis: Int, of reference: Occurrence, for copy: Occurrence, units: LengthUnit) {
+        guard copy.canMatch(reference), let target = reference.origin, let start = copy.origin,
+              (0..<3).contains(axis) else { return }
+        let value = units.shown(absolute ? target[axis] : target[axis] - start[axis])
+        if value.isFinite { offsets[axis] = value.description }
+    }
+
+    /// Line up the origins along one parent axis, leaving its draft spacing untouched.
+    mutating func align(along axis: Int, with reference: Occurrence, for copy: Occurrence, units: LengthUnit) {
+        guard (0..<3).contains(axis) else { return }
+        for i in 0..<3 where i != axis {
+            match(i, of: reference, for: copy, units: units)
+        }
+    }
+
+    enum Spacing { case halfway, beyond }
+
+    /// Set all three fields together from the line through two placement origins.
+    mutating func space(_ spacing: Spacing, toward reference: Occurrence, from copy: Occurrence, units: LengthUnit) {
+        guard copy.canMatch(reference), let start = copy.origin, let target = reference.origin else { return }
+        let delta = (target - start) * (spacing == .halfway ? 0.5 : 2.0)
+        let values = absolute ? start + delta : delta
+        let shown = (0..<3).map { units.shown(values[$0]) }
+        guard shown.allSatisfy({ $0.isFinite }) else { return }
+        offsets = shown.map { $0.description }
+    }
+
+    /// Fine, standard and coarse steps in the design's display units.
+    static func steps(_ units: LengthUnit) -> [Decimal] {
+        switch units {
+        case .mm: [0.1, 1, 10]
+        case .cm, .inch: [0.01, 0.1, 1]
+        case .m: [0.0001, 0.001, 0.01]
+        }
+    }
+
+    /// Keep repeated taps exact, including the return to a zero offset.
+    func stepped(_ axis: Int, by step: Decimal) -> String? {
+        let text = offsets[axis].trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let value = Double(text), value.isFinite,
+              let start = Decimal(string: text, locale: Locale(identifier: "en_US_POSIX")),
+              Double(start.description) == value else { return nil }
+        let next = start + step
+        guard !next.isNaN, next != start else { return nil }
+        return next.description
+    }
+
+    func clearanceMM(_ units: LengthUnit) -> Double? {
+        guard let value = Double(clearance.trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
+        let mm = units.millimetres(value)
+        return (0...1_000_000).contains(mm) ? mm : nil
+    }
+
+    func translation(_ units: LengthUnit, from origin: SIMD3<Double>? = nil) -> [Double]? {
+        guard offsets.count == 3, !absolute || origin != nil else { return nil }
+        let values = offsets.enumerated().compactMap { i, text -> Double? in
             guard let value = Double(text.trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
-            let mm = units.millimetres(value)
+            var mm = units.millimetres(value)
+            if absolute, let origin {
+                // Untouched axes must stay exactly still after a display-unit round trip.
+                if value == units.shown(origin[i]) { return 0 }
+                mm -= origin[i]
+            }
             return mm.isFinite ? mm : nil
         }
         return values.count == 3 ? values : nil
     }
 
-    func command(_ url: URL, units: LengthUnit, replacing component: Int? = nil) -> (String, [String: Any])? {
+    func parentTranslation(_ units: LengthUnit, for copy: Occurrence) -> [Double]? {
+        guard let delta = translation(units, from: copy.origin) else { return nil }
+        guard usePlacementAxes && !absolute else { return delta }
+        guard let axes = copy.placementAxes else { return nil }
+        let parent = axes * SIMD3(delta[0], delta[1], delta[2])
+        let values = [parent.x, parent.y, parent.z]
+        return values.allSatisfy(\.isFinite) ? values : nil
+    }
+
+    func duplicate(_ copy: Occurrence, units: LengthUnit) -> (String, [String: Any])? {
+        guard copy.component != nil, let delta = parentTranslation(units, for: copy), delta.contains(where: { $0 != 0 }) else { return nil }
+        return ("occurrence.copy", ["occurrence": copy.id, "translate": delta])
+    }
+
+    func command(_ url: URL, units: LengthUnit, replacing component: Int? = nil, occurrence: Int? = nil) -> (String, [String: Any])? {
         guard Interchange.designExtensions.contains(url.pathExtension.lowercased()) else { return nil }
-        if let component { return ("component.relink", ["component": component, "path": url.path]) }
+        if let component {
+            var params: [String: Any] = ["component": component, "path": url.path]
+            if let occurrence { params["occurrence"] = occurrence }
+            return ("component.relink", params)
+        }
+        guard occurrence == nil else { return nil }
         guard let translation = translation(units) else { return nil }
         return ("component.insert_design", ["path": url.path, "structure": true, "reuse": true,
                                              "flexible": flexible, "translate": translation])
+    }
+}
+
+/// Keep the action and selected occurrence together for the lifetime of the offset sheet.
+struct PlacementEdit: Identifiable {
+    enum Action { case move, duplicate }
+    let source: Occurrence
+    let action: Action
+    var id: Int { source.id }
+
+    /// One parent-frame turn about the moving origin. A reflection cannot be matched by rotation.
+    func turnToMatch(_ other: Occurrence) -> simd_quatd? {
+        guard action == .move, source.canMatch(other),
+              let start = source.placementAxes, let target = other.placementAxes else { return nil }
+        let relative = target * start.transpose
+        guard relative.determinant > 0 else { return nil }
+        let turn = simd_quatd(relative).normalized
+        guard simd_length(turn.imag) > 1e-10 else { return nil }
+        return turn.real < 0 ? -turn : turn
+    }
+
+    func command(_ offset: AssemblyPlacement, units: LengthUnit) -> (String, [String: Any])? {
+        switch action {
+        case .duplicate:
+            return offset.duplicate(source, units: units)
+        case .move:
+            guard !source.grounded, source.component != nil,
+                  let delta = offset.parentTranslation(units, for: source) else { return nil }
+            var params: [String: Any] = ["occurrence": source.id, "translate": delta, "space": "local"]
+            if let other = offset.orientationReference {
+                guard !offset.untilContact, let pivot = source.origin, let turn = turnToMatch(other) else { return nil }
+                let axis = turn.axis
+                params["axis"] = [axis.x, axis.y, axis.z]
+                params["origin"] = [pivot.x, pivot.y, pivot.z]
+                params["angle"] = turn.angle
+            } else if let degrees = offset.rotationDegrees, degrees != 0 {
+                guard !offset.untilContact, var pivot = source.origin,
+                      (0...2).contains(offset.turnAxis) else { return nil }
+                if !offset.absolute, let reference = offset.pivotReference {
+                    guard source.canMatch(reference), let origin = reference.origin else { return nil }
+                    pivot = origin
+                }
+                let basis: simd_double3x3
+                if offset.turnInPlacementAxes {
+                    guard let axes = source.placementAxes else { return nil }
+                    basis = axes
+                } else {
+                    basis = matrix_identity_double3x3
+                }
+                let axis = basis[offset.turnAxis]
+                params["axis"] = [axis.x, axis.y, axis.z]
+                params["origin"] = [pivot.x, pivot.y, pivot.z]
+                params["angle"] = degrees * .pi / 180
+            } else if offset.rotationDegrees == nil || !delta.contains(where: { $0 != 0 }) {
+                return nil
+            }
+            if offset.untilContact {
+                guard let clearance = offset.clearanceMM(units) else { return nil }
+                params["until_contact"] = ["clearance": clearance]
+            }
+            return ("occurrence.move", params)
+        }
+    }
+
+    func feedback(_ response: Any?, units: LengthUnit = .mm, untilContact: Bool = false) -> String? {
+        guard action == .move else { return AssemblySource.linkWarnings(response) }
+        guard let result = response as? [String: Any], result["occurrence"] as? Int == source.id else {
+            return "Couldn’t confirm the placement’s new position."
+        }
+        if let warning = result["warning"] as? String { return warning }
+        if result["reverted"] as? Bool == true { return "A joint returned this placement to its previous position." }
+        guard untilContact else { return AssemblySource.linkWarnings(response) }
+        guard let stop = result["until_contact"] as? [String: Any],
+              let travel = stop["travel_mm"] as? Double, travel.isFinite,
+              let unchecked = stop["unchecked"] as? [[String: String]],
+              let overlaps = stop["overlapping_at_start"] as? [[String: String]] else {
+            return "Couldn’t verify contact. Check the placement before continuing."
+        }
+        let distance = units.format(travel)
+        var lines: [String] = []
+        if let pair = stop["stopped_by"] as? [String: String], let body = pair["b"] {
+            lines.append("Moved \(distance). Stopped at \(body).")
+        } else {
+            lines.append("Moved the full \(distance). No checked body stopped the move.")
+        }
+        if !overlaps.isEmpty { lines.append("Existing overlaps did not stop the move. Check interference.") }
+        if !unchecked.isEmpty { lines.append("Contact check incomplete. Unchecked pairs: \(unchecked.count).") }
+        if let warnings = AssemblySource.linkWarnings(response) { lines.append(warnings) }
+        return lines.joined(separator: "\n")
     }
 }
 
@@ -1447,19 +1664,70 @@ struct AssemblySource: Identifiable {
     let path: String
     let status: String
     let needsUpdate: Bool
+    let sourceURL: URL?
+    let movableIDs: Set<Int>?
+    private let current: Bool
+
+    func jointMode(_ placement: Occurrence, movable: Bool) -> [String: Any]? {
+        // Enabling joints rereads the source. Going rigid only needs the embedded design.
+        guard placement.component == id, let movableIDs,
+              movableIDs.contains(placement.id) != movable, !movable || current else { return nil }
+        return ["component": id, "occurrence": placement.id, "flexible": movable]
+    }
 
     static func list(_ response: Any?) -> [Self] {
         let links = (response as? [String: Any])?["links"] as? [[String: Any]] ?? []
         return links.compactMap { link in
             guard link["importer"] == nil, let id = link["component"] as? Int,
                   let name = link["name"] as? String, let path = link["path"] as? String else { return nil }
+            let problem: String?
+            switch link["state"] as? String {
+            case "missing": problem = "Source missing"
+            case "unreadable": problem = "Cannot read source"
+            case "not_allowed": problem = "Access blocked"
+            default: problem = nil
+            }
+            let found = link["found"] as? Bool == true
+            let changed = link["changed"] as? Bool
             let status: String
-            if link["found"] as? Bool != true { status = "Source unavailable. Relink to a saved design." }
-            else if let changed = link["changed"] as? Bool { status = changed ? "Update available" : "Up to date" }
+            if let problem {
+                let reason = link["reason"] as? String ?? ""
+                status = reason.isEmpty ? problem : "\(problem). \(reason)"
+            } else if !found { status = "Source unavailable. Relink to a saved design." }
+            else if let changed { status = changed ? "Update available" : "Up to date" }
             else { status = "Source not checked" }
+
+            // Only use the engine's resolved file. The stored path can be relative to a moved parent.
+            var sourceURL: URL?
+            if problem == nil, found, changed != nil, let file = link["file"] as? String,
+               file.hasPrefix("/"), !file.hasPrefix("//"), !file.contains("\0") {
+                let url = URL(fileURLWithPath: file)
+                if Interchange.designExtensions.contains(url.pathExtension.lowercased()) { sourceURL = url }
+            }
+            let flexible = link["structure"] as? Bool == true ? link["flexible"] as? [Int] : nil
             return Self(id: id, name: name, path: path, status: status,
-                        needsUpdate: link["found"] as? Bool == true && link["changed"] as? Bool == true)
+                        needsUpdate: problem == nil && found && changed == true, sourceURL: sourceURL,
+                        movableIDs: flexible.map { Set($0) }, current: problem == nil && found && changed == false)
         }
+    }
+
+    static func updateIDs(_ sources: [Self], excluding skipped: Set<Int>) -> [Int] {
+        sources.compactMap { $0.needsUpdate && !skipped.contains($0.id) ? $0.id : nil }
+    }
+
+    static func linkWarnings(_ answer: Any?) -> String? {
+        guard let warnings = (answer as? [String: Any])?["warnings"] as? [String], !warnings.isEmpty else { return nil }
+        return warnings.joined(separator: "\n")
+    }
+
+    static func localFeedback(_ response: Any?) -> String {
+        guard let result = response as? [String: Any], let history = result["history"] as? Bool else {
+            return "Couldn’t confirm the link was removed."
+        }
+        var lines = [history ? "Copied the source history into this design." : "Kept the geometry without source history."]
+        lines += result["notices"] as? [String] ?? []
+        lines += result["warnings"] as? [String] ?? []
+        return lines.joined(separator: "\n")
     }
 
     static func updateFeedback(_ response: Any?) -> String {
@@ -1475,16 +1743,48 @@ struct AssemblySource: Identifiable {
     }
 }
 
+/// A BOM refresh and its CSV export must count the same placements.
+struct AssemblyBOMOptions: Equatable {
+    var levels = "flat"
+    var includeSuppressed = false
+
+    func parameters(csv: URL? = nil) -> [String: Any] {
+        var params: [String: Any] = ["levels": levels, "show_suppressed_parts": includeSuppressed]
+        if let csv {
+            params["path"] = csv.path
+            params["format"] = "csv"
+        }
+        return params
+    }
+}
+
 struct AssemblyPart {
+    let item: String
     let name: String
     let quantity: Int
+    let quantityText: String
+
+    private static func total(_ row: [String: Any], count: Int) -> String {
+        if row["quantity_unknown"] as? String == "mixed" { return "Mixed units" }
+        guard let value = row["quantity"] else { return String(count) }
+        guard let amount = value as? NSNumber, amount.doubleValue.isFinite else { return "Invalid quantity" }
+        let number = amount.stringValue
+        let text = number.hasSuffix(".0") ? String(number.dropLast(2)) : number
+        switch row["quantity_unit"] as? String {
+        case "mm": return text + " mm"
+        case "pieces": return text + (amount.doubleValue == 1 ? " piece" : " pieces")
+        default: return "Invalid quantity"
+        }
+    }
 
     static func list(_ response: Any?) -> [Self] {
         let rows = (response as? [String: Any])?["rows"] as? [[String: Any]] ?? []
         return rows.compactMap { row in
             guard let count = row["count"] as? Int, let definition = row["definition"] as? String else { return nil }
             let number = row["part_number"] as? String ?? ""
-            return Self(name: number.isEmpty ? definition : number, quantity: count)
+            let item = row["item"] as? String ?? (row["item"] as? Int).map(String.init) ?? ""
+            return Self(item: item, name: number.isEmpty ? definition : number, quantity: count,
+                        quantityText: total(row, count: count))
         }
     }
 }

@@ -142,9 +142,24 @@ struct Occurrence: Identifiable, Equatable, Sendable {
     let grounded: Bool
     /// The component it places.
     var component: Int?
+    /// The placement origin in its parent's frame, in engine millimetres.
+    var origin: SIMD3<Double>?
+    /// The component whose coordinate frame contains this placement.
+    var parent: Int?
+    /// Unit axes of this placement in its parent frame, before any draft turn.
+    var placementAxes: simd_double3x3?
+
+    func canMatch(_ other: Occurrence) -> Bool {
+        parent != nil && parent == other.parent && id != other.id && origin != nil && other.origin != nil
+    }
 
     /// Grounds it, or frees it again.
     var groundCommand: (String, [String: Any]) { ("occurrence.ground", ["occurrence": name, "grounded": !grounded]) }
+
+    /// Linked copies share a source. Address just the selected placement by ID.
+    var placementGroundCommand: (String, [String: Any]) {
+        ("occurrence.ground", ["occurrence": id, "grounded": !grounded])
+    }
 
     /// Deletes its component and the bodies in it, as one undo step; nil without a component.
     var deleteCommand: (String, [String: Any])? { component.map { ("trigon.delete_component", ["component": $0]) } }
@@ -155,9 +170,27 @@ struct Occurrence: Identifiable, Equatable, Sendable {
     /// Every occurrence in `component.list`'s answer, nested ones too, in order, each once.
     static func all(_ json: [String: Any]) -> [Occurrence] {
         var seen = Set<Int>()
-        return (json["components"] as? [[String: Any]] ?? []).flatMap { ($0["children"] as? [[String: Any]]) ?? [] }.compactMap { o in
+        let components = json["components"] as? [[String: Any]] ?? []
+        return components.flatMap { component in
+            (component["children"] as? [[String: Any]] ?? []).map { (component["id"] as? Int, $0) }
+        }.compactMap { parent, o in
             guard let id = (o["id"] as? NSNumber)?.intValue, let name = o["name"] as? String, seen.insert(id).inserted else { return nil }
-            return Occurrence(id: id, name: name, grounded: o["grounded"] as? Bool ?? false, component: (o["component"] as? NSNumber)?.intValue)
+            var copy = Occurrence(id: id, name: name, grounded: o["grounded"] as? Bool ?? false, component: (o["component"] as? NSNumber)?.intValue)
+            copy.parent = parent
+            if let transform = o["transform"] as? [[Double]], transform.count == 4,
+               transform.allSatisfy({ $0.count == 4 && $0.allSatisfy(\.isFinite) }), transform[3][3] == 1 {
+                let t = transform[3]
+                copy.origin = SIMD3(t[0], t[1], t[2])
+                let axes = transform.prefix(3).map { SIMD3($0[0], $0[1], $0[2]) }
+                let basis = simd_double3x3(columns: (axes[0], axes[1], axes[2]))
+                // A scaled or sheared transform would change the distance the user entered.
+                let error = basis.transpose * basis - matrix_identity_double3x3
+                if transform.prefix(3).allSatisfy({ $0[3] == 0 }),
+                   (0..<3).allSatisfy({ simd_length(error[$0]) < 1e-8 }) {
+                    copy.placementAxes = basis
+                }
+            }
+            return copy
         }
     }
 }
