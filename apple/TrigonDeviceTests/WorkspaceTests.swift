@@ -81,5 +81,17 @@ final class WorkspaceTests: XCTestCase {
         let placements = Occurrence.all(try XCTUnwrap(after as? [String: Any]))
         XCTAssertEqual(placements.first { $0.id == first }?.grounded, true)
         XCTAssertEqual(placements.first { $0.id == second }?.grounded, false)
+
+        // Undo the stop, then use three coarse steps to approach it again from 50 mm.
+        try await parent.execute("edit.undo")
+        let sibling = try XCTUnwrap(placements.first { $0.id == second })
+        var offset = AssemblyPlacement(untilContact: true, clearance: "2")
+        let coarse = try XCTUnwrap(AssemblyPlacement.steps(.mm).last)
+        for _ in 0..<3 { offset.offsets[0] = try XCTUnwrap(offset.stepped(0, by: -coarse)) }
+        let edit = PlacementEdit(source: sibling, action: .move)
+        let (command, params) = try XCTUnwrap(edit.command(offset, units: .mm))
+        let repeated = try await parent.execute(command, params)
+        let again = try XCTUnwrap((repeated as? [String: Any])?["until_contact"] as? [String: Any])
+        XCTAssertEqual(try XCTUnwrap(again["travel_mm"] as? Double), 28, accuracy: 0.01)
     }
 }

@@ -2445,6 +2445,24 @@ private struct PlacementOffsetSheet: View {
     let apply: (AssemblyPlacement) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var offset = AssemblyPlacement()
+    #if os(iOS)
+    @State private var stepIndex = 1
+
+    private func stepButton(_ i: Int, label: String, forward: Bool) -> some View {
+        let step = AssemblyPlacement.steps(units)[stepIndex]
+        let next = offset.stepped(i, by: forward ? step : -step)
+        return Button {
+            axis = nil
+            if let next { offset.offsets[i] = next }
+        } label: {
+            Image(systemName: forward ? "plus" : "minus")
+                .frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .disabled(next == nil)
+        .accessibilityLabel("\(forward ? "Increase" : "Decrease") \(label) by \(step.description) \(units.symbol)")
+    }
+    #endif
     @FocusState private var axis: Int?
 
     var body: some View {
@@ -2480,6 +2498,14 @@ private struct PlacementOffsetSheet: View {
                     }
                 }
                 Section(offset.untilContact ? "Maximum offset (\(units.symbol))" : "Offset (\(units.symbol))") {
+                    #if os(iOS)
+                    Picker("Step size", selection: $stepIndex) {
+                        ForEach(Array(AssemblyPlacement.steps(units).enumerated()), id: \.offset) { index, step in
+                            Text("\(step.description) \(units.symbol)").tag(index)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    #endif
                     ForEach(0..<3, id: \.self) { i in
                         let label = ["X", "Y", "Z"][i]
                         LabeledContent(label) {
@@ -2491,6 +2517,12 @@ private struct PlacementOffsetSheet: View {
                                 .keyboardType(.numbersAndPunctuation)
                                 .frame(minHeight: 44)
                                 #endif
+                            #if os(iOS)
+                            HStack(spacing: Theme.Space.xxs) {
+                                stepButton(i, label: label, forward: false)
+                                stepButton(i, label: label, forward: true)
+                            }
+                            #endif
                         }
                     }
                     if offset.translation(units) == nil {
