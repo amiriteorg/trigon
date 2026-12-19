@@ -187,7 +187,8 @@ struct ContentView: View {
                            tabGroups: ribbonActions,
                            sketching: viewport.isSketching, threeD: viewport.sketch?.threeD ?? false,
                            tool: $viewport.drawing.tool, search: search, clearSearch: { search = "" }, run: open,
-                           finishSketch: { run("sketch.finish") }, endShape: { viewport.endShape() })
+                           finishSketch: { run("sketch.finish") }, endShape: { viewport.endShape() },
+                           showTools: { viewport.toggleTools() })
                         .padding(.horizontal, Theme.Space.xs)
                 }
                 .background { TopBarGlass().ignoresSafeArea(edges: .top) }
@@ -362,7 +363,11 @@ struct ContentView: View {
         .onChange(of: quality) { liveTracer.invalidate() }
         .onChange(of: document.construction, initial: true) { viewport.construction = document.construction }
         // In Render the viewport is the studio: the scene's lighting and background, live.
-        .onChange(of: workspace, initial: true) { syncStudio() }
+        .onChange(of: workspace, initial: true) {
+            viewport.pencilCommandsEnabled = workspace == .design
+            viewport.ring = nil
+            syncStudio()
+        }
         .onChange(of: document.looks.scene) { syncStudio() }
         .onChange(of: document.sketch) { viewport.show(sketch: document.sketch) }
         .onChange(of: document.shownSketches) { viewport.shownSketches = document.shownSketches }
@@ -2319,28 +2324,43 @@ struct CommandRing: View {
     var body: some View {
         GeometryReader { geo in
             if let at = viewport.ring {
+                let tools = MarkingMenu.sketchTools(threeD: viewport.sketch?.threeD == true)
                 let commands = MarkingMenu.commands
-                let slots = MarkingMenu.slots(count: commands.count, at: CGPoint(x: at.x, y: at.y), radius: 112, in: geo.size)
+                let sketching = viewport.isSketching
+                let count = sketching ? tools.count : commands.count
+                let slots = MarkingMenu.quickSlots(count: count, at: CGPoint(x: at.x, y: at.y), in: geo.size)
                 ZStack(alignment: .topLeading) {
                     Color.black.opacity(0.18)
                         .contentShape(Rectangle())
                         .onTapGesture { viewport.ring = nil }
-                    ForEach(Array(commands.enumerated()), id: \.offset) { i, c in
+                    ForEach(0..<count, id: \.self) { i in
+                        let tool = sketching ? tools[i] : nil
+                        let name = tool?.rawValue ?? commands[i].rawValue
+                        let selected = tool == viewport.drawing.tool
                         Button {
                             viewport.ring = nil
-                            open(c)
+                            if let tool {
+                                if !selected {
+                                    viewport.drawing.tool = tool
+                                    viewport.endShape()
+                                }
+                            } else {
+                                open(commands[i])
+                            }
                         } label: {
                             VStack(spacing: Theme.Space.xxs) {
-                                SCIcon(name: c.spec.icon, size: Theme.Icon.tile)
-                                Text(c.rawValue).font(Theme.font(.caption, weight: .medium)).lineLimit(1).fixedSize()
+                                SCIcon(name: tool?.icon ?? commands[i].spec.icon, size: Theme.Icon.tile)
+                                Text(name).font(Theme.font(.caption, weight: .medium)).lineLimit(1).minimumScaleFactor(0.75)
                             }
-                            .frame(width: 66, height: 58)
+                            .frame(width: MarkingMenu.tile.width, height: MarkingMenu.tile.height)
+                            .background(selected ? Theme.text.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: Theme.controlRadius))
                             .glassPane(Theme.controlRadius)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(RibbonButtonStyle())
                         .position(slots[i])
-                        .accessibilityLabel(c.rawValue)
+                        .accessibilityLabel(name)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
                     }
                 }
                 .transition(Theme.Motion.menuTransition(reduceMotion: reduceMotion))

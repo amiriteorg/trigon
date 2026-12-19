@@ -316,32 +316,25 @@ struct Ribbon: View {
     var run: (ModelCommand) -> Void
     var finishSketch: () -> Void
     var endShape: () -> Void
+    var showTools: () -> Void
 
     var body: some View {
         HStack(alignment: .top, spacing: Theme.Space.none) {
-            Menu {
-                ForEach(Workspace.allCases) { w in
-                    Button { workspace = w } label: {
-                        Label { Text(w.available ? w.rawValue : "\(w.rawValue) (coming)") } icon: { Image(w.icon) }
-                    }
-                    .disabled(!w.available || sketching)
+            #if os(iOS)
+            if sketching {
+                // Both actions stay reachable when the long tool strip scrolls.
+                HStack(spacing: Theme.Space.xs) {
+                    quickToolsButton
+                    finishButton
                 }
-            } label: {
-                VStack(spacing: Theme.Space.xxs) {
-                    SCIcon(name: workspace.icon, size: Theme.Icon.ribbon)
-                    HStack(spacing: Theme.Space.xxs) {
-                        Text(workspace.rawValue.uppercased()).font(Theme.font(.caption, weight: .semibold)).tracking(0.6)
-                        Image(systemName: "chevron.down").font(Theme.font(.micro, weight: .bold))
-                    }
-                    Text("workspace").font(Theme.font(.footnote)).foregroundStyle(Theme.dim)
-                }
-                .foregroundStyle(Theme.text)
-                .frame(width: 96, height: 78)
-                .contentShape(Rectangle())
+                .frame(height: 78)
+                .overlay(alignment: .trailing) { Rectangle().fill(Theme.border).frame(width: 1).padding(.vertical, Theme.Space.md) }
+            } else {
+                workspaceMenu
             }
-            .menuIndicator(.hidden)
-            .buttonStyle(.plain)
-            .overlay(alignment: .trailing) { Rectangle().fill(Theme.border).frame(width: 1).padding(.vertical, Theme.Space.md) }
+            #else
+            workspaceMenu
+            #endif
             VStack(alignment: .leading, spacing: Theme.Space.none) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     if workspace == .design {
@@ -361,6 +354,47 @@ struct Ribbon: View {
             }
         }
         .foregroundStyle(Theme.text)
+    }
+
+    #if os(iOS)
+    private var quickToolsButton: some View {
+        VStack(spacing: Theme.Space.xxs) {
+            Button(action: showTools) {
+                Image(systemName: "circle.grid.3x3")
+                    .font(Theme.font(.display))
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .accessibilityLabel("Quick sketch tools")
+            .buttonStyle(RibbonButtonStyle())
+            SectionCaption("TOOLS").padding(.vertical, Theme.Space.xxs)
+        }
+    }
+    #endif
+
+    private var workspaceMenu: some View {
+        Menu {
+            ForEach(Workspace.allCases) { w in
+                Button { workspace = w } label: {
+                    Label { Text(w.available ? w.rawValue : "\(w.rawValue) (coming)") } icon: { Image(w.icon) }
+                }
+                .disabled(!w.available || sketching)
+            }
+        } label: {
+            VStack(spacing: Theme.Space.xxs) {
+                SCIcon(name: workspace.icon, size: Theme.Icon.ribbon)
+                HStack(spacing: Theme.Space.xxs) {
+                    Text(workspace.rawValue.uppercased()).font(Theme.font(.caption, weight: .semibold)).tracking(0.6)
+                    Image(systemName: "chevron.down").font(Theme.font(.micro, weight: .bold))
+                }
+                Text("workspace").font(Theme.font(.footnote)).foregroundStyle(Theme.dim)
+            }
+            .foregroundStyle(Theme.text)
+            .frame(width: 96, height: 78)
+            .contentShape(Rectangle())
+        }
+        .menuIndicator(.hidden)
+        .buttonStyle(.plain)
+        .overlay(alignment: .trailing) { Rectangle().fill(Theme.border).frame(width: 1).padding(.vertical, Theme.Space.md) }
     }
 
     private static let solidCreate: [ModelCommand] = [.sketch, .sketch3d, .extrude, .revolve, .sweep, .loft, .hole, .box, .cylinder, .sphere, .torus, .thread, .emboss, .rib, .web, .coil, .pattern, .mirror]
@@ -454,6 +488,12 @@ struct Ribbon: View {
     @ViewBuilder private var sketchGroups: some View {
         sketchGroup("CREATE", [SketchTool.select] + SketchTool.tools(threeD: threeD).filter { $0 != .select && !$0.modifies })
         sketchGroup("MODIFY", SketchTool.allCases.filter(\.modifies))
+        #if os(macOS)
+        finishButton
+        #endif
+    }
+
+    private var finishButton: some View {
         VStack(spacing: Theme.Space.xxs) {
             Button(action: finishSketch) {
                 SCIcon(name: "tg_finish", size: Theme.Icon.ribbon).frame(width: 44, height: Theme.Layout.ribbonButton.height).contentShape(Rectangle())

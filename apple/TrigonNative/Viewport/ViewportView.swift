@@ -30,7 +30,7 @@ extension ViewportView: UIViewRepresentable {
 /// Fingers move the design directly: one turns it about the point touched, two grab it (drag,
 /// spread and twist at once). A finger that barely moves taps, and picks what it touched. The
 /// pencil taps too; a trackpad's pointer hovers.
-final class TouchViewport: MTKView {
+final class TouchViewport: MTKView, UIPencilInteractionDelegate {
     weak var model: ViewportModel?
     private var fingers: [UITouch: SIMD2<Double>] = [:]
     private var downAt: SIMD2<Double>?
@@ -76,7 +76,12 @@ final class TouchViewport: MTKView {
         isAccessibilityElement = true
         accessibilityLabel = "Model"
         accessibilityTraits = .allowsDirectInteraction
-        addGestureRecognizer(UIHoverGestureRecognizer(target: self, action: #selector(hovered(_:))))
+        addInteraction(UIPencilInteraction(delegate: self))
+        for type in [UITouch.TouchType.pencil, .indirectPointer] {
+            let hover = UIHoverGestureRecognizer(target: self, action: #selector(hovered(_:)))
+            hover.allowedTouchTypes = [NSNumber(value: type.rawValue)]
+            addGestureRecognizer(hover)
+        }
     }
     required init(coder: NSCoder) { super.init(coder: coder) }
 
@@ -250,7 +255,34 @@ final class TouchViewport: MTKView {
         moved = false
     }
 
+    func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveTap tap: UIPencilInteraction.Tap) {
+        pencilAction(UIPencilInteraction.preferredTapAction, at: tap.hoverPose?.location)
+    }
+
+    func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveSqueeze squeeze: UIPencilInteraction.Squeeze) {
+        guard squeeze.phase == .ended else { return }
+        pencilAction(UIPencilInteraction.preferredSqueezeAction, at: squeeze.hoverPose?.location)
+    }
+
+    func pencilAction(_ action: UIPencilPreferredAction, at point: CGPoint?) {
+        guard fingers.isEmpty, let model, model.pencilCommandsEnabled else { return }
+        switch action {
+        case .showContextualPalette:
+            model.toggleTools(at: point.map { SIMD2(Double($0.x), Double($0.y)) })
+        case .switchPrevious:
+            model.switchToPreviousTool()
+        default:
+            break
+        }
+    }
+
     @objc private func hovered(_ g: UIHoverGestureRecognizer) {
+        guard fingers.isEmpty else { return }
+        if g.allowedTouchTypes.first?.intValue == UITouch.TouchType.pencil.rawValue,
+           !UIPencilInteraction.prefersHoverToolPreview {
+            model?.hover(nil)
+            return
+        }
         let p = g.location(in: self)
         let pt = SIMD2(Double(p.x), Double(p.y))
         switch g.state {

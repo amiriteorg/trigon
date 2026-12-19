@@ -35,7 +35,9 @@ final class ViewportModel: ObservableObject {
     /// The sketch tool's state. Published only when what the panels show changes (the tool, the
     /// shape so far, its settings), not as the finger moves: the cursor and the grid step change
     /// every move and are drawn by the viewport alone.
+    private var previousTool: SketchTool?
     var drawing = SketchDrawing() {
+        didSet { if oldValue.tool != drawing.tool { previousTool = oldValue.tool } }
         willSet { if newValue.shown != drawing.shown { objectWillChange.send() } }
     }
     /// What the sketch's points can snap to, and what the point being drawn snapped to last.
@@ -304,6 +306,10 @@ final class ViewportModel: ObservableObject {
     /// Shows the sketch being edited; entering one turns the view to face its plane.
     func show(sketch next: SketchInfo?) {
         let entering = sketch == nil && next != nil
+        if entering || next == nil {
+            previousTool = nil
+            ring = nil
+        }
         sketch = next
         // A flat sketch turns the view square to its plane; a 3D sketch keeps the view in space.
         if entering, let next, !next.threeD { face(next) }
@@ -958,6 +964,21 @@ final class ViewportModel: ObservableObject {
     @Published var holdMenu: HoldMenu?
     /// The command ring, held open on empty space at this point (view points), or nil.
     @Published var ring: SIMD2<Double>?
+    var pencilCommandsEnabled = true
+
+    func toggleTools(at point: SIMD2<Double>? = nil) {
+        guard !previewing, dialogTakes == nil, holdMenu == nil else { return }
+        ring = ring == nil ? (point ?? size / 2) : nil
+    }
+
+    /// An accidental Pencil gesture must never discard a partially drawn shape.
+    func switchToPreviousTool() {
+        guard let sketch, let previousTool, !previousTool.isThreeD || sketch.threeD,
+              drawing.anchor == nil, drawing.points3.isEmpty, drawing.through.isEmpty,
+              ring == nil, sketchDrag == nil, wireDrag == nil else { return }
+        drawing.tool = previousTool
+        endShape()
+    }
 
     /// A finger held still at `p`: lists everything under it, front to back, so what is
     /// hidden behind can be picked (as Select Other does in Fusion). False when nothing is
@@ -1108,6 +1129,15 @@ final class ViewportModel: ObservableObject {
 
     func hover(_ p: SIMD2<Double>?) {
         guard let renderer else { return }
+        if p == nil, isSketching, sketchDrag == nil, wireDrag == nil {
+            hoveredSketchEntity = nil
+            drawing.cursor = nil
+            drawing.cursor3 = nil
+            live = nil
+            snapped = nil
+            updateOverlays()
+            redraw()
+        }
         // Under a dialog the pointer shows what a tap would give it; else what the filter selects.
         var hit = p.flatMap { pick($0, kinds: dialogTakes == nil ? filter.kinds : [.face, .edge]) }
         if dialogTakes == nil, filter == .body { hit = hit?.wholeBody }
