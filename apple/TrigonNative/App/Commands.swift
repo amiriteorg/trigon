@@ -1450,6 +1450,7 @@ struct AssemblyPlacement {
     var usePlacementAxes = false
     /// Turning and translating may use different frames, both sampled before the edit.
     var turnInPlacementAxes = false
+    var orientationReference: Occurrence?
 
     var rotationDegrees: Double? {
         if let turnDegrees { return [-90, 0, 90, 180].contains(turnDegrees) ? Double(turnDegrees) : nil }
@@ -1575,16 +1576,32 @@ struct PlacementEdit: Identifiable {
     let action: Action
     var id: Int { source.id }
 
+    /// One parent-frame turn about the moving origin. A reflection cannot be matched by rotation.
+    func turnToMatch(_ other: Occurrence) -> simd_quatd? {
+        guard action == .move, source.canMatch(other),
+              let start = source.placementAxes, let target = other.placementAxes else { return nil }
+        let relative = target * start.transpose
+        guard relative.determinant > 0 else { return nil }
+        let turn = simd_quatd(relative).normalized
+        guard simd_length(turn.imag) > 1e-10 else { return nil }
+        return turn.real < 0 ? -turn : turn
+    }
+
     func command(_ offset: AssemblyPlacement, units: LengthUnit) -> (String, [String: Any])? {
         switch action {
         case .duplicate:
             return offset.duplicate(source, units: units)
         case .move:
             guard !source.grounded, source.component != nil,
-                  let delta = offset.parentTranslation(units, for: source), let degrees = offset.rotationDegrees,
-                  degrees != 0 || delta.contains(where: { $0 != 0 }) else { return nil }
+                  let delta = offset.parentTranslation(units, for: source) else { return nil }
             var params: [String: Any] = ["occurrence": source.id, "translate": delta, "space": "local"]
-            if degrees != 0 {
+            if let other = offset.orientationReference {
+                guard !offset.untilContact, let pivot = source.origin, let turn = turnToMatch(other) else { return nil }
+                let axis = turn.axis
+                params["axis"] = [axis.x, axis.y, axis.z]
+                params["origin"] = [pivot.x, pivot.y, pivot.z]
+                params["angle"] = turn.angle
+            } else if let degrees = offset.rotationDegrees, degrees != 0 {
                 guard !offset.untilContact, var pivot = source.origin,
                       (0...2).contains(offset.turnAxis) else { return nil }
                 if !offset.absolute, let reference = offset.pivotReference {
@@ -1602,6 +1619,8 @@ struct PlacementEdit: Identifiable {
                 params["axis"] = [axis.x, axis.y, axis.z]
                 params["origin"] = [pivot.x, pivot.y, pivot.z]
                 params["angle"] = degrees * .pi / 180
+            } else if offset.rotationDegrees == nil || !delta.contains(where: { $0 != 0 }) {
+                return nil
             }
             if offset.untilContact {
                 guard let clearance = offset.clearanceMM(units) else { return nil }

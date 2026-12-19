@@ -248,6 +248,7 @@ struct SketchDrawing {
     /// finger is in space.
     var points3: [SIMD3<Double>] = []
     var cursor3: SIMD3<Double>?
+    var hasDraftPoint: Bool { anchor != nil || !points3.isEmpty || !through.isEmpty }
 
     /// A second finger can take over before the first one has placed its point.
     /// Keep earlier taps in a line chain, arc or spline, but discard this preview.

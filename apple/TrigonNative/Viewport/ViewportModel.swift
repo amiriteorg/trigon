@@ -143,7 +143,7 @@ final class ViewportModel: ObservableObject {
     var pullHandle: PullHandle? { didSet { if pullHandle != oldValue { updateOverlays(); redraw() } } }
     var onPull: ((Double) -> Void)?
     /// Keep the initial depth and grab offset stable across preview updates.
-    private var pullDrag: (depth: Double, offset: Double)?
+    private var pullDrag: (depth: Double, offset: Double, vertical: (y: Double, scale: Double)?)?
     /// Where finished sketch shapes go: the document runs them in the engine.
     var onCommand: ((String, [String: Any]) -> Void)?
     /// Live interactive sketch drag callbacks (point/curve dragging in Select mode).
@@ -677,6 +677,20 @@ final class ViewportModel: ObservableObject {
             onCommand?(command.name, command.params)
         }
         endShape()
+    }
+
+    /// Step back within a draft without undoing an already committed segment.
+    func backOnePoint() {
+        guard isSketching, drawing.hasDraftPoint else { return }
+        if !drawing.points3.isEmpty { drawing.points3.removeLast() }
+        else if !drawing.through.isEmpty { drawing.through.removeLast() }
+        else { drawing.anchor = nil }
+        drawing.cursor = nil
+        drawing.cursor3 = nil
+        live = nil
+        snapped = nil
+        updateOverlays()
+        redraw()
     }
 
     /// Ends the shape in progress (a line's chain), keeping the tool.
@@ -1239,9 +1253,16 @@ final class ViewportModel: ObservableObject {
         if grabsHandle(p), let handle = pullHandle, let cam = renderer?.camera {
             #if os(iOS)
             let (o, d) = cam.ray(through: p, size: size)
-            pullDrag = (handle.distance, handle.distance - (handle.along(rayOrigin: o, direction: d) ?? handle.distance))
+            // Near parallel rays cannot measure depth reliably. Lock the gesture to vertical
+            // travel at the initial scale so changes in preview depth never feed back into it.
+            if abs(simd_dot(simd_normalize(d), handle.normal)) > 0.95 {
+                let scale = cam.scale(atDepth: max(cam.depth(of: handle.tip), 1e-6), height: size.y)
+                pullDrag = (handle.distance, 0, (p.y, scale))
+            } else if let start = handle.along(rayOrigin: o, direction: d) {
+                pullDrag = (handle.distance, handle.distance - start, nil)
+            }
             #else
-            pullDrag = (handle.distance, 0)
+            pullDrag = (handle.distance, 0, nil)
             #endif
             return
         }
@@ -1279,10 +1300,18 @@ final class ViewportModel: ObservableObject {
             // The distance where the finger's ray passes nearest the handle's line, on the
             // zoom's grid so it lands on round sizes.
             guard var h = pullHandle, let cam = renderer?.camera else { return }
-            let (o, d) = cam.ray(through: p, size: size)
-            guard let t = h.along(rayOrigin: o, direction: d) else { return }
-            let step = SketchDrawing.gridStep(mmPerPoint: cam.scale(atDepth: max(cam.depth(of: h.tip), 1e-6), height: size.y))
-            let raw = t + pullDrag.offset
+            let raw: Double
+            let scale: Double
+            if let vertical = pullDrag.vertical {
+                scale = vertical.scale
+                raw = pullDrag.depth + (vertical.y - p.y) * scale
+            } else {
+                let (o, d) = cam.ray(through: p, size: size)
+                guard let t = h.along(rayOrigin: o, direction: d) else { return }
+                scale = cam.scale(atDepth: max(cam.depth(of: h.tip), 1e-6), height: size.y)
+                raw = t + pullDrag.offset
+            }
+            let step = SketchDrawing.gridStep(mmPerPoint: scale)
             let snapped = PullHandle.dragged(raw, step: step)
             // Resume snapping only when it cannot drop back into the fine adjustment range.
             let nearStart = min(abs(raw - pullDrag.depth), abs(snapped - pullDrag.depth)) <= step / 2
