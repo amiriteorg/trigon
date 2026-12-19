@@ -467,6 +467,31 @@ final class TouchTests: XCTestCase {
     }
 
     @MainActor
+    func testPencilTurnsBySingleDegreesAndFingerKeepsFiveDegreeSteps() throws {
+        let view = TouchViewport(frame: CGRect(x: 0, y: 0, width: 1024, height: 768),
+                                 device: try XCTUnwrap(MTLCreateSystemDefaultDevice()))
+        let model = ViewportModel()
+        view.model = model
+        view.isPaused = true
+        let renderer = try XCTUnwrap(model.attach(view))
+        view.delegate = renderer
+        let cam = renderer.camera
+        model.gizmoTurn = .init(centre: cam.focus, value: 10, axis: cam.back)
+        var angles: [Double] = []
+        model.onGizmoTurn = { angles.append($0) }
+        for input in [UITouch.TouchType.pencil, .direct] {
+            let touch = SampleTouch()
+            touch.input = input
+            touch.point = CGPoint(x: 607, y: 384)
+            view.touchesBegan([touch], with: nil)
+            let a = 4 * Double.pi / 180
+            touch.point = CGPoint(x: 512 + 95 * cos(a), y: 384 - 95 * sin(a))
+            view.touchesEnded([touch], with: nil)
+        }
+        XCTAssertEqual(angles, [14, 15])
+    }
+
+    @MainActor
     func testRotationRingContinuesPastHalfATurnAndReverses() throws {
         let view = TouchViewport(frame: CGRect(x: 0, y: 0, width: 1024, height: 768),
                                  device: try XCTUnwrap(MTLCreateSystemDefaultDevice()))

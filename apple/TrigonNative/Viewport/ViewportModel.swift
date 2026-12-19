@@ -1230,7 +1230,8 @@ final class ViewportModel: ObservableObject {
             t.travel += remainder(angle - t.last, 2 * .pi)
             t.last = angle
             turnDrag = t
-            let degrees = (t.travel * 180 / .pi * t.sign / 5).rounded() * 5
+            let step = pencil ? 1.0 : 5.0
+            let degrees = (t.travel * 180 / .pi * t.sign / step).rounded() * step
             onGizmoTurn?(t.v0 + degrees)
             return
         }
