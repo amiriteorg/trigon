@@ -1150,6 +1150,41 @@ extension CommandTests {
         }
     }
 
+    func testContactMoveConvertsClearanceAndKeepsTheTravelLimit() throws {
+        let copy = Occurrence(id: 5, name: "Arm", grounded: false, component: 7)
+        let move = PlacementEdit(source: copy, action: .move)
+        var offset = AssemblyPlacement(offsets: ["-2", "0", "0"], untilContact: true, clearance: "0.5")
+        let (command, args) = try XCTUnwrap(move.command(offset, units: .inch))
+        XCTAssertEqual(command, "occurrence.move")
+        XCTAssertEqual(args["translate"] as? [Double], [-50.8, 0, 0])
+        XCTAssertEqual(args["until_contact"] as? [String: Double], ["clearance": 12.7])
+        XCTAssertNil(PlacementEdit(source: copy, action: .duplicate).command(offset, units: .inch)?.1["until_contact"])
+        for bad in ["-1", "inf", "NaN", "", "1001"] {
+            offset.clearance = bad
+            XCTAssertNil(move.command(offset, units: .m))
+        }
+        offset.untilContact = false
+        XCTAssertNil(try XCTUnwrap(move.command(offset, units: .mm)).1["until_contact"])
+    }
+
+    func testContactMoveReportsStopsAndIncompleteChecks() throws {
+        let edit = PlacementEdit(source: Occurrence(id: 5, name: "Plate", grounded: false, component: 7), action: .move)
+        let pair = ["a": "Plate", "b": "Wall"]
+        var stop: [String: Any] = ["travel_mm": 25.4, "stopped_by": pair, "overlapping_at_start": [], "unchecked": []]
+        func feedback() throws -> String {
+            try XCTUnwrap(edit.feedback(["occurrence": 5, "until_contact": stop], units: .inch, untilContact: true))
+        }
+        XCTAssertEqual(try feedback(), "Moved 1 in. Stopped at Wall.")
+        stop["stopped_by"] = NSNull()
+        stop["unchecked"] = [pair]
+        stop["overlapping_at_start"] = [pair]
+        let report = try feedback()
+        XCTAssertTrue(report.contains("full 1 in"))
+        XCTAssertTrue(report.contains("Existing overlaps"))
+        XCTAssertTrue(report.contains("incomplete"))
+        XCTAssertTrue(edit.feedback(["occurrence": 5], untilContact: true)?.contains("verify contact") == true)
+    }
+
     func testMovePlacementReportsJointReversion() {
         let edit = PlacementEdit(source: Occurrence(id: 5, name: "Arm", grounded: false, component: 7), action: .move)
         XCTAssertNil(edit.feedback(["occurrence": 5]))

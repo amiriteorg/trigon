@@ -1,13 +1,23 @@
 # Engine maintenance decision log
 
+## Move until contact
+
+The compatible engine adapts [SolidCraft #32342](https://github.com/tangency-labs/solidcraft/commit/65fa6396459553c0881bd19158fcace5aaec32c2),
+including its swept-volume and exact-face distance revisions. Trigon
+sends the maximum translation and the requested clearance to
+`occurrence.move`. The native sheet checks all candidate solids.
+The engine also accepts a narrower `until_contact.against` list.
+Run `cargo test --locked -p trigon-core --test assemblies linked_copy_stops`
+to verify that two copies of one offline file can stop against each other
+and retain their positions after undo, redo and reopening.
+
 ## 2026-12-19 · Move linked placements
 
 Compared the pinned engine’s `move_occurrence` with
 [SolidCraft main at a04dce878a](https://github.com/tangency-labs/solidcraft/tree/a04dce878a240584f248ca927836ca20060cd85b).
 The relative translation path matches. Trigon uses an occurrence ID and
 parent-axis offsets, preserving grounding and the engine’s joint checks.
-Upstream also supports [moving until contact](https://github.com/tangency-labs/solidcraft/commit/1a0b66e1d8).
-That operation is absent from this pin. Run
+Run
 `cargo test --locked -p trigon-core --test assemblies moving_one_linked_copy`
 to check the offline move, overlap, undo, redo and source refresh.
 

@@ -23,6 +23,14 @@ On iPad, tap an axis to enter its distance. On Mac, use Tab to switch axes, Retu
 
 A grounded placement shows **Grounded**. To free it, open its context menu in the browser and choose **Unground**. If a joint returns a placement to its previous position, review the warning before trying another move. Use **Check Between Components** after moving a part and after refreshing its source. A wider replacement can close an earlier gap.
 
+## Move until contact
+
+Choose **Move…** on an ungrounded placement and turn on **Move until contact**. Enter the maximum offset along the parent’s axes. For example, with a plate 30 mm to the left, enter −100 mm on X and zero on Y and Z. The copy travels about 30 mm toward the plate. Set **Clearance** to 2 mm to leave a gap and travel about 28 mm instead. Distances use the displayed document unit.
+
+The engine checks the volume swept by the moving solids along the whole path, including thin obstacles between the start and end. It stops on the clear side within 0.01 mm of the limit. The result gives the distance travelled and names the blocking body. If nothing stops the placement, it travels the full offset. Undo restores the previous position.
+
+A part already touching another can slide along it or move away. Existing overlaps and unchecked pairs, including mesh bodies, do not stop the move. Review any warnings and use **Check All Bodies** to inspect the result. Unchecked pairs still need separate inspection.
+
 ## Change joints on one placement
 
 In **File → Assembly…**, expand **Placements** under a linked design that keeps its component structure. Choose **Make Movable…** beside one copy to give it its own joints. Two arms can share a source and move independently. If the design has no joints, the placement stays rigid.
