@@ -118,6 +118,60 @@ final class TouchTests: XCTestCase {
     }
 
     @MainActor
+    func testPencilRectangleInsideOneGridCell() throws {
+        let view = TouchViewport(frame: CGRect(x: 0, y: 0, width: 1024, height: 768),
+                                 device: try XCTUnwrap(MTLCreateSystemDefaultDevice()))
+        let model = ViewportModel()
+        view.model = model
+        view.isPaused = true
+        let renderer = try XCTUnwrap(model.attach(view))
+        view.delegate = renderer
+        model.show(sketch: SketchInfo())
+        model.drawing.tool = .rectangle
+        let p = try XCTUnwrap(renderer.camera.project(.zero, size: model.size))
+        let pencil = SampleTouch()
+        pencil.input = .pencil
+        var corner: [Double]?
+        model.onCommand = { name, args in
+            XCTAssertEqual(name, "sketch.rectangle.two_point")
+            corner = args["p1"] as? [Double]
+        }
+        pencil.point = CGPoint(x: p.x, y: p.y)
+        view.touchesBegan([pencil], with: nil)
+        pencil.point.x += 3
+        pencil.point.y += 3
+        view.touchesMoved([pencil], with: nil)
+        let preview = try XCTUnwrap(model.drawing.cursor)
+        XCTAssertNotEqual(preview.x, 0)
+        XCTAssertNotEqual(preview.y, 0)
+        view.touchesEnded([pencil], with: nil)
+        XCTAssertEqual(corner, [preview.x, preview.y])
+    }
+
+    @MainActor
+    func testShortPencilMoveAlongArrowOnLift() throws {
+        let view = TouchViewport(frame: CGRect(x: 0, y: 0, width: 1024, height: 768),
+                                 device: try XCTUnwrap(MTLCreateSystemDefaultDevice()))
+        let model = ViewportModel()
+        view.model = model
+        view.isPaused = true
+        let renderer = try XCTUnwrap(model.attach(view))
+        view.delegate = renderer
+        model.setCamera(.looking(at: .zero, distance: 200))
+        let cam = renderer.camera
+        model.gizmo = [.init(base: cam.focus, axis: cam.right, value: 7, color: .zero)]
+        var value: Double?
+        model.onGizmo = { _, next in value = next }
+        let pencil = SampleTouch()
+        pencil.input = .pencil
+        pencil.point = CGPoint(x: 550, y: 384)
+        view.touchesBegan([pencil], with: nil)
+        pencil.point.x += 5
+        view.touchesEnded([pencil], with: nil)
+        XCTAssertGreaterThan(try XCTUnwrap(value), 7)
+    }
+
+    @MainActor
     func testQuickStrokeUsesLiftPosition() throws {
         let view = TouchViewport(frame: CGRect(x: 0, y: 0, width: 1024, height: 768),
                                  device: try XCTUnwrap(MTLCreateSystemDefaultDevice()))

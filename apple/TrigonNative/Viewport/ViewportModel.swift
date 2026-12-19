@@ -354,6 +354,17 @@ final class ViewportModel: ObservableObject {
         return found.point
     }
 
+    /// Keep a narrow Pencil rectangle from collapsing onto a grid line.
+    private func drawingEndpoint(_ p: SIMD2<Double>, pencil: Bool) -> SIMD2<Double>? {
+        guard let point = sketchPoint(p) else { return nil }
+        guard pencil, drawing.tool == .rectangle || drawing.tool == .centerRectangle,
+              let anchor = drawing.anchor, snapped?.kind == .grid,
+              anchor.x == point.x || anchor.y == point.y,
+              let raw = sketchPoint(p, grid: false) else { return point }
+        snapped = SketchSnap(point: raw, kind: .free)
+        return raw
+    }
+
     /// Shows the shape's size by the finger at `p` (view points), or nothing.
     private func showLive(_ p: SIMD2<Double>) {
         // Nothing to show until the shape has a size.
@@ -476,7 +487,7 @@ final class ViewportModel: ObservableObject {
             return
         }
         if drawing.tool.modifies { return }
-        guard let q = sketchPoint(p) else { return }
+        guard let q = drawingEndpoint(p, pencil: pencil) else { return }
         drawing.cursor = q
         showLive(p)
         updateOverlays()
@@ -549,7 +560,7 @@ final class ViewportModel: ObservableObject {
 
     /// The end of a touch: a drag draws from where it began to here; a tap adds a point, and
     /// a tap on the line's last point ends the line.
-    func sketchUp(_ p: SIMD2<Double>, dragged: Bool) {
+    func sketchUp(_ p: SIMD2<Double>, dragged: Bool, pencil: Bool = false) {
         if drawing.tool.isThreeD {
             // Each tap a point in space: a 3D line's next segment, a 3D spline's next point.
             if let q = point3(p), let command = drawing.add3D(q) { onCommand?(command.name, command.params) }
@@ -611,7 +622,7 @@ final class ViewportModel: ObservableObject {
             redraw()
             return
         }
-        guard let q = sketchPoint(p) else { return }
+        guard let q = drawingEndpoint(p, pencil: pencil && dragged) else { return }
         if drawing.tool.isOneTap {
             // A point, or a line of text, is one tap.
             if let command = drawing.command(to: q) { onCommand?(command.name, command.params) }
@@ -1206,7 +1217,7 @@ final class ViewportModel: ObservableObject {
         }
     }
 
-    func moveDrag(_ p: SIMD2<Double>) {
+    func moveDrag(_ p: SIMD2<Double>, pencil: Bool = false) {
         if var t = turnDrag {
             // Unwrap each sample so crossing the opposite side of the ring keeps the turn continuous.
             let angle = atan2(p.y - t.centre.y, p.x - t.centre.x)
@@ -1221,7 +1232,10 @@ final class ViewportModel: ObservableObject {
             let (o, d) = cam.ray(through: p, size: size)
             guard let t = g.start.along(rayOrigin: o, direction: d) else { return }
             let step = SketchDrawing.gridStep(mmPerPoint: cam.scale(atDepth: max(cam.depth(of: g.start.base), 1e-6), height: size.y))
-            onGizmo?(g.index, g.v0 + PullHandle.snapped(t - g.t0, step: step))
+            let travel = t - g.t0
+            let snapped = PullHandle.snapped(travel, step: step)
+            // A short Pencil stroke can be smaller than half a grid step.
+            onGizmo?(g.index, g.v0 + (pencil && snapped == 0 ? travel : snapped))
             return
         }
         if let pullOffset {

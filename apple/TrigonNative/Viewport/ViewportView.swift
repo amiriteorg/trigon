@@ -154,7 +154,7 @@ final class TouchViewport: MTKView {
             if simd_length(p - start) > dragThreshold { moved = true }
             // Selection stays a tap through the same slop used on lift.
             if moved || model.drawing.tool != .select {
-                model.sketchMove(p, pencil: fingers.keys.first?.type == .pencil)
+                model.sketchMove(p, pencil: moved && fingers.keys.first?.type == .pencil)
             }
             return
         }
@@ -163,7 +163,7 @@ final class TouchViewport: MTKView {
             cancelHold()
             model.beginDrag(start)
         }
-        if moved { model.moveDrag(p) }
+        if moved { model.moveDrag(p, pencil: fingers.keys.first?.type == .pencil) }
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -213,7 +213,7 @@ final class TouchViewport: MTKView {
             return
         }
         if fingers.isEmpty, model.isSketching {
-            if downAt != nil { model.sketchUp(end, dragged: moved) }
+            if downAt != nil { model.sketchUp(end, dragged: moved, pencil: ending.type == .pencil) }
             downAt = nil
             moved = false
             return
