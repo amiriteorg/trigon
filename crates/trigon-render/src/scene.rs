@@ -22,8 +22,10 @@ pub fn srgb8_to_linear(channel: u8) -> f64 {
 
 use crate::{Error, Result, reserve};
 
-/// Most triangles the tracer admits (all bodies together).
-pub const MAX_TRIANGLES: usize = 524_288;
+/// Most triangles the tracer admits (all bodies together). A backstop: the job's memory estimate
+/// (`executor::MAX_JOB_BYTES`, about 480 bytes a triangle) and the device's largest binding are
+/// what bound a real scene, and refuse one well short of this on a large image or a small GPU.
+pub const MAX_TRIANGLES: usize = 1 << 20;
 /// Most product bodies (the product extraction's own cap).
 pub const MAX_BODIES: usize = 16_384;
 /// Most distinct materials.
@@ -326,9 +328,9 @@ pub fn count_triangles(scene: &ProductScene) -> Result<usize> {
     let mut n = 0usize;
     for body in &scene.meshes {
         n = n.checked_add(body.mesh.triangles.len()).ok_or_else(|| Error::Limit("triangle count overflow".into()))?;
-        if n > MAX_TRIANGLES {
-            return Err(Error::Limit(format!("the scene has more than {MAX_TRIANGLES} triangles")));
-        }
+    }
+    if n > MAX_TRIANGLES {
+        return Err(Error::Limit(format!("the scene has {n} triangles, over the path tracer's {MAX_TRIANGLES}")));
     }
     Ok(n)
 }
@@ -489,6 +491,20 @@ mod tests {
 
     fn body(mesh: Mesh, faces: Vec<FaceAppearance>) -> ProductMesh {
         ProductMesh { name: "b".into(), mesh: Arc::new(mesh), color: [255, 0, 0], opacity: 1.0, surface: None, transmission: None, faces }
+    }
+
+    /// A scene over the limit says how many triangles it has, so its author knows how far over.
+    #[test]
+    fn an_oversized_scene_says_how_many_triangles_it_has() -> std::result::Result<(), String> {
+        let mut big = quad(Vec3::ZERO);
+        big.triangles = vec![[0, 1, 2]; MAX_TRIANGLES];
+        big.tri_face = vec![0; MAX_TRIANGLES];
+        let scene = ProductScene { meshes: vec![body(big, Vec::new()), body(quad(Vec3::ZERO), Vec::new())], bounds: Aabb3::EMPTY };
+        let e = count_triangles(&scene).err().got()?.to_string();
+        assert!(e.contains(&format!("{} triangles", MAX_TRIANGLES + 2)), "{e}");
+        let scene = ProductScene { meshes: vec![body(quad(Vec3::ZERO), Vec::new())], bounds: Aabb3::EMPTY };
+        assert_eq!(count_triangles(&scene).got()?, 2);
+        Ok(())
     }
 
     #[test]
