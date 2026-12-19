@@ -149,4 +149,45 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertEqual(refreshed, turned)
         XCTAssertEqual(sibling, fixed)
     }
+
+    func testAbsoluteLinkedCopyAndContactOffline() async throws {
+        let source = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".trigon")
+        defer { try? FileManager.default.removeItem(at: source) }
+        let part = Engine()
+        try await part.execute("solid.box", ["length": 20, "width": 10, "height": 3])
+        try await part.save(source, location: source)
+        let parent = Engine()
+        try await parent.execute("component.insert_design", ["path": source.path, "structure": true, "translate": [10, 7, -3]])
+        try FileManager.default.removeItem(at: source)
+        let initial = await parent.occurrences()
+        let base = try XCTUnwrap(initial.first)
+        XCTAssertEqual(base.origin, SIMD3(10, 7, -3))
+
+        var position = AssemblyPlacement()
+        position.setAbsolute(true, for: base, units: .cm)
+        position.offsets[0] = "6"
+        let duplicate = PlacementEdit(source: base, action: .duplicate)
+        let (command, args) = try XCTUnwrap(duplicate.command(position, units: .cm))
+        try await parent.execute(command, args)
+        let pair = await parent.occurrences()
+        let copy = try XCTUnwrap(pair.first { $0.id != base.id })
+        XCTAssertEqual(copy.origin, SIMD3(60, 7, -3))
+        XCTAssertEqual(copy.component, base.component)
+
+        var destination = AssemblyPlacement(untilContact: true, clearance: "2")
+        destination.setAbsolute(true, for: copy, units: .mm)
+        destination.offsets[0] = "0"
+        let move = PlacementEdit(source: copy, action: .move)
+        let (name, params) = try XCTUnwrap(move.command(destination, units: .mm))
+        try await parent.execute(name, params)
+        let moved = await parent.occurrences()
+        let stop = try XCTUnwrap(moved.first { $0.id == copy.id }?.origin)
+        XCTAssertEqual(stop.x, 32, accuracy: 0.01)
+        XCTAssertEqual(stop.y, 7)
+        XCTAssertEqual(stop.z, -3)
+        XCTAssertEqual(moved.first { $0.id == base.id }, base)
+        try await parent.execute("edit.undo")
+        let restored = await parent.occurrences()
+        XCTAssertEqual(restored, pair)
+    }
 }

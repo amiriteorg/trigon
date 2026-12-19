@@ -2470,9 +2470,20 @@ private struct PlacementOffsetSheet: View {
             Form {
                 Section {
                     Text(edit.source.name).font(Theme.font(.body, weight: .semibold))
-                    Text(edit.action == .move
-                         ? "Move this placement along its parent’s axes. The source file stays unchanged."
-                         : "The copy shares the saved design. Enter an offset from this placement along the parent’s axes.")
+                    if edit.source.origin != nil {
+                        Picker("Coordinates", selection: Binding(
+                            get: { offset.absolute },
+                            set: { offset.setAbsolute($0, for: edit.source, units: units) }
+                        )) {
+                            Text("Offset").tag(false)
+                            Text("Position").tag(true)
+                        }
+                        .pickerStyle(.segmented)
+                    }
+                    Text(offset.absolute
+                         ? "Enter the placement origin in its parent’s coordinates."
+                         : "Enter an offset along the parent’s axes.")
+                    Text(edit.action == .move ? "The source file stays unchanged." : "The copy shares the saved design.")
                         .foregroundStyle(Theme.dim)
                 }
                 if edit.action == .move {
@@ -2490,7 +2501,7 @@ private struct PlacementOffsetSheet: View {
                                     .frame(minHeight: 44)
                                     #endif
                             }
-                            Text("The offsets set the direction and maximum travel. Existing overlaps and unchecked bodies won’t stop the move.")
+                            Text("The move stops at contact or at the requested destination. Existing overlaps and unchecked bodies won’t stop it.")
                                 .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
                             if offset.clearanceMM(units) == nil {
                                 Text("Enter a clearance from zero to \(units.format(1_000_000)).")
@@ -2511,12 +2522,13 @@ private struct PlacementOffsetSheet: View {
                                 Text("Z").tag(2)
                             }
                             .pickerStyle(.segmented)
-                            Text("Rotate first, then apply the offset. Set the angle to 0° to move until contact.")
+                            Text("Rotate first, then move. Set the angle to 0° to move until contact.")
                                 .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
                         }
                     }
                 }
-                Section(offset.untilContact ? "Maximum offset (\(units.symbol))" : "Offset (\(units.symbol))") {
+                let coordinates = offset.absolute ? "Position" : (offset.untilContact ? "Maximum offset" : "Offset")
+                Section("\(coordinates) (\(units.symbol))") {
                     #if os(iOS)
                     Picker("Step size", selection: $stepIndex) {
                         ForEach(Array(AssemblyPlacement.steps(units).enumerated()), id: \.offset) { index, step in
@@ -2531,7 +2543,7 @@ private struct PlacementOffsetSheet: View {
                             TextField("0", text: $offset.offsets[i])
                                 .focused($axis, equals: i)
                                 .multilineTextAlignment(.trailing)
-                                .accessibilityLabel("\(label) offset in \(units.symbol)")
+                                .accessibilityLabel("\(label) \(coordinates.lowercased()) in \(units.symbol)")
                                 #if os(iOS)
                                 .keyboardType(.numbersAndPunctuation)
                                 .frame(minHeight: 44)
@@ -2544,11 +2556,12 @@ private struct PlacementOffsetSheet: View {
                             #endif
                         }
                     }
-                    if offset.translation(units) == nil {
+                    let delta = offset.translation(units, from: edit.source.origin)
+                    if delta == nil {
                         Text("Enter a number for each axis.").foregroundStyle(Theme.dim)
-                    } else if offset.turnDegrees == 0, offset.translation(units)?.allSatisfy({ $0 == 0 }) == true {
-                        Text(edit.action == .move ? "Enter a nonzero offset to move this placement."
-                             : "Use a nonzero offset to avoid placing the copy directly on the original.")
+                    } else if offset.turnDegrees == 0, delta?.allSatisfy({ $0 == 0 }) == true {
+                        Text(edit.action == .move ? "Choose a different position to move this placement."
+                             : "Choose a different position to avoid placing the copy directly on the original.")
                             .foregroundStyle(Theme.dim)
                     }
                 }

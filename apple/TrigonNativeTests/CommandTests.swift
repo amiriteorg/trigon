@@ -1201,6 +1201,44 @@ extension CommandTests {
         XCTAssertNil(PlacementEdit(source: fixed, action: .move).command(turn, units: .mm))
     }
 
+    func testPositionUsesParentCoordinatesAndRetainsEachDraft() throws {
+        let copy = Occurrence(id: 12, name: "Arm:2", grounded: false, component: 7, origin: SIMD3(25.4, -7.3, 0))
+        var offset = AssemblyPlacement(offsets: ["-", "0", "0"])
+        offset.setAbsolute(true, for: copy, units: .inch)
+        XCTAssertEqual(offset.translation(.inch, from: copy.origin), [0, 0, 0])
+        XCTAssertNil(offset.duplicate(copy, units: .inch))
+        offset.offsets[0] = "-2"
+        offset.offsets[2] = "1"
+        for action in [PlacementEdit.Action.move, .duplicate] {
+            let edit = PlacementEdit(source: copy, action: action)
+            let (_, args) = try XCTUnwrap(edit.command(offset, units: .inch))
+            let delta = try XCTUnwrap(args["translate"] as? [Double])
+            XCTAssertEqual(delta[0], -76.2, accuracy: 1e-10)
+            XCTAssertEqual(delta[1], 0)
+            XCTAssertEqual(delta[2], 25.4)
+            XCTAssertEqual(args["occurrence"] as? Int, 12)
+        }
+        offset.setAbsolute(false, for: copy, units: .inch)
+        XCTAssertEqual(offset.offsets, ["-", "0", "0"])
+        offset.setAbsolute(true, for: copy, units: .inch)
+        XCTAssertEqual(offset.offsets[0], "-2")
+        XCTAssertNil(offset.translation(.inch))
+    }
+
+    func testAbsoluteMoveRespectsContactAndRefusesAnOverflowingDelta() throws {
+        let copy = Occurrence(id: 3, name: "Base", grounded: false, component: 7, origin: SIMD3(50, 0, 0))
+        var placement = AssemblyPlacement(untilContact: true, clearance: "2")
+        placement.setAbsolute(true, for: copy, units: .mm)
+        let edit = PlacementEdit(source: copy, action: .move)
+        XCTAssertNil(edit.command(placement, units: .mm))
+        placement.offsets[0] = "0"
+        let (_, args) = try XCTUnwrap(edit.command(placement, units: .mm))
+        XCTAssertEqual(args["translate"] as? [Double], [-50, 0, 0])
+        XCTAssertEqual(args["until_contact"] as? [String: Double], ["clearance": 2])
+        placement.offsets[0] = "1e308"
+        XCTAssertNil(placement.translation(.mm, from: SIMD3(-1e308, 0, 0)))
+    }
+
     func testMovePlacementUsesRelativeOffsetsAndRespectsGrounding() throws {
         let copy = Occurrence(id: 12, name: "Arm:2", grounded: false, component: 7)
         let move = PlacementEdit(source: copy, action: .move)
