@@ -199,4 +199,55 @@ final class TouchTests: XCTestCase {
         XCTAssertEqual(end.x - start.x, 70, accuracy: 0.001)
         XCTAssertEqual(end.y, start.y, accuracy: 0.001)
     }
+
+    @MainActor
+    func testPinchUsesBothLiftPositionsWithoutPlacingASketchPoint() throws {
+        let view = TouchViewport(frame: CGRect(x: 0, y: 0, width: 1024, height: 768),
+                                 device: try XCTUnwrap(MTLCreateSystemDefaultDevice()))
+        let model = ViewportModel()
+        view.model = model
+        view.isPaused = true
+        let renderer = try XCTUnwrap(model.attach(view))
+        view.delegate = renderer
+        model.show(sketch: SketchInfo())
+        model.drawing.tool = .rectangle
+        model.onCommand = { name, _ in XCTFail("Unexpected command \(name)") }
+        let left = SampleTouch(), right = SampleTouch()
+        left.point = CGPoint(x: 412, y: 384)
+        right.point = CGPoint(x: 612, y: 384)
+        let focus = renderer.camera.focus
+        let before = simd_distance(renderer.camera.eye, focus)
+        view.touchesBegan([left, right], with: nil)
+        left.point.x -= 100
+        right.point.x += 100
+        view.touchesEnded([left, right], with: nil)
+        XCTAssertEqual(simd_distance(renderer.camera.eye, focus), before / 2, accuracy: 0.001)
+        XCTAssertNil(model.drawing.anchor)
+        XCTAssertFalse(model.navigation.isGrabbing)
+    }
+
+    @MainActor
+    func testPullingTheShaftPreservesTheInitialDistance() throws {
+        let view = TouchViewport(frame: CGRect(x: 0, y: 0, width: 1024, height: 768),
+                                 device: try XCTUnwrap(MTLCreateSystemDefaultDevice()))
+        let model = ViewportModel()
+        view.model = model
+        view.isPaused = true
+        let renderer = try XCTUnwrap(model.attach(view))
+        view.delegate = renderer
+        let cam = renderer.camera
+        let handle = PullHandle(base: cam.focus, normal: cam.right, distance: 40)
+        model.pullHandle = handle
+        let finger = SampleTouch()
+        for distance in [20.0, 30, 40] {
+            let p = try XCTUnwrap(cam.project(handle.base + handle.normal * distance, size: model.size))
+            finger.point = CGPoint(x: p.x, y: p.y)
+            switch distance {
+            case 20: view.touchesBegan([finger], with: nil)
+            case 30: view.touchesMoved([finger], with: nil)
+            default: view.touchesEnded([finger], with: nil)
+            }
+        }
+        XCTAssertEqual(try XCTUnwrap(model.pullHandle).distance, 60, accuracy: 0.001)
+    }
 }
