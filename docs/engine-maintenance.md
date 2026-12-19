@@ -10,15 +10,30 @@ check offline copying, shared updates, BOM quantity and interference.
 
 For the next engine update, compare changes since this revision in
 `crates/engine/src/cmd/component*.rs` and `crates/doc/src/bom*` against
-the compatible branch. Two upstream changes still need targeted Trigon
-verification before claiming parity. [Suppressed linked parts](https://github.com/tangency-labs/solidcraft/commit/0ac954702a)
-should stay out of the BOM, and [quantities and part numbers](https://github.com/tangency-labs/solidcraft/commit/08570043ef)
-should use the linked design’s parameters. The suppression change also
-touches the saved design format.
+the compatible branch.
+
+## Linked bills of materials
+
+All nine engine dependencies use `a679f896abc8ed52777cf79c2fbaec954e370524`
+on `feat/host-document-links`. Its tree matches the reviewed revision
+`39f0a50401d1f2c9139eb4b9a12b7b5e2e4d6557`.
+
+[Engine PR #6](https://github.com/amiriteorg/trigon-engine/pull/6) adapts
+[linked suppression](https://github.com/tangency-labs/solidcraft/commit/0ac954702a)
+and [source quantities and part numbers](https://github.com/tangency-labs/solidcraft/commit/08570043ef).
+Trigon keeps source refresh explicit. An older structured link without a
+suppression record can still open offline. Its BOM warns when affected
+parts appear. Choose **Update** beside that design even if the source
+file has not changed. A recorded empty set needs no such refresh.
+
+Run `cargo test --locked -p trigon-core --test assemblies offline_bom`.
+Both tests remove the source before reopening the parent. The cable
+must remain CAB-500 at 1,050 mm even when the parent defines a different
+span. PN-040 must appear only when suppressed parts are requested.
 
 ## 2026-12-19 · Adopt the geometry repairs
 
-All nine engine dependencies now use
+The previous pin was
 `4e3f311c69e7dbbd167909d3d47bd1f7e880b7d9`, the merge of
 [engine PR #4](https://github.com/amiriteorg/trigon-engine/pull/4) into
 `feat/host-document-links`. Its tree matches the reviewed revision
