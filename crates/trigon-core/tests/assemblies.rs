@@ -467,3 +467,56 @@ fn duplicate_from_a_moved_plate_offline_then_update_both() -> Result<(), String>
     assert_eq!(collisions(&mut reopened)?["interferences"].as_array().map(Vec::len), Some(1));
     std::fs::remove_dir_all(dir).map_err(|e| e.to_string())
 }
+
+fn reopen_link_offline(name: &str, source: &mut Core, mut parent: Core) -> Result<Core, String> {
+    let dir = std::env::temp_dir().join(format!("trigon-bom-{name}-{}", std::process::id()));
+    std::fs::create_dir(&dir).map_err(|e| e.to_string())?;
+    let unit = dir.join("unit.trigon");
+    let assembly = dir.join("parent.trigon");
+    source.save(&unit.to_string_lossy())?;
+    parent.execute("component.insert_design", &json!({"path":unit,"structure":true}))?;
+    parent.save(&assembly.to_string_lossy())?;
+    std::fs::remove_file(unit).map_err(|e| e.to_string())?;
+    let mut reopened = Core::default();
+    reopened.open(&assembly.to_string_lossy())?;
+    std::fs::remove_dir_all(dir).map_err(|e| e.to_string())?;
+    Ok(reopened)
+}
+
+#[test]
+fn offline_bom_uses_source_parameters_for_cable_length_and_number() -> Result<(), String> {
+    let mut source = Core::default();
+    source.execute("parameters.add", &json!({"name":"span","expression":"500 mm"}))?;
+    source.execute("solid.box", &json!({"length":10,"width":10,"height":10}))?;
+    source.execute("component.create", &json!({"name":"Cable","virtual":true,"bom_quantity":"2 * span + 50 mm"}))?;
+    source.execute("component.metadata.set", &json!({"component":"Cable","part_number_expression":"'CAB-' + number(span, 0)"}))?;
+    source.execute("component.activate", &json!({"component":"root"}))?;
+    let mut parent = Core::default();
+    parent.execute("parameters.add", &json!({"name":"span","expression":"3000 mm"}))?;
+    let mut reopened = reopen_link_offline("cable", &mut source, parent)?;
+    let bom = reopened.execute("assembly.bom", &json!({"levels":"all"}))?;
+    let cable = bom["rows"].as_array().and_then(|rows| rows.iter().find(|r| r["definition"] == "Cable")).ok_or("missing cable")?;
+    assert_eq!(cable["quantity"], 1050.0);
+    assert_eq!(cable["quantity_unit"], "mm");
+    assert_eq!(cable["part_number"], "CAB-500");
+    Ok(())
+}
+
+#[test]
+fn offline_bom_retains_suppressed_pin_only_when_requested() -> Result<(), String> {
+    let mut source = Core::default();
+    source.execute("solid.box", &json!({"name":"Base","length":10,"width":10,"height":10}))?;
+    source.execute("component.create", &json!({"name":"Pin","activate":true}))?;
+    source.execute("solid.box", &json!({"name":"PinBlock","length":5,"width":5,"height":5}))?;
+    source.execute("component.metadata.set", &json!({"component":"Pin","part_number":"PN-040"}))?;
+    source.execute("timeline.suppress", &json!({"feature":"PinBlock","suppressed":true}))?;
+    source.execute("component.activate", &json!({"component":"root"}))?;
+    let mut reopened = reopen_link_offline("pin", &mut source, Core::default())?;
+    for show in [true, false] {
+        let bom = reopened.execute("assembly.bom", &json!({"levels":"all","show_suppressed_parts":show}))?;
+        let rows = bom["rows"].as_array().ok_or("missing BOM rows")?;
+        assert_eq!(rows.iter().any(|r| r["part_number"] == "PN-040"), show, "{bom}");
+        assert!(bom.get("warnings").is_none(), "{bom}");
+    }
+    Ok(())
+}
