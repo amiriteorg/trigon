@@ -1,5 +1,16 @@
 # Engine maintenance decision log
 
+## 2026-12-19 · Move linked placements
+
+Compared the pinned engine’s `move_occurrence` with
+[SolidCraft main at a04dce878a](https://github.com/tangency-labs/solidcraft/tree/a04dce878a240584f248ca927836ca20060cd85b).
+The relative translation path matches. Trigon uses an occurrence ID and
+parent-axis offsets, preserving grounding and the engine’s joint checks.
+Upstream also supports [moving until contact](https://github.com/tangency-labs/solidcraft/commit/1a0b66e1d8).
+That operation is absent from this pin. Run
+`cargo test --locked -p trigon-core --test assemblies moving_one_linked_copy`
+to check the offline move, overlap, undo, redo and source refresh.
+
 ## 2026-12-19 · Compare linked placements with SolidCraft
 
 Reviewed [SolidCraft main at 2e34587e1c](https://github.com/tangency-labs/solidcraft/tree/2e34587e1c246dbce92b509ae07a7022344798c8).

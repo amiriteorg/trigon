@@ -15,6 +15,14 @@ Enter the X, Y and Z offsets in the displayed unit. The offsets start at the sel
 
 The copy shares the same linked design and uses its embedded geometry even when the file is offline. Undo removes just the copy. Check the quantity in **Bill of materials** and use **Check Between Components** to look for overlap. Updating the link refreshes both placements, so check again if the part grows.
 
+## Move a placement
+
+In **File → Assembly…**, expand **Placements** and choose **Move…** under the copy you want to reposition. Enter a signed offset along the parent’s X, Y or Z axis in the displayed unit. For example, entering −10 mm on X shifts a placement from X = 25 mm to X = 15 mm. The move works offline and leaves the source file untouched.
+
+On iPad, tap an axis to enter its distance. On Mac, use Tab to switch axes, Return to move and Escape to cancel. Undo restores the previous position.
+
+A grounded placement shows **Grounded**. To free it, open its context menu in the browser and choose **Unground**. If a joint returns a placement to its previous position, review the warning before trying another move. Use **Check Between Components** after moving a part and after refreshing its source. A wider replacement can close an earlier gap.
+
 ## Change joints on one placement
 
 In **File → Assembly…**, expand **Placements** under a linked design that keeps its component structure. Choose **Make Movable…** beside one copy to give it its own joints. Two arms can share a source and move independently. If the design has no joints, the placement stays rigid.

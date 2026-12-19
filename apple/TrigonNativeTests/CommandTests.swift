@@ -1130,6 +1130,34 @@ final class CommandTests: XCTestCase {
 }
 
 extension CommandTests {
+    func testMovePlacementUsesRelativeOffsetsAndRespectsGrounding() throws {
+        let copy = Occurrence(id: 12, name: "Arm:2", grounded: false, component: 7)
+        let move = PlacementEdit(source: copy, action: .move)
+        var offset = AssemblyPlacement(offsets: ["-2", "0", "0.5"])
+        let (command, args) = try XCTUnwrap(move.command(offset, units: .inch))
+        XCTAssertEqual(command, "occurrence.move")
+        XCTAssertEqual(args["occurrence"] as? Int, 12)
+        XCTAssertEqual(args["translate"] as? [Double], [-50.8, 0, 12.7])
+        XCTAssertEqual(args["space"] as? String, "local")
+        XCTAssertEqual(args.count, 3)
+        let fixed = Occurrence(id: 12, name: "Arm:2", grounded: true, component: 7)
+        XCTAssertNil(PlacementEdit(source: fixed, action: .move).command(offset, units: .mm))
+        XCTAssertEqual(PlacementEdit(source: fixed, action: .duplicate).command(offset, units: .mm)?.0, "occurrence.copy")
+        XCTAssertNil(move.command(AssemblyPlacement(), units: .mm))
+        for value in ["", "NaN", "inf", "1e308"] {
+            offset.offsets[0] = value
+            XCTAssertNil(move.command(offset, units: .m))
+        }
+    }
+
+    func testMovePlacementReportsJointReversion() {
+        let edit = PlacementEdit(source: Occurrence(id: 5, name: "Arm", grounded: false, component: 7), action: .move)
+        XCTAssertNil(edit.feedback(["occurrence": 5]))
+        XCTAssertNotNil(edit.feedback(["occurrence": 6]))
+        XCTAssertNotNil(edit.feedback(["occurrence": 5, "reverted": true]))
+        XCTAssertEqual(edit.feedback(["occurrence": 5, "reverted": true, "warning": "Held by hinge"]), "Held by hinge")
+    }
+
     func testDuplicateUsesTheSelectedPlacementAndRelativeDesignUnits() throws {
         let copy = Occurrence(id: 12, name: "Arm:2", grounded: false, component: 7)
         var offset = AssemblyPlacement(offsets: ["-2", "0", "0.5"])

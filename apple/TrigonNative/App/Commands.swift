@@ -1451,6 +1451,35 @@ struct AssemblyPlacement {
     }
 }
 
+/// Keep the action and selected occurrence together for the lifetime of the offset sheet.
+struct PlacementEdit: Identifiable {
+    enum Action { case move, duplicate }
+    let source: Occurrence
+    let action: Action
+    var id: Int { source.id }
+
+    func command(_ offset: AssemblyPlacement, units: LengthUnit) -> (String, [String: Any])? {
+        switch action {
+        case .duplicate:
+            return offset.duplicate(source, units: units)
+        case .move:
+            guard !source.grounded, source.component != nil,
+                  let delta = offset.translation(units), delta.contains(where: { $0 != 0 }) else { return nil }
+            return ("occurrence.move", ["occurrence": source.id, "translate": delta, "space": "local"])
+        }
+    }
+
+    func feedback(_ response: Any?) -> String? {
+        guard action == .move else { return AssemblySource.linkWarnings(response) }
+        guard let result = response as? [String: Any], result["occurrence"] as? Int == source.id else {
+            return "Couldn’t confirm the placement’s new position."
+        }
+        if let warning = result["warning"] as? String { return warning }
+        if result["reverted"] as? Bool == true { return "A joint returned this placement to its previous position." }
+        return AssemblySource.linkWarnings(response)
+    }
+}
+
 struct AssemblySource: Identifiable {
     let id: Int
     let name: String
