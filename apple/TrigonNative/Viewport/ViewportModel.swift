@@ -428,7 +428,7 @@ final class ViewportModel: ObservableObject {
         sketchMove(p)
     }
 
-    func sketchMove(_ p: SIMD2<Double>) {
+    func sketchMove(_ p: SIMD2<Double>, pencil: Bool = false) {
         if drawing.tool.isThreeD {
             drawing.cursor3 = point3(p)
             updateOverlays()
@@ -461,7 +461,11 @@ final class ViewportModel: ObservableObject {
             let mmPerPoint = cam.scale(atDepth: max(cam.depth(of: worldRaw), 1e-6), height: size.y)
             let step = SketchDrawing.gridStep(mmPerPoint: mmPerPoint)
             let targets = drag.isPoint ? SnapTargets(s, excludingPointID: drag.entity) : snapTargets
-            let found = SketchSnap.find(raw, in: targets, tolerance: SketchDrawing.snap * mmPerPoint, anchor: drag.startLocal, step: step)
+            var found = SketchSnap.find(raw, in: targets, tolerance: SketchDrawing.snap * mmPerPoint, anchor: drag.startLocal, step: step)
+            // Preserve a fine Pencil adjustment inside the starting grid cell.
+            if pencil, drag.isPoint, found.kind == .grid, simd_distance(found.point, drag.startLocal) < 1e-9 {
+                found = SketchSnap(point: raw, kind: .free)
+            }
             snapped = found
             drag.snapPointID = (drag.isPoint && found.kind == .point) ? s.pointID(at: found.point, excluding: drag.entity) : nil
             sketchDrag = drag

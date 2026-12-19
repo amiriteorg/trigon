@@ -5,7 +5,8 @@ import XCTest
 /// Feed the same UIKit callbacks as a quick drag with no intermediate move event.
 private final class SampleTouch: UITouch {
     var point = CGPoint.zero
-    override var type: UITouch.TouchType { .direct }
+    var input: UITouch.TouchType = .direct
+    override var type: UITouch.TouchType { input }
     override func preciseLocation(in view: UIView?) -> CGPoint { point }
 }
 
@@ -59,6 +60,61 @@ final class TouchTests: XCTestCase {
         view.touchesMoved([finger], with: nil)
         view.touchesEnded([finger], with: nil)
         XCTAssertEqual(model.drawing.selected, ["corner"])
+    }
+
+    @MainActor
+    func testShortPencilStrokeDragsASketchPoint() async throws {
+        let view = TouchViewport(frame: CGRect(x: 0, y: 0, width: 1024, height: 768),
+                                 device: try XCTUnwrap(MTLCreateSystemDefaultDevice()))
+        let model = ViewportModel()
+        view.model = model
+        view.isPaused = true
+        let renderer = try XCTUnwrap(model.attach(view))
+        view.delegate = renderer
+        var sketch = SketchInfo()
+        sketch.points = [(.zero, .zero)]
+        sketch.pointIDs = ["corner"]
+        model.show(sketch: sketch)
+        model.drawing.tool = .select
+        let p = try XCTUnwrap(renderer.camera.project(.zero, size: model.size))
+        let pencil = SampleTouch()
+        pencil.input = .pencil
+        let frame = expectation(description: "Pencil drag frame")
+        model.onSketchDrag = { params in
+            XCTAssertNotEqual(params["to"] as? [Double], [0, 0])
+            frame.fulfill()
+            return (nil, 1, nil)
+        }
+        pencil.point = CGPoint(x: p.x, y: p.y)
+        view.touchesBegan([pencil], with: nil)
+        pencil.point.x += 5
+        view.touchesMoved([pencil], with: nil)
+        await fulfillment(of: [frame], timeout: 2)
+        view.touchesEnded([pencil], with: nil)
+        XCTAssertTrue(model.drawing.selected.isEmpty)
+    }
+
+    @MainActor
+    func testShortPencilPullOnLift() throws {
+        let view = TouchViewport(frame: CGRect(x: 0, y: 0, width: 1024, height: 768),
+                                 device: try XCTUnwrap(MTLCreateSystemDefaultDevice()))
+        let model = ViewportModel()
+        view.model = model
+        view.isPaused = true
+        let renderer = try XCTUnwrap(model.attach(view))
+        view.delegate = renderer
+        let handle = PullHandle(base: renderer.camera.focus, normal: renderer.camera.right, distance: 5)
+        model.pullHandle = handle
+        let tip = try XCTUnwrap(renderer.camera.project(handle.tip, size: model.size))
+        let pencil = SampleTouch()
+        pencil.input = .pencil
+        var values: [Double] = []
+        model.onPull = { values.append($0) }
+        pencil.point = CGPoint(x: tip.x, y: tip.y)
+        view.touchesBegan([pencil], with: nil)
+        pencil.point.x += 5
+        view.touchesEnded([pencil], with: nil)
+        XCTAssertGreaterThan(try XCTUnwrap(values.last), 5)
     }
 
     @MainActor

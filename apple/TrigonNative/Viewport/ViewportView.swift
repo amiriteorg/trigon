@@ -37,6 +37,8 @@ final class TouchViewport: MTKView {
     private var moved = false
     /// Below this movement (points) a touch is a tap, not a drag.
     static let slop = 6.0
+    // Match the sketch point drag threshold for the Pencil. Keep finger taps more forgiving.
+    private var dragThreshold: Double { fingers.keys.first?.type == .pencil ? 4 : Self.slop }
     /// Two fingers landing together: where and when, to tell a two-finger tap from a grab.
     private var pairDown: (points: [SIMD2<Double>], time: TimeInterval)?
     /// The last two-finger tap's time: a second one soon after fits the design.
@@ -149,12 +151,14 @@ final class TouchViewport: MTKView {
     private func moveSingle(_ p: SIMD2<Double>, model: ViewportModel) {
         guard let start = downAt, !held else { return }
         if model.isSketching {
-            if simd_length(p - start) > Self.slop { moved = true }
+            if simd_length(p - start) > dragThreshold { moved = true }
             // Selection stays a tap through the same slop used on lift.
-            if moved || model.drawing.tool != .select { model.sketchMove(p) }
+            if moved || model.drawing.tool != .select {
+                model.sketchMove(p, pencil: fingers.keys.first?.type == .pencil)
+            }
             return
         }
-        if !moved, simd_length(p - start) > Self.slop {
+        if !moved, simd_length(p - start) > dragThreshold {
             moved = true
             cancelHold()
             model.beginDrag(start)
@@ -168,7 +172,7 @@ final class TouchViewport: MTKView {
         // UIKit can deliver the final movement only on lift, even for an entire quick stroke.
         let end = at(ending)
         if !wasGrab, let start = downAt, fingers[ending] != end,
-           moved || simd_distance(end, start) > Self.slop {
+           moved || simd_distance(end, start) > dragThreshold {
             moveSingle(end, model: model)
         }
         if wasGrab {
