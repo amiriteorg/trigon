@@ -1192,6 +1192,24 @@ extension CommandTests {
         }
     }
 
+    func testPivotUsesOnlySiblingOriginsInOffsetMode() throws {
+        let arm = Occurrence(id: 1, name: "Arm", grounded: false, component: 7, origin: SIMD3(10, 20, 30), parent: 0)
+        let pin = Occurrence(id: 2, name: "Pin", grounded: true, component: 8, origin: SIMD3(40, 60, 80), parent: 0)
+        let edit = PlacementEdit(source: arm, action: .move)
+        var draft = AssemblyPlacement(offsets: ["1", "0", "0"], turnDegrees: 90, pivotReference: pin)
+        let (_, args) = try XCTUnwrap(edit.command(draft, units: .inch))
+        XCTAssertEqual(args["origin"] as? [Double], [40, 60, 80])
+        XCTAssertEqual(args["translate"] as? [Double], [25.4, 0, 0])
+        draft.setAbsolute(true, for: arm, units: .inch)
+        let (_, absolute) = try XCTUnwrap(edit.command(draft, units: .inch))
+        XCTAssertEqual(absolute["origin"] as? [Double], [10, 20, 30])
+        draft.setAbsolute(false, for: arm, units: .inch)
+        draft.pivotReference?.parent = 9
+        XCTAssertNil(edit.command(draft, units: .inch))
+        draft.pivotReference = arm
+        XCTAssertNil(edit.command(draft, units: .inch))
+    }
+
     func testCustomPlacementAngleCombinesWithPositionWithoutChangingContactRules() throws {
         let copy = Occurrence(id: 12, name: "Arm:2", grounded: false, component: 7, origin: SIMD3(25.4, 7, -3))
         let edit = PlacementEdit(source: copy, action: .move)

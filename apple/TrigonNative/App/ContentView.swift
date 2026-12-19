@@ -2511,7 +2511,7 @@ private struct PlacementOffsetSheet: View {
                     }
                 }
                 if edit.action == .move, !offset.untilContact, edit.source.origin != nil {
-                    Section("Rotate about placement origin") {
+                    Section("Rotate") {
                         Picker("Angle", selection: $offset.turnDegrees) {
                             ForEach([0, -90, 90, 180], id: \.self) { Text("\($0)°").tag(Optional($0)) }
                             Text("Custom").tag(Int?.none)
@@ -2534,6 +2534,21 @@ private struct PlacementOffsetSheet: View {
                             }
                         }
                         if offset.rotationDegrees != 0 {
+                            if !offset.absolute, !references.isEmpty {
+                                Menu {
+                                    Button("This placement") { offset.pivotReference = nil }
+                                    ForEach(references) { reference in
+                                        Button(reference.name) { offset.pivotReference = reference }
+                                    }
+                                } label: {
+                                    LabeledContent("Pivot", value: offset.pivotReference?.name ?? "This placement")
+                                }
+                                Text("Turn about the chosen placement’s origin, then apply the offset.")
+                                    .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
+                            } else {
+                                Text("Turn about this placement’s origin.")
+                                    .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
+                            }
                             Picker("Parent axis", selection: $offset.turnAxis) {
                                 Text("X").tag(0)
                                 Text("Y").tag(1)
@@ -2574,7 +2589,7 @@ private struct PlacementOffsetSheet: View {
                             #endif
                         }
                     }
-                    if !references.isEmpty {
+                    if !references.isEmpty, offset.absolute || offset.pivotReference == nil || offset.rotationDegrees == 0 {
                         Menu("Match or Align", systemImage: "scope") {
                             ForEach(references) { reference in
                                 if let origin = reference.origin {

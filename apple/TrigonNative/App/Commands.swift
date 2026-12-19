@@ -1434,6 +1434,8 @@ struct AssemblyPlacement {
     /// Nil selects the typed angle. Keep that draft while trying the presets.
     var turnDegrees: Int? = 0
     var customDegrees = ""
+    /// Offset mode can turn around another origin in the same parent frame.
+    var pivotReference: Occurrence?
 
     var rotationDegrees: Double? {
         if let turnDegrees { return [-90, 0, 90, 180].contains(turnDegrees) ? Double(turnDegrees) : nil }
@@ -1548,8 +1550,12 @@ struct PlacementEdit: Identifiable {
                   degrees != 0 || delta.contains(where: { $0 != 0 }) else { return nil }
             var params: [String: Any] = ["occurrence": source.id, "translate": delta, "space": "local"]
             if degrees != 0 {
-                guard !offset.untilContact, let pivot = source.origin,
+                guard !offset.untilContact, var pivot = source.origin,
                       (0...2).contains(offset.turnAxis) else { return nil }
+                if !offset.absolute, let reference = offset.pivotReference {
+                    guard source.canMatch(reference), let origin = reference.origin else { return nil }
+                    pivot = origin
+                }
                 var axis = [0.0, 0.0, 0.0]
                 axis[offset.turnAxis] = 1
                 params["axis"] = axis
