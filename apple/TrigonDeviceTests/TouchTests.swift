@@ -436,6 +436,37 @@ final class TouchTests: XCTestCase {
     }
 
     @MainActor
+    func testPencilCanDrawAShortDiagonalInsideOneGridCell() throws {
+        let view = TouchViewport(frame: CGRect(x: 0, y: 0, width: 1024, height: 768),
+                                 device: try XCTUnwrap(MTLCreateSystemDefaultDevice()))
+        let model = ViewportModel()
+        view.model = model
+        view.isPaused = true
+        let renderer = try XCTUnwrap(model.attach(view))
+        view.delegate = renderer
+        model.show(sketch: SketchInfo())
+        model.setCamera(.looking(from: SIMD3(0, 0, 200), at: .zero, up: SIMD3(0, 1, 0), fov: .pi / 6))
+        model.drawing.tool = .line
+        var points: [[Double]]?
+        model.onCommand = { name, args in
+            XCTAssertEqual(name, "sketch.line")
+            points = args["points"] as? [[Double]]
+        }
+        let pencil = SampleTouch()
+        pencil.input = .pencil
+        pencil.point = CGPoint(x: 512, y: 384)
+        view.touchesBegan([pencil], with: nil)
+        pencil.point = CGPoint(x: 516, y: 381)
+        view.touchesMoved([pencil], with: nil)
+        let end = try XCTUnwrap(model.drawing.cursor)
+        XCTAssertGreaterThan(end.x, 0)
+        XCTAssertGreaterThan(end.y, 0)
+        view.touchesEnded([pencil], with: nil)
+        XCTAssertEqual(points, [[0, 0], [end.x, end.y]])
+        XCTAssertEqual(model.drawing.anchor, end)
+    }
+
+    @MainActor
     func testRotationRingContinuesPastHalfATurnAndReverses() throws {
         let view = TouchViewport(frame: CGRect(x: 0, y: 0, width: 1024, height: 768),
                                  device: try XCTUnwrap(MTLCreateSystemDefaultDevice()))
