@@ -95,7 +95,12 @@ final class TouchViewport: MTKView {
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let model else { return }
-        for t in touches where t.type == .direct || t.type == .pencil { fingers[t] = at(t) }
+        let before = fingers.count
+        for t in touches where t.type == .direct || t.type == .pencil {
+            if fingers.count == 2 { break }
+            fingers[t] = at(t)
+        }
+        guard fingers.count != before else { return }
         switch fingers.count {
         case 1:
             downAt = fingers.values.first
@@ -122,14 +127,18 @@ final class TouchViewport: MTKView {
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard let model else { return }
+        guard let model, touches.contains(where: { fingers[$0] != nil }) else { return }
         for t in touches where fingers[t] != nil { fingers[t] = at(t) }
         if fingers.count == 2 {
             let ps = pair
             model.moveGrab(ps[0], ps[1])
             return
         }
-        guard fingers.count == 1, let p = fingers.values.first, let start = downAt, !held else { return }
+        if let p = fingers.values.first { moveSingle(p, model: model) }
+    }
+
+    private func moveSingle(_ p: SIMD2<Double>, model: ViewportModel) {
+        guard let start = downAt, !held else { return }
         if model.isSketching {
             if simd_length(p - start) > Self.slop { moved = true }
             model.sketchMove(p)
@@ -144,8 +153,14 @@ final class TouchViewport: MTKView {
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard let model else { return }
+        guard let model, let ending = touches.first(where: { fingers[$0] != nil }) else { return }
         let wasGrab = fingers.count == 2
+        // UIKit can deliver the final movement only on lift, even for an entire quick stroke.
+        let end = at(ending)
+        if !wasGrab, let start = downAt, fingers[ending] != end,
+           moved || simd_distance(end, start) > Self.slop {
+            moveSingle(end, model: model)
+        }
         // Where both fingers were as the first of them lifts: a two-finger tap ends here.
         let pairNow = pair
         for t in touches { fingers[t] = nil }
@@ -177,7 +192,7 @@ final class TouchViewport: MTKView {
             return
         }
         if fingers.isEmpty, model.isSketching {
-            if downAt != nil, let t = touches.first { model.sketchUp(at(t), dragged: moved) }
+            if downAt != nil { model.sketchUp(end, dragged: moved) }
             downAt = nil
             moved = false
             return
@@ -200,7 +215,8 @@ final class TouchViewport: MTKView {
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-        for t in touches { fingers[t] = nil }
+        guard touches.contains(where: { fingers[$0] != nil }) else { return }
+        fingers.removeAll()
         cancelHold()
         held = false
         if model?.isSketching == true { model?.sketchCancel() }

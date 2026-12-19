@@ -1431,6 +1431,26 @@ struct AssemblyPlacement {
     var untilContact = false
     var clearance = "0"
 
+    /// Fine, standard and coarse steps in the design's display units.
+    static func steps(_ units: LengthUnit) -> [Decimal] {
+        switch units {
+        case .mm: [0.1, 1, 10]
+        case .cm, .inch: [0.01, 0.1, 1]
+        case .m: [0.0001, 0.001, 0.01]
+        }
+    }
+
+    /// Keep repeated taps exact, including the return to a zero offset.
+    func stepped(_ axis: Int, by step: Decimal) -> String? {
+        let text = offsets[axis].trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let value = Double(text), value.isFinite,
+              let start = Decimal(string: text, locale: Locale(identifier: "en_US_POSIX")),
+              Double(start.description) == value else { return nil }
+        let next = start + step
+        guard !next.isNaN, next != start else { return nil }
+        return next.description
+    }
+
     func clearanceMM(_ units: LengthUnit) -> Double? {
         guard let value = Double(clearance.trimmingCharacters(in: .whitespacesAndNewlines)) else { return nil }
         let mm = units.millimetres(value)

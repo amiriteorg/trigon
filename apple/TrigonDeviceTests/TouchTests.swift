@@ -1,0 +1,86 @@
+import MetalKit
+import XCTest
+@testable import Trigon
+
+/// Feed the same UIKit callbacks as a quick drag with no intermediate move event.
+private final class SampleTouch: UITouch {
+    var point = CGPoint.zero
+    override var type: UITouch.TouchType { .direct }
+    override func preciseLocation(in view: UIView?) -> CGPoint { point }
+}
+
+final class TouchTests: XCTestCase {
+    @MainActor
+    func testExtraFingerCannotEndAGrabOrPlaceASketchPoint() throws {
+        let view = TouchViewport(frame: CGRect(x: 0, y: 0, width: 1024, height: 768),
+                                 device: try XCTUnwrap(MTLCreateSystemDefaultDevice()))
+        let model = ViewportModel()
+        view.model = model
+        view.isPaused = true
+        view.delegate = try XCTUnwrap(model.attach(view))
+        model.show(sketch: SketchInfo())
+        model.drawing.tool = .rectangle
+        model.onCommand = { name, _ in XCTFail("Unexpected command \(name)") }
+        let first = SampleTouch(), second = SampleTouch(), extra = SampleTouch()
+        first.point = CGPoint(x: 300, y: 250)
+        second.point = CGPoint(x: 660, y: 510)
+        view.touchesBegan([first], with: nil)
+        view.touchesBegan([second], with: nil)
+        view.touchesBegan([extra], with: nil)
+        view.touchesCancelled([extra], with: nil)
+        XCTAssertTrue(model.navigation.isGrabbing)
+        view.touchesEnded([first], with: nil)
+        second.point.x += 60
+        view.touchesEnded([second], with: nil)
+        XCTAssertFalse(model.navigation.isGrabbing)
+        XCTAssertFalse(model.navigation.isOrbiting)
+        XCTAssertNil(model.drawing.anchor)
+    }
+
+    @MainActor
+    func testQuickStrokeUsesLiftPosition() throws {
+        let view = TouchViewport(frame: CGRect(x: 0, y: 0, width: 1024, height: 768),
+                                 device: try XCTUnwrap(MTLCreateSystemDefaultDevice()))
+        let model = ViewportModel()
+        view.model = model
+        view.isPaused = true
+        view.delegate = try XCTUnwrap(model.attach(view))
+        model.show(sketch: SketchInfo())
+        model.drawing.tool = .rectangle
+        var commands: [String] = []
+        model.onCommand = { name, _ in commands.append(name) }
+        let finger = SampleTouch()
+        finger.point = CGPoint(x: 300, y: 250)
+        view.touchesBegan([finger], with: nil)
+        finger.point = CGPoint(x: 660, y: 510)
+        view.touchesEnded([finger], with: nil)
+        XCTAssertEqual(commands, ["sketch.rectangle.two_point"])
+        XCTAssertNil(model.drawing.anchor)
+    }
+
+    @MainActor
+    func testPullHandleUsesLiftPosition() throws {
+        let view = TouchViewport(frame: CGRect(x: 0, y: 0, width: 1024, height: 768),
+                                 device: try XCTUnwrap(MTLCreateSystemDefaultDevice()))
+        let model = ViewportModel()
+        view.model = model
+        view.isPaused = true
+        let renderer = try XCTUnwrap(model.attach(view))
+        view.delegate = renderer
+        let handle = PullHandle(base: renderer.camera.focus, normal: SIMD3(1, 0, 0), distance: 5)
+        model.pullHandle = handle
+        var values: [Double] = []
+        model.onPull = { values.append($0) }
+        let finger = SampleTouch()
+        for distance in [5.0, 20, 40] {
+            let p = try XCTUnwrap(renderer.camera.project(handle.base + handle.normal * distance, size: model.size))
+            finger.point = CGPoint(x: p.x, y: p.y)
+            switch distance {
+            case 5: view.touchesBegan([finger], with: nil)
+            case 20: view.touchesMoved([finger], with: nil)
+            default: view.touchesEnded([finger], with: nil)
+            }
+        }
+        XCTAssertEqual(try XCTUnwrap(values.last), 40, accuracy: 0.001)
+    }
+}

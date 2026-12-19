@@ -1141,6 +1141,36 @@ final class CommandTests: XCTestCase {
 }
 
 extension CommandTests {
+    func testLinkedPlacementStepsStayExactAndRespectDesignUnits() throws {
+        for unit in LengthUnit.allCases {
+            var offset = AssemblyPlacement(offsets: ["0", "2", "-3"], untilContact: true, clearance: "0.5")
+            let copy = Occurrence(id: 12, name: "Arm:2", grounded: false, component: 7)
+            let steps = AssemblyPlacement.steps(unit)
+            XCTAssertEqual(steps.count, 3)
+            for _ in 0..<10 { offset.offsets[0] = try XCTUnwrap(offset.stepped(0, by: -steps[0])) }
+            let expected = unit == .inch ? -2.54 : -1.0
+            for action in [PlacementEdit.Action.move, .duplicate] {
+                let edit = PlacementEdit(source: copy, action: action)
+                let (_, args) = try XCTUnwrap(edit.command(offset, units: unit))
+                let delta = try XCTUnwrap(args["translate"] as? [Double])
+                XCTAssertEqual(delta[0], expected, accuracy: 1e-10)
+                XCTAssertEqual(delta[1], unit.millimetres(2))
+                XCTAssertEqual(delta[2], unit.millimetres(-3))
+                XCTAssertEqual(args["occurrence"] as? Int, 12)
+                XCTAssertEqual(args["until_contact"] != nil, action == .move)
+            }
+            XCTAssertEqual(offset.stepped(0, by: steps[1]), "0")
+        }
+    }
+
+    func testPlacementStepsLeaveInvalidInputForCorrection() {
+        for bad in ["", "-", "NaN", "inf", "2x", "1e308"] {
+            let offset = AssemblyPlacement(offsets: [bad, "0", "0"])
+            XCTAssertNil(offset.stepped(0, by: 1))
+            XCTAssertEqual(offset.stepped(1, by: -1), "-1")
+        }
+    }
+
     func testMovePlacementUsesRelativeOffsetsAndRespectsGrounding() throws {
         let copy = Occurrence(id: 12, name: "Arm:2", grounded: false, component: 7)
         let move = PlacementEdit(source: copy, action: .move)
