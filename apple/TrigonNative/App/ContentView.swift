@@ -2580,13 +2580,22 @@ private struct PlacementOffsetSheet: View {
                                 Text("Turn about this placement’s origin.")
                                     .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
                             }
-                            Picker("Parent axis", selection: $offset.turnAxis) {
+                            if edit.source.placementAxes != nil {
+                                Picker("Rotation axes", selection: $offset.turnInPlacementAxes) {
+                                    Text("Parent axes").tag(false)
+                                    Text("Placement axes").tag(true)
+                                }
+                                .pickerStyle(.segmented)
+                            }
+                            Picker("Rotation axis", selection: $offset.turnAxis) {
                                 Text("X").tag(0)
                                 Text("Y").tag(1)
                                 Text("Z").tag(2)
                             }
                             .pickerStyle(.segmented)
-                            Text("Rotate first, then move. Set the angle to 0° to move until contact.")
+                            Text(offset.turnInPlacementAxes
+                                 ? "Turn around the selected placement’s original axis through the pivot, then move."
+                                 : "Rotate first, then move. Set the angle to 0° to move until contact.")
                                 .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
                         }
                     }
