@@ -679,6 +679,20 @@ final class ViewportModel: ObservableObject {
         endShape()
     }
 
+    /// Step back within a draft without undoing an already committed segment.
+    func backOnePoint() {
+        guard isSketching, drawing.hasDraftPoint else { return }
+        if !drawing.points3.isEmpty { drawing.points3.removeLast() }
+        else if !drawing.through.isEmpty { drawing.through.removeLast() }
+        else { drawing.anchor = nil }
+        drawing.cursor = nil
+        drawing.cursor3 = nil
+        live = nil
+        snapped = nil
+        updateOverlays()
+        redraw()
+    }
+
     /// Ends the shape in progress (a line's chain), keeping the tool.
     func endShape() {
         drawing.anchor = nil

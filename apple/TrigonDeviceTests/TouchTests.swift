@@ -12,6 +12,34 @@ private final class SampleTouch: UITouch {
 
 final class TouchTests: XCTestCase {
     @MainActor
+    func testBackOnePointKeepsEarlierSketchPointsWithoutAnEngineEdit() {
+        let model = ViewportModel()
+        model.onCommand = { name, _ in XCTFail("Unexpected command \(name)") }
+        model.show(sketch: SketchInfo())
+        model.drawing.tool = .spline
+        model.drawing.anchor = .zero
+        model.drawing.through = [SIMD2(1, 2), SIMD2(3, 4)]
+        model.drawing.cursor = SIMD2(5, 6)
+        model.backOnePoint()
+        XCTAssertEqual(model.drawing.through, [SIMD2(1, 2)])
+        XCTAssertNil(model.drawing.cursor)
+        model.backOnePoint()
+        XCTAssertEqual(model.drawing.anchor, .zero)
+        model.backOnePoint()
+        XCTAssertFalse(model.drawing.hasDraftPoint)
+        var spatial = SketchInfo()
+        spatial.threeD = true
+        model.show(sketch: spatial)
+        model.drawing.tool = .spline3d
+        model.drawing.points3 = [.zero, SIMD3(1, 2, 3)]
+        model.backOnePoint()
+        XCTAssertEqual(model.drawing.points3, [.zero])
+        model.backOnePoint()
+        model.backOnePoint()
+        XCTAssertFalse(model.drawing.hasDraftPoint)
+    }
+
+    @MainActor
     func testFingerContactDoesNotCancelAPencilRectangle() throws {
         let view = TouchViewport(frame: CGRect(x: 0, y: 0, width: 1024, height: 768),
                                  device: try XCTUnwrap(MTLCreateSystemDefaultDevice()))

@@ -4,6 +4,8 @@
 
 During sketching, **Tools** and **Finish Sketch** stay beside the scrollable ribbon. Tap Tools to open a ring of common commands. The highlighted tool is active. Tap outside to dismiss. Tapping the active tool leaves the current shape intact. Changing tools ends the unfinished preview, just as choosing a different ribbon tool does.
 
+Open **Tools → Back** to remove the last unfinished point of an arc or spline. On a line chain, Back releases the current endpoint and leaves completed segments intact. Use Undo to remove a completed segment.
+
 With a compatible Apple Pencil, choose the contextual palette or previous tool in iPad Settings where available. In Design, the palette opens near the reported hover location or in the center if there is no location. It offers model commands outside a sketch and sketch tools inside one. A 3D sketch adds 3D Line and 3D Spline. Previous Tool switches between the last two sketch tools when no stroke or unfinished shape needs protecting. Trigon leaves disabled actions, system shortcuts and ink-specific actions alone.
 
 A Pencil stroke keeps control until lift, even if a finger brushes the viewport. If both land together, the Pencil takes priority. A finger already drawing or navigating keeps control if the Pencil lands later. Lift the Pencil before starting a two-finger camera gesture.

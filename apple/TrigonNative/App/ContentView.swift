@@ -2333,6 +2333,24 @@ struct CommandRing: View {
                     Color.black.opacity(0.18)
                         .contentShape(Rectangle())
                         .onTapGesture { viewport.ring = nil }
+                    if sketching, viewport.drawing.hasDraftPoint {
+                        let top = slots[0], bottom = slots[count / 2]
+                        Button {
+                            viewport.ring = nil
+                            viewport.backOnePoint()
+                        } label: {
+                            VStack(spacing: Theme.Space.xxs) {
+                                Image(systemName: "delete.left").font(Theme.font(.display))
+                                Text("Back").font(Theme.font(.caption, weight: .medium))
+                            }
+                            .frame(width: MarkingMenu.tile.width, height: MarkingMenu.tile.height)
+                            .glassPane(Theme.controlRadius)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(RibbonButtonStyle())
+                        .accessibilityLabel("Remove last unfinished point")
+                        .position(x: top.x, y: (top.y + bottom.y) / 2)
+                    }
                     ForEach(0..<count, id: \.self) { i in
                         let tool = sketching ? tools[i] : nil
                         let name = tool?.rawValue ?? commands[i].rawValue
