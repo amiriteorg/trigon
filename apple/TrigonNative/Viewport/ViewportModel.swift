@@ -140,8 +140,8 @@ final class ViewportModel: ObservableObject {
     var pullOutlinesProfiles = true
     var pullHandle: PullHandle? { didSet { if pullHandle != oldValue { updateOverlays(); redraw() } } }
     var onPull: ((Double) -> Void)?
-    /// Signed distance along the arrow from the initial grab to its tip.
-    private var pullOffset: Double?
+    /// Keep the initial depth and grab offset stable across preview updates.
+    private var pullDrag: (depth: Double, offset: Double)?
     /// Where finished sketch shapes go: the document runs them in the engine.
     var onCommand: ((String, [String: Any]) -> Void)?
     /// Live interactive sketch drag callbacks (point/curve dragging in Select mode).
@@ -354,13 +354,18 @@ final class ViewportModel: ObservableObject {
         return found.point
     }
 
-    /// Keep a narrow Pencil rectangle from collapsing onto a grid line.
+    /// Preserve fine Pencil strokes when the grid would collapse a rectangle or enlarge a small circle.
     private func drawingEndpoint(_ p: SIMD2<Double>, pencil: Bool) -> SIMD2<Double>? {
         guard let point = sketchPoint(p) else { return nil }
-        guard pencil, drawing.tool == .rectangle || drawing.tool == .centerRectangle,
-              let anchor = drawing.anchor, snapped?.kind == .grid,
-              anchor.x == point.x || anchor.y == point.y,
+        guard pencil, let anchor = drawing.anchor, snapped?.kind == .grid else { return point }
+        let rectangle = drawing.tool == .rectangle || drawing.tool == .centerRectangle
+        guard drawing.tool == .circle || (rectangle && (anchor.x == point.x || anchor.y == point.y)),
               let raw = sketchPoint(p, grid: false) else { return point }
+        if drawing.tool == .circle {
+            guard simd_distance(anchor, raw) < drawing.step else { return point }
+            // The circle command rounds its radius separately from the endpoint.
+            drawing.step = 0
+        }
         snapped = SketchSnap(point: raw, kind: .free)
         return raw
     }
@@ -1203,9 +1208,9 @@ final class ViewportModel: ObservableObject {
         if grabsHandle(p), let handle = pullHandle, let cam = renderer?.camera {
             #if os(iOS)
             let (o, d) = cam.ray(through: p, size: size)
-            pullOffset = handle.distance - (handle.along(rayOrigin: o, direction: d) ?? handle.distance)
+            pullDrag = (handle.distance, handle.distance - (handle.along(rayOrigin: o, direction: d) ?? handle.distance))
             #else
-            pullOffset = 0
+            pullDrag = (handle.distance, 0)
             #endif
             return
         }
@@ -1238,14 +1243,18 @@ final class ViewportModel: ObservableObject {
             onGizmo?(g.index, g.v0 + (pencil && snapped == 0 ? travel : snapped))
             return
         }
-        if let pullOffset {
+        if let pullDrag {
             // The distance where the finger's ray passes nearest the handle's line, on the
             // zoom's grid so it lands on round sizes.
             guard var h = pullHandle, let cam = renderer?.camera else { return }
             let (o, d) = cam.ray(through: p, size: size)
             guard let t = h.along(rayOrigin: o, direction: d) else { return }
             let step = SketchDrawing.gridStep(mmPerPoint: cam.scale(atDepth: max(cam.depth(of: h.tip), 1e-6), height: size.y))
-            let v = PullHandle.dragged(t + pullOffset, step: step)
+            let raw = t + pullDrag.offset
+            let snapped = PullHandle.dragged(raw, step: step)
+            // Resume snapping only when it cannot drop back into the fine adjustment range.
+            let nearStart = min(abs(raw - pullDrag.depth), abs(snapped - pullDrag.depth)) <= step / 2
+            let v = pencil && nearStart && abs(raw) > 1e-6 ? raw : snapped
             if v != h.distance {
                 h.distance = v
                 pullHandle = h
@@ -1267,7 +1276,7 @@ final class ViewportModel: ObservableObject {
     func endDrag() {
         if gizmoDrag != nil { gizmoDrag = nil; return }
         if turnDrag != nil { turnDrag = nil; return }
-        if pullOffset != nil { pullOffset = nil; return }
+        if pullDrag != nil { pullDrag = nil; return }
         if dragStart != nil { dragStart = nil; endGrab() } else { endOrbit() }
     }
 

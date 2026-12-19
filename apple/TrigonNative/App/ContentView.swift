@@ -2590,7 +2590,7 @@ private struct PlacementOffsetSheet: View {
                         }
                     }
                     if !references.isEmpty, offset.absolute || offset.pivotReference == nil || offset.rotationDegrees == 0 {
-                        Menu("Match or Align", systemImage: "scope") {
+                        Menu("Match, Align or Space", systemImage: "scope") {
                             ForEach(references) { reference in
                                 if let origin = reference.origin {
                                     Menu(reference.name) {
@@ -2598,6 +2598,16 @@ private struct PlacementOffsetSheet: View {
                                             Button("\(["X", "Y", "Z"][i])  \(units.format(origin[i]))") {
                                                 axis = nil
                                                 offset.match(i, of: reference, for: edit.source, units: units)
+                                            }
+                                        }
+                                        Section("Space origins") {
+                                            Button("Halfway to this placement") {
+                                                axis = nil
+                                                offset.space(.halfway, toward: reference, from: edit.source, units: units)
+                                            }
+                                            Button("One equal step beyond") {
+                                                axis = nil
+                                                offset.space(.beyond, toward: reference, from: edit.source, units: units)
                                             }
                                         }
                                         Section("Align origins along") {
@@ -2612,7 +2622,7 @@ private struct PlacementOffsetSheet: View {
                                 }
                             }
                         }
-                        Text("Match one coordinate, or align origins by matching the other two. No joint is added.")
+                        Text("Match one coordinate, align two or set all three from the spacing between origins. No joint is added.")
                             .font(Theme.font(.caption)).foregroundStyle(Theme.dim)
                     }
                     let delta = offset.translation(units, from: edit.source.origin)

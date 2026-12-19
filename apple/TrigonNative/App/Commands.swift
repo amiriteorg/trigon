@@ -1473,6 +1473,18 @@ struct AssemblyPlacement {
         }
     }
 
+    enum Spacing { case halfway, beyond }
+
+    /// Set all three fields together from the line through two placement origins.
+    mutating func space(_ spacing: Spacing, toward reference: Occurrence, from copy: Occurrence, units: LengthUnit) {
+        guard copy.canMatch(reference), let start = copy.origin, let target = reference.origin else { return }
+        let delta = (target - start) * (spacing == .halfway ? 0.5 : 2.0)
+        let values = absolute ? start + delta : delta
+        let shown = (0..<3).map { units.shown(values[$0]) }
+        guard shown.allSatisfy({ $0.isFinite }) else { return }
+        offsets = shown.map { $0.description }
+    }
+
     /// Fine, standard and coarse steps in the design's display units.
     static func steps(_ units: LengthUnit) -> [Decimal] {
         switch units {

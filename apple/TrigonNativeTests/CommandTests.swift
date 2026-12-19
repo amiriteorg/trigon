@@ -1241,6 +1241,24 @@ extension CommandTests {
         XCTAssertNil(PlacementEdit(source: fixed, action: .move).command(turn, units: .mm))
     }
 
+    func testSpacingUsesAllThreeParentCoordinatesAndPreservesTheOtherDraft() throws {
+        let start = Occurrence(id: 1, name: "Arm", grounded: false, component: 7, origin: SIMD3(10, 20, 30), parent: 0)
+        var end = Occurrence(id: 2, name: "Pin", grounded: true, component: 8, origin: SIMD3(-30, 60, 50), parent: 0)
+        var draft = AssemblyPlacement(offsets: ["-", "", "0"])
+        draft.space(.halfway, toward: end, from: start, units: .cm)
+        let (_, duplicate) = try XCTUnwrap(draft.duplicate(start, units: .cm))
+        XCTAssertEqual(duplicate["translate"] as? [Double], [-20, 20, 10])
+        draft.setAbsolute(true, for: start, units: .cm)
+        draft.space(.beyond, toward: end, from: start, units: .cm)
+        XCTAssertEqual(draft.offsets, ["-7.0", "10.0", "7.0"])
+        let (_, move) = try XCTUnwrap(PlacementEdit(source: start, action: .move).command(draft, units: .cm))
+        XCTAssertEqual(move["translate"] as? [Double], [-80, 80, 40])
+        draft.setAbsolute(false, for: start, units: .cm)
+        end.parent = 9
+        draft.space(.beyond, toward: end, from: start, units: .cm)
+        XCTAssertEqual(draft.offsets, ["-2.0", "2.0", "1.0"])
+    }
+
     func testAlignOriginsKeepsSpacingAlongTheChosenParentAxis() throws {
         let copy = Occurrence(id: 1, name: "Arm", grounded: false, component: 7, origin: SIMD3(10, 20, 30), parent: 0)
         var pin = Occurrence(id: 2, name: "Pin", grounded: true, component: 8, origin: SIMD3(40, 60, 80), parent: 0)

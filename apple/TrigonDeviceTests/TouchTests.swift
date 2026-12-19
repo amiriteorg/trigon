@@ -118,6 +118,80 @@ final class TouchTests: XCTestCase {
     }
 
     @MainActor
+    func testPencilCircleSmallerThanOneGridStepKeepsPreviewRadius() throws {
+        let view = TouchViewport(frame: CGRect(x: 0, y: 0, width: 1024, height: 768),
+                                 device: try XCTUnwrap(MTLCreateSystemDefaultDevice()))
+        let model = ViewportModel()
+        view.model = model
+        view.isPaused = true
+        let renderer = try XCTUnwrap(model.attach(view))
+        view.delegate = renderer
+        model.show(sketch: SketchInfo())
+        model.drawing.tool = .circle
+        let p = try XCTUnwrap(renderer.camera.project(.zero, size: model.size))
+        let pencil = SampleTouch()
+        pencil.input = .pencil
+        var radius: Double?
+        model.onCommand = { name, args in
+            XCTAssertEqual(name, "sketch.circle.center")
+            radius = args["radius"] as? Double
+        }
+        pencil.point = CGPoint(x: p.x, y: p.y)
+        view.touchesBegan([pencil], with: nil)
+        let step = model.drawing.step
+        pencil.point.x += 3
+        pencil.point.y += 3
+        view.touchesMoved([pencil], with: nil)
+        let preview = simd_distance(try XCTUnwrap(model.drawing.anchor), try XCTUnwrap(model.drawing.cursor))
+        XCTAssertGreaterThan(preview, 0)
+        XCTAssertLessThan(preview, step)
+        view.touchesEnded([pencil], with: nil)
+        XCTAssertEqual(try XCTUnwrap(radius), preview, accuracy: 1e-9)
+    }
+
+    @MainActor
+    func testPencilPullCanFineTuneAGridAlignedDepthInBothDirections() throws {
+        let view = TouchViewport(frame: CGRect(x: 0, y: 0, width: 1024, height: 768),
+                                 device: try XCTUnwrap(MTLCreateSystemDefaultDevice()))
+        let model = ViewportModel()
+        view.model = model
+        view.isPaused = true
+        let renderer = try XCTUnwrap(model.attach(view))
+        view.delegate = renderer
+        model.setCamera(.looking(at: .zero, distance: 200))
+        let cam = renderer.camera
+        let handle = PullHandle(base: cam.focus, normal: cam.right, distance: 6)
+        model.pullHandle = handle
+        let tip = try XCTUnwrap(cam.project(handle.tip, size: model.size))
+        let pencil = SampleTouch()
+        pencil.input = .pencil
+        pencil.point = CGPoint(x: tip.x, y: tip.y)
+        view.touchesBegan([pencil], with: nil)
+        pencil.point.x += 5
+        view.touchesMoved([pencil], with: nil)
+        XCTAssertGreaterThan(try XCTUnwrap(model.pullHandle).distance, 6)
+        pencil.point.x -= 10
+        view.touchesMoved([pencil], with: nil)
+        XCTAssertLessThan(try XCTUnwrap(model.pullHandle).distance, 6)
+        pencil.point.x += 5
+        view.touchesEnded([pencil], with: nil)
+        XCTAssertEqual(try XCTUnwrap(model.pullHandle).distance, 6, accuracy: 1e-9)
+
+        // An off-grid start must not jump backwards when snapping resumes.
+        let offGrid = PullHandle(base: cam.focus, normal: cam.right, distance: 5.5)
+        model.pullHandle = offGrid
+        let start = try XCTUnwrap(cam.project(offGrid.tip, size: model.size))
+        pencil.point = CGPoint(x: start.x, y: start.y)
+        view.touchesBegan([pencil], with: nil)
+        pencil.point.x += 7
+        view.touchesMoved([pencil], with: nil)
+        let fine = try XCTUnwrap(model.pullHandle).distance
+        pencil.point.x += 1
+        view.touchesEnded([pencil], with: nil)
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(model.pullHandle).distance, fine)
+    }
+
+    @MainActor
     func testPencilRectangleInsideOneGridCell() throws {
         let view = TouchViewport(frame: CGRect(x: 0, y: 0, width: 1024, height: 768),
                                  device: try XCTUnwrap(MTLCreateSystemDefaultDevice()))
