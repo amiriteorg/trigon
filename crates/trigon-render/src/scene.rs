@@ -576,6 +576,23 @@ mod tests {
         Ok(())
     }
 
+    /// A part's material reaches its placed copies, which the scene names `NAME (Occ:2)`.
+    #[test]
+    fn a_parts_material_reaches_its_copies() -> std::result::Result<(), String> {
+        use trigon_studio::{Studio, Target};
+        let lib = trigon_studio::material::library();
+        let chrome = lib.iter().find(|m| m.id == "chrome").cloned().ok_or("chrome is in the library")?;
+        let mut studio = Studio { materials: vec![chrome], ..Default::default() };
+        studio.assign(Target::Body { body: "b".into() }, "chrome");
+        let mut copy = body(quad(Vec3::new(5.0, 0.0, 0.0)), Vec::new());
+        copy.name = "b (Leg:2)".into();
+        let scene = ProductScene { meshes: vec![body(quad(Vec3::ZERO), Vec::new()), copy], bounds: Aabb3::EMPTY };
+        let flat = flatten_with(&scene, Some(&studio), &|| false).got()?;
+        let metallic: Vec<f32> = flat.triangles.iter().map(|t| flat.materials[t.material as usize].metallic).collect();
+        assert_eq!(metallic, vec![1.0; 4], "the part and its copy are both chrome");
+        Ok(())
+    }
+
     /// Trigon's materials override SolidCraft's looks: a body's Trigon material covers all its
     /// faces (SolidCraft's face colours included) except the faces Trigon gives their own;
     /// a body Trigon says nothing about keeps SolidCraft's looks.
