@@ -509,11 +509,13 @@ final class ViewportModel: ObservableObject {
         wireDrag = nil
         dragDownScreen = nil
         pendingDragTarget = nil
-        guard let drag = sketchDrag else { return }
+        drawing.cancelPreview(startedHere: shapeStartedThisTouch)
+        shapeStartedThisTouch = false
+        let cancelDrag = sketchDrag?.moved == true
         sketchDrag = nil
         live = nil
         snapped = nil
-        if drag.moved {
+        if cancelDrag {
             Task { @MainActor [weak self] in
                 await self?.onSketchDragCancel?()
             }

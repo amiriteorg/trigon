@@ -249,6 +249,14 @@ struct SketchDrawing {
     var points3: [SIMD3<Double>] = []
     var cursor3: SIMD3<Double>?
 
+    /// A second finger can take over before the first one has placed its point.
+    /// Keep earlier taps in a line chain, arc or spline, but discard this preview.
+    mutating func cancelPreview(startedHere: Bool) {
+        if startedHere { anchor = nil }
+        cursor = nil
+        cursor3 = nil
+    }
+
     /// A 3D tool's tap at `p` in space: a 3D line's segment from its last point (the last point
     /// again ends the line); a 3D spline's next point (sent by `spline3D` at Done).
     mutating func add3D(_ p: SIMD3<Double>) -> (name: String, params: [String: Any])? {
