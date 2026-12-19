@@ -1,5 +1,21 @@
 # Engine maintenance decision log
 
+## 2026-12-19 · Adopt the geometry repairs
+
+All nine engine dependencies now use
+`4e3f311c69e7dbbd167909d3d47bd1f7e880b7d9`, the merge of
+[engine PR #4](https://github.com/amiriteorg/trigon-engine/pull/4) into
+`feat/host-document-links`. Its tree matches the reviewed revision
+`3e42f7b0eff187d283c1ac77bc12030e535f605e`.
+
+The five former workspace failures passed on the rebuilt engine. They cover
+the crossed-cylinder shell in the naming corpus, the crossed-vane union,
+a shared-edge loft and two sequential fillet cases. The separate fillet rig
+reported 255 passes and 16 known failures. All 3,384 cases in the five
+affected SolidCore comparison units matched the previous pin.
+
+Verify the pin with `cargo test --locked -p trigon-core --lib --test assemblies --test step_conformance`.
+
 ## 2026-12-18 · Adopt the compatible engine merge
 
 All nine direct engine dependencies use
