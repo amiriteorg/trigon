@@ -6338,11 +6338,15 @@ mod tests {
 
         let mut core = Core::default();
         sheet(&mut core)?;
-        let volume =
-            |core: &mut Core| core.execute("inspect.measure", &json!({})).ok().and_then(|m| m["bodies"][0]["volume_mm3"].as_f64()).unwrap_or(0.0);
-        let before = volume(&mut core);
+        let volume = |core: &mut Core| -> Result<f64, String> {
+            core.execute("inspect.measure", &json!({}))?["bodies"][0]["volume_mm3"]
+                .as_f64()
+                .filter(|v| *v > 0.0)
+                .ok_or_else(|| "expected a positive sheet volume".to_string())
+        };
+        let before = volume(&mut core)?;
         core.execute("sheet.perforate", &json!({ "diameter": 3.0, "pitch": 8.0, "cut": "model" })).map_err(|e| format!("perforate: {e}"))?;
-        let holes = (before - volume(&mut core)) / (std::f64::consts::PI * 2.25 * 2.0);
+        let holes = (before - volume(&mut core)?) / (std::f64::consts::PI * 2.25 * 2.0);
         if holes < 10.0 { Err(format!("the perforation cut {holes:.1} holes' worth")) } else { Ok(()) }
     }
 
