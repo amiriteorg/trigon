@@ -93,3 +93,8 @@ scripts/testflight.sh                 # archive TrigonNative and upload it to Te
 
 Checks: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
 `cargo test --workspace`, and the `TrigonNativeTests` scheme.
+
+## Licence
+
+[Apache 2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT), whichever you prefer. [ATTRIBUTION.md](ATTRIBUTION.md) lists the
+work of others that Trigon builds on.
