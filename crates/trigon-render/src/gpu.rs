@@ -711,10 +711,16 @@ impl Tracer {
             let _ = tx.send(r);
         });
         self.wait(index)?;
-        match rx.try_recv() {
+        // Another thread waiting on this device can be the one that finishes this read: its word is
+        // then still on the way when the wait above is over.
+        #[cfg(not(target_arch = "wasm32"))]
+        let mapped = rx.recv_timeout(WAIT).map_err(|_| "it did not finish in time");
+        #[cfg(target_arch = "wasm32")]
+        let mapped = rx.try_recv().map_err(|_| "it can't be waited for here");
+        match mapped {
             Ok(Ok(())) => {}
             Ok(Err(e)) => return Err(Error::Gpu(format!("reading the image back: {e}"))),
-            Err(_) => return Err(Error::Gpu("reading the image back without waiting is not supported here".into())),
+            Err(why) => return Err(Error::Gpu(format!("reading the image back: {why}"))),
         }
         let data = slice.get_mapped_range().map_err(|e| Error::Gpu(format!("reading the image back: {e}")))?;
         let mut out = reserve(size as usize)?;
