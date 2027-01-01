@@ -122,6 +122,26 @@ fn covered_mean(px: &[[f32; 4]]) -> (f64, usize) {
     (mean, full.len())
 }
 
+/// Images are read back from several threads at once (the live ray trace beside a render): any
+/// thread's wait on the device can be the one that finishes another's read.
+#[test]
+fn images_are_read_back_from_several_threads_at_once() -> Result<(), String> {
+    let Some(gpu) = gpu()? else { return Ok(()) };
+    let scene = flat(&[cuboid(Vec3::new(-5.0, -5.0, -5.0), Vec3::new(5.0, 5.0, 5.0))], Material::lambertian([0.5; 3]));
+    let env = Environment::constant([1.0; 3]).got()?;
+    let settings = Settings { camera: ortho(StandardView::Iso, 30.0), width: 16, height: 16, max_bounces: 1, ..Default::default() };
+    let bvh = bvh::build(&scene.triangles, &|| false).got()?;
+    let read = || -> Result<(), String> {
+        let mut t = Tracer::new(gpu.clone(), &scene, &bvh, &env, settings.clone()).got()?;
+        t.sample(1).got()?;
+        (0..200).try_for_each(|_| t.radiance().got().map(drop))
+    };
+    std::thread::scope(|s| {
+        let all: Vec<_> = (0..8).map(|_| s.spawn(read)).collect();
+        all.into_iter().try_for_each(|t| t.join().map_err(|_| "a thread panicked".to_owned())?)
+    })
+}
+
 /// White Lambertian geometry under a uniform white environment reflects exactly the incident
 /// radiance, after any number of bounces: every covered pixel converges to 1. A sphere resting
 /// in a box corner (concave, so light bounces between them) tests transport, traversal,
