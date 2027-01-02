@@ -1388,6 +1388,20 @@ enum Interchange {
         return ("trigon.decal", ["path": url.path, "face": CommandInputs.point(face), "body": body, "index": face.index])
     }
 
+    /// What to say of the bodies that are not in the `file` the engine wrote, which it only mentions (`said`), and
+    /// whether the rest of them is a file to use. Nil when they are all in it. An exact file has no place for a mesh;
+    /// in a file of meshes a body is missing when none could be made of it, and that is a fault.
+    static func leftOut(_ said: Any?, of file: URL?) -> (message: String, usable: Bool)? {
+        guard let names = (said as? [String: Any])?["skipped"] as? [String], !names.isEmpty else { return nil }
+        let kind = file?.pathExtension.uppercased() ?? ""
+        let what = names.count > 3 ? "\(names.count) bodies" : names.map { "\u{201C}\($0)\u{201D}" }.formatted(.list(type: .and).locale(Locale(identifier: "en")))
+        if ["STEP", "STP", "IGES", "IGS"].contains(kind) {
+            return ("\(what) \(names.count == 1 ? "is a mesh" : "are meshes"), and a \(kind) file only holds exact shapes. All the others are in it.", true)
+        }
+        return ("\(what) can\u{2019}t be written as \(kind), as no mesh can be made of \(names.count == 1 ? "one of its faces" : "some of their faces"). "
+            + "No file was made. Undo what last changed that shape, or export STEP.", false)
+    }
+
     /// The command that exports the design as `ext`, named `name`, into `folder`.
     static func export(_ ext: String, name: String, in folder: URL) -> (String, [String: Any]) {
         ("file.export", ["path": folder.appendingPathComponent("\(name).\(ext)").path])

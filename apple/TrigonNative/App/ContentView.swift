@@ -1731,7 +1731,9 @@ struct ContentView: View {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("export-\(UUID().uuidString)")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let (command, params) = Interchange.export(ext, name: title, in: folder)
-        Task { if let url = await document.export(command, params) { shareSheet = url } }
+        Task {
+            if let url = await document.export(command, params) { shareSheet = url } else { try? FileManager.default.removeItem(at: folder) }
+        }
     }
 
     /// Renders the view as it is with Trigon's path tracer, on this device's GPU.

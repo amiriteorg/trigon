@@ -127,12 +127,14 @@ final class TrigonDocument: ReferenceFileDocument {
     }
 
     /// Writes the design to a file (`file.export`), which changes nothing in it: no undo step.
-    /// Returns the file, or nil (and says why) when it failed.
+    /// Returns the file, or nil (and says why) when it failed or what there is of it is not to be used.
     func export(_ command: String, _ params: [String: Any]) async -> URL? {
         do {
-            try await engine.execute(command, params)
-            message = nil
-            return (params["path"] as? String).map(URL.init(fileURLWithPath:))
+            let said = try await engine.execute(command, params)
+            let file = (params["path"] as? String).map(URL.init(fileURLWithPath:))
+            let out = Interchange.leftOut(said, of: file)
+            message = out?.message
+            return out?.usable == false ? nil : file
         } catch {
             message = error.localizedDescription
             return nil
