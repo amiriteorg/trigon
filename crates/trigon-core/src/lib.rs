@@ -4426,7 +4426,7 @@ mod tests {
     }
 
     /// A body that no mesh can be made of is left out of an STL, 3MF or OBJ, and the reply's `skipped` names it: the app
-    /// makes no file then. STEP takes it.
+    /// makes no file then. STEP takes it, but no body that is a mesh, which is no fault of the file.
     #[test]
     fn a_body_left_out_of_an_export_is_named() -> Result<(), String> {
         let dir = std::env::temp_dir().join(format!("trigon-left-out-{}", std::process::id()));
@@ -4445,6 +4445,18 @@ mod tests {
                 if said["skipped"] != want {
                     return Err(format!("{ext}: {said}"));
                 }
+            }
+        }
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 20, "width": 20, "height": 5, "center": [100, 0, 2.5], "body_name": "Plate" }))?;
+        core.execute("file.export", &json!({ "path": dir.join("Scan.stl").to_string_lossy() }))?;
+        core.execute("file.insert_mesh", &json!({ "path": dir.join("Scan.stl").to_string_lossy() }))?;
+        let names: Vec<String> = core.scene().bodies.iter().map(|b| b.name.clone()).filter(|n| n != "Plate").collect();
+        for (ext, want) in [("stl", Value::Null), ("step", json!(names))] {
+            let path = dir.join(format!("Both.{ext}"));
+            let said = core.execute("file.export", &json!({ "path": path.to_string_lossy() }))?;
+            if said["skipped"] != want || names.len() != 1 {
+                return Err(format!("{names:?} as {ext}: {said}"));
             }
         }
         std::fs::remove_dir_all(&dir).map_err(|e| e.to_string())
