@@ -744,4 +744,35 @@ final class TouchTests: XCTestCase {
         XCTAssertEqual(model.sketch?.points.first?.local, .zero)
         view.touchesEnded([first, second], with: nil)
     }
+
+    /// An edge is found where it was touched, all along it: what is rounded or measured there is asked for by that point,
+    /// and one somewhere else along the line of sight can be nearer another edge.
+    @MainActor
+    func testAnEdgeIsPickedWhereItIsTouched() async throws {
+        let view = TouchViewport(frame: CGRect(x: 0, y: 0, width: 1024, height: 768),
+                                 device: try XCTUnwrap(MTLCreateSystemDefaultDevice()))
+        let model = ViewportModel()
+        view.model = model
+        view.isPaused = true
+        let renderer = try XCTUnwrap(model.attach(view))
+        view.delegate = renderer
+        let engine = Engine()
+        try await engine.execute("solid.box", ["length": 40, "width": 90, "height": 30])
+        model.show(try await engine.scene())
+        let (from, to) = (SIMD3(0.0, 0, 30), SIMD3(40.0, 90, 30))
+        var found = 0
+        for (start, end) in [(from, SIMD3(0, 90, 30)), (from, SIMD3(40, 0, 30)), (SIMD3(40, 0, 30), to), (SIMD3(40, 0, 0), SIMD3(40, 90, 0))] {
+            let way = simd_normalize(end - start)
+            for share in [0.15, 0.5, 0.85] {
+                let at = start + (end - start) * share
+                let seen = try XCTUnwrap(renderer.camera.project(at, size: model.size))
+                guard let pick = model.pick(seen, kinds: [.edge]) else { continue }
+                found += 1
+                let off = pick.point - start
+                XCTAssertLessThan(simd_length(off - way * simd_dot(off, way)), 0.5, "off the edge, \(share) of the way from \(start) to \(end)")
+                XCTAssertLessThan(simd_distance(pick.point, at), 1.5, "\(share) of the way from \(start) to \(end)")
+            }
+        }
+        XCTAssertGreaterThan(found, 8, "edges that can be seen")
+    }
 }
