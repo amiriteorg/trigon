@@ -84,17 +84,38 @@ fn out(result: Result<Value, String>) -> *mut c_char {
     CString::new(v.to_string()).map_or(std::ptr::null_mut(), CString::into_raw)
 }
 
+/// What the kernel asks for, and what a program's own thread has: a cut can go deeper than the half
+/// megabyte of the threads that Swift runs an actor on, which ends the app.
+const STACK: usize = 8 << 20;
+
+/// What `f` gives, worked out on a thread of its own with so much stack; None when it panicked.
+fn deep<T>(f: impl FnOnce() -> T) -> Option<T> {
+    struct Lent<T>(T);
+    // SAFETY: the thread that lends waits until the other one has ended, so only one of them has it.
+    unsafe impl<T> Send for Lent<T> {}
+    impl<T> Lent<T> {
+        fn back(self) -> T {
+            self.0
+        }
+    }
+    let f = Lent(f);
+    std::thread::scope(|scope| {
+        let worked = std::thread::Builder::new().name("engine".into()).stack_size(STACK).spawn_scoped(scope, move || Lent(f.back()()));
+        worked.ok()?.join().ok().map(Lent::back)
+    })
+}
+
 fn with(core: *mut Core, f: impl FnOnce(&mut Core) -> Result<Value, String>) -> *mut c_char {
     // SAFETY: `core` came from tc_new and is used by one thread at a time until tc_free.
     let Some(core) = (unsafe { core.as_mut() }) else { return out(Err("no core".into())) };
-    out(catch_unwind(AssertUnwindSafe(|| f(core))).unwrap_or_else(|_| Err("the engine panicked".into())))
+    out(deep(|| f(core)).unwrap_or_else(|| Err("the engine panicked".into())))
 }
 
 /// A new, empty design.
 #[unsafe(no_mangle)]
 pub extern "C" fn tc_new() -> *mut Core {
     // The engine needs its command families before the first command (calling again is free).
-    catch_unwind(|| {
+    deep(|| {
         solidcraft_engine_app::install();
         Core::default()
     })
@@ -107,7 +128,7 @@ pub extern "C" fn tc_free(core: *mut Core) {
     if !core.is_null() {
         // SAFETY: `core` came from Box::into_raw in tc_new and is freed once.
         let core = unsafe { Box::from_raw(core) };
-        let _ = catch_unwind(AssertUnwindSafe(move || drop(core)));
+        let _ = deep(move || drop(core));
     }
 }
 
@@ -284,8 +305,8 @@ pub extern "C" fn tc_live_trace_start(
         return std::ptr::null_mut();
     };
     let cam = crate::ViewCamera { eye, target, up, fov };
-    match catch_unwind(AssertUnwindSafe(|| core.start_live_trace(width, height, cam))) {
-        Ok(Ok(trace)) => Box::into_raw(Box::new(TcLiveTrace(trace))),
+    match deep(|| core.start_live_trace(width, height, cam)) {
+        Some(Ok(trace)) => Box::into_raw(Box::new(TcLiveTrace(trace))),
         _ => std::ptr::null_mut(),
     }
 }
@@ -339,12 +360,12 @@ pub extern "C" fn tc_revision(core: *const Core) -> u64 {
 pub extern "C" fn tc_scene(core: *const Core) -> *mut TcScene {
     // SAFETY: as in `with`; read only.
     let Some(core) = (unsafe { core.as_ref() }) else { return std::ptr::null_mut() };
-    match catch_unwind(AssertUnwindSafe(|| (core.scene(), core.images()))) {
-        Ok((scene, images)) => {
+    match deep(|| (core.scene(), core.images())) {
+        Some((scene, images)) => {
             let names = scene.bodies.iter().map(|b| CString::new(b.name.replace('\0', " ")).unwrap_or_default()).collect();
             Box::into_raw(Box::new(TcScene { scene, names, images }))
         }
-        Err(_) => std::ptr::null_mut(),
+        None => std::ptr::null_mut(),
     }
 }
 
@@ -542,5 +563,31 @@ pub extern "C" fn tc_render_swatch(material_id: *const c_char, size: u32, sample
             true
         }
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Swift calls from threads with half a megabyte of stack. A face pulled right through its body makes
+    /// the kernel go deeper than that, which ended the app.
+    #[test]
+    fn the_kernel_has_the_stack_it_needs() -> Result<(), String> {
+        fn ran(core: *mut Core, command: &CStr, params: &CStr) -> Result<(), String> {
+            let said = tc_execute(core, command.as_ptr(), params.as_ptr());
+            let text = arg(said).unwrap_or_default().to_owned();
+            tc_string_free(said);
+            if text.contains("\"ok\"") { Ok(()) } else { Err(text) }
+        }
+        let work = || {
+            let core = tc_new();
+            let made = ran(core, c"solid.box", c"{\"length\": 40, \"width\": 30, \"height\": 20}")
+                .and_then(|()| ran(core, c"solid.press_pull", c"{\"face\": [20, 15, 20], \"distance\": -102}"));
+            tc_free(core);
+            made
+        };
+        let ended = std::thread::Builder::new().stack_size(512 << 10).spawn(work).map_err(|e| e.to_string())?.join();
+        ended.unwrap_or_else(|_| Err("it panicked".into()))
     }
 }
