@@ -791,6 +791,18 @@ final class CommandTests: XCTestCase {
         XCTAssertEqual(out.0, "file.export"); XCTAssertEqual(out.1["path"] as? String, "/tmp/My Part.step")
     }
 
+    /// The engine leaves a body out of a mesh file when it can't make a mesh of it, and calls that done.
+    func testAnExportThatLacksABodyIsNoExport() {
+        let stl = URL(fileURLWithPath: "/tmp/Case.stl")
+        XCTAssertNil(Interchange.incomplete(["path": stl.path, "bytes": 4684], in: stl))
+        XCTAssertNil(Interchange.incomplete(["skipped": [String]()], in: stl))
+        XCTAssertNil(Interchange.incomplete(nil, in: stl))
+        XCTAssertEqual(Interchange.incomplete(["path": stl.path, "skipped": ["Lid"]], in: stl),
+                       "\u{201C}Lid\u{201D} can\u{2019}t be written as STL, as no mesh can be made of one of its faces. No file was made. Undo what last changed that shape, or export STEP.")
+        XCTAssertEqual(Interchange.incomplete(["skipped": ["Lid", "Base", "Pin"]], in: stl)?.hasPrefix("\u{201C}Lid\u{201D}, \u{201C}Base\u{201D}, and \u{201C}Pin\u{201D} can\u{2019}t"), true)
+        XCTAssertEqual(Interchange.incomplete(["skipped": ["a", "b", "c", "d"]], in: stl)?.hasPrefix("4 bodies can\u{2019}t"), true)
+    }
+
     /// Interference's answer as rows: the two bodies, the overlap's volume, its box (drawn in
     /// the viewport); none says so.
     func testClashesFromTheInterferenceAnswer() throws {

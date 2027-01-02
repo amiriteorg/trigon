@@ -1388,6 +1388,16 @@ enum Interchange {
         return ("trigon.decal", ["path": url.path, "face": CommandInputs.point(face), "body": body, "index": face.index])
     }
 
+    /// Why the `file` that the engine wrote is not to be used: it lacks the bodies that no mesh could be made of, which
+    /// the engine only mentions (`said`). Nil when they are all in it.
+    static func incomplete(_ said: Any?, in file: URL?) -> String? {
+        guard let names = (said as? [String: Any])?["skipped"] as? [String], !names.isEmpty else { return nil }
+        let kind = file?.pathExtension.uppercased() ?? ""
+        let what = names.count > 3 ? "\(names.count) bodies" : names.map { "\u{201C}\($0)\u{201D}" }.formatted(.list(type: .and).locale(Locale(identifier: "en")))
+        return "\(what) can\u{2019}t be written as \(kind), as no mesh can be made of \(names.count == 1 ? "one of its faces" : "some of their faces"). "
+            + "No file was made. Undo what last changed that shape, or export STEP."
+    }
+
     /// The command that exports the design as `ext`, named `name`, into `folder`.
     static func export(_ ext: String, name: String, in folder: URL) -> (String, [String: Any]) {
         ("file.export", ["path": folder.appendingPathComponent("\(name).\(ext)").path])

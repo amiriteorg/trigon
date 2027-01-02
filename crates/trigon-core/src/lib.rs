@@ -4425,6 +4425,31 @@ mod tests {
         std::fs::remove_dir_all(&dir).map_err(|e| e.to_string())
     }
 
+    /// A body that no mesh can be made of is left out of an STL, 3MF or OBJ, and the reply's `skipped` names it: the app
+    /// makes no file then. STEP takes it.
+    #[test]
+    fn a_body_left_out_of_an_export_is_named() -> Result<(), String> {
+        let dir = std::env::temp_dir().join(format!("trigon-left-out-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let mut core = Core::default();
+        core.execute("solid.box", &json!({ "length": 20, "width": 20, "height": 5, "center": [100, 0, 2.5], "body_name": "Plate" }))?;
+        for (whole, file) in [(true, None), (false, Some("crossed_sheet.step"))] {
+            if let Some(file) = file {
+                let path = format!("{}/tests/{file}", env!("CARGO_MANIFEST_DIR"));
+                core.execute("file.insert_step", &json!({ "path": path }))?;
+            }
+            for ext in ["stl", "3mf", "obj", "step"] {
+                let path = dir.join(format!("Case.{ext}"));
+                let said = core.execute("file.export", &json!({ "path": path.to_string_lossy() }))?;
+                let want = if whole || ext == "step" { Value::Null } else { json!(["Bow"]) };
+                if said["skipped"] != want {
+                    return Err(format!("{ext}: {said}"));
+                }
+            }
+        }
+        std::fs::remove_dir_all(&dir).map_err(|e| e.to_string())
+    }
+
     /// Interference as the Inspect panel asks for it: of three bodies, the box and the
     /// cylinder standing in it clash, with the overlap's volume and box; the sphere apart does not.
     #[test]

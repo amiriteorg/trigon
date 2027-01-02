@@ -130,9 +130,11 @@ final class TrigonDocument: ReferenceFileDocument {
     /// Returns the file, or nil (and says why) when it failed.
     func export(_ command: String, _ params: [String: Any]) async -> URL? {
         do {
-            try await engine.execute(command, params)
-            message = nil
-            return (params["path"] as? String).map(URL.init(fileURLWithPath:))
+            let said = try await engine.execute(command, params)
+            let file = (params["path"] as? String).map(URL.init(fileURLWithPath:))
+            message = Interchange.incomplete(said, in: file)
+            if message != nil, let file { try? FileManager.default.removeItem(at: file) }
+            return message == nil ? file : nil
         } catch {
             message = error.localizedDescription
             return nil
