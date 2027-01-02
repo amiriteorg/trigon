@@ -679,11 +679,11 @@ struct EPickOut {
 vertex EPickOut edge_pick_vertex(uint vid [[vertex_id]], uint seg [[instance_id]], constant Uniforms &u [[buffer(1)]],
                                  device const float *points [[buffer(0)]], device const uint *ids [[buffer(2)]]) {
     EOut e = edge_quad(vid, seg, u, points, ids, u.edgeWidth);
-    float3 a = float3(points[seg * 6 + 0], points[seg * 6 + 1], points[seg * 6 + 2]);
     EPickOut o;
     o.position = e.position;
     o.edge = e.edge;
-    o.viewDepth = -(u.view * float4(a, 1)).z;
+    // (Of this end of the piece: an edge can run away from the eye.)
+    o.viewDepth = -(u.view * float4(e.world, 1)).z;
     o.world = e.world;
     return o;
 }
